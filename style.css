@@ -7022,3 +7022,184 @@ body:has(.lv-root .lv) .sp-inst{display:none}
     .oxf-span2 { grid-column: auto; }
     .oxf-item-row { grid-template-columns: 1fr 1fr; }
 }
+
+/* ==========================================================================
+   NOMBRES COLOQUIALES / ALIAS POR FRECUENCIA (v21.279)
+   Geometría --shape-card: 8px 8px 8px 0px · Estética minimalista sin emojis
+   ========================================================================== */
+.sar-alias-sub {
+    display: block;
+    font-size: 11.5px;
+    font-weight: 500;
+    color: #64748B;
+    line-height: 1.35;
+    margin-top: 2px;
+}
+.si-p-txt {
+    display: flex;
+    flex-direction: column;
+    gap: 2px;
+    flex: 1;
+    min-width: 0;
+}
+.si-pq-box {
+    display: flex;
+    flex-direction: column;
+    gap: 8px;
+    padding: 8px 10px 10px;
+    background: #F8FAFC;
+    border: 1px solid #E2E8F0;
+    border-top: 0;
+    border-radius: 0 0 8px 0;
+}
+.si-pq-box .si-pq {
+    padding: 0;
+    border: 0;
+    background: transparent;
+}
+.si-alias-opt {
+    display: flex;
+    flex-direction: column;
+    gap: 3px;
+    font-size: 11.5px;
+    font-weight: 600;
+    color: #475569;
+}
+.si-in--alias {
+    font-size: 12.5px !important;
+    padding: 6px 9px !important;
+    min-height: 34px !important;
+    background: #FFFFFF;
+    border: 1px solid #CBD5E1;
+    border-radius: var(--shape-card, 8px 8px 8px 0px);
+    color: #1E293B;
+}
+.si-fila--al .si-fn {
+    display: flex;
+    flex-direction: column;
+    gap: 4px;
+}
+.si-fila--al .si-in--alias {
+    max-width: 340px;
+}
+.sar-alias-box {
+    background: #F8FAFC;
+    border: 1px solid #E2E8F0;
+    border-radius: var(--shape-card, 8px 8px 8px 0px);
+    padding: 12px 14px;
+}
+.sar-alias-box__head {
+    display: flex;
+    flex-direction: column;
+    gap: 2px;
+    margin-bottom: 8px;
+}
+.sar-alias-box__head small {
+    font-size: 11.5px;
+    color: #64748B;
+}
+.sar-alias-chips {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 6px;
+    margin-bottom: 10px;
+}
+.sar-alias-empty {
+    font-size: 12px;
+    color: #64748B;
+}
+.sar-alias-chip {
+    display: inline-flex;
+    align-items: center;
+    background: #FFFFFF;
+    border: 1px solid #CBD5E1;
+    border-radius: var(--shape-card, 8px 8px 8px 0px);
+    overflow: hidden;
+    font-size: 12px;
+    color: #1E293B;
+}
+.sar-alias-chip--main {
+    border-color: var(--primary, #1A3668);
+    background: #F0F4FB;
+}
+.sar-alias-chip__lbl {
+    border: 0;
+    background: transparent;
+    padding: 4px 8px;
+    font: inherit;
+    font-weight: 600;
+    color: inherit;
+    cursor: pointer;
+}
+.sar-alias-chip__lbl small {
+    font-weight: 500;
+    color: var(--primary, #1A3668);
+}
+.sar-alias-chip__rm {
+    border: 0;
+    border-left: 1px solid #E2E8F0;
+    background: transparent;
+    padding: 4px 8px;
+    font-size: 14px;
+    line-height: 1;
+    color: #64748B;
+    cursor: pointer;
+}
+.sar-alias-chip__rm:hover {
+    background: #FEE2E2;
+    color: #B91C1C;
+}
+.sar-alias-add-row {
+    display: flex;
+    gap: 8px;
+    align-items: center;
+}
+.sar-alias-add-row .form-control {
+    flex: 1;
+}
+.sar-alias-cands {
+    margin-top: 10px;
+    display: flex;
+    flex-direction: column;
+    gap: 6px;
+}
+.sar-alias-cands:empty {
+    display: none;
+}
+.sar-alias-cands__title {
+    font-size: 11.5px;
+    font-weight: 700;
+    color: #475569;
+    border-top: 1px solid #E2E8F0;
+    padding-top: 8px;
+}
+.sar-alias-cand {
+    display: flex;
+    justify-content: space-between;
+    align-items: center;
+    gap: 8px;
+    padding: 6px 10px;
+    background: #FFFFFF;
+    border: 1px solid #E2E8F0;
+    border-radius: var(--shape-card, 8px 8px 8px 0px);
+    font-size: 12px;
+}
+.sar-alias-cand__term strong {
+    color: #0F172A;
+}
+.sar-alias-cand__term small {
+    color: #64748B;
+    margin-left: 6px;
+}
+.sar-alias-cand__actions {
+    display: inline-flex;
+    gap: 6px;
+}
+.sar-alias-btn-ok {
+    border-color: var(--primary, #1A3668) !important;
+    color: var(--primary, #1A3668) !important;
+}
+.sar-alias-btn-no {
+    border-color: #CBD5E1 !important;
+    color: #64748B !important;
+}

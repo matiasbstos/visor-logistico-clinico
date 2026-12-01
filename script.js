@@ -3228,6 +3228,8 @@ document.addEventListener('DOMContentLoaded', () => {
                 }
 
                 globalInventorySnapshots = snapshot.docs;
+                window.globalInventorySnapshots = globalInventorySnapshots;
+                if (window.SAR_AliasInsumos) window.SAR_AliasInsumos.hidratarLista(globalInventorySnapshots);
                 applyInventoryFilters();
 
             } catch (error) {
@@ -3316,8 +3318,11 @@ document.addEventListener('DOMContentLoaded', () => {
                 }
                 if (searchText.length >= 2) {
                     const name = (data.name || data.nombre || data.descripcion || '').toLowerCase();
-                    const code = (data.code || data.codigo || '').toLowerCase();
-                    if (!name.includes(searchText) && !code.includes(searchText) && !String(data.codigoMP || '').includes(searchText) && !(window.SAR_IdProducto && window.SAR_IdProducto.coincide(name, searchText))) return false;
+                    const code = (data.code || data.codigo || data.codigoSAR || '').toLowerCase();
+                    const coincideAlias = window.SAR_AliasInsumos
+                        ? window.SAR_AliasInsumos.coincideBusqueda({ ...data, name: data.name || data.nombre || data.descripcion || '', code: data.code || data.codigo || data.codigoSAR || '' }, searchText)
+                        : false;
+                    if (!coincideAlias && !name.includes(searchText) && !code.includes(searchText) && !String(data.codigoMP || '').includes(searchText) && !(window.SAR_IdProducto && window.SAR_IdProducto.coincide(name, searchText))) return false;
                 }
                 return true;
             });
@@ -3383,9 +3388,15 @@ document.addEventListener('DOMContentLoaded', () => {
 
             snapshot.forEach(docSnapshot => {
                 const _data = docSnapshot.data();
+                const _aliasInfo = window.SAR_AliasInsumos
+                    ? window.SAR_AliasInsumos.obtener(_data)
+                    : { aliases: Array.isArray(_data.aliases) ? _data.aliases : [], alias_candidatos: (_data.alias_candidatos && typeof _data.alias_candidatos === 'object') ? _data.alias_candidatos : {}, alias_principal: String(_data.alias_principal || '') };
                 const item = {
                     ..._data,
                     name: _data.descripcion || _data.nombre || _data.name || 'Sin nombre',
+                    aliases: _aliasInfo.aliases,
+                    alias_candidatos: _aliasInfo.alias_candidatos,
+                    alias_principal: _aliasInfo.alias_principal,
                     quantity: _data.quantity !== undefined ? Number(_data.quantity || 0) : Number(_data.cantidad || 0),   /* v21.235: quantity es el dato vivo (cantidad podía quedar desfasada) */
                     unitPrice: _data.costo_unitario !== undefined ? Number(_data.costo_unitario) : Number(_data.precio || _data.unitPrice || 0),
                     location: _data.ubicacion || _data.location || 'Bodega Central',
@@ -3449,9 +3460,10 @@ document.addEventListener('DOMContentLoaded', () => {
                 const categoryClass = isCritical ? "item-category text-danger" : "item-category";
                 const isQuarantined = item.status === 'CUARENTENA';
                 const rowStyle = isQuarantined ? 'background-color: rgba(239, 68, 68, 0.1); border-left: 4px solid var(--danger);' : '';
+                const aliasSubMarkup = window.SAR_AliasInsumos ? window.SAR_AliasInsumos.htmlEtiqueta(item, 'div') : '';
                 const nameMarkup = isQuarantined ?
-                    `<div class="item-name text-danger"><i class="ph-fill ph-warning"></i> ${window.escapeHTML(item.name) || 'Sin Nombre'} (CUARENTENA)</div>` :
-                    `<div class="item-name">${window.SAR_Imagenes ? window.SAR_Imagenes.thumb(item.name, { codigo: item.codigoMP }) : ''}${window.escapeHTML(item.name) || 'Sin Nombre'}${item.codigoMP ? ` <small class="soc-id">ID ${window.escapeHTML(String(item.codigoMP))}</small>` : ''}</div>`;
+                    `<div class="item-name text-danger"><i class="ph-fill ph-warning"></i> ${window.escapeHTML(item.name) || 'Sin Nombre'} (CUARENTENA)</div>${aliasSubMarkup}` :
+                    `<div class="item-name">${window.SAR_Imagenes ? window.SAR_Imagenes.thumb(item.name, { codigo: item.codigoMP }) : ''}${window.escapeHTML(item.name) || 'Sin Nombre'}${item.codigoMP ? ` <small class="soc-id">ID ${window.escapeHTML(String(item.codigoMP))}</small>` : ''}</div>${aliasSubMarkup}`;
 
                 // ==============================
                 // MULTI-LOTE RENDERING (FEFO)
@@ -4431,6 +4443,11 @@ document.addEventListener('DOMContentLoaded', () => {
                             document.getElementById('edit-code').value = data.codigoSAR || '';
                             { const mp = document.getElementById('edit-codigoMP'); if (mp) mp.value = data.codigoMP || ''; }
                             document.getElementById('edit-name').value = data.name || '';
+                            window.__editAliases = window.SAR_AliasInsumos
+                                ? window.SAR_AliasInsumos.obtener(data)
+                                : { aliases: Array.isArray(data.aliases) ? data.aliases.slice() : [], alias_candidatos: (data.alias_candidatos && typeof data.alias_candidatos === 'object') ? { ...data.alias_candidatos } : {}, alias_principal: String(data.alias_principal || '') };
+                            { const ai = document.getElementById('edit-alias-input'); if (ai) ai.value = ''; }
+                            if (window.__pintarEditAliases) window.__pintarEditAliases();
                             if (window.SAR_Categorias) await window.SAR_Categorias.llenar(document.getElementById('edit-category'), data.category || data.categoria || 'General', {});
                             document.getElementById('edit-quantity').value = data.quantity || 0;
                             document.getElementById('edit-unitPrice').value = data.unitPrice || 0;
@@ -4527,6 +4544,74 @@ document.addEventListener('DOMContentLoaded', () => {
             window.__pintarEditLotes();
         });
 
+        // Gestión manual de Nombres Comunes / Alias en Modal de Edición (v21.279)
+        window.__pintarEditAliases = function () {
+            const chipsEl = document.getElementById('edit-aliases-chips');
+            const candsEl = document.getElementById('edit-aliases-candidatos');
+            if (!chipsEl || !candsEl) return;
+            const A = window.SAR_AliasInsumos;
+            const est = window.__editAliases || { aliases: [], alias_candidatos: {}, alias_principal: '' };
+            const activos = Array.isArray(est.aliases) ? est.aliases : [];
+            const princNorm = A ? A.normalizarTexto(est.alias_principal) : String(est.alias_principal || '').toLowerCase();
+
+            chipsEl.innerHTML = activos.length
+                ? activos.map((al, idx) => {
+                    const esPrinc = A ? A.normalizarTexto(al) === princNorm : al.toLowerCase() === princNorm;
+                    return `<span class="sar-alias-chip${esPrinc ? ' sar-alias-chip--main' : ''}">
+                        <button type="button" class="sar-alias-chip__lbl" data-alias-main="${idx}" title="${esPrinc ? 'Alias principal actual' : 'Marcar como alias principal'}">${window.escapeHTML(al)}${esPrinc ? ' <small>(principal)</small>' : ''}</button>
+                        <button type="button" class="sar-alias-chip__rm" data-alias-rm="${idx}" aria-label="Quitar alias ${window.escapeHTML(al)}" title="Quitar alias">×</button>
+                    </span>`;
+                }).join('')
+                : '<span class="sar-alias-empty">Sin alias activos registrados.</span>';
+
+            const pendientes = A ? A.candidatosPendientes(est) : [];
+            candsEl.innerHTML = pendientes.length
+                ? `<div class="sar-alias-cands__title">Candidatos sugeridos en solicitudes (pendientes de 3 menciones):</div>` +
+                  pendientes.map((c, idx) => `<div class="sar-alias-cand">
+                      <span class="sar-alias-cand__term"><strong>${window.escapeHTML(c.termino)}</strong> <small>${c.conteo} ${c.conteo === 1 ? 'mención' : 'menciones'}</small></span>
+                      <span class="sar-alias-cand__actions">
+                          <button type="button" class="btn btn-outline btn-sm sar-alias-btn-ok" data-cand-ok="${idx}" data-term="${window.escapeHTML(c.termino)}">Aprobar</button>
+                          <button type="button" class="btn btn-outline btn-sm sar-alias-btn-no" data-cand-no="${idx}" data-term="${window.escapeHTML(c.termino)}">Descartar</button>
+                      </span>
+                  </div>`).join('')
+                : '';
+        };
+        document.addEventListener('click', (e) => {
+            const btn = e.target && e.target.closest ? e.target.closest('#btn-edit-alias-add, [data-alias-rm], [data-alias-main], [data-cand-ok], [data-cand-no]') : null;
+            if (!btn || !window.SAR_AliasInsumos) return;
+            const A = window.SAR_AliasInsumos;
+            const nomOficial = (document.getElementById('edit-name') || {}).value || (window.__editOriginal && window.__editOriginal.name) || '';
+            const est = window.__editAliases || { aliases: [], alias_candidatos: {}, alias_principal: '' };
+            if (btn.id === 'btn-edit-alias-add') {
+                const inp = document.getElementById('edit-alias-input');
+                const val = inp ? inp.value : '';
+                const r = A.agregarManual(est, val, nomOficial);
+                if (!r.ok) { showToast('Alias', r.motivo || 'Alias no válido.', 'warning'); return; }
+                window.__editAliases = { aliases: r.aliases, alias_candidatos: r.alias_candidatos, alias_principal: r.alias_principal };
+                if (inp) { inp.value = ''; inp.focus(); }
+                window.__pintarEditAliases();
+            } else if (btn.dataset.aliasRm !== undefined) {
+                const al = (est.aliases || [])[Number(btn.dataset.aliasRm)];
+                if (al !== undefined) { window.__editAliases = A.quitarActivo(est, al, nomOficial); window.__pintarEditAliases(); }
+            } else if (btn.dataset.aliasMain !== undefined) {
+                const al = (est.aliases || [])[Number(btn.dataset.aliasMain)];
+                if (al !== undefined) { window.__editAliases = A.marcarPrincipal(est, al, nomOficial); window.__pintarEditAliases(); }
+            } else if (btn.dataset.candOk !== undefined) {
+                window.__editAliases = A.aprobarCandidato(est, btn.dataset.term || '', nomOficial);
+                window.__pintarEditAliases();
+            } else if (btn.dataset.candNo !== undefined) {
+                window.__editAliases = A.descartarCandidato(est, btn.dataset.term || '', nomOficial);
+                window.__pintarEditAliases();
+            }
+        });
+        document.addEventListener('keydown', (e) => {
+            if (e.target && e.target.id === 'edit-alias-input' && e.key === 'Enter') {
+                e.preventDefault();
+                const b = document.getElementById('btn-edit-alias-add');
+                if (b) b.click();
+            }
+        });
+
         const formEditInsumo = document.getElementById('form-edit-insumo');
         if (formEditInsumo) {
             formEditInsumo.addEventListener('submit', async (e) => {
@@ -4564,6 +4649,16 @@ document.addEventListener('DOMContentLoaded', () => {
                     ubicacion: rawData.location.trim() || "Sin asignar",
                     bodegaNombre: rawData.location.trim() || "Sin asignar",
                     ...(['medico', 'aseo', 'oficina'].includes(rawData.tipoInsumo) ? { tipoInsumo: rawData.tipoInsumo } : {}),
+                    ...((() => {
+                        const A = window.SAR_AliasInsumos;
+                        let est = window.__editAliases || (window.__editOriginal ? { aliases: window.__editOriginal.aliases, alias_candidatos: window.__editOriginal.alias_candidatos, alias_principal: window.__editOriginal.alias_principal } : {});
+                        const pendInp = document.getElementById('edit-alias-input');
+                        if (A && pendInp && pendInp.value.trim().length >= 3) {
+                            const r = A.agregarManual(est, pendInp.value, rawData.name.trim());
+                            if (r.ok) { est = r; pendInp.value = ''; }
+                        }
+                        return A ? A.asegurarModeloAlias({ ...est, name: rawData.name.trim() }) : { aliases: Array.isArray(est.aliases) ? est.aliases : [], alias_candidatos: est.alias_candidatos || {}, alias_principal: String(est.alias_principal || '') };
+                    })()),
                     status: rawData.status || "ACTIVO"
                 };
                 { const so = document.getElementById('edit-location'), op = so && so.selectedOptions[0]; if (op && op.dataset.id) updatedData.bodegaId = op.dataset.id; }
@@ -4623,6 +4718,16 @@ document.addEventListener('DOMContentLoaded', () => {
                             await setDoc(doc(db, 'Catalogo_Productos', idC), { descripcion: updatedData.name, descripcion_lower: updatedData.name.toLowerCase(), codigoMP: mpC, insumoName: updatedData.name, imagen: img, ...(mpC ? {} : { sinOrden: true, origen: 'INGRESO' }), actualizado: serverTimestamp() }, { merge: true });
                         }
                     } catch (eF) { showToast('Foto', 'Se guardó el insumo, pero no la foto: ' + (eF.message || eF), 'warning'); }
+
+                    if (window.SAR_AliasInsumos) {
+                        await window.SAR_AliasInsumos.propagarHermanosYCatalogo(
+                            updatedData.name,
+                            updatedData.codigoMP || (window.__editOriginal && window.__editOriginal.codigoMP) || '',
+                            { aliases: updatedData.aliases, alias_candidatos: updatedData.alias_candidatos, alias_principal: updatedData.alias_principal },
+                            docId
+                        );
+                        window.SAR_AliasInsumos.invalidarCatalogoPublico();
+                    }
 
                     showToast('Éxito', gob ? `Insumo actualizado. Código de seguimiento: ${gob.codigo}` : 'Insumo actualizado y auditoría registrada.', 'success');
 
@@ -4977,6 +5082,10 @@ document.addEventListener('DOMContentLoaded', () => {
                     location: destinoNombre,
                     bodegaNombre: destinoNombre,
                     ...(destinoId ? { bodegaId: destinoId } : {}),
+                    ...((() => {
+                        const A = window.SAR_AliasInsumos;
+                        return A ? A.obtener({ name: nombreInput.trim() }) : { aliases: [], alias_candidatos: {}, alias_principal: '' };
+                    })()),
                     createdAt: serverTimestamp(),
                     updatedAt: serverTimestamp()
                 });

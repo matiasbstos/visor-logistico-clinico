@@ -45,13 +45,14 @@
   // decisiones de bodega (estado de línea, lotes, movido…) en una solicitud aún «Enviada» se descartan: solo bodega las escribe.
   const FOTO_OK = /^data:image\/(jpeg|png|webp);base64,[A-Za-z0-9+/=]+$/;
   const ent = (v, max) => Math.max(0, Math.min(max || 1e6, Math.floor(num(v))));
-  const CAMPOS_BODEGA = ['estado', 'entregar', 'seleccion', 'movido', 'movidos', 'recibido', 'recibidos', 'transito', 'asociado', 'asociadoPor', 'insumoIdOrig', 'revisadoPor', 'revisadoEn', 'grupos'];
+  const CAMPOS_BODEGA = ['estado', 'entregar', 'seleccion', 'movido', 'movidos', 'recibido', 'recibidos', 'transito', 'asociado', 'asociadoPor', 'insumoIdOrig', 'revisadoPor', 'revisadoEn', 'grupos', 'aliasContado'];
   function limpiarSol(x, id) {
     if (!x || typeof x !== 'object') return x; const s = { ...x }; if (id) s.numero = id;
     const nueva = s.estado === 'NUEVA';
     s.lineas = (Array.isArray(s.lineas) ? s.lineas : []).slice(0, 200).map(l0 => { const l = { ...(l0 && typeof l0 === 'object' ? l0 : {}) };
       if (nueva && !l.soloConteo) CAMPOS_BODEGA.forEach(k => { delete l[k]; });
       l.nombre = String(l.nombre || '').slice(0, 300); l.cantidad = ent(l.cantidad); if ('entregar' in l) l.entregar = ent(l.entregar); if ('reiterado' in l) l.reiterado = ent(l.reiterado, 365);
+      if ('aliasComun' in l) { l.aliasComun = String(l.aliasComun || '').replace(/\s+/g, ' ').trim().slice(0, 90); if (!l.aliasComun) delete l.aliasComun; }
       l.foto = FOTO_OK.test(String(l.foto || '')) ? l.foto : ''; if (!l.foto) delete l.foto;
       if (l.estado && !['pendiente', 'ok', 'parcial', 'no_hay'].includes(l.estado)) delete l.estado;
       if (Array.isArray(l.seleccion)) l.seleccion = l.seleccion.map(z => ({ ...z, qty: ent(z.qty), lote: String(z.lote || ''), bodega: String(z.bodega || ''), clave: String(z.clave || ''), vence: String(z.vence || ''), insumoId: String(z.insumoId || ''), ...(Array.isArray(z.bultos) ? { bultos: z.bultos.slice(0, 50).map(c => ({ folio: String(c.folio || '').slice(0, 20), qty: ent(c.qty), sub: ent(c.sub) })) } : {}) })); else delete l.seleccion;
@@ -73,7 +74,14 @@
   /** 6 dígitos al azar (antes 3: dos teléfonos en el mismo minuto podían chocar y la segunda se perdía). */
   function azarSeguro() { try { const a = new Uint32Array(1); crypto.getRandomValues(a); return a[0] % 1000000; } catch (e) { return Math.floor(Math.random() * 1000000); } }
   /** Agrega o suma una línea; las líneas manuales se juntan por nombre. */
-  function agregarLinea(lineas, n) { const k = norm(n.nombre); if (!k) return lineas; const x = lineas.find(l => norm(l.nombre) === k && !!l.manual === !!n.manual); if (x) x.cantidad += Math.max(1, Math.floor(num(n.cantidad) || 1)); else lineas.push({ nombre: String(n.nombre).trim(), cantidad: Math.max(1, Math.floor(num(n.cantidad) || 1)), manual: !!n.manual }); return lineas; }
+  function agregarLinea(lineas, n) {
+    const k = norm(n.nombre); if (!k) return lineas;
+    const al = String(n.aliasComun || '').replace(/\s+/g, ' ').trim().slice(0, 90);
+    const x = lineas.find(l => norm(l.nombre) === k && !!l.manual === !!n.manual);
+    if (x) { x.cantidad += Math.max(1, Math.floor(num(n.cantidad) || 1)); if (al) x.aliasComun = al; }
+    else lineas.push({ nombre: String(n.nombre).trim(), cantidad: Math.max(1, Math.floor(num(n.cantidad) || 1)), manual: !!n.manual, ...(al ? { aliasComun: al } : {}) });
+    return lineas;
+  }
   /** Texto para pegar en WhatsApp / picking. */
   function textoPicking(s, info) {
     const L = (s.lineas || []).map((l, i) => { if (l.soloConteo) return null; const x = info && info[i]; return `${i + 1}. ${l.nombre} × ${l.cantidad}${x && x.ubicacion ? ` · ${x.ubicacion}` : ''}${x && x.stock != null ? ` (hay ${x.stock})` : ''}`; });
@@ -96,19 +104,37 @@
   async function cargarBase() {
     if (publica()) {
       const f = fs(), d = await f.getDoc(f.doc(f.collection(db(), COL), ID_PUB)); if (!d.exists()) throw new Error('Bodega aún no publica la lista de productos.');
-      const x = d.data(); window.SAR_CatalogoPublico = x; bodegas = x.bodegas || []; insumos = []; Object.keys(x.productos || {}).forEach(b => (x.productos[b] || []).forEach(p => insumos.push({ id: p.i || '', name: p.n, location: b, codigoMP: p.c || '', ...(p.t ? { tipoInsumo: p.t } : {}) })));
+      const x = d.data(); window.SAR_CatalogoPublico = x; bodegas = x.bodegas || []; insumos = [];
+      Object.keys(x.productos || {}).forEach(b => (x.productos[b] || []).forEach(p => insumos.push({
+        id: p.i || '', name: p.n, location: b, codigoMP: p.c || '',
+        ...(p.t ? { tipoInsumo: p.t } : {}),
+        ...(Array.isArray(p.al) && p.al.length ? { aliases: p.al } : {}),
+        ...(p.ap ? { alias_principal: p.ap } : {})
+      })));
+      if (window.SAR_AliasInsumos) window.SAR_AliasInsumos.hidratarLista(insumos);
       if (window.SAR_Imagenes && window.SAR_Imagenes.sumarIndice && x.fotos) window.SAR_Imagenes.sumarIndice(x.fotos);
       cargado = true; return;
     }
     // todos los productos y la ubicación aunque venga solo como bodegaNombre (v21.214). v21.227: Firestore admite máximo 10.000 por consulta
     // (con 20.000 la lectura fallaba y la bandeja veía todo «sin stock» y el catálogo público no se actualizaba)
     const f = fs(), a = await f.getDocs(f.query(f.collection(db(), 'Insumos'), f.limit(10000))), l = []; a.forEach(d => { const x = d.data(); l.push({ id: d.id, ...x, location: String(x.location || x.bodegaNombre || '').trim().replace(/\s+/g, ' ') }); }); insumos = l;   /* v21.228: nombre de bodega sin espacios de más */
+    if (window.SAR_AliasInsumos) window.SAR_AliasInsumos.hidratarLista(insumos);
     try { const b = await f.getDocs(f.collection(db(), 'Bodegas')), n = []; destinosStaff = {}; b.forEach(d => { const x = d.data(), nm = String(x.nombre || x.name || d.id).trim().replace(/\s+/g, ' '); n.push(nm); if (x.type === 'transitoria') { const ped = x.pedidos !== undefined ? x.pedidos : 'medico'; if (ped && !destinosStaff[ped]) destinosStaff[ped] = nm; } }); bodegas = n.filter(Boolean).sort(); } catch (e) { bodegas = []; }
     // también las ubicaciones que tienen productos aunque no estén en Bodegas (antes esos productos no salían en la lista pública)
     bodegas = [...new Set(bodegas.concat(insumos.map(i => i.location)).filter(b => b && b !== 'En tránsito'))].sort();
     cargado = true;
   }
-  const listaDe = (bodega, cat) => { const m = new Map(); insumos.filter(i => i.location === bodega && i.status !== 'CUARENTENA').forEach(i => { const k = norm(i.name), t = tipoDe(i); if (k && !m.has(k) && (!cat || cat === '*' || t === cat)) m.set(k, { nombre: i.name, id: i.id, codigo: i.codigoMP || '', tipo: t }); }); return [...m.values()].sort((a, b) => a.nombre.localeCompare(b.nombre, 'es')); };
+  const aliasDeItem = (i) => {
+    if (window.SAR_AliasInsumos) return window.SAR_AliasInsumos.obtener(i);
+    return { aliases: Array.isArray(i && i.aliases) ? i.aliases : [], alias_principal: String((i && i.alias_principal) || '') };
+  };
+  const subAliasHTML = (x) => {
+    const A = window.SAR_AliasInsumos;
+    const txt = A ? A.textoEtiqueta({ name: x.nombre || x.name, aliases: x.aliases, alias_principal: x.alias_principal })
+      : [x.alias_principal, ...(Array.isArray(x.aliases) ? x.aliases : [])].filter(Boolean).filter((v, i, a) => a.indexOf(v) === i).join(', ');
+    return txt ? `<small class="sar-alias-sub">También conocido como: ${esc(txt)}</small>` : '';
+  };
+  const listaDe = (bodega, cat) => { const m = new Map(); insumos.filter(i => i.location === bodega && i.status !== 'CUARENTENA').forEach(i => { const k = norm(i.name), t = tipoDe(i); if (!k || (!(!cat || cat === '*' || t === cat))) return; const al = aliasDeItem(i); if (!m.has(k)) m.set(k, { nombre: i.name, id: i.id, codigo: i.codigoMP || i.codigoSAR || i.code || '', tipo: t, aliases: al.aliases, alias_principal: al.alias_principal }); else { const ex = m.get(k); if ((!ex.aliases || !ex.aliases.length) && al.aliases && al.aliases.length) { ex.aliases = al.aliases; ex.alias_principal = al.alias_principal; } } }); return [...m.values()].sort((a, b) => a.nombre.localeCompare(b.nombre, 'es')); };
 
   // ---------------- catálogo público para quien pide ----------------
   // Quien pide sin cuenta no puede leer Insumos ni el Catálogo. Al abrir la bandeja (cada 6 h) o «Descargar para usar sin internet»,
@@ -127,7 +153,7 @@
         let v = null; if (x.imagen && /^https?:/.test(x.imagen)) v = { i: x.imagen }; else if (propia && peso < 700000) { const m = await mini(propia); if (m) { v = { i: m }; peso += m.length; } } else if (arch) v = { a: arch };
         if (v) [x.descripcion, x.insumoName].forEach(t => { const k = norm(t); if (k) n[k] = v; }); }
     } catch (e) { /* sin fotos */ }
-    const productos = {}; bodegas.forEach(b => { const l = listaDe(b); if (l.length) productos[b] = l.map(p => ({ n: p.nombre, i: p.id, ...(p.codigo ? { c: String(p.codigo) } : {}), ...(p.tipo !== 'medico' ? { t: p.tipo } : {}) })); });
+    const productos = {}; bodegas.forEach(b => { const l = listaDe(b); if (l.length) productos[b] = l.map(p => ({ n: p.nombre, i: p.id, ...(p.codigo ? { c: String(p.codigo) } : {}), ...(p.tipo !== 'medico' ? { t: p.tipo } : {}), ...(Array.isArray(p.aliases) && p.aliases.length ? { al: p.aliases.slice(0, 8) } : {}), ...(p.alias_principal ? { ap: p.alias_principal } : {}) })); });
     await f.setDoc(f.doc(f.collection(db(), COL), ID_PUB), { tipo: 'CATALOGO_PUBLICO', bodegas: Object.keys(productos).sort(), productos, fotos: { c, n }, destinos: destinosStaff, actualizado: new Date().toISOString() });
     try { localStorage.setItem('si-pub', String(Date.now())); } catch (e) { /* sin almacenamiento */ }
   }
@@ -207,7 +233,29 @@
     return palabras.some(p => dist(w, p, max) <= max || (p.length > w.length && dist(w, p.slice(0, w.length), max) <= max));
   }
   function coincide(nombre, texto) { const n = plano(nombre), ps = n.split(' '), t = plano(texto).split(' ').filter(Boolean); return t.length > 0 && t.every(w => calzaPalabra(w, n, ps)); }
-  function buscarEn(lista, texto) { const t = norm(texto).split(' ').filter(Boolean); if (!t.length) return []; return lista.filter(p => coincide(p.nombre, texto)).sort((x, y) => (norm(y.nombre).startsWith(t[0]) ? 1 : 0) - (norm(x.nombre).startsWith(t[0]) ? 1 : 0)); }
+  function coincideProducto(p, texto) {
+    const nz = (window.SAR_AliasInsumos && window.SAR_AliasInsumos.normalizarTexto) || norm;
+    const q = nz(texto); if (!q) return false;
+    const ws = q.split(' ').filter(Boolean);
+    const cod = nz(p && (p.codigo || p.sku || p.codigoMP || p.code || ''));
+    const al = aliasDeItem({ name: p && p.nombre, aliases: p && p.aliases, alias_principal: p && p.alias_principal });
+    const listaAl = [al.alias_principal, ...(al.aliases || [])].filter(Boolean);
+    const blobExacto = `${nz(p && p.nombre)} ${cod} ${listaAl.map(nz).join(' ')}`.trim();
+    if (ws.every(w => blobExacto.includes(w))) return true;
+    if (coincide(p && p.nombre, texto)) return true;
+    return listaAl.some(a => coincide(a, texto));
+  }
+  function puntajeBusqueda(p, q0) {
+    const nz = (window.SAR_AliasInsumos && window.SAR_AliasInsumos.normalizarTexto) || norm;
+    const al = aliasDeItem({ name: p && p.nombre, aliases: p && p.aliases, alias_principal: p && p.alias_principal });
+    const als = [al.alias_principal, ...(al.aliases || [])].filter(Boolean).map(nz);
+    if (als.some(a => a === q0)) return 4;
+    if (als.some(a => a.startsWith(q0))) return 3;
+    if (nz(p && p.nombre).startsWith(q0)) return 2;
+    if (nz(p && p.codigo).startsWith(q0)) return 1;
+    return 0;
+  }
+  function buscarEn(lista, texto) { const nz = (window.SAR_AliasInsumos && window.SAR_AliasInsumos.normalizarTexto) || norm; const t = nz(texto).split(' ').filter(Boolean); if (!t.length) return []; return lista.filter(p => coincideProducto(p, texto)).sort((x, y) => puntajeBusqueda(y, t[0]) - puntajeBusqueda(x, t[0]) || String(x.nombre || '').localeCompare(String(y.nombre || ''), 'es')); }
   /** Bodega a la que va la solicitud: la que tiene más de los productos pedidos; si son todos a mano, la que tiene más productos de ese tipo. */
   /** Bodega transitoria (destino de los insumos médicos que se piden): del catálogo público o de Bodegas. */
   let destinosStaff = {};
@@ -238,7 +286,7 @@
           <div class="si-man"><label class="btn btn-secondary si-fbtn${manual.foto ? ' si-fbtn--ok' : ''}"><input type="file" accept="image/*" hidden id="si-mf">${manual.foto ? '<img src="' + manual.foto + '" alt="">Cambiar foto' : IC_CAM + 'Foto (opcional)'}</label><button type="button" class="btn btn-primary" id="si-ma">Agregar</button></div>
         </div>` : ''}</div>
       <h3 class="si-h">Tu solicitud (${lineas.length})</h3>
-      <div class="si-car">${lineas.map((l, i) => `<div class="si-fila">${l.foto ? `<img class="si-lfoto" src="${l.foto}" alt="">` : ''}<span class="si-fn">${esc(l.nombre)}${l.manual ? ' <em>escrito a mano</em>' : ''}</span><span class="si-q"><button type="button" data-m="${i}" aria-label="Uno menos">−</button><input class="si-qn" type="number" min="1" inputmode="numeric" value="${l.cantidad}" data-qn="${i}" aria-label="Cantidad de ${esc(l.nombre)}"><button type="button" data-p="${i}" aria-label="Uno más">+</button></span><button type="button" class="si-x" data-x="${i}" aria-label="Quitar">✕</button></div>`).join('') || '<p class="si-v">Aún no agregas nada.</p>'}</div>
+      <div class="si-car">${lineas.map((l, i) => `<div class="si-fila si-fila--al">${l.foto ? `<img class="si-lfoto" src="${l.foto}" alt="">` : ''}<div class="si-fn"><span>${esc(l.nombre)}${l.manual ? ' <em>escrito a mano</em>' : ''}</span>${l.manual ? '' : `<input type="text" class="si-in si-in--alias" data-al="${i}" maxlength="80" value="${esc(l.aliasComun || '')}" placeholder="Nombre común / cómo lo conoces (opcional)" autocomplete="off" aria-label="Nombre común opcional de ${esc(l.nombre)}">`}</div><span class="si-q"><button type="button" data-m="${i}" aria-label="Uno menos">−</button><input class="si-qn" type="number" min="1" inputmode="numeric" value="${l.cantidad}" data-qn="${i}" aria-label="Cantidad de ${esc(l.nombre)}"><button type="button" data-p="${i}" aria-label="Uno más">+</button></span><button type="button" class="si-x" data-x="${i}" aria-label="Quitar">✕</button></div>`).join('') || '<p class="si-v">Aún no agregas nada.</p>'}</div>
       <label class="si-l">Nota (opcional)<input id="si-not" class="si-in" value="${esc(form.nota)}" placeholder="Ej: urgente para hoy"></label>
       <button type="button" class="btn btn-primary si-env" id="si-env"${enviando ? ' disabled' : ''}>${editando ? 'Guardar cambios' : 'Enviar solicitud'}</button>
       <p class="si-v" id="si-red"></p><div id="si-mias"></div></div>`;
@@ -254,24 +302,27 @@
     if (!exacto.length && catSel && catSel !== '*') { const o = buscarEn(listaTodos(), q); if (o.length) { exacto = o; otros = true; } }
     const res = exacto.length ? exacto : parecidos(q, listaCat(), 8), vis = res.slice(0, 12), cat = catDe(catSel);
     const fila = (x) => { const on = eligiendo === norm(x.nombre), ot = otros && x.tipo !== catSel ? catDe(x.tipo) : null;
-      return `<div class="si-pr${on ? ' on' : ''}"><button type="button" class="si-p" data-elige="${esc(x.nombre)}" data-id="${esc(x.id)}" aria-expanded="${on}">${window.SAR_Imagenes ? window.SAR_Imagenes.thumb(x.nombre, { codigo: x.codigo }) : ''}<span>${esc(x.nombre)}${ot ? `<small class="si-otro">está en ${esc(ot.t)}</small>` : ''}</span><b>${on ? '' : '+'}</b></button>
-        ${on ? `<div class="si-pq"><span>Cantidad</span><button type="button" class="si-pqb" data-pq="-1" aria-label="Uno menos">−</button><input id="si-pq-in" class="si-qn" type="number" min="1" value="1" inputmode="numeric" enterkeyhint="done" aria-label="Cantidad de ${esc(x.nombre)}"><button type="button" class="si-pqb" data-pq="1" aria-label="Uno más">+</button><button type="button" class="btn btn-primary" data-add="${esc(x.nombre)}" data-id="${esc(x.id)}">Agregar</button></div>` : ''}</div>`; };
+      return `<div class="si-pr${on ? ' on' : ''}"><button type="button" class="si-p" data-elige="${esc(x.nombre)}" data-id="${esc(x.id)}" aria-expanded="${on}">${window.SAR_Imagenes ? window.SAR_Imagenes.thumb(x.nombre, { codigo: x.codigo }) : ''}<span class="si-p-txt"><span>${esc(x.nombre)}</span>${subAliasHTML(x)}${ot ? `<small class="si-otro">está en ${esc(ot.t)}</small>` : ''}</span><b>${on ? '' : '+'}</b></button>
+        ${on ? `<div class="si-pq-box"><div class="si-pq"><span>Cantidad</span><button type="button" class="si-pqb" data-pq="-1" aria-label="Uno menos">−</button><input id="si-pq-in" class="si-qn" type="number" min="1" value="1" inputmode="numeric" enterkeyhint="done" aria-label="Cantidad de ${esc(x.nombre)}"><button type="button" class="si-pqb" data-pq="1" aria-label="Uno más">+</button><button type="button" class="btn btn-primary" data-add="${esc(x.nombre)}" data-id="${esc(x.id)}">Agregar</button></div><label class="si-alias-opt"><span>Nombre común / cómo lo conoces (opcional)</span><input id="si-pq-alias" class="si-in si-in--alias" type="text" maxlength="80" placeholder="Ej: pato, bránula rosada…" autocomplete="off"></label></div>` : ''}</div>`; };
     el.innerHTML = `<div class="si-drop">${otros ? `<p class="si-v">No está en ${esc(cat ? cat.t : 'este tipo')}, pero sí en otro tipo:</p>` : !exacto.length && vis.length ? '<p class="si-v">No hay uno exacto. ¿Es alguno de estos?</p>' : ''}${vis.map(fila).join('')}
       ${res.length > vis.length ? `<p class="si-v">Hay ${res.length - vis.length} más: escribe otra palabra para afinar.</p>` : ''}
       ${vis.length ? '' : '<p class="si-v">No encontré productos con esas palabras.</p>'}
       <button type="button" class="si-noesta" id="si-noesta"><span>${IC_CAM}</span><span><b>No está en la lista</b><small>Agrégalo a mano (foto opcional)</small></span><i aria-hidden="true">›</i></button></div>`;
     if (window.SAR_Imagenes) window.SAR_Imagenes.rellenar(el);
-    const qi = el.querySelector('#si-pq-in'); if (qi) qi.addEventListener('keydown', (e) => { if (e.key === 'Enter') { e.preventDefault(); const b = el.querySelector('.si-pr.on [data-add]'); if (b) b.click(); } });
+    const dispararAdd = (e) => { if (e.key === 'Enter') { e.preventDefault(); const b = el.querySelector('.si-pr.on [data-add]'); if (b) b.click(); } };
+    const qi = el.querySelector('#si-pq-in'); if (qi) qi.addEventListener('keydown', dispararAdd);
+    const ai = el.querySelector('#si-pq-alias'); if (ai) ai.addEventListener('keydown', dispararAdd);
   }
   /** «¿Es alguno de estos?»: productos de la lista parecidos a lo que se escribe a mano. */
   function parecidos(texto, lista, max) {
-    const t = norm(texto).split(' ').filter(w => w.length > 2); if (!t.length) return [];
-    return lista.map(p => { const n = norm(p.nombre); return { p, sc: t.filter(w => n.includes(w)).length / t.length }; }).filter(x => x.sc >= 0.5).sort((a, b) => b.sc - a.sc).slice(0, max || 5).map(x => x.p);
+    const nz = (window.SAR_AliasInsumos && window.SAR_AliasInsumos.normalizarTexto) || norm;
+    const t = nz(texto).split(' ').filter(w => w.length > 2); if (!t.length) return [];
+    return lista.map(p => { const al = aliasDeItem({ name: p.nombre, aliases: p.aliases, alias_principal: p.alias_principal }); const n = `${nz(p.nombre)} ${nz([al.alias_principal, ...(al.aliases || [])].filter(Boolean).join(' '))}`; return { p, sc: t.filter(w => n.includes(w)).length / t.length }; }).filter(x => x.sc >= 0.5).sort((a, b) => b.sc - a.sc).slice(0, max || 5).map(x => x.p);
   }
   function pintarSug() {
     const el = document.getElementById('si-sug'); if (!el) return; const txt = manual.nombre || '';
     const l = txt.trim().length >= 3 ? parecidos(txt, listaCat(), 5) : [];
-    el.innerHTML = l.length ? `<p class="si-v">¿Es alguno de estos? Tócalo para agregarlo:</p><div class="si-lista si-lista--sug">${l.map(x => `<button type="button" class="si-p" data-sug="${esc(x.nombre)}" data-id="${esc(x.id)}">${window.SAR_Imagenes ? window.SAR_Imagenes.thumb(x.nombre, { codigo: x.codigo }) : ''}<span>${esc(x.nombre)}</span><b>+</b></button>`).join('')}</div>` : '';
+    el.innerHTML = l.length ? `<p class="si-v">¿Es alguno de estos? Tócalo para agregarlo:</p><div class="si-lista si-lista--sug">${l.map(x => `<button type="button" class="si-p" data-sug="${esc(x.nombre)}" data-id="${esc(x.id)}">${window.SAR_Imagenes ? window.SAR_Imagenes.thumb(x.nombre, { codigo: x.codigo }) : ''}<span class="si-p-txt"><span>${esc(x.nombre)}</span>${subAliasHTML(x)}</span><b>+</b></button>`).join('')}</div>` : '';
     if (window.SAR_Imagenes) window.SAR_Imagenes.rellenar(el);
   }
   function reducirFoto(file, max) {
@@ -330,8 +381,16 @@
   function editar(n) {
     const x = misDatos[n]; if (!x || x.estado !== 'NUEVA') { toast('Solicitud', 'Bodega ya empezó a prepararla: no se puede cambiar.', 'warning'); return; }
     editando = { numero: n, col: x._col || COL, ver: x.correlativo || n, historial: x.historial || [] };
-    catSel = x.categoria || '*'; bodegaSel = x.bodega || ''; lineas = (x.lineas || []).map(l => ({ nombre: l.nombre, cantidad: l.cantidad, manual: !!l.manual, ...(l.insumoId ? { insumoId: l.insumoId } : {}), ...(l.foto ? { foto: l.foto } : {}) }));
+    catSel = x.categoria || '*'; bodegaSel = x.bodega || ''; lineas = (x.lineas || []).map(l => ({ nombre: l.nombre, cantidad: l.cantidad, manual: !!l.manual, ...(l.insumoId ? { insumoId: l.insumoId } : {}), ...(l.foto ? { foto: l.foto } : {}), ...(l.aliasComun ? { aliasComun: l.aliasComun } : {}) }));
     form.nota = x.nota || ''; form.servicio = x.servicio || form.servicio; busca = ''; pintarPide(); window.scrollTo && window.scrollTo(0, 0);
+  }
+  function registrarAliasesDeLineas(ls) {
+    if (typeof window.registrarAliasCandidato !== 'function') return;
+    (ls || []).forEach(l => {
+      const ac = String(l && l.aliasComun || '').trim();
+      if (!ac || l.manual || l.soloConteo) return;
+      window.registrarAliasCandidato(l.insumoId || l.nombre, ac, { nombreOficial: l.nombre }).catch(() => {});
+    });
   }
   function estadoRed() { const e = document.getElementById('si-red'); if (e) e.textContent = navigator.onLine === false ? 'Sin internet: se guardará en este teléfono y se enviará sola al volver la conexión.' : ''; }
   function leerCampos() { const g = (id) => { const e = document.getElementById(id); return e ? e.value : null; }; const n = g('si-nom'), s = g('si-ser'), o = g('si-not'), c = g('si-cor'); if (c !== null) form.correo = c; if (n !== null) form.solicitante = n; if (s !== null) form.servicio = s; if (o !== null) form.nota = o; }
@@ -341,9 +400,10 @@
     if (!form.solicitante.trim()) { toast('Solicitud', 'Escribe tu nombre.', 'warning'); return; }
     if (!/^[^@\s]+@[^@\s]+\.[^@\s]+$/.test(form.correo.trim())) { toast('Solicitud', 'Escribe tu correo (ej: nombre@cormumel.cl).', 'warning'); return; }
     try { localStorage.setItem('si-yo', JSON.stringify({ n: form.solicitante.trim(), c: form.correo.trim(), s: form.servicio.trim() })); } catch (e) { /* sin almacenamiento */ }
+    const lineasEnvio = lineas.map(l => { const copia = { ...l }; if (copia.aliasComun) copia.aliasComun = String(copia.aliasComun).replace(/\s+/g, ' ').trim().slice(0, 90); if (!copia.aliasComun) delete copia.aliasComun; return copia; });
     enviando = true; pintarPide();
     if (editando) {   // guardar cambios de una solicitud propia aún «Nueva»
-      const f = fs(), ed = editando, cambios = { lineas: lineas.map(l => ({ ...l })), nota: form.nota.trim(), servicio: form.servicio.trim(), solicitante: form.solicitante.trim(), correo: form.correo.trim().toLowerCase(), editadoEn: new Date().toISOString(), historial: ed.historial.concat([{ estado: 'MODIFICADA', por: form.correo.trim().toLowerCase(), en: new Date().toISOString() }]) };
+      const f = fs(), ed = editando, cambios = { lineas: lineasEnvio, nota: form.nota.trim(), servicio: form.servicio.trim(), solicitante: form.solicitante.trim(), correo: form.correo.trim().toLowerCase(), editadoEn: new Date().toISOString(), historial: ed.historial.concat([{ estado: 'MODIFICADA', por: form.correo.trim().toLowerCase(), en: new Date().toISOString() }]) };
       const p = f.updateDoc(f.doc(f.collection(db(), ed.col), ed.numero), cambios);
       const r = await Promise.race([p.then(() => 'ok'), new Promise(res => setTimeout(() => res('cola'), 2500))]).catch(e => 'error:' + (e.message || e));
       enviando = false;
@@ -353,7 +413,7 @@
       return;
     }
     const ahora = new Date(), numero = numeroSolicitud(ahora), f = fs(); const bt = destinoDe(catSel); bodegaSel = bt || bodegaAuto();
-    const au = window.firebaseAuth && window.firebaseAuth.currentUser, data = { tipo: TIPO, numero, estado: 'NUEVA', uid: (au && au.uid) || '', requester: (au && au.email) || form.correo.trim().toLowerCase(), solicitante: form.solicitante.trim(), correo: form.correo.trim().toLowerCase(), servicio: form.servicio.trim(), bodega: bodegaSel, ...(bt ? { destino: 'transitoria' } : {}), ...(catDe(catSel) ? { categoria: catSel } : {}), nota: form.nota.trim(), lineas: lineas.map(l => ({ ...l })), creadoEn: ahora.toISOString(), historial: [{ estado: 'NUEVA', por: usuario(), en: ahora.toISOString() }] };
+    const au = window.firebaseAuth && window.firebaseAuth.currentUser, data = { tipo: TIPO, numero, estado: 'NUEVA', uid: (au && au.uid) || '', requester: (au && au.email) || form.correo.trim().toLowerCase(), solicitante: form.solicitante.trim(), correo: form.correo.trim().toLowerCase(), servicio: form.servicio.trim(), bodega: bodegaSel, ...(bt ? { destino: 'transitoria' } : {}), ...(catDe(catSel) ? { categoria: catSel } : {}), nota: form.nota.trim(), lineas: lineasEnvio, creadoEn: ahora.toISOString(), historial: [{ estado: 'NUEVA', por: usuario(), en: ahora.toISOString() }] };
     // v21.219: con internet, el N° oficial SOL sale al tiro (contador + solicitud en una sola transacción, validada por las reglas);
     // sin internet (o si las reglas aún no se publican) se guarda como antes y bodega le asigna el N° al recibirla.
     let p, r, corr = '';
@@ -362,6 +422,7 @@
     enviando = false;
     if (String(r).startsWith('error')) { toast('No se envió', String(r).slice(6) || 'Revisa tu conexión e intenta de nuevo.', 'error'); pintarPide(); return; }
     if (p) p.catch(() => { /* se reintenta sola al volver internet */ });
+    registrarAliasesDeLineas(lineasEnvio);
     try { const m = JSON.parse(localStorage.getItem('si-mias') || '[]'); m.unshift(numero); localStorage.setItem('si-mias', JSON.stringify(m.slice(0, 20))); } catch (e) { /* sin almacenamiento */ }
     lineas = []; busca = ''; form.nota = ''; bodegaSel = ''; catSel = ''; manualAbierto = false; pintarPide();
     if (window.SAR_Progreso && window.SAR_Progreso.exito) window.SAR_Progreso.exito({ titulo: r === 'ok' ? 'Solicitud enviada' : 'Guardada en el teléfono', texto: corr ? `N° ${corr}. Bodega ya la puede ver.` : r === 'ok' ? 'Bodega ya la puede ver. Abajo verás cómo avanza.' : 'Se enviará sola cuando haya internet.' });
@@ -383,7 +444,8 @@
     r.addEventListener('input', (e) => { if (e.target.id === 'si-mt') { manual.nombre = e.target.value; pintarSug(); return; }
       if (e.target.id === 'si-bus') { busca = e.target.value; eligiendo = ''; pintarRes(); }
       if (e.target.id === 'si-mq') { misQ = e.target.value; pintarMiasLista(); }
-      if (e.target.dataset && e.target.dataset.qn !== undefined) { const l = lineas[+e.target.dataset.qn]; if (l) l.cantidad = Math.max(1, Math.min(9999, Math.floor(num(e.target.value) || 1))); } });
+      if (e.target.dataset && e.target.dataset.qn !== undefined) { const l = lineas[+e.target.dataset.qn]; if (l) l.cantidad = Math.max(1, Math.min(9999, Math.floor(num(e.target.value) || 1))); }
+      if (e.target.dataset && e.target.dataset.al !== undefined) { const l = lineas[+e.target.dataset.al]; if (l) { const v = String(e.target.value || '').slice(0, 90); if (v.trim()) l.aliasComun = v; else delete l.aliasComun; } } });
     r.addEventListener('submit', async (e) => { if (e.target.id !== 'si-ses-f') return; e.preventDefault(); const c = document.getElementById('si-ses-c'), p = document.getElementById('si-ses-p'); if (!window.SAR_Sesion || sesEntrando) return;
       sesEntrando = true; const correo = c.value, clave = p.value; const btn = e.target.querySelector('[type=submit]'); if (btn) { btn.disabled = true; btn.textContent = 'Ingresando…'; }
       try { await window.SAR_Sesion.entrar(correo, clave); sesForm = false; if (vista === 'login') { vista = ''; window.__abrirInvTrasLogin = true; } toast('Sesión iniciada', 'Abriendo el inventario…', 'success'); }
@@ -394,7 +456,7 @@
       if (b.dataset.elige) { const k = norm(b.dataset.elige); eligiendo = eligiendo === k ? '' : k; pintarRes(); const i = document.getElementById('si-pq-in'); if (i) { i.focus({ preventScroll: true }); i.select(); i.closest('.si-pr').scrollIntoView({ block: 'nearest', behavior: 'smooth' }); } return; }
       if (b.dataset.mq) { const i = document.getElementById('si-mc'); if (i) { i.value = Math.max(1, Math.floor(num(i.value) || 1) + Number(b.dataset.mq)); manual.cantidad = Number(i.value); } return; }
       if (b.dataset.pq) { const i = document.getElementById('si-pq-in'); if (i) i.value = Math.max(1, Math.floor(num(i.value) || 1) + Number(b.dataset.pq)); return; }
-      if (b.dataset.add) { const qi = document.getElementById('si-pq-in'), cant = Math.max(1, Math.min(9999, Math.floor(num(qi && qi.value) || 1))); eligiendo = ''; agregarLinea(lineas, { nombre: b.dataset.add, cantidad: cant }); if (lineas.length) { const l = lineas.find(x => norm(x.nombre) === norm(b.dataset.add)); if (l && b.dataset.id) l.insumoId = b.dataset.id; } busca = ''; pintarPide(); const sb = document.getElementById('si-bus'); if (sb) sb.focus({ preventScroll: true }); toast('Agregado', `${cant} × ${esc(b.dataset.add)}`, 'success'); }
+      if (b.dataset.add) { const qi = document.getElementById('si-pq-in'), ai = document.getElementById('si-pq-alias'), cant = Math.max(1, Math.min(9999, Math.floor(num(qi && qi.value) || 1))), alTxt = String((ai && ai.value) || '').replace(/\s+/g, ' ').trim(); eligiendo = ''; agregarLinea(lineas, { nombre: b.dataset.add, cantidad: cant, ...(alTxt ? { aliasComun: alTxt } : {}) }); if (lineas.length) { const l = lineas.find(x => norm(x.nombre) === norm(b.dataset.add)); if (l && b.dataset.id) l.insumoId = b.dataset.id; } busca = ''; pintarPide(); const sb = document.getElementById('si-bus'); if (sb) sb.focus({ preventScroll: true }); toast('Agregado', `${cant} × ${esc(b.dataset.add)}`, 'success'); }
       else if (b.id === 'si-noesta') { manualAbierto = true; manual.nombre = manual.nombre || busca.trim(); busca = ''; pintarPide(); const t = document.getElementById('si-mt'); if (t) { t.focus(); t.setSelectionRange(t.value.length, t.value.length); } }
       else if (b.id === 'si-man-x') { manualAbierto = false; manual = { nombre: '', cantidad: 1, foto: '' }; pintarPide(); const t = document.getElementById('si-bus'); if (t) t.focus(); }
       else if (b.id === 'si-ma') {
@@ -496,8 +558,8 @@
   // ---- asociar lo pedido (nombre escrito por quien pide) a un producto del inventario (v21.210) ----
   let asoc = null, alias = {}; const ALIAS_ID = 'solicitudes-alias';
   const aliasDe = (l) => { const a = alias[norm(l.nombre)]; return a && insumos.some(i => norm(i.name) === norm(a)) ? a : ''; };
-  function productosInv(q) { const t = norm(q).split(' ').filter(Boolean); if (!t.length) return []; const m = new Map(); insumos.forEach(i => { if (i.status === 'CUARENTENA') return; const k = norm(i.name); if (!coincide(i.name, q)) return; const e = m.get(k) || { nombre: i.name, id: i.id, total: 0, bods: new Set() }; e.total += num(i.quantity); if (num(i.quantity) > 0 && i.location) e.bods.add(i.location); m.set(k, e); }); return [...m.values()].sort((a, b) => b.total - a.total).slice(0, 10); }
-  function resAsoc(q) { if (norm(q).length < 2) return '<p class="si-v">Escribe parte del nombre como está en el inventario.</p>'; const l = productosInv(q); return l.length ? l.map(p => `<button type="button" class="si-p" data-asocsi="${asoc ? asoc.i : ''}" data-nom="${esc(p.nombre)}"><span>${esc(p.nombre)}<br><small>${p.total} u. · ${esc([...p.bods].join(', ') || 'sin stock')}</small></span><b>✓</b></button>`).join('') : '<p class="si-v">Sin coincidencias.</p>'; }
+  function productosInv(q) { const t = norm(q).split(' ').filter(Boolean); if (!t.length) return []; const m = new Map(); insumos.forEach(i => { if (i.status === 'CUARENTENA') return; const k = norm(i.name); const al = aliasDeItem(i); if (!coincideProducto({ nombre: i.name, codigo: i.codigoMP || i.codigoSAR || i.code || '', aliases: al.aliases, alias_principal: al.alias_principal }, q)) return; const e = m.get(k) || { nombre: i.name, id: i.id, total: 0, bods: new Set(), aliases: al.aliases, alias_principal: al.alias_principal }; e.total += num(i.quantity); if (num(i.quantity) > 0 && i.location) e.bods.add(i.location); m.set(k, e); }); return [...m.values()].sort((a, b) => b.total - a.total).slice(0, 10); }
+  function resAsoc(q) { if (norm(q).length < 2) return '<p class="si-v">Escribe parte del nombre como está en el inventario.</p>'; const l = productosInv(q); return l.length ? l.map(p => `<button type="button" class="si-p" data-asocsi="${asoc ? asoc.i : ''}" data-nom="${esc(p.nombre)}"><span class="si-p-txt"><span>${esc(p.nombre)}</span>${subAliasHTML(p)}<small>${p.total} u. · ${esc([...p.bods].join(', ') || 'sin stock')}</small></span><b>✓</b></button>`).join('') : '<p class="si-v">Sin coincidencias.</p>'; }
   async function cargarAlias() { try { const d = await fs().getDoc(fs().doc(fs().collection(db(), 'Contadores'), ALIAS_ID)); alias = d.exists() ? (d.data().items || {}) : {}; } catch (e) { alias = {}; } }
   async function asociar(n, i, nombreInv) {
     const s = solicitudes.find(x => x.numero === n); if (!s) return; const f = fs(), lin = (s.lineas || []).map(x => ({ ...x })), l = lin[i];
@@ -905,6 +967,37 @@
     const destinos = [...new Set([...(correoPermitido(s.correo) ? [String(s.correo).toLowerCase()] : []), ...A.DESTINOS])];
     await A.avisar({ id, evento: 'solicitud-' + evento, titulo: TIT_CORREO[evento] || 'Solicitud', sujeto: `${N}${cat ? ' · ' + cat.t : ''}`, asunto: `[Visor SAR] ${TIT_CORREO[evento] || 'Solicitud'} · ${N}${s.bodega ? ' · ' + s.bodega : ''}`, intro, filas, notas, destinos }).catch(() => {});
   }
+  const ingiriendoAlias = new Set();
+  async function ingerirAliasesPendientes(lista) {
+    if (!esGestor() || typeof window.registrarAliasCandidato !== 'function') return;
+    const f = fs(); if (!f || !f.runTransaction) return;
+    for (const s of (lista || [])) {
+      if (!s || s._col !== COL || ingiriendoAlias.has(s.numero)) continue;
+      const pend = (s.lineas || []).some(l => l && l.aliasComun && !l.aliasContado && !l.manual && !l.soloConteo);
+      if (!pend) continue;
+      ingiriendoAlias.add(s.numero);
+      try {
+        const refS = f.doc(f.collection(db(), COL), s.numero);
+        let aRegistrar = [];
+        await f.runTransaction(db(), async (tx) => {
+          const sn = await tx.get(refS); if (!sn.exists()) return;
+          const d = sn.data(), ls = Array.isArray(d.lineas) ? d.lineas.map(x => ({ ...x })) : [];
+          const lote = [];
+          ls.forEach(l => {
+            if (l && l.aliasComun && !l.aliasContado && !l.manual && !l.soloConteo) {
+              lote.push({ id: l.insumoId || l.asociado || l.nombre, texto: l.aliasComun, oficial: l.asociado || l.nombre });
+              l.aliasContado = true;
+            }
+          });
+          if (lote.length) { aRegistrar = lote; tx.update(refS, { lineas: ls }); }
+        });
+        for (const item of aRegistrar) {
+          await window.registrarAliasCandidato(item.id, item.texto, { nombreOficial: item.oficial }).catch(() => {});
+        }
+      } catch (e) { /* secundario */ }
+      finally { setTimeout(() => ingiriendoAlias.delete(s.numero), 30000); }
+    }
+  }
   function correosLlegados(l) { l.filter(x => x.correlativo && String(x.creadoEn || '') >= CORREO_DESDE).forEach(x => correoSolicitud(x, x.conteo ? 'inventario' : 'enviada')); }
   // ---------------- «Recibido» marcado por la encargada en su teléfono: la sesión de bodega mueve lo que estaba en camino (v21.212) ----------------
   const recibiendo = new Set();
@@ -912,7 +1005,7 @@
   // ---------------- aviso en la campana: solicitudes nuevas (solo bodega) ----------------
   if (typeof module === 'undefined' && typeof document.addEventListener === 'function' && !window.SAR_SOLICITUD_PUBLICA) {
     let n = 0; const t = setInterval(() => { n++; const u = usuario(); if (!(u && esGestor() && fs() && db()) && n < 90) return; clearInterval(t); if (!(u && esGestor())) return;
-      try { const f = fs(); f.onSnapshot(f.query(f.collection(db(), COL), f.where('estado', '==', 'NUEVA')), (sn) => { const l = []; sn.forEach(d => { if (d.data().tipo === TIPO) l.push({ ...limpiarSol(d.data(), d.id), _col: COL }); }); asignarCorrelativos(l); correosLlegados(l); window.SAR_SolicitudesNuevas = l.sort((a, b) => String(b.creadoEn).localeCompare(String(a.creadoEn)));
+      try { const f = fs(); f.onSnapshot(f.query(f.collection(db(), COL), f.where('estado', '==', 'NUEVA')), (sn) => { const l = []; sn.forEach(d => { if (d.data().tipo === TIPO) l.push({ ...limpiarSol(d.data(), d.id), _col: COL }); }); asignarCorrelativos(l); correosLlegados(l); ingerirAliasesPendientes(l); window.SAR_SolicitudesNuevas = l.sort((a, b) => String(b.creadoEn).localeCompare(String(a.creadoEn)));
         const b = document.getElementById('si-badge'); if (b) { b.textContent = l.length || ''; b.style.display = l.length ? '' : 'none'; }
         if (l.length > (window.__solNuevasAntes || 0) && window.__solNuevasAntes !== undefined) avisar({ titulo: l[0].conteo ? `Inventario por revisar · ${esc(l[0].bodega || '')}` : `Solicitud enviada${l[0].correlativo ? ' · ' + l[0].correlativo : ''}`, texto: `${esc(l[0].solicitante || '')}${l[0].servicio ? ' · ' + esc(l[0].servicio) : ''}: ${(l[0].lineas || []).filter(x => !x.soloConteo).length} producto(s).`, estado: 'enviada', boton: 'Ver solicitud', alTocar: () => { location.hash = 'view-solicitudes-insumos'; } });
         window.__solNuevasAntes = l.length; window.dispatchEvent(new Event('sar-avisos')); }, () => { /* sin permiso */ });
@@ -920,6 +1013,6 @@
   }
 
   function recordarMia(n) { try { const m = JSON.parse(localStorage.getItem('si-mias') || '[]'); m.unshift(n); localStorage.setItem('si-mias', JSON.stringify(m.slice(0, 20))); } catch (e) { /* sin almacenamiento */ } }
-  window.SAR_Solicitudes = { _prueba: { procesar, recibir, correoSolicitud, coincide, limpiarSol, movidaL, recibidaL, set solicitudes(v) { solicitudes = v; } }, repintar: () => pintarPide(), recordarMia, misSolicitudes: () => misLista.slice(), limpiarSol, TIPO, COL, abrirPide, abrirBandeja, publicarCatalogo, numeroSolicitud, agregarLinea, textoPicking, infoLinea, lotesCandidatos, repartir, estadoLinea, comprometido, filasInforme, parecidos, CAB_INFORME, leerTodas, pintarAuditoria };
+  window.SAR_Solicitudes = { _prueba: { procesar, recibir, correoSolicitud, coincide, coincideProducto, buscarEn, limpiarSol, movidaL, recibidaL, set solicitudes(v) { solicitudes = v; } }, repintar: () => pintarPide(), recordarMia, misSolicitudes: () => misLista.slice(), limpiarSol, TIPO, COL, abrirPide, abrirBandeja, publicarCatalogo, numeroSolicitud, agregarLinea, textoPicking, infoLinea, lotesCandidatos, repartir, estadoLinea, comprometido, filasInforme, parecidos, CAB_INFORME, leerTodas, pintarAuditoria };
   if (typeof module !== 'undefined' && module.exports) module.exports = window.SAR_Solicitudes;
 })(typeof window !== 'undefined' ? window : globalThis, typeof document !== 'undefined' ? document : { body: null });

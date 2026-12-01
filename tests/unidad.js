@@ -1338,3 +1338,85 @@ t('v21.278: últimos 15 ingresos en etiquetas + causal de Acta de Merma y etique
   assert.strictEqual(AM.folioMerma(2026, 7), 'AM-2026-0007');
   assert.strictEqual(AM.codigoBarrasDe({ folio: 'AM-2026-0007', lote: 'L1' }), 'AM-2026-0007');
 });
+
+t('v21.279: sistema de nombres coloquiales (alias por frecuencia >= 3, gestión manual y búsqueda en memoria)', () => {
+  const A = require('../alias-insumos.js');
+  const S = require('../solicitudes-insumos.js');
+  A._limpiarIndicePrueba();
+
+  // 1) Retrocompatibilidad: documento antiguo sin campos de alias no falla ni altera el nombre oficial
+  const docAntiguo = { name: 'QUITASARRO LÍQUIDO BAÑO 500 ML DESTRUCTOR SARRO', code: 'SAR-9010' };
+  const m0 = A.asegurarModeloAlias(docAntiguo);
+  assert.deepStrictEqual(m0, { aliases: [], alias_candidatos: {}, alias_principal: '' });
+  assert.strictEqual(docAntiguo.name, 'QUITASARRO LÍQUIDO BAÑO 500 ML DESTRUCTOR SARRO');
+
+  // 2) normalizarTexto: minúsculas, sin diacríticos (NFD) y sin espacios extra
+  assert.strictEqual(A.normalizarTexto('  Bránula   Rosáda  20G '), 'branula rosada 20g');
+
+  // 3) Validaciones: rechaza < 3 caracteres o idéntico al nombre oficial
+  assert.strictEqual(A.evaluarCandidato(docAntiguo, 'ab').valido, false);
+  assert.strictEqual(A.evaluarCandidato(docAntiguo, '  quitasarro liquido bano 500 ml destructor sarro ').valido, false);
+
+  // 4) Motor de promoción por frecuencia (>= 3 menciones promueve a `aliases` y actualiza `alias_principal`)
+  let estado = { ...docAntiguo };
+  const c1 = A.evaluarCandidato(estado, 'Pato');
+  assert.strictEqual(c1.valido, true); assert.strictEqual(c1.conteo, 1); assert.strictEqual(c1.promovido, false);
+  assert.deepStrictEqual(c1.aliases, []);
+  estado = { ...estado, ...c1 };
+
+  const c2 = A.evaluarCandidato(estado, '  pátó ');
+  assert.strictEqual(c2.conteo, 2); assert.strictEqual(c2.promovido, false);
+  assert.strictEqual(A.candidatosPendientes(c2).length, 1);
+  assert.strictEqual(A.candidatosPendientes(c2)[0].conteo, 2);
+  estado = { ...estado, ...c2 };
+
+  const c3 = A.evaluarCandidato(estado, 'PATO');
+  assert.strictEqual(c3.conteo, 3); assert.strictEqual(c3.promovido, true);
+  assert.deepStrictEqual(c3.aliases, ['pato']);
+  assert.strictEqual(c3.alias_principal, 'pato');
+  estado = { ...estado, ...c3 };
+
+  // Segundo alias que supera en frecuencia pasa a ser `alias_principal` sin duplicados
+  for (let i = 0; i < 4; i++) estado = { ...estado, ...A.evaluarCandidato(estado, 'Limpiador WC') };
+  assert.deepStrictEqual(estado.aliases, ['pato', 'limpiador wc']);
+  assert.strictEqual(estado.alias_principal, 'limpiador wc');
+  assert.strictEqual(A.textoEtiqueta(estado), 'limpiador wc, pato');
+
+  // 5) Gestión manual: agregar directo sin esperar frecuencia, aprobar/descartar candidato y quitar chip
+  let man = A.agregarManual(docAntiguo, 'Quitasarro azul', docAntiguo.name);
+  assert.strictEqual(man.ok, true);
+  assert.deepStrictEqual(man.aliases, ['Quitasarro azul']);
+  assert.strictEqual(man.alias_principal, 'Quitasarro azul');
+  man = A.evaluarCandidato({ ...man, name: docAntiguo.name }, 'pato purific');
+  assert.strictEqual(A.candidatosPendientes(man).length, 1);
+  const apr = A.aprobarCandidato(man, 'pato purific', docAntiguo.name);
+  assert.ok(apr.aliases.includes('pato purific'));
+  assert.strictEqual(A.candidatosPendientes(apr).length, 0);
+  const desc = A.descartarCandidato(man, 'pato purific', docAntiguo.name);
+  assert.strictEqual(A.candidatosPendientes(desc).length, 0);
+  const sinAzul = A.quitarActivo(apr, 'Quitasarro azul', docAntiguo.name);
+  assert.deepStrictEqual(sinAzul.aliases, ['pato purific']);
+
+  // 6) Búsqueda en memoria en Solicitudes: encuentra por alias aunque el nombre oficial NO contenga la palabra "pato"
+  const catalogoPrueba = [
+    { nombre: 'Desincrustante Ácido Marina 500 ml Destructor Sarro Baño', id: 'ins-1', codigo: '229001', aliases: ['pato', 'limpiador bano'], alias_principal: 'pato' },
+    { nombre: 'Catéter Venoso Periférico 20G', id: 'ins-2', codigo: '229002', aliases: ['branula rosada'], alias_principal: 'branula rosada' }
+  ];
+  const resPato = S._prueba.buscarEn(catalogoPrueba, 'pato');
+  assert.strictEqual(resPato.length, 1);
+  assert.strictEqual(resPato[0].id, 'ins-1');
+  const resBranula = S._prueba.buscarEn(catalogoPrueba, 'bránula');
+  assert.strictEqual(resBranula.length, 1);
+  assert.strictEqual(resBranula[0].id, 'ins-2');
+});
+(async () => {
+  const A = require('../alias-insumos.js');
+  A._limpiarIndicePrueba();
+  await A.registrarAliasCandidato('ins-99', 'suero chico', { nombreOficial: 'CLORURO DE SODIO 0.9% 100 ML' });
+  await A.registrarAliasCandidato('ins-99', 'suero chico', { nombreOficial: 'CLORURO DE SODIO 0.9% 100 ML' });
+  const rFin = await A.registrarAliasCandidato('ins-99', 'Suero Chico', { nombreOficial: 'CLORURO DE SODIO 0.9% 100 ML' });
+  assert.strictEqual(rFin.ok, true);
+  assert.strictEqual(rFin.promovido, true);
+  assert.strictEqual(A.coincideBusqueda({ name: 'CLORURO DE SODIO 0.9% 100 ML', code: 'SAR-100' }, 'suero chico'), true);
+  console.log('OK   v21.279: registrarAliasCandidato promueve en memoria al 3er envío (asíncrona)');
+})().catch(e => { console.error('FALLA registrarAliasCandidato:', e); process.exitCode = 1; });

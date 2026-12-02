@@ -30,8 +30,9 @@
   function fechaISO(v) {
     const s = String(v || '').trim(); let m;
     if ((m = /^(\d{4})-(\d{2})-(\d{2})$/.exec(s))) return s;
-    if ((m = /^(\d{1,2})[\/.-](\d{1,2})[\/.-](\d{4})$/.exec(s))) {
-      const dd = Number(m[1]), mm = Number(m[2]), yy = Number(m[3]);
+    if ((m = /^(\d{1,2})[\/.-](\d{1,2})[\/.-](\d{2,4})$/.exec(s))) {
+      const dd = Number(m[1]), mm = Number(m[2]);
+      const yy = m[3].length === 2 ? (2000 + Number(m[3])) : Number(m[3]);
       if (mm >= 1 && mm <= 12 && dd >= 1 && dd <= 31 && yy >= 2000 && yy <= 2099) {
         return `${yy}-${String(mm).padStart(2, '0')}-${String(dd).padStart(2, '0')}`;
       }
@@ -56,12 +57,14 @@
     s = s.replace(/[lI¡í|]/g, '1').replace(/[Oo]/g, '0').replace(/(\d{3})r\b/gi, '$11');
     // Unir dígitos separados por un espacio dentro de día/mes/año (ej. "1 1" → "11")
     s = s.replace(/(\d)\s+(\d)/g, '$1$2');
-    // Reemplazar separadores ruidosos (t, ', ., espacios alrededor de guiones) por guion
-    s = s.replace(/\s*[-/.',t]\s*/gi, '-').replace(/^-+|-+$/g, '');
-    const m = /(\d{1,2})-(\d{1,2})-(\d{4})/.exec(s);
+    // Reemplazar separadores ruidosos (t, ', ., {, }, espacios alrededor de guiones) por guion
+    s = s.replace(/\s*[-/.',t{}]\s*/gi, '-').replace(/^-+|-+$/g, '');
+    const m = /(\d{1,2})-(\d{1,2})-(\d{2,4})/.exec(s);
     if (m) return fechaISO(`${m[1]}-${m[2]}-${m[3]}`);
     const m8 = /^(\d{2})(\d{2})(20\d{2})$/.exec(s.replace(/\D/g, ''));
     if (m8) return fechaISO(`${m8[1]}-${m8[2]}-${m8[3]}`);
+    const m6 = /^(\d{2})(\d{2})(\d{2})$/.exec(s.replace(/\D/g, ''));
+    if (m6) return fechaISO(`${m6[1]}-${m6[2]}-${m6[3]}`);
     return fechaISO(s);
   }
 
@@ -217,6 +220,61 @@
     };
   }
 
+  // ------------------------------------------------------------------
+  // Modelo local: ENSUS / GDExpress (INGENIERIA, SOPORTE Y CADENA DE SUMINISTRO SPA · RUT 77.025.316-0)
+  // Extrae todos los lotes (C: <cant>, L: <lote>, <DD-MM-AA>), incluyendo ítems multi-lote separados por "/"
+  // ------------------------------------------------------------------
+  const RE_SUB_ENSUS = /\bC\s*[:;r.]?\s*([\d.,]+)\s*[,;.]?\s*[L1I]\s*[:;r.]?\s*([A-Za-z0-9][A-Za-z0-9-]{2,18})\s*[,;.\s]+([0-9lIoO]{1,2}\s*[-/.{]\s*[0-9lIoO]{1,2}\s*[-/.']\s*[0-9lIoOc]{2,4})/gi;
+
+  function reconoceEnsus(texto) {
+    const t = String(texto || '');
+    const idxOC = t.search(/ORDEN\s+DE\s+COMPRA\s*N/i);
+    const head = idxOC > 120 ? t.slice(0, idxOC) : t;
+    const esEnsus = /\bENSUS\b|contacto@ensus\.cl|DESPACHO[,\s]+ENSUS|GDExpress|77\.?[0OüS]2[5§]\.?3'?[1i]6/i.test(head)
+      || (/INGENIERIA[,\s]+SOPORTE\s+Y\s+CADENA\s+DE\s+SUMINISTRO/i.test(head) && /GU[IÍ1]A\s+DE\s+DESPAC|Documentos\s+Referenciados|Nota\s+de\s+Pedido/i.test(head));
+    return esEnsus && (/GU[IÍ1]A\s+DE\s+DESPAC|Documentos\s+Referenciados|Nota\s+de\s+Pedido|GLJTA/i.test(head) || new RegExp(RE_SUB_ENSUS.source, 'i').test(head));
+  }
+
+  function extraerEnsus(items) {
+    // Reutiliza el extractor ENSUS de SAR_Lector cuando está disponible y expande cada lote como línea de recepción
+    if (window.SAR_Lector && typeof window.SAR_Lector.extraerGuiaEnsus === 'function') {
+      const g = window.SAR_Lector.extraerGuiaEnsus(items);
+      const lineas = [];
+      (g.lineas || []).forEach((l) => {
+        const lots = Array.isArray(l.lotes) ? l.lotes : [];
+        if (lots.length) {
+          lots.forEach((lt) => {
+            lineas.push({
+              codigo: l.codigoProveedor || '',
+              descripcion: l.descripcion,
+              cantidad: lt.cantidad || l.cantidad,
+              lote: lt.lote || '',
+              vence: lt.vence || ''
+            });
+          });
+        } else {
+          lineas.push({
+            codigo: l.codigoProveedor || '',
+            descripcion: l.descripcion,
+            cantidad: l.cantidad,
+            lote: '',
+            vence: ''
+          });
+        }
+      });
+      return {
+        empresa: g.proveedor || 'INGENIERIA, SOPORTE Y CADENA DE SUMINISTRO SPA',
+        tipoDocumento: 'GUIA',
+        numero: g.numeroGuia || '',
+        fecha: g.fechaGuia || g.emitida || '',
+        numeroOC: g.numeroOC || '',
+        lineas,
+        origenLectura: 'LOCAL_ENSUS'
+      };
+    }
+    return { empresa: 'INGENIERIA, SOPORTE Y CADENA DE SUMINISTRO SPA', tipoDocumento: 'GUIA', numero: '', fecha: '', numeroOC: '', lineas: [], origenLectura: 'LOCAL_ENSUS' };
+  }
+
   const cfgConectada = (c) => !!(c && c.webhookUrl && c.token);
   function aJpeg(canvas) { return canvas.toDataURL('image/jpeg', 0.85).split(',')[1]; }
 
@@ -282,6 +340,9 @@
             if (rLoc.origenLectura === 'LOCAL_REUTTER') return rLoc;   // PDF digital Reutter: lectura local exacta e instantánea
             localReutter = rLoc;                                       // PDF escaneado OCR: se usa como respaldo si falla o falta IA
           }
+        } else if (reconoceEnsus(txt)) {
+          const rEns = extraerEnsus(items);
+          if (rEns.lineas.length > 0) localReutter = rEns;
         }
       } catch (e) { /* sigue con vía visual IA */ }
     }
@@ -301,7 +362,7 @@
     throw new Error('SIN_SCRIPT');
   }
 
-  const api = { fechaISO, fechaOCRaISO, emparejar, reconoceReutter, extraerReutter, leer, paginas, cfgConectada };
+  const api = { fechaISO, fechaOCRaISO, emparejar, reconoceReutter, extraerReutter, reconoceEnsus, extraerEnsus, leer, paginas, cfgConectada };
   window.SAR_GuiaLector = api;
   if (typeof module !== 'undefined' && module.exports) module.exports = api;
 })(typeof window !== 'undefined' ? window : globalThis, typeof document !== 'undefined' ? document : null);

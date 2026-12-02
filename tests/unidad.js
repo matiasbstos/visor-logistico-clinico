@@ -1227,3 +1227,159 @@ t('v21.273: fecha de elaboración opcional en levantamiento-movil y plan/contado
   assert.strictEqual(mez.batches[1].batch, 'L2026B');
   assert.strictEqual(mez.batches[1].quantity, 150);
 });
+
+t('v21.276: cuadro en Excel 1298355-988-AG26 separa financiamiento (MINSAL/SALUD EN COMUNIDAD) y centro, proveedor JJMC SPA y despacho', () => {
+  global.window = global.window || global;
+  const L = require('../oc-lector.js');
+  const d = L.extraerDistribucionExcel(require('./fixtures/dist-insumos-electronicos-988.json'));
+  assert.deepStrictEqual(d.avisos, []);
+  assert.strictEqual(d.numeroOC, '1298355-988-AG26');
+  assert.strictEqual(d.proveedor, 'JJMC SPA');
+  assert.strictEqual(d.notaDespacho, 'DESPACHO A CADA CENTRO SEGÚN EL TERMINO DE REFERENCIA');
+  assert.strictEqual(d.columnas.length, 10);
+  assert.strictEqual(d.lineas.length, 29);
+  assert.deepStrictEqual(d.columnas.map(c => [c.memo, c.centro, c.financiamiento, c.cdp, c.neto, c.total, c.presupuesto]), [
+    ['56', 'SAR', 'MINSAL', '4395-4396-4397', 146170, 173942, 173942],
+    ['23', 'CONVIDA AYELEN', '', '4543', 168050, 199980, 199980],
+    ['100', 'CESFAM FLORENCIA', '', '4559', 210080, 249995, 250000],
+    ['81', 'CESFAM SAN MANUEL', '', '4558', 27720, 32987, 32990],
+    ['49', 'CESFAM BORIS', 'MINSAL - SALUD EN COMUNIDAD', '4238', 41188, 49014, 49231],
+    ['88', 'CESFAM FLORENCIA', '', '4330', 196461, 233789, 250000],
+    ['83', 'SAN MANUEL', 'MINSAL - MAS SALUD EN COMUNIDAD', '4401-4402', 81420, 96890, 96930],
+    ['70', 'BORIS', 'MINSAL - MAS SALUD EN COMUNIDAD', '4494-4495-4496', 302389, 359843, 359864],
+    ['54', 'SAR', 'MINSAL', '4385', 5994, 7133, 7158],
+    ['30', 'POMAIRE', 'MINSAL - MAS SALUD EN COMUNIDAD', '4237', 60390, 71864, 71900]
+  ]);
+  const sar56 = d.columnas[0], sar54 = d.columnas[8];
+  assert.strictEqual(d.lineas[0].dist[sar56.key], 2);
+  assert.strictEqual(d.lineas[2].dist[sar56.key], 72);
+  assert.strictEqual(d.lineas[24].dist[sar54.key], 6);
+  assert.strictEqual(d.lineas[25].dist[sar54.key], 6);
+});
+
+t('v21.276: OC genérica 1298355-996-AG26 (MEMO°38) + 3 Guías ENSUS (37452, 37378, 37277) consolidan 13 productos y lotes', () => {
+  global.window = global.window || global;
+  const L = require('../oc-lector.js');
+  const G = require('../guia-lector.js');
+  const mk = (txt) => txt.split('\n').map((s, i) => ({ str: s, x: 10, y: 20 + i * 14 }));
+
+  // 1) OC genérica (1 línea "según términos de referencia", MEMO°38)
+  const oc = {
+    numeroOC: '1298355-996-AG26',
+    totalNeto: 3775813,
+    lineas: [{ descripcion: 'LA CORPORACIÓN REQUIERE LA ADQUISICIÓN DE ÚTILES QUIRÚRGICOS PARA CONTROL DE SALUD PARA SAR, REALIZAR COTIZACIÓN EN BASE A LOS PRODUCTOS SEÑALADOS EN LOS TÉRMINOS DE REFERENCIA ADJUNTO.', cantidad: 1, valorNeto: 3775813 }]
+  };
+  assert.strictEqual(L.esOCGenerica(oc), true);
+
+  // 2) Guía ENSUS 37452 (11 productos, ítem 6 con 3 lotes en la misma sublínea)
+  const txt37452 = `INGENIERIA, SOPORTE Y CADENA DE SUMINISTRO SPA
+ENSUS Health Supplies contacto@ensus.cl
+R.U.T.: 77.025.316-0
+GUIA DE DESPACHO ELECTRONICA
+N° 37452
+Fecha Emisión: 01-12-2026
+Cond. de Venta : 30 DIAS
+Documentos Referenciados
+Nota de Pedido P-18315 18-11-2026
+Orden de Compra 1298355-996-AG26 18-11-2026
+Dirección de Destino: REAL AUDIENCIA 980
+Item Código Descripción Cantidad Unidad P. Unitario Total Neto
+1 I4600-000DPFUT CINTA REACTIVA DE ORINA 10 PARAMETROS F100U. (UR-10G) - URIT 20 F100 17.361 347.220
+C: 2.000, L: 26030842M1, 15-03-28
+2 Q2220-NMO20LBF NOVAMED OIL 20ML. (172138) - LBF 3 UN 12.500 37.500
+C: 3, L: 26001-ABS, 28-02-29
+3 I4821-0042VCCSM SONDA FOLEY 100% SIL. 2V C/BALON 12 FR C10U. (095-05247) - SMED 15 C10 27.800 417.000
+C: 150, L: 0625080101, 30-07-30
+4 H1400-00C0BGN TROCAR OSTEOCLISIS PEDIATRICO 18G - MT 3 UN 219.444 658.332
+C: 3, L: 262206, 31-08-31
+5 H1400-00S0AGN TROCAR OSTEOCLISIS ADULTO 15G - MT 2 UN 219.444 438.888
+C: 2, L: 261353, 31-10-31
+6 Q2220-00600PBSN CUTIMED SORBACT 4X6CM. P5U. (72164-00016) - BSN 12 P5 35.014 420.168
+C: 10, L: 449093, 01-12-29 / C: 40, L: 333093, 15-08-28 / C: 10, L: 540093, 29-09-30
+7 Q2220-000300BSN CUTIMED SORBACT AP. 10X10CM. C40U. (72162-00000) - BSN 1 C40 511.890 511.890
+C: 40, L: 546093, 11-11-30
+8 Q2220-0E000CV POLVO STOMAHESIVE (COLOSTOMIA) 28,3GR. (25510) - CONVATEC 20 UN 15.800 316.000
+C: 20, L: 5L027, 28-09-28
+9 Q2220-PPP00CB PELICULA PROTECTORA P/PIEL (SIN ARDOR) 28ML. (AAPELIH1) - 20 UN 5.069 101.380
+CRANBERRY
+C: 20, L: 4600002182, 01-10-28
+10 Q2230-CP98000CV HIDROGEL C/PLATA 15GR. (700043) - CAVIDAGEL 15 UN 4.000 60.000
+C: 15, L: 0739E26, 14-06-29
+11 I4110-00032ADP FERULA DIGITAL ALUMINIO ADULTO 2CM. - DP 150 UN 700 105.000
+C: 150, L: 20250110, 09-01-30
+Neto $ 3.413.378
+19% IVA $ 648.542
+Total $ 4.061.920`;
+  assert.strictEqual(L.reconoceGuiaEnsus(txt37452), true);
+  const g1 = L.extraerGuiaEnsus(mk(txt37452));
+  assert.strictEqual(g1.tipo, 'GUIA_OC');
+  assert.strictEqual(g1.numeroGuia, '37452');
+  assert.strictEqual(g1.numeroOC, '1298355-996-AG26');
+  assert.strictEqual(g1.emitida, '2026-11-18');
+  assert.strictEqual(g1.fechaGuia, '2026-12-01');
+  assert.strictEqual(g1.totalNeto, 3413378);
+  assert.strictEqual(g1.lineas.length, 11);
+  assert.strictEqual(g1.lineas[5].lotes.length, 3);
+  assert.strictEqual(g1.lineas[5].lotes[0].lote, '449093');
+  assert.strictEqual(g1.lineas[5].lotes[0].vence, '2029-12-01');
+  assert.strictEqual(g1.lineas[5].lotes[1].vence, '2028-08-15');
+  assert.strictEqual(g1.lineas[5].lotes[2].vence, '2030-09-29');
+  assert.ok(/CRANBERRY/.test(g1.lineas[8].descripcion));
+
+  // 3) Guía ENSUS 37378 (1 producto)
+  const txt37378 = `INGENIERIA, SOPORTE Y CADENA DE SUMINISTRO SPA
+ENSUS contacto@ensus.cl
+R.U.T.: 77.025.316-0
+GUIA DE DESPACHO ELECTRONICA
+N° 37378
+Fecha Emisión: 27-11-2026
+Orden de Compra 1298355-996-AG26 18-11-2026
+Item Código Descripción Cantidad Unidad P. Unitario Total Neto
+1 D5300-024000DF POVISEPT (POVIDONA) SOL. TOPICA 10% 30ML. (2400565) - DIFEM 10 UN 1.637 16.370
+C: 10, L: 1030103261, 30-03-29
+Neto $ 16.370
+19% IVA $ 3.110
+Total $ 19.480`;
+  const g2 = L.extraerGuiaEnsus(mk(txt37378));
+  assert.strictEqual(g2.numeroGuia, '37378');
+  assert.strictEqual(g2.lineas.length, 1);
+  assert.strictEqual(g2.totalNeto, 16370);
+
+  // 4) Guía ENSUS 37277 con copia de la OC pegada en página 3 (debe cortar en la OC y leer solo la guía)
+  const txt37277 = `INGENIERIA, SOPORTE Y CADENA DE SUMINISTRO SPA
+ENSUS contacto@ensus.cl
+R.U.T.: 77.025.316-0
+GUIA DE DESPACHO ELECTRONICA
+N° 37277
+Fecha Emisión: 25-11-2026
+Orden de Compra 1298355-996-AG26 18-11-2026
+Item Código Descripción Cantidad Unidad P. Unitario Total Neto
+1 D5000-JB380DOSDF DICHLOREXAN 2% (SOL. JAB.) 1L. (2400059) - DIFEM 20 UN 14.218 284.360
+C: 20, L: 1080282260, 31-08-28
+Neto $ 284.360
+19% IVA $ 54.028
+Total $ 338.388
+Timbre Electrónico SII`;
+  const items37277 = mk(txt37277).concat([{ str: 'ORDEN DE COMPRA N°: 1298355-996-AG26', x: 10, y: 900 }, { str: 'Coberturas para apósitos 1 Unidad 3.775.813', x: 10, y: 950 }]);
+  const g3 = L.extraerGuiaEnsus(items37277);
+  assert.strictEqual(g3.numeroGuia, '37277');
+  assert.strictEqual(g3.lineas.length, 1);
+  assert.strictEqual(g3.totalNeto, 284360);
+  assert.strictEqual(g3.lineas[0].lotes[0].lote, '1080282260');
+  assert.strictEqual(g3.lineas[0].lotes[0].vence, '2028-08-31');
+
+  // 5) Consolidación de las 3 guías contra la OC genérica (deduplica si repiten una guía)
+  const cons = L.consolidarGuiasEnOC(oc, [g1, g2, g3, g2]);
+  assert.strictEqual(cons.guiasUnicas.length, 3);
+  assert.strictEqual(cons.lineas.length, 13);
+  assert.strictEqual(cons.sumaNetoGuias, 3714108);
+  assert.strictEqual(cons.diferenciaNeto, 61705);
+  assert.strictEqual(cons.avisos.length, 1);
+
+  // 6) guia-lector.js (recepción) expande los 3 lotes del ítem 6 de la Guía 37452 → 13 líneas de lote
+  assert.strictEqual(G.reconoceEnsus(txt37452), true);
+  const rec = G.extraerEnsus(mk(txt37452));
+  assert.strictEqual(rec.numero, '37452');
+  assert.strictEqual(rec.lineas.length, 13);
+  assert.strictEqual(rec.lineas.filter(x => /CUTIMED SORBACT 4X6CM/.test(x.descripcion)).length, 3);
+});

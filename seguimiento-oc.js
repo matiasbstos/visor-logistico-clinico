@@ -1178,10 +1178,12 @@
         };
     }
     function formDesdePDF() {
-        let rev = { lineas: [], aceptarHoras: 48, entregaDias: 2, origen: 'MANUAL' };
+        let rev = { lineas: [], guiasDetalle: [], aceptarHoras: 48, entregaDias: 2, origen: 'MANUAL' };
         const campo = (id, et, v, tipo) => `<label>${et}<input type="${tipo || 'text'}" id="${id}" value="${esc(v == null ? '' : v)}"></label>`;
         const ov = modal('Ingresar orden de compra', `
             <label>Orden de compra (Mercado Público) o Factura Electrónica: PDF (digital o escaneado), foto o Excel<input type="file" id="p-file" accept="application/pdf,image/*,.xlsx,.xls,application/vnd.openxmlformats-officedocument.spreadsheetml.sheet,application/vnd.ms-excel"></label>
+            <label>Guías de despacho / Facturas de detalle (opcional, puedes subir varias a la vez): reemplazan una OC genérica por los productos reales<input type="file" id="p-guias" multiple accept="application/pdf,image/*"></label>
+            <div id="p-guias-est" class="cierre-hint"></div>
             <label>Cuadro de distribución (PDF o Excel, opcional): lee memos, CDP, cantidades por centro y montos<input type="file" id="p-dist" accept="application/pdf,.xlsx,.xls,application/vnd.openxmlformats-officedocument.spreadsheetml.sheet,application/vnd.ms-excel"></label>
             <div id="p-dist-est" class="cierre-hint"></div>
             <label class="soc-hist-chk"><input type="checkbox" id="p-hist"> <b>Orden histórica</b>: ya se recibió y procesó antes; se carga solo para trazabilidad (no suma ni descuenta stock)</label>
@@ -1243,6 +1245,9 @@
             const fOC = (o.querySelector('#p-file') || {}).files, fDist = (o.querySelector('#p-dist') || {}).files;
             const catDocPrincipal = (rev.origenLectura === 'FACTURA_SII' || rev.origenLectura === 'FACTURA_REUTTER') ? 'Factura' : 'Orden de compra';
             await guardarFile(id, fOC && fOC[0], catDocPrincipal); await guardarFile(id, fDist && fDist[0], 'Cuadro de distribución');
+            for (const g of (rev.guiasDetalle || [])) {
+                if (g && g._file) await guardarFile(id, g._file, `Guía de despacho${g.numeroGuia ? ' N° ' + g.numeroGuia : ''}`);
+            }
             if (hist) { const fr = o.querySelector('#p-hist-rc').files[0], fa = o.querySelector('#p-hist-acta').files[0]; if (fr) await guardarFile(id, fr, 'Recepción conforme'); if (fa) await guardarFile(id, fa, 'Acta de entrega'); }
             prog.listo(`Orden ${oc.numeroOC} ingresada`, true); await new Promise(r => setTimeout(r, 1300)); prog.error();
             } catch (e) { prog.error(); throw e; }
@@ -1284,13 +1289,101 @@
                     leerRev(ov); rev.distrib = r; mostrarDist(r); q('#p-file').value = '';
                     est.innerHTML = '<strong>Ese archivo es el cuadro de distribución</strong>: lo puse en el recuadro del cuadro. Falta subir la orden de compra.'; return;
                 }
+                if (r.tipo === 'GUIA_OC') {             // subieron una guía en el primer recuadro: la suma a las guías de detalle
+                    leerRev(ov);
+                    agregarGuiaDetalle(r, f);
+                    q('#p-file').value = '';
+                    est.innerHTML = `<strong>Guía${r.numeroGuia ? ' N° ' + esc(r.numeroGuia) : ''} agregada al detalle</strong> (${r.lineas.length} producto(s)). Puedes subir más guías arriba o cargar el PDF de la orden de compra.`;
+                    return;
+                }
                 const c = window.SAR_Lector.extraerCorreo(q('#p-correo').value);
-                rev = { ...rev, ...r, aceptarHoras: c.aceptarHoras || rev.aceptarHoras || 48, entregaDias: c.entregaDias || rev.entregaDias || 2, contraparte: c.contraparte || r.contraparte, horario: c.horario || r.horario, origen: 'OC_MP' };
+                const guiasPrev = Array.isArray(rev.guiasDetalle) ? rev.guiasDetalle : [];
+                rev = { ...rev, ...r, guiasDetalle: guiasPrev, aceptarHoras: c.aceptarHoras || rev.aceptarHoras || 48, entregaDias: c.entregaDias || rev.entregaDias || 2, contraparte: c.contraparte || r.contraparte, horario: c.horario || r.horario, origen: 'OC_MP' };
+                const esGen = !!(window.SAR_Lector.esOCGenerica && window.SAR_Lector.esOCGenerica(r));
                 const modo = r.origenLectura === 'ESCANEADA_IA' ? ' (escaneada · IA)' : (r.origenLectura === 'ESCANEADA_OCR_NAV' ? ' (escaneada · OCR local)' : (r.origenLectura === 'ESCANEADA_OCR' ? ' (escaneada · OCR)' : (r.origenLectura === 'FACTURA_REUTTER' ? ' (Factura REUTTER)' : (r.origenLectura === 'FACTURA_SII' ? ` (Factura Electrónica${r.numeroFactura ? ' N° ' + r.numeroFactura : ''})` : ''))));
-                est.innerHTML = `<strong>Leído${modo}:</strong> ${esc(r.numeroOC || '—')} · ${r.lineas.length} producto(s). Revisa cada dato antes de guardar.`;
-                pintarRev(r.avisos);
+                if (guiasPrev.length && esGen) {
+                    aplicarGuiasDetalle();
+                    est.innerHTML = `<strong>Leído${modo}:</strong> ${esc(r.numeroOC || '—')} (línea genérica reemplazada por ${rev.lineas.length} producto(s) de ${guiasPrev.length} guía(s)).`;
+                } else {
+                    est.innerHTML = `<strong>Leído${modo}:</strong> ${esc(r.numeroOC || '—')} · ${r.lineas.length} producto(s).${esGen ? ' <b>Esta OC tiene descripción genérica:</b> sube las guías de despacho arriba para cargar el detalle real de productos.' : ' Revisa cada dato antes de guardar.'}`;
+                    pintarRev(r.avisos);
+                }
                 if (rev.distrib) mostrarDist(rev.distrib);
             } catch (err) { est.innerHTML = `<span class="cierre-error">${esc(err.message)}</span>`; }
+        });
+        function agregarGuiaDetalle(g, file) {
+            if (!Array.isArray(rev.guiasDetalle)) rev.guiasDetalle = [];
+            const folio = String(g.numeroGuia || g.numeroFactura || '').trim();
+            if (folio && rev.guiasDetalle.some(x => String(x.numeroGuia || x.numeroFactura || '').trim() === folio)) {
+                rev.guiasDetalle = rev.guiasDetalle.map(x => String(x.numeroGuia || x.numeroFactura || '').trim() === folio ? { ...g, _file: file } : x);
+            } else {
+                rev.guiasDetalle.push({ ...g, _file: file });
+            }
+            if (!rev.numeroOC && g.numeroOC) rev.numeroOC = g.numeroOC;
+            if (!rev.proveedor && g.proveedor) rev.proveedor = g.proveedor;
+            if (!rev.rutProveedor && g.rutProveedor) rev.rutProveedor = g.rutProveedor;
+            if (!rev.emitida && g.emitida) rev.emitida = g.emitida;
+            if (!rev.direccionDespacho && g.direccionDespacho) rev.direccionDespacho = g.direccionDespacho;
+            if (!rev.formaPago && g.formaPago) rev.formaPago = g.formaPago;
+            if (!rev.contacto && g.contacto) rev.contacto = g.contacto;
+            if (rev.origen === 'MANUAL') rev.origen = 'OC_MP';
+            aplicarGuiasDetalle();
+        }
+        function aplicarGuiasDetalle() {
+            const box = q('#p-guias-est');
+            const gs = Array.isArray(rev.guiasDetalle) ? rev.guiasDetalle : [];
+            if (!gs.length) { if (box) box.innerHTML = ''; return; }
+            const cons = window.SAR_Lector.consolidarGuiasEnOC(rev, gs);
+            if (cons.lineas.length) rev.lineas = cons.lineas;
+            if (!rev.totalNeto && cons.sumaNetoGuias) {
+                rev.totalNeto = cons.sumaNetoGuias;
+                rev.total = Math.round(cons.sumaNetoGuias * 1.19);
+            }
+            const difTxt = cons.netoOC > 0
+                ? (Math.abs(cons.diferenciaNeto) <= 10
+                    ? ` · <b style="color:#15803d;">Cuadra 100% con el neto de la OC (${peso(cons.netoOC)})</b>`
+                    : (cons.diferenciaNeto > 0
+                        ? ` · <b style="color:#b45309;">Falta ${peso(cons.diferenciaNeto)} neto respecto de la OC (${peso(cons.netoOC)})</b>`
+                        : ` · <b style="color:#dc2626;">Supera el neto de la OC por ${peso(Math.abs(cons.diferenciaNeto))}</b>`))
+                : '';
+            if (box) {
+                box.innerHTML = `<strong>Guías de detalle (${gs.length}):</strong> ${cons.lineas.length} producto(s) · Suma neta ${peso(cons.sumaNetoGuias)}${difTxt}
+                    <div style="display:flex;flex-wrap:wrap;gap:6px;margin-top:6px;">${gs.map((g, i) => `<span style="display:inline-flex;align-items:center;gap:6px;background:#f1f5f9;border:1px solid #cbd5e1;border-radius:8px;padding:3px 8px;font-size:.82rem;"><b>Guía ${esc(g.numeroGuia || g.numeroFactura || '#' + (i + 1))}</b> · ${(g.lineas || []).length} prod. · ${peso(g.totalNeto)} <button type="button" class="p-guia-del" data-gi="${i}" style="border:0;background:none;cursor:pointer;color:#64748b;font-weight:700;" title="Quitar guía">✕</button></span>`).join('')}</div>
+                    ${cons.avisos.length ? '<ul class="cierre-error" style="margin-top:6px;">' + cons.avisos.map(a => `<li>${esc(a)}</li>`).join('') + '</ul>' : ''}`;
+                box.querySelectorAll('.p-guia-del').forEach(b => b.addEventListener('click', () => {
+                    leerRev(ov);
+                    rev.guiasDetalle.splice(Number(b.dataset.gi), 1);
+                    aplicarGuiasDetalle();
+                    if (!rev.guiasDetalle.length) pintarRev([]);
+                }));
+            }
+            pintarRev([]);
+            if (rev.distrib) mostrarDist(rev.distrib);
+        }
+        q('#p-guias').addEventListener('change', async (e) => {
+            const files = [...(e.target.files || [])]; if (!files.length) return;
+            const box = q('#p-guias-est');
+            leerRev(ov);
+            try {
+                if (!window.SAR_Lector) throw new Error('El lector de documentos no está cargado.');
+                if (!configCorreo.webhookUrl) await cargarConfig().catch(() => {});
+                for (let i = 0; i < files.length; i++) {
+                    const f = files[i];
+                    box.innerHTML = `<span class="r-prog__spin r-prog__spin--s"></span> Leyendo guía ${i + 1} de ${files.length} (${esc(f.name)})…`;
+                    const g = await window.SAR_Lector.leerArchivo(f, {
+                        configCorreo,
+                        comoGuia: true,
+                        onProgreso: (msg) => { box.innerHTML = `<span class="r-prog__spin r-prog__spin--s"></span> Guía ${i + 1}/${files.length}: ${esc(msg)}`; }
+                    });
+                    if (g && (g.lineas || []).length) agregarGuiaDetalle(g, f);
+                    else toast('Sin productos', `No se pudieron leer líneas de ${f.name}.`, 'warning');
+                }
+                aplicarGuiasDetalle();
+            } catch (err) {
+                box.innerHTML = `<span class="cierre-error">${esc(err.message || err)}</span>`;
+            } finally {
+                e.target.value = '';
+            }
         });
         q('#p-dist').addEventListener('change', async (e) => {
             const f = e.target.files[0], est = q('#p-dist-est'); rev.distrib = null; if (!f) { est.textContent = ''; return; }

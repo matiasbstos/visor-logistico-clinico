@@ -69,6 +69,7 @@
     function reconoceOC(texto) {
         const t = String(texto || '');
         if (/FACTU[RH]A\s+(?:(?:NO\s+AFECTA\s+O\s+)?EXENTA\s+)?ELECT[RB][OÓ]NICA/i.test(t)) return false;
+        if (reconoceGuiaEnsus(t) || reconoceGuiaSII(t)) return false;
         return /ORDEN DE COMPRA/i.test(t) && /N°\s*:?\s*\d+-\d+-[A-Z]{2}\d{2}/.test(t) && /Cantidad/.test(t);
     }
 
@@ -89,8 +90,8 @@
         r.formaPago = dato(/FORMA DE PAGO\s*:\s*([^\n]+)/);
         r.emailFactura = dato(/EMAIL ENVIO FACTURA\s*:\s*(\S+@\S+)/);
         r.fuenteFinanciamiento = dato(/Fuente Financiamento\s*:\s*(\S+)/);
-        // "MEMO N°36-68-5 - COMPRA DE INSUMOS…": puede traer varios memos (uno por centro/CDP) y a veces está en la 2.ª hoja
-        const mm = /MEMO\s*N\s*[°º]?\s*(\d+(?:\s*[-,/y]\s*\d+)*)(?:\s*-\s*([^\n]+))?/i.exec(todo);
+        // "MEMO N°36-68-5 - COMPRA DE INSUMOS…" o "MEMO°38 - ...": puede traer varios memos y a veces está en la 2.ª hoja
+        const mm = /MEMO\s*(?:N\s*)?[°º#]?\s*(\d+(?:\s*[-,/y]\s*\d+)*)(?:\s*-\s*([^\n]+))?/i.exec(todo);
         r.memos = mm ? mm[1].split(/\s*[-,/y]\s*/).filter(Boolean) : [];
         r.memo = r.memos.join('-');
         r.descripcion = mm && mm[2] ? limpiar(mm[2]) : '';
@@ -159,6 +160,18 @@
         let c = limpiar(String(raw || '').replace(/^[\s\-–:]+|[\s\-–:]+$/g, '').replace(/^CENTRO\s+/i, '')).toUpperCase();
         if (/(^|[^A-Z])SAR([^A-Z]|$)/.test(c) && !/CESFAM|POSTA|COSAM|CECOSF/i.test(c)) c = 'SAR';
         return c;
+    }
+    /** Separa financiamiento/programa (ej. "MINSAL - MAS SALUD EN COMUNIDAD") y centro (ej. "SAR", "CESFAM BORIS", "POMAIRE") desde el encabezado del memo. */
+    const RE_FINANC_CAB = /^(?:MINSAL|PER\s*C[AÁ]PITA|PERCAPITA|PROPIO|PRAPS|APS|CONVENIO|SERVICIO|FONASA|MUNICIPAL|PROGRAMA|SUBVENCI[OÓ]N)\b/i;
+    function separarFinanciamientoYCentro(raw) {
+        const limpio = limpiar(String(raw || '').replace(/^[\s\-–:]+|[\s\-–:]+$/g, ''));
+        const partes = limpio.split(/\s*[-–]\s*/).map(p => limpiar(p)).filter(Boolean);
+        if (partes.length >= 2 && RE_FINANC_CAB.test(partes[0])) {
+            const centro = normalizarCentro(partes[partes.length - 1]);
+            const financiamiento = partes.slice(0, -1).map(p => p.toUpperCase()).join(' - ');
+            return { centro, financiamiento };
+        }
+        return { centro: normalizarCentro(limpio), financiamiento: '' };
     }
     /** Calibra centros y límites de columnas usando el ancho real (i.w de pdf.js) o una estimación proporcional al paso entre columnas. */
     function geometriaColumnas(fila, xTotalOpt) {
@@ -330,7 +343,8 @@
         const cols = centros.map((c, k) => {
             const cab = cabsB[k];
             const m = /MEMO\s*N\s*[°º]?\s*(\d+)\s*(.*?)\s*CDP\s*N?\s*[°º]?\s*([\d\s\-–y,]+)/i.exec(cab) || /MEMO\s*N\s*[°º]?\s*(\d+)\s*(.*)$/i.exec(cab);
-            const col = { memo: m ? m[1] : '', centro: m ? normalizarCentro(m[2]) : '', financiamiento: '', _k: k };
+            const sep = m ? separarFinanciamientoYCentro(m[2]) : { centro: '', financiamiento: '' };
+            const col = { memo: m ? m[1] : '', centro: sep.centro, financiamiento: sep.financiamiento, _k: k };
             col.cdps = m && m[3] ? (String(m[3]).match(/\d+/g) || []) : []; col.cdp = col.cdps.join('-');
             etq.forEach((e, n) => {
                 const sig = etq[n + 1], ant = etq[n - 1];
@@ -438,32 +452,39 @@
         const grupos = [];                       // una columna por memo+centro; si el centro trae varios CDP (columnas) se juntan
         cab.forEach((c, i) => {
             const t = celda(c); const m = /MEMO\s*(?:N\s*[°º.]?|#)\s*(\d+)\s*(.*?)\s*(?:CDP\s*(?:N\s*[°º.]?|#)?\s*([\d\s\-–y,]+))?$/i.exec(t); if (!m) return;
-            let centro = limpiar(String(m[2]).replace(/^[\s\-–:]+|[\s\-–:]+$/g, '').replace(/^CENTRO\s+/i, '')).toUpperCase(); if (/(^|[^A-Z])SAR([^A-Z]|$)/.test(centro)) centro = 'SAR';
+            const sep = separarFinanciamientoYCentro(m[2]);
+            const centro = sep.centro, financiamiento = sep.financiamiento;
             const cdps = m[3] ? (m[3].match(/\d+/g) || []) : [];
             let g = grupos.find(x => x.memo === m[1] && x.centro === centro);
-            if (!g) { g = { memo: m[1], centro, financiamiento: '', cdps: [], idx: [], key: `${slug(centro) || 'col' + (grupos.length + 1)}-${m[1]}` }; grupos.push(g); }
+            if (!g) { g = { memo: m[1], centro, financiamiento, cdps: [], idx: [], key: `${slug(centro) || 'col' + (grupos.length + 1)}-${m[1]}` }; grupos.push(g); }
+            else if (!g.financiamiento && financiamiento) g.financiamiento = financiamiento;
             cdps.forEach(d => { if (!g.cdps.includes(d)) g.cdps.push(d); }); g.idx.push(i);
         });
         if (!grupos.length) { r.avisos.push('No se leyó ningún memo en el encabezado del Excel.'); return r; }
-        // fila de títulos (DESCRIPCION / VALOR NETO / CANTIDAD…)
+        // fila de títulos (DESCRIPCION / PROVEEDOR / VALOR NETO / CANTIDAD…)
         const iTit = filas.findIndex((f, n) => n >= iCab && (f || []).some(c => /^(descripci|productos?$|detalle|insumos?$|art[ií]culos?$|[ií]tem$|nombre)/i.test(celda(c))));
         const tit = filas[iTit >= 0 ? iTit : iCab + 1] || [];
         const esCant = (i) => /^cant/i.test(celda(tit[i])), esTot = (i) => /^total/i.test(celda(tit[i]));
         grupos.forEach(g => { g.idx = g.idx.map(i => esCant(i) ? i : (esTot(i) && esCant(i - 1)) ? i - 1 : esCant(i + 1) ? i + 1 : i); });
-        const cDesc = Math.max(0, tit.findIndex(c => /^(descripci|productos?$|detalle|insumos?$|art[ií]culos?$|[ií]tem$|nombre)/i.test(celda(c)))), cNeto = tit.findIndex(c => /valor\s*neto|precio|neto\s*unit|v\.?\s*unit/i.test(celda(c))), cTot = tit.findIndex(c => /cantidad\s*total/i.test(celda(c)));
+        const cDesc = Math.max(0, tit.findIndex(c => /^(descripci|productos?$|detalle|insumos?$|art[ií]culos?$|[ií]tem$|nombre)/i.test(celda(c)))), cProv = tit.findIndex(c => /^proveedor/i.test(celda(c))), cNeto = tit.findIndex(c => /valor\s*neto|precio|neto\s*unit|v\.?\s*unit/i.test(celda(c))), cTot = tit.findIndex(c => /cantidad\s*total/i.test(celda(c)));
         const num = (v) => typeof v === 'number' ? v : (Number(String(v == null ? '' : v).replace(/[^\d,.-]/g, '').replace(/\./g, '').replace(',', '.')) || 0);
         const ETQ = { NETO: 'neto', IVA: 'iva', TOTAL: 'total', PRESUPUESTO: 'presupuesto', SALDO: 'saldo' };
         const pie = {}, pares = grupos.some(g => esTot(g.idx[0] + 1)), desp = pares ? 1 : 0, iPrim = Math.min(...grupos.map(g => g.idx[0]));   // formato «CANTIDAD | TOTAL» por memo: los montos del pie están en la columna TOTAL
+        const provConteo = new Map();
         for (let n = (iTit >= 0 ? iTit : iCab + 1) + 1; n < filas.length; n++) {
             const f = filas[n] || [], d = celda(f[cDesc]), e = ETQ[celda(f[cDesc + 1]).toUpperCase()] || ETQ[d.toUpperCase()] || (!d ? ETQ[(f.slice(0, iPrim).map(x => celda(x).toUpperCase()).find(x => ETQ[x]) || '')] : undefined);
             if (e && (!d || ETQ[d.toUpperCase()])) { pie[e] = f; continue; }
+            if (d && /^despacho\b/i.test(d) && !(cNeto >= 0 && num(f[cNeto]) > 0)) { r.notaDespacho = d; continue; }
             if (!d || (cNeto >= 0 && f[cNeto] != null && typeof f[cNeto] !== 'number' && num(f[cNeto]) === 0)) continue;
             const id = (/^\((\d{5,9})\)/.exec(d) || [])[1] || '';
-            const l = { id, descripcion: limpiar(d.replace(/^\(\d+\)\s*/, '')), valorNeto: cNeto >= 0 ? num(f[cNeto]) : 0, dist: {}, totalDeclarado: cTot >= 0 && f[cTot] != null && f[cTot] !== '' ? num(f[cTot]) : null };
+            const provFila = cProv >= 0 ? celda(f[cProv]) : '';
+            if (provFila) provConteo.set(provFila, (provConteo.get(provFila) || 0) + 1);
+            const l = { id, descripcion: limpiar(d.replace(/^\(\d+\)\s*/, '')), ...(provFila ? { proveedor: provFila } : {}), valorNeto: cNeto >= 0 ? num(f[cNeto]) : 0, dist: {}, totalDeclarado: cTot >= 0 && f[cTot] != null && f[cTot] !== '' ? num(f[cTot]) : null };
             grupos.forEach(g => { const q = g.idx.reduce((t, i) => t + num(f[i]), 0); if (q > 0) l.dist[g.key] = q; });
             if (Object.keys(l.dist).length || l.valorNeto) r.lineas.push(l);
         }
-        r.columnas = grupos.map(g => { const c = { memo: g.memo, centro: g.centro, financiamiento: '', cdps: g.cdps, cdp: g.cdps.join('-'), key: g.key }; Object.keys(ETQ).forEach(k => { const v = pie[ETQ[k]]; if (v) c[ETQ[k]] = Math.round(g.idx.reduce((t, i) => t + num(v[i + desp]), 0)); }); return c; });
+        if (provConteo.size) r.proveedor = [...provConteo.entries()].sort((a, b) => b[1] - a[1])[0][0];
+        r.columnas = grupos.map(g => { const c = { memo: g.memo, centro: g.centro, financiamiento: g.financiamiento || '', cdps: g.cdps, cdp: g.cdps.join('-'), key: g.key }; Object.keys(ETQ).forEach(k => { const v = pie[ETQ[k]]; if (v) c[ETQ[k]] = Math.round(g.idx.reduce((t, i) => t + num(v[i + desp]), 0)); }); return c; });
         cuadrarTotales(r);
         if (!r.lineas.length) r.avisos.push('No se detectaron productos en el Excel.');
         r.lineas.forEach(l => { const sm = Object.values(l.dist).reduce((t, x) => t + x, 0); if (l.totalDeclarado != null && sm !== l.totalDeclarado) r.avisos.push(`"${l.descripcion.slice(0, 40)}": las columnas suman ${sm} y el cuadro indica ${l.totalDeclarado}.`); });
@@ -644,7 +665,7 @@
         r.formaPago = dato(/FORMA\s*DE\s*PAGO\s*[:;|]\s*([^\n]+)/i);
         r.emailFactura = dato(/EMAIL\s*ENV[IÍ¡]O\s*FACTURA\s*[:;|]\s*(\S+@\S+)/i);
         r.fuenteFinanciamiento = dato(/Fuente\s*Financ[i¡]am[ei]nto\s*[:;|]\s*([^\n]+)/i).replace(/['\s]+/g, '');
-        const mm = /MEMO\s*N\s*[°º"'.,]?\s*([0-9í¡lI]+(?:\s*[-,/y]\s*[0-9í¡lI]+)*)(?:\s*-\s*([^\n]+))?/i.exec(todo);
+        const mm = /MEMO\s*(?:N\s*)?[°º"'.,#]?\s*([0-9í¡lI]+(?:\s*[-,/y]\s*[0-9í¡lI]+)*)(?:\s*-\s*([^\n]+))?/i.exec(todo);
         r.memos = mm ? mm[1].replace(/[í¡lI]/g, '1').split(/\s*[-,/y]\s*/).filter(Boolean) : [];
         r.memo = r.memos.join('-');
         r.descripcion = mm && mm[2] ? limpiar(mm[2]) : '';
@@ -1361,6 +1382,375 @@
         return r;
     }
 
+    // ------------------------------------------------------------------
+    // Lector: Guía de Despacho Electrónica ENSUS / GDExpress (INGENIERIA, SOPORTE Y CADENA DE SUMINISTRO SPA)
+    // y Guía de Despacho Electrónica SII general → aporta el detalle de productos a una OC genérica (v21.276)
+    // ------------------------------------------------------------------
+    const RE_TIT_GUIA_SII = /GU[IÍ1]A\s+DE\s+DESPAC[HN][O0.\s]*ELECT[RB][OÓUÜ]N[I1]C/i;
+    const RE_SUB_ENSUS = /\bC\s*[:;r.]?\s*([\d.,]+)\s*[,;.]?\s*[L1I]\s*[:;r.]?\s*([A-Za-z0-9][A-Za-z0-9-]{2,18})\s*[,;.\s]+([0-9lIoO]{1,2}\s*[-/.{]\s*[0-9lIoO]{1,2}\s*[-/.']\s*[0-9lIoOc]{2,4})/gi;
+
+    /** Convierte fecha DD-MM-AA o DD-MM-AAAA (incluso con ruido OCR leve como 15{8-28, 09-01-3c) a YYYY-MM-DD. */
+    function fechaEnsusISO(raw) {
+        if (!raw) return '';
+        let s = String(raw).trim()
+            .replace(/[lI¡|]/g, '1').replace(/[Oo]/g, '0').replace(/(\d)c\b/gi, '$10')
+            .replace(/\s*[-/.',{}\s]+\s*/g, '-').replace(/^-+|-+$/g, '');
+        const m = /(\d{1,2})-(\d{1,2})-(\d{2,4})/.exec(s);
+        if (!m) return '';
+        const dd = Number(m[1]), mm = Number(m[2]), yy = m[3].length === 2 ? 2000 + Number(m[3]) : Number(m[3]);
+        if (mm < 1 || mm > 12 || dd < 1 || dd > 31 || yy < 2000 || yy > 2099) return '';
+        return `${yy}-${String(mm).padStart(2, '0')}-${String(dd).padStart(2, '0')}`;
+    }
+
+    /** Extrae todos los lotes (C: <cant>, L: <lote>, <DD-MM-AA>) de una sublínea ENSUS (soporta múltiples lotes separados por "/"). */
+    function parsearSublineaEnsus(txt) {
+        const s = String(txt || '');
+        const out = [];
+        const re = new RegExp(RE_SUB_ENSUS.source, 'gi');
+        let m;
+        while ((m = re.exec(s)) !== null) {
+            const cant = Math.round(montoOCR(m[1])) || 0;
+            const lote = limpiar(m[2]).replace(/\s+/g, '').toUpperCase();
+            const vence = fechaEnsusISO(m[3]);
+            if (lote) out.push({ cantidad: cant, lote, vence });
+        }
+        return out;
+    }
+
+    /** Detecta si una OC trae una sola línea genérica ("según Términos de Referencia / Cotización"). */
+    function esOCGenerica(oc) {
+        const ls = Array.isArray(oc && oc.lineas) ? oc.lineas : [];
+        if (ls.length !== 1) return false;
+        const l0 = ls[0];
+        if (Number(l0.cantidad) !== 1) return false;
+        const d = String(l0.descripcion || '').normalize('NFD').replace(/[\u0300-\u036f]/g, '').toUpperCase();
+        if (/TERMINOS\s+DE\s+REFERENCIA|COTIZACION|SEGUN\s+(?:ANEXO|DETALLE|NOMINA|LISTADO)|PRODUCTOS\s+SENALADOS|NOMINA\s+ADJUNTA|LISTADO\s+ADJUNTO/.test(d)) return true;
+        return d.length >= 130 && Number(oc.totalNeto) > 0 && Math.abs(Number(l0.valorNeto || 0) - Number(oc.totalNeto)) <= 5;
+    }
+
+    /** Reconoce Guía de Despacho Electrónica ENSUS / GDExpress (INGENIERIA, SOPORTE Y CADENA DE SUMINISTRO SPA). */
+    function reconoceGuiaEnsus(texto) {
+        const t = String(texto || '');
+        const idxOC = t.search(/ORDEN\s+DE\s+COMPRA\s*N/i);
+        const head = idxOC > 120 ? t.slice(0, idxOC) : t;
+        const esEnsus = /\bENSUS\b|contacto@ensus\.cl|DESPACHO[,\s]+ENSUS|GDExpress|77\.?[0OüS]2[5§]\.?3'?[1i]6/i.test(head)
+            || (/INGENIERIA[,\s]+SOPORTE\s+Y\s+CADENA\s+DE\s+SUMINISTRO/i.test(head) && (RE_TIT_GUIA_SII.test(head) || /Documentos\s+Referenciados|Nota\s+de\s+Pedido|Total\s*Neto/i.test(head)));
+        if (!esEnsus) return false;
+        const tieneGuia = RE_TIT_GUIA_SII.test(head) || /Documentos\s+Referenciados|Nota\s+de\s+Pedido|GLJTA|GUIA\s+DE\s+DESPAC/i.test(head) || parsearSublineaEnsus(head).length > 0;
+        const esSoloOC = /NOMBRE\s+ORDEN\s+DE\s+COMPRA/i.test(head) && !RE_TIT_GUIA_SII.test(head) && !/\bENSUS\b|contacto@ensus\.cl|GDExpress/i.test(head);
+        return tieneGuia && !esSoloOC;
+    }
+
+    /** Extrae cabecera, referencia OC y productos con lotes de una Guía de Despacho Electrónica ENSUS / GDExpress. */
+    function extraerGuiaEnsus(items) {
+        const TOL_E = 5;
+        const agrupar = (arr) => {
+            const ord = [...(arr || [])].filter(i => limpiar(i.str)).sort((a, b) => a.y - b.y || a.x - b.x);
+            const out = [];
+            for (const it of ord) {
+                const l = out.find(o => Math.abs(o.y - it.y) <= TOL_E);
+                if (l) l.items.push(it); else out.push({ y: it.y, items: [it] });
+            }
+            out.forEach(l => { l.items.sort((a, b) => a.x - b.x); l.x = l.items[0].x; l.texto = limpiar(l.items.map(i => i.str).join(' ')); });
+            return out.sort((a, b) => a.y - b.y);
+        };
+
+        // Si el PDF escaneado trae hojas extra (ej. copia de la OC en pág. 3 o página CEDIBLE), quedarse solo con la guía
+        let itemsBase = [...(items || [])].filter(i => limpiar(i.str));
+        let L = agrupar(itemsBase);
+        const lFinGuia = L.find(l => l.y > 420 && /(?:ORDEN\s+DE\s+COMPRA\s*N|Derechos\s+del\s+Proveedor|NOMBRE\s+ORDEN\s+DE\s+COMPRA)/i.test(l.texto));
+        if (lFinGuia) {
+            itemsBase = itemsBase.filter(i => i.y < lFinGuia.y - 15);
+            L = agrupar(itemsBase);
+        } else {
+            const guiasTit = L.filter(l => RE_TIT_GUIA_SII.test(l.texto));
+            if (guiasTit.length >= 2 && guiasTit[1].y - guiasTit[0].y > 300) {
+                itemsBase = itemsBase.filter(i => i.y < guiasTit[1].y - 40);
+                L = agrupar(itemsBase);
+            }
+        }
+
+        const T = L.map(l => l.texto), todo = T.join('\n');
+        const maxX = itemsBase.reduce((m, i) => Math.max(m, i.x || 0), 0);
+
+        const yTop = L.length ? L[0].y : 0;
+        const txtCaja = agrupar(itemsBase.filter(i => i.y <= yTop + 180 && (maxX > 250 ? i.x >= maxX * 0.52 : true))).map(l => l.texto).join('\n');
+        const mFolio = /N\s*[°º"'o.]?\s*0*(\d{4,9})\b/i.exec(txtCaja)
+            || /(?:GU[IÍ1]A\s+DE\s+DESPAC[^\n]{0,40}\n[\s\S]{0,40}?)N\s*[°º"'o.]?\s*0*(\d{4,9})\b/i.exec(todo);
+        const numeroGuia = mFolio ? mFolio[1] : '';
+
+        const normOCocr = (s) => String(s || '').replace(/S/g, '9').replace(/[Oo]/g, '0').replace(/[lI]/g, '1').replace(/[\s,._]+/g, '-').toUpperCase();
+        const lRefOC = L.find(l => /Orden\s+de\s+Compra/i.test(l.texto) || /\b\d[\dS]{5,7}[\s,-]+\d{2,5}[\s,-]+(?:AG|CM|SE|LE|LP|TD)\d{2}\b/i.test(l.texto));
+        const mOC = /\b(\d[\dS]{3,7}[\s,-]+\d{1,5}[\s,-]+(?:AG|CM|SE|LE|LP|TD|CC|MC)\d{2})\b/i.exec(lRefOC ? lRefOC.texto : todo);
+        const numeroOC = mOC ? normOCocr(mOC[1]) : '';
+        const mPed = /\b(P[-\s]?\d{4,8})\b/i.exec(todo);
+        const notaPedido = mPed ? mPed[1].replace(/\s+/g, '-').toUpperCase() : '';
+
+        const fechaRefOC = lRefOC ? (fechaFlexibleISO(lRefOC.texto.replace(mOC ? mOC[0] : '', '')) || fechaEnsusISO(lRefOC.texto.replace(mOC ? mOC[0] : '', ''))) : '';
+        const lFec = L.find(l => /Fecha\s*Emisi/i.test(l.texto));
+        const fechaGuia = lFec ? (fechaFlexibleISO(lFec.texto.replace(/^.*Fecha\s*Emisi[^\d:]*[:;|]?/i, '')) || fechaEnsusISO(lFec.texto)) : '';
+
+        const lDir = L.find(l => /Direcci[oó]n\s+de\s+Destino/i.test(l.texto));
+        const direccionDespacho = lDir ? limpiar(lDir.texto.replace(/^.*Direcci[oó]n\s+de\s+Destino\s*[:;|]?\s*/i, '').replace(/\s*Regi[oó]n\s+de\s+destino.*$/i, '')) : '';
+        const mPago = /Cond\.?\s*de\s*Venta\s*[:;|]?\s*([^\n]+)/i.exec(todo);
+        const formaPago = mPago ? limpiar(mPago[1].replace(/\s*(?:Fecha|Vendedor|Contacto).*$/i, '')) : '';
+        const mCont = /Contacto\s*[:;|]?\s*([^\n]+)/i.exec(todo);
+        const contacto = mCont ? limpiar(mCont[1].replace(/\s*(?:Ind\.|Regi[oó]n|Operaci).*$/i, '')) : 'contacto@ensus.cl';
+
+        const iEnc = L.findIndex(l => /Descripci|Descr\s*pci/i.test(l.texto) && /Cant/i.test(l.texto) && (/Unitario|Total|Neto|Unid/i.test(l.texto)));
+        const yEnc = iEnc >= 0 ? L[iEnc].y : 260;
+        const lFinTab = L.find(l => l.y > yEnc + 10 && /^(?:Santiago\s*,|Descuento\b|Neto\b|Nelo\b|Son\s*:|Timbre\s+Electr|ALMACENAR\s+EN)/i.test(l.texto));
+        const yFinTab = lFinTab ? lFinTab.y - 2 : Infinity;
+        const LTabla = L.filter(l => l.y > yEnc + 4 && l.y < yFinTab);
+
+        const totPie = (re, exRe) => {
+            for (const l of L) {
+                if (l.y <= yEnc) continue;
+                if (!re.test(l.texto) || (exRe && exRe.test(l.texto))) continue;
+                const der = maxX > 300 ? l.items.filter(it => it.x >= maxX * 0.55) : l.items;
+                const fuente = (der.length ? der : l.items).map(it => it.str).join(' ').replace(/\b19(?:[.,]00)?\s*%/g, ' ').replace(/[_]/g, '.');
+                const nums = fuente.match(/\d[\d.,OolI]*/g);
+                if (nums && nums.length) return montoOCR(nums[nums.length - 1]);
+            }
+            return 0;
+        };
+        const totalNeto = totPie(/\b(?:Neto|Nelo)\b/i, /Total\s*Neto/i);
+        const iva = totPie(/19%\s*[Ilt]?VA|\bIVA\b/i, null);
+        const total = totPie(/\bTotal\b/i, /Total\s*Neto|Subtotal/i) || (totalNeto + iva);
+
+        const RE_COD_ENSUS = /^[A-Z0-9]{4,7}[-.,_ ]?[A-Z0-9]{4,10}$/i;
+        const esSublineaLote = (txt) => parsearSublineaEnsus(txt).length > 0 || /^\s*C\s*[:;r.]?\s*[\d.,]+\s*[,;.]?\s*[L1I]\s*[:;r.]/i.test(txt) || /^\s*\d{2}[-/.]\d{2}[-/.]\d{2,4}\s*$/.test(txt);
+        const sanearTriplete = (cant, prec, val) => {
+            if (!cant && prec > 0 && val > 0) cant = Math.round(val / prec);
+            if (!prec && val > 0 && cant > 0) prec = Math.round(val / cant);
+            if (!val && prec > 0 && cant > 0) val = Math.round(cant * prec);
+            if (cant > 0 && prec > 0 && val > 0 && Math.abs(cant * prec - val) > 5) {
+                if (val % cant === 0 && Math.abs((val / cant) - prec) / Math.max(prec, 1) < 0.35) prec = val / cant;
+                else if (Math.abs(cant * prec - val) / Math.max(val, 1) < 0.05) val = Math.round(cant * prec);
+            }
+            return { cant, prec, val };
+        };
+
+        const lineasOut = [];
+        const extraer2D = () => {
+            if (iEnc < 0 || maxX <= 300) return [];
+            const encIts = L[iEnc].items;
+            const pick = (re) => encIts.find(it => re.test(limpiar(it.str)));
+            const hCod = pick(/C[oó]d/i), hDesc = pick(/Descr/i), hCant = pick(/Cant/i), hUnid = pick(/Unid/i), hPrec = pick(/Unitario|^P\.?$/i), hVal = pick(/Total/i);
+            if (!hCant || (!hPrec && !hVal)) return [];
+            const xDescMin = hDesc ? Math.min(hDesc.x - 20, hCod ? hCod.x + 55 : hDesc.x - 20) : (hCod ? hCod.x + 65 : 135);
+            const xCantMin = hCant.x - 18;
+            const xUnidMin = hUnid ? hUnid.x - 10 : (hCant.x + 32);
+            const xPrecMin = (hPrec ? hPrec.x : hCant.x + 70) - 18;
+            const xValMin = (hVal ? hVal.x : xPrecMin + 65) - 18;
+            const out = [];
+
+            for (const l of LTabla) {
+                const codTxt = limpiar(l.items.filter(it => it.x >= (hCod ? hCod.x - 22 : 45) && it.x < xDescMin).map(it => it.str).join(' ')).replace(/^\d{1,2}\s+/, '');
+                const descTxt = limpiar(l.items.filter(it => it.x >= xDescMin && it.x < xCantMin).map(it => it.str).join(' '));
+                const cantTxt = limpiar(l.items.filter(it => it.x >= xCantMin && it.x < xUnidMin).map(it => it.str).join(' '));
+                const unidTxt = limpiar(l.items.filter(it => it.x >= xUnidMin && it.x < xPrecMin).map(it => it.str).join(' '));
+                const precTxt = limpiar(l.items.filter(it => it.x >= xPrecMin && it.x < xValMin).map(it => it.str).join(' ')).replace(/_/g, '.');
+                const valTxt = limpiar(l.items.filter(it => it.x >= xValMin).map(it => it.str).join(' ')).replace(/_/g, '.');
+
+                let cant = montoOCR(cantTxt), prec = montoOCR(precTxt), val = montoOCR(valTxt);
+                const esLote = esSublineaLote(descTxt) || esSublineaLote(l.texto);
+
+                if (!esLote && (cant > 0 || val > 0 || (codTxt && RE_COD_ENSUS.test(codTxt) && descTxt))) {
+                    const fix = sanearTriplete(cant, prec, val);
+                    cant = fix.cant; prec = fix.prec; val = fix.val;
+                    if (descTxt && (cant > 0 || val > 0)) {
+                        out.push({
+                            descripcion: descTxt,
+                            codigoMP: '',
+                            codigoProveedor: codTxt.replace(/\s+/g, '-').toUpperCase(),
+                            unidad: limpiar(unidTxt).toUpperCase() || 'UN',
+                            licitacion: '',
+                            cantidad: cant,
+                            valorNeto: prec,
+                            totalLinea: val,
+                            lotes: []
+                        });
+                    }
+                } else if (out.length) {
+                    const ult = out[out.length - 1];
+                    const lots = parsearSublineaEnsus(descTxt || l.texto);
+                    if (lots.length) {
+                        lots.forEach(lt => ult.lotes.push(lt));
+                    } else if (esLote) {
+                        const fExtra = fechaEnsusISO(descTxt || l.texto);
+                        if (fExtra && ult.lotes.length && !ult.lotes[ult.lotes.length - 1].vence) ult.lotes[ult.lotes.length - 1].vence = fExtra;
+                    } else if (descTxt && !/^\d{1,2}$/.test(descTxt)) {
+                        ult.descripcion = limpiar(`${ult.descripcion} ${descTxt}`);
+                    }
+                }
+            }
+            return out;
+        };
+
+        const extraer1D = () => {
+            const out = [];
+            for (const l of LTabla) {
+                const t = l.texto;
+                if (esSublineaLote(t)) {
+                    if (out.length) {
+                        const lots = parsearSublineaEnsus(t);
+                        if (lots.length) lots.forEach(lt => out[out.length - 1].lotes.push(lt));
+                    }
+                    continue;
+                }
+                const m = /^(?:\d{1,2}\s+)?([A-Z0-9]{4,7}-[A-Z0-9]{4,10})\s+(.+?)\s+(\d[\d.,]*)\s+([A-Z]\d{0,4}|UN|CJ|PQ|FR)\s+([\d._,]+)\s+([\d._,]+)\s*$/i.exec(t);
+                if (m) {
+                    const fix = sanearTriplete(montoOCR(m[3]), montoOCR(m[5].replace(/_/g, '.')), montoOCR(m[6].replace(/_/g, '.')));
+                    out.push({
+                        descripcion: limpiar(m[2]),
+                        codigoMP: '',
+                        codigoProveedor: m[1].toUpperCase(),
+                        unidad: m[4].toUpperCase(),
+                        licitacion: '',
+                        cantidad: fix.cant,
+                        valorNeto: fix.prec,
+                        totalLinea: fix.val,
+                        lotes: []
+                    });
+                } else if (out.length && /^[A-ZÁÉÍÓÚÑ][A-Z0-9ÁÉÍÓÚÑ .()-]{2,}$/i.test(t) && !/^(?:Santiago|Descuento|Neto|Total|Son)/i.test(t)) {
+                    out[out.length - 1].descripcion = limpiar(`${out[out.length - 1].descripcion} ${t}`);
+                }
+            }
+            return out;
+        };
+
+        const l2d = extraer2D();
+        const finalLineas = l2d.length ? l2d : extraer1D();
+        finalLineas.forEach(x => lineasOut.push(x));
+
+        const avisos = [];
+        if (!lineasOut.length) avisos.push('No se detectaron productos en la guía ENSUS.');
+        const suma = lineasOut.reduce((s, x) => s + (x.totalLinea || 0), 0);
+        if (totalNeto && suma && Math.abs(suma - totalNeto) > 10) {
+            avisos.push(`Guía ${numeroGuia || 's/n'}: la suma de líneas (${Math.round(suma).toLocaleString('es-CL')}) difiere del neto (${Math.round(totalNeto).toLocaleString('es-CL')}).`);
+        }
+
+        return {
+            tipo: 'GUIA_OC',
+            origenLectura: 'GUIA_ENSUS',
+            numeroGuia,
+            fechaGuia,
+            notaPedido,
+            numeroOC,
+            proveedor: 'INGENIERIA, SOPORTE Y CADENA DE SUMINISTRO SPA',
+            rutProveedor: '77.025.316-0',
+            emitida: fechaRefOC || fechaGuia || '',
+            emitidaHora: '',
+            direccionDespacho,
+            formaPago,
+            contacto,
+            memo: '',
+            memos: [],
+            descripcion: numeroGuia ? `Guía de Despacho N° ${numeroGuia}` : '',
+            contraparte: '',
+            horario: '',
+            emailFactura: '',
+            convenioMarco: /-CM\d{2}$/i.test(numeroOC),
+            totalNeto: totalNeto || Math.round(suma),
+            iva: iva || Math.round((totalNeto || suma) * 0.19),
+            total: total || Math.round((totalNeto || suma) * 1.19),
+            lineas: lineasOut,
+            avisos
+        };
+    }
+
+    /** Reconoce Guía de Despacho Electrónica SII general (cuando no es Reutter ni ENSUS). */
+    function reconoceGuiaSII(texto) {
+        const t = String(texto || '');
+        if (!RE_TIT_GUIA_SII.test(t)) return false;
+        if (reconoceFacturaReutter(t) || reconoceGuiaEnsus(t)) return false;
+        const tieneEstructura = /S\.?\s*I\.?\s*I\.?|TIMBRE\s+ELECTR|MONTO\s+NETO|I\.?\s*V\.?\s*A\.?\s*19|R\.?\s*U\.?\s*T\.?\s*[:;|]?\s*\d{1,2}\.\d{3}\.\d{3}\s*-\s*[\dkK]/i.test(t);
+        const tieneTabla = /DESCRIPCI[OÓ]N|DETALLE|CANTIDAD|CANT\.|PRECIO|VALOR|TOTAL/i.test(t);
+        return tieneEstructura && tieneTabla;
+    }
+
+    /** Extrae Guía de Despacho Electrónica SII general reutilizando el extractor tabular SII. */
+    function extraerGuiaSII(items) {
+        const base = extraerFacturaSII(items);
+        return {
+            ...base,
+            tipo: 'GUIA_OC',
+            origenLectura: 'GUIA_SII',
+            numeroGuia: base.numeroFactura || '',
+            descripcion: base.numeroFactura ? `Guía de Despacho Electrónica N° ${base.numeroFactura}` : ''
+        };
+    }
+
+    /** Puro: consolida productos de una o varias Guías de Despacho / Facturas para reemplazar una OC genérica. */
+    function consolidarGuiasEnOC(oc, guias) {
+        const avisos = [];
+        const vistas = new Set();
+        const guiasUnicas = [];
+        const ocNorm = String((oc && oc.numeroOC) || '').trim().toUpperCase();
+
+        (guias || []).forEach((g) => {
+            if (!g) return;
+            const folio = String(g.numeroGuia || g.numeroFactura || '').trim();
+            if (folio && vistas.has(folio)) return;
+            if (folio) vistas.add(folio);
+            guiasUnicas.push(g);
+            const gOC = String(g.numeroOC || '').trim().toUpperCase();
+            if (ocNorm && gOC && gOC !== ocNorm) {
+                avisos.push(`Guía ${folio || 's/n'} referencia OC ${gOC}, distinta a la orden actual (${ocNorm}).`);
+            }
+        });
+
+        const mapa = new Map();
+        const lineas = [];
+        const normKey = (s) => String(s || '').normalize('NFD').replace(/[\u0300-\u036f]/g, '').toLowerCase().replace(/[^a-z0-9]+/g, ' ').trim();
+
+        guiasUnicas.forEach((g) => {
+            (g.lineas || []).forEach((l) => {
+                const desc = limpiar(l.descripcion);
+                const cant = Number(l.cantidad) || 0;
+                const prec = Number(l.valorNeto) || 0;
+                if (!desc || !(cant > 0)) return;
+                const cod = String(l.codigoProveedor || l.codigoMP || '').trim().toUpperCase();
+                const k = `${cod || normKey(desc)}|${Math.round(prec)}`;
+                if (mapa.has(k)) {
+                    const ex = mapa.get(k);
+                    ex.cantidad = Math.round((ex.cantidad + cant) * 100) / 100;
+                    ex.totalLinea = Math.round((ex.totalLinea + (Number(l.totalLinea) || cant * prec)) * 100) / 100;
+                    if (Array.isArray(l.lotes) && l.lotes.length) ex.lotes = [...(ex.lotes || []), ...l.lotes];
+                } else {
+                    const item = {
+                        descripcion: desc,
+                        codigoMP: l.codigoMP || '',
+                        ...(cod ? { codigoProveedor: cod } : {}),
+                        ...(l.unidad ? { unidad: l.unidad } : {}),
+                        licitacion: l.licitacion || '',
+                        cantidad: cant,
+                        valorNeto: prec,
+                        totalLinea: Number(l.totalLinea) || Math.round(cant * prec),
+                        ...(Array.isArray(l.lotes) && l.lotes.length ? { lotes: l.lotes.slice() } : {})
+                    };
+                    mapa.set(k, item);
+                    lineas.push(item);
+                }
+            });
+        });
+
+        const sumaNetoGuias = guiasUnicas.reduce((s, g) => s + (Number(g.totalNeto) || (g.lineas || []).reduce((t, x) => t + (Number(x.totalLinea) || (Number(x.cantidad) || 0) * (Number(x.valorNeto) || 0)), 0)), 0);
+        const netoOC = Number((oc && oc.totalNeto) || 0);
+        const diferenciaNeto = netoOC > 0 ? Math.round(netoOC - sumaNetoGuias) : 0;
+
+        if (netoOC > 0 && Math.abs(diferenciaNeto) > 10) {
+            if (diferenciaNeto > 0) {
+                avisos.push(`Las ${guiasUnicas.length} guía(s) suman $${Math.round(sumaNetoGuias).toLocaleString('es-CL')} neto; faltan $${diferenciaNeto.toLocaleString('es-CL')} neto respecto de la OC ($${Math.round(netoOC).toLocaleString('es-CL')}). Puede haber otra guía pendiente.`);
+            } else {
+                avisos.push(`Las ${guiasUnicas.length} guía(s) suman $${Math.round(sumaNetoGuias).toLocaleString('es-CL')} neto, superando el neto de la OC ($${Math.round(netoOC).toLocaleString('es-CL')}) por $${Math.abs(diferenciaNeto).toLocaleString('es-CL')}.`);
+            }
+        }
+
+        return { lineas, guiasUnicas, sumaNetoGuias: Math.round(sumaNetoGuias), netoOC: Math.round(netoOC), diferenciaNeto, avisos };
+    }
+
     /** Dice qué parece ser un texto que no se reconoció (para un mensaje útil). */
     function parecidoA(texto) {
         const t = String(texto || '');
@@ -1383,6 +1773,8 @@
         OC_MP: { nombre: 'Orden de compra (Mercado Público)', reconoce: reconoceOC, extraer: extraerOC },
         DIST_OC: { nombre: 'Cuadro de distribución de la orden', reconoce: reconoceDistribucion, extraer: extraerDistribucionAuto },
         FACT_REUTTER: { nombre: 'Factura Electrónica REUTTER S.A.', reconoce: reconoceFacturaReutter, extraer: extraerFacturaReutter },
+        GUIA_ENSUS: { nombre: 'Guía de Despacho Electrónica ENSUS', reconoce: reconoceGuiaEnsus, extraer: extraerGuiaEnsus },
+        GUIA_SII: { nombre: 'Guía de Despacho Electrónica (SII)', reconoce: reconoceGuiaSII, extraer: extraerGuiaSII },
         FACT_SII: { nombre: 'Factura Electrónica (SII)', reconoce: reconoceFacturaSII, extraer: extraerFacturaSII },
         OC_MP_OCR: { nombre: 'Orden de compra escaneada (OCR)', reconoce: reconoceOC_OCR, extraer: extraerOC_OCR }
     };
@@ -1650,6 +2042,10 @@
         let r = null;
         if (reconoceFacturaReutter(txt)) {
             r = extraerFacturaReutter(ocrItems);
+        } else if (reconoceGuiaEnsus(txt)) {
+            r = extraerGuiaEnsus(ocrItems);
+        } else if (reconoceGuiaSII(txt)) {
+            r = extraerGuiaSII(ocrItems);
         } else if (reconoceFacturaSII(txt)) {
             r = extraerFacturaSII(ocrItems);
         } else if (reconoceOC_OCR(txt)) {
@@ -1661,18 +2057,23 @@
             if (p) throw new Error(`Este escaneo parece ${p}. Aquí va la orden de compra de Mercado Público.`);
             r = extraerOC_OCR(ocrItems);
         }
-        r.origenLectura = 'ESCANEADA_OCR_NAV';
-        r.avisos = ['Orden leída con OCR local en el navegador (sin clave de IA): revisa cada dato, código y monto antes de ingresar.', ...(r.avisos || []).filter(a => !/^Orden leída desde texto OCR/i.test(a))];
+        if (r.tipo === 'OC_MP') {
+            r.origenLectura = 'ESCANEADA_OCR_NAV';
+            r.avisos = ['Orden leída con OCR local en el navegador (sin clave de IA): revisa cada dato, código y monto antes de ingresar.', ...(r.avisos || []).filter(a => !/^Orden leída desde texto OCR/i.test(a))];
+        } else {
+            r.viaOCR = true;
+        }
         return r;
     }
 
-    /** PDF (digital o escaneado), foto o Excel: devuelve la orden (OC_MP) o el cuadro (DIST_OC). */
+    /** PDF (digital o escaneado), foto o Excel: devuelve la orden (OC_MP), el cuadro (DIST_OC) o la guía (GUIA_OC). */
     async function leerArchivo(file, opts) {
         const cfg = opts && opts.configCorreo;
+        const comoGuia = !!(opts && opts.comoGuia);
         const onProgreso = opts && typeof opts.onProgreso === 'function' ? opts.onProgreso : null;
         if (esExcel(file)) return filasDeExcel(file);
         if (esImagen(file)) {
-            if (cfg && cfg.webhookUrl && cfg.token) {
+            if (!comoGuia && cfg && cfg.webhookUrl && cfg.token) {
                 try { return await leerOCEscaneada(file, cfg, onProgreso); }
                 catch (e) { /* sin clave IA o script viejo: pasa automáticamente a OCR local en el navegador */ }
             }
@@ -1682,30 +2083,38 @@
         const items = await itemsDePDF(buffer);
         const txt = lineas(items).map(l => l.texto).join('\n');
 
-        // 1) Intento rápido: PDF digital (Mercado Público, Cuadro de distribución o Factura Electrónica)
+        // 1) Intento rápido: PDF digital (Cuadro, Guía ENSUS/SII, OC Mercado Público o Factura Electrónica)
         if (reconoceDistribucion(txt)) return extraerDistribucionAuto(items);
-        if (reconoceOC(txt)) {
-            const digital = extraerOC(items);
-            if (digital.lineas && digital.lineas.length > 0) return digital;
-        }
         if (reconoceFacturaReutter(txt)) {
             const reutter = extraerFacturaReutter(items);
             if (reutter.lineas && reutter.lineas.length > 0) return reutter;
+        }
+        if (reconoceGuiaEnsus(txt)) {
+            const ensus = extraerGuiaEnsus(items);
+            if ((ensus.lineas && ensus.lineas.length > 0) || ensus.numeroGuia) return ensus;
+        }
+        if (reconoceGuiaSII(txt)) {
+            const guiaSii = extraerGuiaSII(items);
+            if ((guiaSii.lineas && guiaSii.lineas.length > 0) || guiaSii.numeroGuia) return guiaSii;
+        }
+        if (reconoceOC(txt)) {
+            const digital = extraerOC(items);
+            if (digital.lineas && digital.lineas.length > 0) return digital;
         }
         if (reconoceFacturaSII(txt)) {
             const factSii = extraerFacturaSII(items);
             if ((factSii.lineas && factSii.lineas.length > 0) || factSii.numeroOC || factSii.proveedor) return factSii;
         }
 
-        // Si trae texto digital claro de otro documento (Recepción conforme, Guía, Acta, Factura) y NO de una OC, avisar al tiro
+        // Si trae texto digital claro de otro documento (Recepción conforme, Acta, Factura) y NO de una OC/Guía, avisar al tiro
         const tieneOCR = reconoceOC_OCR(txt);
         const esOtroDoc = txt.length > 80 && !tieneOCR && !/ORDEN\s+DE\s+COMPRA/i.test(txt) && parecidoA(txt);
         if (esOtroDoc) {
             throw new Error(`Este archivo parece ${esOtroDoc}. Aquí va la orden de compra de Mercado Público (o su cuadro de distribución).`);
         }
 
-        // 2) PDF escaneado: intenta IA visual (Apps Script) si está conectado; si no tiene clave IA, respalda con OCR embebido o OCR local en navegador (Tesseract.js)
-        if (cfg && cfg.webhookUrl && cfg.token) {
+        // 2) PDF escaneado: si se sube como guía, priorizar OCR local (Guía ENSUS/SII); si es OC, intentar IA visual si está conectada
+        if (!comoGuia && cfg && cfg.webhookUrl && cfg.token) {
             try {
                 return await leerOCEscaneada(file, cfg, onProgreso, buffer);
             } catch (errIA) {
@@ -1718,13 +2127,13 @@
             }
         }
 
-        // 3) Sin Apps Script configurado: usar capa OCR embebida si existe, o ejecutar OCR local gratuito en navegador
-        if (tieneOCR) return extraerOC_OCR(items);
-        if (items.length < 15) return leerConOCRBrowser(file, onProgreso, buffer);
+        // 3) Sin Apps Script configurado (o lectura directa de guía): usar capa OCR embebida o OCR local en navegador
+        if (tieneOCR && !comoGuia) return extraerOC_OCR(items);
+        if (items.length < 15 || comoGuia) return leerConOCRBrowser(file, onProgreso, buffer);
         return leer(items);
     }
     async function leerDistribucion(file) { const r = await leerArchivo(file); if (r.tipo === 'OC_MP') throw new Error('Ese archivo es una orden de compra: súbelo en el primer recuadro (el cuadro va aquí).'); if (r.tipo !== 'DIST_OC') throw new Error('Ese archivo no es un cuadro de distribución (busco columnas "MEMO N° …", FINANCIAMIENTO y CDP).'); return r; }
 
-    window.SAR_Lector = { cargarPdfJs, cargarTesseract, leerHoja, extraerDistribucionExcel, extraerOCExcel, esExcel, esImagen, leer, leerArchivo, leerDistribucion, leerOCEscaneada, leerConOCRBrowser, itemsDeTesseract, normalizarOCEscaneada, reconoceOC_OCR, extraerOC_OCR, reconoceFacturaReutter, extraerFacturaReutter, reconoceFacturaSII, extraerFacturaSII, paginaConContenido, paginasDeArchivo, canvasesDeArchivo, montoOCR, fechaFlexibleISO, extraerDistribucion, extraerDistribucionB, unirDistribucion, detectar, extraerOC, extraerCorreo, lineas, LECTORES };
+    window.SAR_Lector = { cargarPdfJs, cargarTesseract, leerHoja, extraerDistribucionExcel, extraerOCExcel, esExcel, esImagen, leer, leerArchivo, leerDistribucion, leerOCEscaneada, leerConOCRBrowser, itemsDeTesseract, normalizarOCEscaneada, separarFinanciamientoYCentro, esOCGenerica, parsearSublineaEnsus, reconoceGuiaEnsus, extraerGuiaEnsus, reconoceGuiaSII, extraerGuiaSII, consolidarGuiasEnOC, reconoceOC_OCR, extraerOC_OCR, reconoceFacturaReutter, extraerFacturaReutter, reconoceFacturaSII, extraerFacturaSII, paginaConContenido, paginasDeArchivo, canvasesDeArchivo, montoOCR, fechaFlexibleISO, extraerDistribucion, extraerDistribucionB, unirDistribucion, detectar, extraerOC, extraerCorreo, lineas, LECTORES };
     if (typeof module !== 'undefined') module.exports = window.SAR_Lector;
 })(typeof window !== 'undefined' ? window : globalThis, typeof document !== 'undefined' ? document : {});

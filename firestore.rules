@@ -206,7 +206,7 @@ service cloud.firestore {
             && resource.data.estado == 'NUEVA' && request.resource.data.estado == 'NUEVA'
             && request.resource.data.uid == resource.data.uid
             && !('conteo' in resource.data)
-            && request.resource.data.diff(resource.data).affectedKeys().hasOnly(['lineas', 'nota', 'servicio', 'solicitante', 'correo', 'editadoEn', 'historial'])
+            && request.resource.data.diff(resource.data).affectedKeys().hasOnly(['lineas', 'nota', 'servicio', 'solicitante', 'correo', 'bodega', 'destino', 'editadoEn', 'historial'])
             && request.resource.data.lineas is list && request.resource.data.lineas.size() > 0 && request.resource.data.lineas.size() <= 80
             && request.resource.data.historial.size() == resource.data.historial.size() + 1)
         // Reconteo pedido por bodega: la encargada reenvía SOLO el conteo (bodega vuelve a revisar y acepta)

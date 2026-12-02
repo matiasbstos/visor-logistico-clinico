@@ -7203,3 +7203,136 @@ body:has(.lv-root .lv) .sp-inst{display:none}
     border-color: #CBD5E1 !important;
     color: #64748B !important;
 }
+
+/* ==========================================================================
+   COMPUERTA DE CONFIRMACIÓN DE DESTINO Y REGULARIZACIÓN ASEO (v21.280)
+   Geometría --shape-card: 8px 8px 8px 0px · Sin emojis
+   ========================================================================== */
+.si-chip-reasig {
+    display: inline-block;
+    padding: 1px 7px;
+    font-size: 10.5px;
+    font-weight: 700;
+    color: #92400E;
+    background: #FEF3C7;
+    border: 1px solid #FCD34D;
+    border-radius: var(--shape-card, 8px 8px 8px 0px);
+    margin-left: 4px;
+}
+.si-reg-banner {
+    display: flex;
+    justify-content: space-between;
+    align-items: center;
+    gap: 12px;
+    flex-wrap: wrap;
+    padding: 12px 16px;
+    margin: 8px 0 14px;
+    background: #F0F4FB;
+    border: 1px solid #BFDBFE;
+    border-left: 4px solid var(--primary, #1A3668);
+    border-radius: var(--shape-card, 8px 8px 8px 0px);
+}
+.si-reg-banner > div {
+    display: flex;
+    flex-direction: column;
+    gap: 2px;
+}
+.si-reg-banner b {
+    color: var(--primary, #1A3668);
+    font-size: 13.5px;
+}
+.si-reg-banner small {
+    color: #475569;
+    font-size: 12px;
+}
+.si-gate-ov {
+    align-items: center !important;
+    justify-content: center !important;
+    padding: 16px !important;
+    background: rgba(15, 23, 42, 0.55) !important;
+}
+.si-gate-card {
+    width: min(740px, 96vw) !important;
+    max-height: 90vh !important;
+    border-radius: var(--shape-card, 8px 8px 8px 0px) !important;
+    padding: 20px 22px !important;
+    display: flex;
+    flex-direction: column;
+    gap: 14px;
+}
+.si-gate-head {
+    display: flex;
+    justify-content: space-between;
+    align-items: flex-start;
+    gap: 12px;
+    border-bottom: 1px solid #E2E8F0;
+    padding-bottom: 10px;
+}
+.si-gate-head h3 {
+    margin: 0 0 4px;
+    font-size: 16px;
+    color: var(--primary, #1A3668);
+}
+.si-gate-head .fp-x {
+    position: static;
+    flex: none;
+}
+.si-gate-sec {
+    display: flex;
+    flex-direction: column;
+    gap: 8px;
+}
+.si-gate-lbl {
+    font-size: 12px;
+    font-weight: 700;
+    color: #334155;
+    text-transform: uppercase;
+    letter-spacing: 0.03em;
+}
+.si-gate-origs {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 6px;
+}
+.si-gate-orig-chip {
+    display: inline-flex;
+    align-items: center;
+    gap: 4px;
+    padding: 4px 10px;
+    font-size: 12px;
+    background: #F8FAFC;
+    border: 1px solid #CBD5E1;
+    border-radius: var(--shape-card, 8px 8px 8px 0px);
+    color: #1E293B;
+}
+.si-gate-tw {
+    max-height: 240px;
+    overflow: auto;
+    border: 1px solid #E2E8F0;
+    border-radius: var(--shape-card, 8px 8px 8px 0px);
+}
+.si-gate-dest-box {
+    background: #F8FAFC;
+    border: 1px solid #CBD5E1;
+    border-radius: var(--shape-card, 8px 8px 8px 0px);
+    padding: 12px 14px;
+}
+.si-req {
+    color: #B91C1C;
+}
+.si-gate-reasig {
+    padding: 8px 10px;
+    background: #FFFBEB;
+    border: 1px solid #FDE68A;
+    border-radius: var(--shape-card, 8px 8px 8px 0px);
+    color: #92400E;
+    font-size: 12px;
+    line-height: 1.4;
+}
+.si-gate-foot {
+    display: flex;
+    justify-content: flex-end;
+    gap: 10px;
+    padding-top: 8px;
+    border-top: 1px solid #E2E8F0;
+}

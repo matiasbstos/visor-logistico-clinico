@@ -1409,6 +1409,82 @@ t('v21.279: sistema de nombres coloquiales (alias por frecuencia >= 3, gestión 
   assert.strictEqual(resBranula.length, 1);
   assert.strictEqual(resBranula[0].id, 'ins-2');
 });
+
+t('v21.280: destino dinámico de bodega, trazabilidad de reasignación y regularización de solicitudes de Aseo', () => {
+  const S = require('../solicitudes-insumos.js');
+  const T = require('../traspaso-bodegas.js');
+
+  // 1) Infiere Bodega de Aseo, Transitoria y Oficina aunque no sean type === 'transitoria'
+  const bods = [
+    { id: 'b-central', name: 'Bodega Central', type: 'central' },
+    { id: 'b-cam', name: 'Bodega CAM', type: 'externa' },
+    { id: 'b-aseo', name: 'Bodega de Aseo', type: 'central' },
+    { id: 'b-trans', name: 'Bodega Transitoria', type: 'transitoria' },
+    { id: 'b-ofi', name: 'Bodega Oficina', type: 'central' }
+  ];
+  const dest = S._prueba.inferirDestinosPorDefecto(bods, {});
+  assert.strictEqual(dest.aseo, 'Bodega de Aseo');
+  assert.strictEqual(dest.medico, 'Bodega Transitoria');
+  assert.strictEqual(dest.oficina, 'Bodega Oficina');
+
+  // 2) Solicitud histórica tipo SOL-2026-0032 (categoría aseo donde bodegaAuto puso Bodega Central) resuelve a Bodega de Aseo
+  const sol32 = {
+    numero: 'SI-20261130-1713-000032',
+    correlativo: 'SOL-2026-0032',
+    estado: 'LISTA',
+    categoria: 'aseo',
+    bodega: 'Bodega Central',
+    creadoEn: '2026-11-30T20:13:58Z',
+    lineas: [
+      { nombre: 'BOLSA DE BASURA IMPEKE 70X90', cantidad: 20, entregar: 9, estado: 'parcial', seleccion: [{ insumoId: 'i1', bodega: 'Bodega CAM', clave: 'S/L|', lote: 'S/L', qty: 9 }], movidos: ['i1|S/L|'] },
+      { nombre: 'PAÑOS VIRUTEX MULTIUSO', cantidad: 10, entregar: 5, estado: 'parcial', seleccion: [{ insumoId: 'i2', bodega: 'Bodega Central', clave: 'S/L|', lote: 'S/L', qty: 5 }], movidos: ['i2|S/L|'] },
+      { nombre: 'LIMPIADOR LIQUIDO IGENIX', cantidad: 2, entregar: 2, estado: 'ok', seleccion: [{ insumoId: 'i3', bodega: 'Bodega CAM', clave: 'S/L|', lote: 'S/L', qty: 2 }] }
+    ]
+  };
+  assert.strictEqual(S._prueba.resolverBodegaSolicitada(sol32, dest), 'Bodega de Aseo');
+
+  // 3) Lotes candidatos multibodega: excluye la propia Bodega de Aseo y ofrece Bodega Central, Bodega CAM y Bodega Corp
+  const stockMulti = [
+    { id: 's1', name: 'CLORO GEL 900 ML', location: 'Bodega de Aseo', quantity: 4, batches: [{ batch: 'LA', quantity: 4, expirationDate: '2027-05-01' }] },
+    { id: 's2', name: 'CLORO GEL 900 ML', location: 'Bodega CAM', quantity: 10, batches: [{ batch: 'LC', quantity: 10, expirationDate: '2027-02-01' }] },
+    { id: 's3', name: 'CLORO GEL 900 ML', location: 'Bodega Corp', quantity: 8, batches: [{ batch: 'LP', quantity: 8, expirationDate: '2027-04-01' }] }
+  ];
+  const cands = S.lotesCandidatos({ nombre: 'CLORO GEL 900 ML' }, stockMulti, 'Bodega de Aseo', true);
+  assert.strictEqual(cands.some(c => c.bodega === 'Bodega de Aseo'), false);
+  assert.deepStrictEqual(cands.map(c => c.bodega), ['Bodega CAM', 'Bodega Corp']);
+
+  // 4) Planificación de compuerta y detección de Aseo ya descontado sin ingreso
+  const tareas = S._prueba.planificarTareasCierre(sol32);
+  assert.strictEqual(tareas.length, 3);
+  assert.strictEqual(tareas[0].modo, 'ya_descontado');
+  assert.strictEqual(tareas[1].modo, 'ya_descontado');
+  assert.strictEqual(tareas[2].modo, 'directo_origen');
+
+  const diagAseo = S._prueba.detectarSolicitudesAseoSinIngreso([sol32]);
+  assert.strictEqual(diagAseo.casos.length, 1);
+  assert.strictEqual(diagAseo.totalUnidades, 14); // 9 + 5 ya descontadas; la línea 3 aún no descontada va por directo_origen
+
+  // Una vez marcadas en `recibidos`, no vuelve a detectarlas (idempotencia)
+  const sol32Cerrada = {
+    ...sol32,
+    estado: 'ENTREGADA',
+    lineas: sol32.lineas.map(l => ({ ...l, movidos: ['x'], recibidos: l.seleccion.map(z => `${z.insumoId}|${z.clave}`) }))
+  };
+  assert.strictEqual(S._prueba.detectarSolicitudesAseoSinIngreso([sol32Cerrada]).casos.length, 0);
+
+  // 5) Metadatos de trazabilidad en Historial_Movimientos (confirmación igual vs reasignación de bodega)
+  const metaIgual = T.armarMetaDestino('Bodega CAM', 'Bodega de Aseo', 'Solicitud SOL-2026-0032', { bodegaSolicitada: 'Bodega de Aseo', destinoBodegaId: 'b-aseo' });
+  assert.strictEqual(metaIgual.reasignadaBodega, false);
+  assert.strictEqual(metaIgual.bodegaSolicitada, 'Bodega de Aseo');
+  assert.strictEqual(metaIgual.bodegaConfirmada, 'Bodega de Aseo');
+  assert.strictEqual(metaIgual.destinoId, 'b-aseo');
+
+  const metaReasig = T.armarMetaDestino('Bodega Central', 'Bodega Transitoria', 'Solicitud SOL-2026-0035', { bodegaSolicitada: 'Bodega de Aseo', destinoBodegaId: 'b-trans' });
+  assert.strictEqual(metaReasig.reasignadaBodega, true);
+  assert.strictEqual(metaReasig.bodegaSolicitada, 'Bodega de Aseo');
+  assert.strictEqual(metaReasig.bodegaConfirmada, 'Bodega Transitoria');
+  assert.ok(metaReasig.nota.includes('Solicitada: Bodega de Aseo → Ingresada en: Bodega Transitoria'));
+});
 (async () => {
   const A = require('../alias-insumos.js');
   A._limpiarIndicePrueba();

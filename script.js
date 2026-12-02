@@ -820,8 +820,9 @@ document.addEventListener('DOMContentLoaded', () => {
                                     option.dataset.stock = data.quantity || 0;
                                     option.dataset.nombre = data.name;
                                     option.dataset.reservado = Number(data.reservado) || 0;   /* v21.235 */
-                                    /* v21.239: lotes, bodega y código para la tarjeta y para elegir el lote a ajustar */
-                                    { const m = new Map(); (Array.isArray(data.batches) && data.batches.length ? data.batches : [{ batch: data.batch || 'S/L', quantity: data.quantity, expirationDate: data.expirationDate || '' }]).forEach(b => { const k = b.batch || 'S/L', e = m.get(k) || { lote: k, q: 0, vence: b.expirationDate || '' }; e.q += Number(b.quantity) || 0; if (!e.vence && b.expirationDate) e.vence = b.expirationDate; m.set(k, e); }); option.dataset.lotes = JSON.stringify([...m.values()]); }
+                                    /* v21.239 / v21.281: lotes (incluye porCaja), bodega y código para la tarjeta y para elegir/editar el lote a ajustar */
+                                    { const m = new Map(); (Array.isArray(data.batches) && data.batches.length ? data.batches : [{ batch: data.batch || 'S/L', quantity: data.quantity, expirationDate: data.expirationDate || '', porCaja: data.unidadesPorCaja || 0 }]).forEach(b => { const k = b.batch || 'S/L', e = m.get(k) || { lote: k, q: 0, vence: b.expirationDate || '', porCaja: Number(b.porCaja) || 0 }; e.q += Number(b.quantity) || 0; if (!e.vence && b.expirationDate) e.vence = b.expirationDate; if (!e.porCaja && Number(b.porCaja) > 0) e.porCaja = Number(b.porCaja); m.set(k, e); }); option.dataset.lotes = JSON.stringify([...m.values()]); }
+                                    option.dataset.porCaja = Number(data.unidadesPorCaja) || 0;
                                     option.dataset.bodega = data.location || ''; option.dataset.codigo = data.codigoMP || '';
                                     option.textContent = `[Stock: ${data.quantity || 0}${Number(data.reservado) > 0 ? ' + ' + Number(data.reservado) + ' reservado' : ''}] - ${data.name}`;
                                     selectInsumo.appendChild(option);
@@ -880,7 +881,12 @@ document.addEventListener('DOMContentLoaded', () => {
                     const cantidadAbs = Math.abs(cantidadParsed);
 
                     if (cantidadParsed === 0) {
-                        accionDetallada = `Cuadre de deuda por conteo físico (stock sin cambio: ${stockActual})`;
+                        if (opts && opts.editarLote) {
+                            const el = opts.editarLote;
+                            accionDetallada = `Corrección de lote/cajas (${el.loteOriginal || 'S/L'} -> ${el.nuevoLote || el.loteOriginal || 'S/L'}${el.porCaja > 0 ? `, ${el.porCaja} u./caja` : ''}; stock sin cambio: ${stockActual})`;
+                        } else {
+                            accionDetallada = `Cuadre de deuda por conteo físico (stock sin cambio: ${stockActual})`;
+                        }
                     } else if (tipoAjuste === 'sumar') {
                         accionDetallada = `Suma de stock: ${stockActual} -> ${nuevoStock} (+${cantidadAbs})`;
                     } else if (tipoAjuste === 'restar') {
@@ -972,19 +978,55 @@ document.addEventListener('DOMContentLoaded', () => {
                             }
                             currentBatches = currentBatches.filter(b => b.quantity > 0);
                         } else if (cantidadParsed > 0) {   /* v21.246: 0 = solo saldar deuda (toma), sin tocar lotes */
-                            // SUMA (v21.238: opts.lote = al lote contado; si no existe, se crea)
+                            // SUMA (v21.238: opts.lote = al lote contado; si no existe, se crea · v21.281: guarda porCaja)
                             const iLote = opts && opts.lote ? currentBatches.findIndex(esLote) : -1;
+                            const pcNuevo = Math.floor(Number((opts && opts.porCaja) || (opts && opts.editarLote && opts.editarLote.porCaja)) || 0);
                             if (opts && opts.lote && iLote < 0) {
-                                currentBatches.push({ batch: opts.lote, quantity: cantidadParsed, expirationDate: opts.vence || '' });
+                                currentBatches.push({ batch: opts.lote, quantity: cantidadParsed, expirationDate: opts.vence || '', ...(pcNuevo > 0 ? { porCaja: pcNuevo } : {}) });
                             } else if (currentBatches.length > 0) {
-                                currentBatches[iLote >= 0 ? iLote : 0].quantity += cantidadParsed;
+                                const idxS = iLote >= 0 ? iLote : 0;
+                                currentBatches[idxS].quantity += cantidadParsed;
+                                if (pcNuevo > 0) currentBatches[idxS].porCaja = pcNuevo;
                             } else {
                                 currentBatches.push({
                                     batch: "AJUSTE",
                                     quantity: cantidadParsed,
-                                    expirationDate: ""
+                                    expirationDate: "",
+                                    ...(pcNuevo > 0 ? { porCaja: pcNuevo } : {})
                                 });
                             }
+                        }
+
+                        /* v21.281: corrección directa de lote, vencimiento y cajas (p. ej. pasar S/L al lote real tras cerrar ventana de ingreso) */
+                        let extraCamposRaiz = {};
+                        if (opts && opts.editarLote) {
+                            const ed = opts.editarLote;
+                            const origKey = String(ed.loteOriginal || opts.lote || 'S/L').trim().toUpperCase();
+                            const nuevoNom = String(ed.nuevoLote || origKey).trim().toUpperCase() || 'S/L';
+                            const nuevoV = ed.nuevoVence != null ? String(ed.nuevoVence).trim() : null;
+                            const pcEd = ed.porCaja != null ? Math.max(0, Math.floor(Number(ed.porCaja) || 0)) : null;
+                            currentBatches.forEach(b => {
+                                if (String(b.batch || 'S/L').trim().toUpperCase() === origKey) {
+                                    b.batch = nuevoNom;
+                                    if (nuevoV !== null) b.expirationDate = nuevoV;
+                                    if (pcEd !== null) {
+                                        if (pcEd > 0) b.porCaja = pcEd; else delete b.porCaja;
+                                    }
+                                }
+                            });
+                            loteAfectado = nuevoNom;
+                            if (nuevoV !== null) venceAfectado = nuevoV;
+                        }
+                        if (currentBatches.length > 0) {
+                            const ordFefo = currentBatches.slice().sort(window.fefoCompare || (() => 0));
+                            const primero = ordFefo[0];
+                            if (primero) {
+                                extraCamposRaiz.batch = primero.batch || 'S/L';
+                                extraCamposRaiz.expirationDate = primero.expirationDate || '';
+                            }
+                            const conUc = currentBatches.find(b => Number(b.porCaja) > 0);
+                            if (conUc) extraCamposRaiz.unidadesPorCaja = Math.floor(Number(conUc.porCaja));
+                            else if (opts && opts.editarLote && Number(opts.editarLote.porCaja) === 0 && Number(dataActual.unidadesPorCaja) > 0) extraCamposRaiz.unidadesPorCaja = 0;
                         }
 
                         /* v21.238: conteo físico con deuda (sobregiro): lo contado YA no incluye lo entregado sin stock, así que el stock queda igual
@@ -999,8 +1041,9 @@ document.addEventListener('DOMContentLoaded', () => {
                             }
                         }
                         transaction.update(insumoRef, {
-                            quantity: increment(cantidadParsed),
+                            ...(cantidadParsed !== 0 ? { quantity: increment(cantidadParsed) } : {}),
                             batches: currentBatches,
+                            ...extraCamposRaiz,
                             ...(sd ? { sobregiro: sd.sobregiro, sobregiroDetalle: sd.sobregiroDetalle } : {}),
                             lastUpdated: serverTimestamp()
                         });
@@ -1102,9 +1145,13 @@ document.addEventListener('DOMContentLoaded', () => {
                             return window.showAlertCenter("Notificación", 'Debe seleccionar un insumo.');
                         }
 
-                        const cantidadParsed = Number(cantidadInputStr);
-                        if (!cantidadInputStr || isNaN(cantidadParsed) || cantidadParsed === 0) {
-                            return window.showAlertCenter("Notificación", 'Ingrese una cantidad válida (+ o -). No puede ser cero.');
+                        /* v21.239 / v21.281: el ajuste va a un lote específico y puede corregir lote/vencimiento/cajas incluso con 0 u. */
+                        const loteAj = window.SAR_AjusteUI ? window.SAR_AjusteUI.elegido() : null;
+                        if (window.SAR_AjusteUI && !loteAj) return window.showAlertCenter("Notificación", 'Elige el lote al que va el ajuste. Si escribiste un código de lote, no puede repetir uno que ya existe.');
+
+                        const cantidadParsed = (cantidadInputStr === "" && loteAj && loteAj.cambioMeta) ? 0 : Number(cantidadInputStr);
+                        if (isNaN(cantidadParsed) || (cantidadParsed === 0 && !(loteAj && loteAj.cambioMeta))) {
+                            return window.showAlertCenter("Notificación", 'Ingrese una cantidad válida (+ o -), o edite el lote / vencimiento / cajas del lote seleccionado.');
                         }
 
                         if (!motivoSel) {
@@ -1122,20 +1169,26 @@ document.addEventListener('DOMContentLoaded', () => {
                         if (nuevoStock < 0) {
                             return window.showAlertCenter("Notificación", 'El stock resultante no puede ser negativo.');
                         }
-                        /* v21.239: el ajuste va a un lote específico (se ve en pantalla cuál) */
-                        const loteAj = window.SAR_AjusteUI ? window.SAR_AjusteUI.elegido() : null;
-                        if (window.SAR_AjusteUI && !loteAj) return window.showAlertCenter("Notificación", 'Elige el lote al que va el ajuste. Si escribiste un lote nuevo, no puede repetir el nombre de uno que ya existe.');
                         if (loteAj && !loteAj.fefo && cantidadParsed < 0 && -cantidadParsed > loteAj.q) return window.showAlertCenter("Notificación", `El lote ${loteAj.lote} tiene ${loteAj.q} u.: no se pueden restar ${-cantidadParsed}.`);
-                        if (loteAj && loteAj.nuevo && cantidadParsed < 0) return window.showAlertCenter("Notificación", 'A un lote nuevo solo se le puede sumar.');
-                        const optLote = loteAj && !loteAj.fefo ? { lote: loteAj.lote, vence: loteAj.vence || '' } : {};
+                        if (loteAj && loteAj.nuevo && cantidadParsed <= 0) return window.showAlertCenter("Notificación", 'A un lote nuevo debes sumarle unidades (puedes indicar cajas × u./caja).');
+                        const optLote = loteAj && !loteAj.fefo ? {
+                            lote: loteAj.lote,
+                            vence: loteAj.vence || '',
+                            ...(Number(loteAj.porCaja) > 0 ? { porCaja: Number(loteAj.porCaja) } : {}),
+                            ...(loteAj.editarLote ? { editarLote: loteAj.editarLote } : {})
+                        } : {};
 
                         const isSuperAdmin = userRole === 'superadmin';
 
                         let codigoGob = null, justificacionFinal = `[${motivoSel}] ${justificacion}`;
-                        /* v21.233: una sola confirmación, con la ventana del sitio: resumen + código AJU que se asignará */
+                        /* v21.233 / v21.281: una sola confirmación, con la ventana del sitio: resumen + código AJU que se asignará */
                         {
                             const P = window.SAR_Progreso, e = window.escapeHTML;
-                            const ok = P && P.confirmar ? await P.confirmar({ titulo: '¿Confirmar el ajuste?', texto: `<b>${e(insumoNombre)}</b>: ${stockActual} → <b>${nuevoStock}</b> (${cantidadParsed > 0 ? '+' : ''}${cantidadParsed}).`, lineas: [...(loteAj && loteAj.fefo ? ['Lote: <b>el sistema elige</b> (primero el que vence antes)'] : []), ...(loteAj && !loteAj.fefo ? [`Lote: <b>${e(loteAj.lote)}</b>${loteAj.nuevo ? ' (nuevo)' : ` · ${loteAj.q} → ${loteAj.q + cantidadParsed}`}${loteAj.vence ? ' · vence ' + e(loteAj.vence) : ''}`] : []), `Motivo: <b>${e(motivoSel)}</b>`, `Observación: ${e(justificacion)}`, isSuperAdmin ? 'Se aplica ahora y recibe un código <b>AJU</b>.' : 'Queda como solicitud con código <b>AJU</b> para que la apruebe el superadministrador.'], si: isSuperAdmin ? 'Confirmar ajuste' : 'Enviar solicitud', no: 'Revisar' }) : true;
+                            const edL = loteAj && loteAj.editarLote;
+                            const lineaLote = loteAj && !loteAj.fefo
+                                ? `Lote: <b>${e(edL ? `${edL.loteOriginal} → ${edL.nuevoLote}` : loteAj.lote)}</b>${loteAj.nuevo ? ' (nuevo)' : ` · ${loteAj.q} → ${loteAj.q + cantidadParsed} u.`}${loteAj.textoCajas ? ` (${e(loteAj.textoCajas)})` : ''}${loteAj.vence ? ' · vence ' + e(loteAj.vence) : ''}`
+                                : '';
+                            const ok = P && P.confirmar ? await P.confirmar({ titulo: '¿Confirmar el ajuste?', texto: `<b>${e(insumoNombre)}</b>: ${stockActual} → <b>${nuevoStock}</b> (${cantidadParsed > 0 ? '+' : ''}${cantidadParsed} u.).`, lineas: [...(loteAj && loteAj.fefo ? ['Lote: <b>el sistema elige</b> (primero el que vence antes)'] : []), ...(lineaLote ? [lineaLote] : []), `Motivo: <b>${e(motivoSel)}</b>`, `Observación: ${e(justificacion)}`, isSuperAdmin ? 'Se aplica ahora y recibe un código <b>AJU</b>.' : 'Queda como solicitud con código <b>AJU</b> para que la apruebe el superadministrador.'], si: isSuperAdmin ? 'Confirmar ajuste' : 'Enviar solicitud', no: 'Revisar' }) : true;
                             if (!ok) return;
                         }
                         if (window.SAR_Gobernanza) {
@@ -1400,7 +1453,7 @@ document.addEventListener('DOMContentLoaded', () => {
                             reqData.cantidad,
                             reqData.justificacion,
                             reqData.code,
-                            { solicitudId: docId, cantidadVista: cantidadMostrada != null ? cantidadMostrada : reqData.cantidad, motivo: reqData.motivo || '', observacion: reqData.observacion || '', ...(reqData.lote ? { lote: reqData.lote, vence: reqData.vence || '', saldarDeuda: !!reqData.conteo, ...(reqData.mesLote ? { mesLote: reqData.mesLote } : {}), ...(reqData.loteSistema != null ? { esperadoLote: reqData.loteSistema } : {}) } : {}), ...(reqData.deudaTotal ? { saldarDeuda: true, saldarDeudaConteoTotal: true } : {}), ...(reqData.conteo && reqData.esperadoDeuda != null ? { esperadoDeuda: reqData.esperadoDeuda } : {}) }   // v21.230: se marca aprobada en la misma transacción del ajuste
+                            { solicitudId: docId, cantidadVista: cantidadMostrada != null ? cantidadMostrada : reqData.cantidad, motivo: reqData.motivo || '', observacion: reqData.observacion || '', ...(reqData.lote ? { lote: reqData.lote, vence: reqData.vence || '', saldarDeuda: !!reqData.conteo, ...(reqData.mesLote ? { mesLote: reqData.mesLote } : {}), ...(reqData.loteSistema != null ? { esperadoLote: reqData.loteSistema } : {}) } : {}), ...(Number(reqData.porCaja) > 0 ? { porCaja: Number(reqData.porCaja) } : {}), ...(reqData.editarLote ? { editarLote: reqData.editarLote } : {}), ...(reqData.deudaTotal ? { saldarDeuda: true, saldarDeudaConteoTotal: true } : {}), ...(reqData.conteo && reqData.esperadoDeuda != null ? { esperadoDeuda: reqData.esperadoDeuda } : {}) }   // v21.230 / v21.281: se marca aprobada en la misma transacción del ajuste
                         );
 
                         if (res && res.actaMerma && window.SAR_ActasMerma) {

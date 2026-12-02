@@ -1485,6 +1485,66 @@ t('v21.280: destino dinámico de bodega, trazabilidad de reasignación y regular
   assert.strictEqual(metaReasig.bodegaConfirmada, 'Bodega Transitoria');
   assert.ok(metaReasig.nota.includes('Solicitada: Bodega de Aseo → Ingresada en: Bodega Transitoria'));
 });
+
+t('v21.281: edición de lote/cajas en Ajustes de Stock y selección de lote + cajas en Actas de entrega y PDF/Word', () => {
+  const AJ = require('../ajuste-ui.js');
+  const A = (require('../actas-entrega.js'), (global.window || global).SAR_ActasEntrega);
+  const D = require('../acta-documentos.js');
+
+  // 1) Ajustes de Stock: pasar de S/L (500 u.) a lote real + 5 cajas de 100 u. con delta 0
+  const metaAj = AJ.calcularMetaLote(
+    { lote: 'S/L', vence: '', porCaja: 0, q: 500 },
+    { lote: '4600002756', vence: '2031-05-01', porCaja: 100 },
+    0
+  );
+  assert.strictEqual(metaAj.cambioMeta, true);
+  assert.strictEqual(metaAj.cambioLote, true);
+  assert.strictEqual(metaAj.cambioVence, true);
+  assert.strictEqual(metaAj.cambioPorCaja, true);
+  assert.strictEqual(metaAj.loteFinal, '4600002756');
+  assert.strictEqual(metaAj.cajasFinal, 5);
+  assert.strictEqual(metaAj.textoCajas, '5 cajas de 100 u.');
+
+  // 2) Actas de entrega: reservar y descontar exactamente del lote elegido (no forzado a FEFO)
+  const prodMultiLote = {
+    name: 'BATA QUIRURGICA ESTERIL TALLA M',
+    quantity: 650,
+    sobregiro: 0,
+    batches: [
+      { batch: 'L-ANTIGUO', quantity: 150, expirationDate: '2027-01-01', porCaja: 50 },
+      { batch: '4600002756', quantity: 500, expirationDate: '2031-05-01', porCaja: 100 }
+    ]
+  };
+  const resPref = A.reservarEn(prodMultiLote, 200, 0, { batch: '4600002756', expirationDate: '2031-05-01' });
+  assert.strictEqual(resPref.r, 200);
+  assert.strictEqual(resPref.usados.length, 1);
+  assert.strictEqual(resPref.usados[0].batch, '4600002756');
+  assert.strictEqual(resPref.usados[0].used, 200);
+  assert.strictEqual(resPref.batches.find(b => b.batch === '4600002756').quantity, 300);
+  assert.strictEqual(resPref.batches.find(b => b.batch === 'L-ANTIGUO').quantity, 150);
+
+  const planPref = A.planificar(prodMultiLote, 100, 'AE-2026-0099', { batch: '4600002756', expirationDate: '2031-05-01' });
+  assert.strictEqual(planPref.usados[0].batch, '4600002756');
+  assert.strictEqual(planPref.usados[0].used, 100);
+
+  // 3) Cálculo de cajas exactas y con sueltas
+  assert.strictEqual(A.calcularCajas(200, 100).cajasExactas, 2);
+  assert.strictEqual(A.calcularCajas(200, 100).texto, '2 cajas de 100 u.');
+  assert.strictEqual(A.calcularCajas(250, 100).cajasExactas, '');
+  assert.strictEqual(A.calcularCajas(250, 100).texto, '2 cajas de 100 u. + 50 u.');
+
+  // 4) Detalle del Acta (PDF/Word): incluye unidades, cajas y lote cuando están presentes; retrocompatible cuando no
+  const lineaConCajas = D.lineaItem(
+    { nombre: 'BATA QUIRURGICA TALLA M', cantidad: 200, porCaja: 100, lotes: [{ batch: '4600002756', used: 200 }] },
+    { fecha: '2026-12-01' }
+  );
+  assert.ok(lineaConCajas.includes('200 unidades'));
+  assert.ok(lineaConCajas.includes('2 cajas de 100 u.'));
+  assert.ok(lineaConCajas.includes('Lote: 4600002756'));
+
+  const lineaLegacy = D.lineaItem({ nombre: 'GASA ESTERIL', cantidad: 10 }, { fecha: '2026-12-01' });
+  assert.strictEqual(lineaLegacy, 'GASA ESTERIL — Entregado: 10 unidades con fecha del 01/12/26');
+});
 (async () => {
   const A = require('../alias-insumos.js');
   A._limpiarIndicePrueba();

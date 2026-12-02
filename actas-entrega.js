@@ -34,9 +34,29 @@
     // Lógica pura (testeable)
     // ---------------------------------------------------------------
     function lotesDeDoc(d) {
-        if (Array.isArray(d.batches) && d.batches.length) return d.batches.map(b => ({ ...b, batch: b.batch || 'S/L', quantity: num(b.quantity), expirationDate: b.expirationDate || '', ...(b.provider ? { provider: b.provider } : {}) }));
+        if (Array.isArray(d.batches) && d.batches.length) return d.batches.map(b => ({ ...b, batch: b.batch || 'S/L', quantity: num(b.quantity), expirationDate: b.expirationDate || '', ...(num(b.porCaja) > 0 ? { porCaja: Math.floor(num(b.porCaja)) } : {}), ...(b.provider ? { provider: b.provider } : {}) }));
         const q = num(d.quantity);
-        return q > 0 ? [{ batch: d.batch || 'S/L', quantity: q, expirationDate: d.expirationDate || '' }] : [];
+        return q > 0 ? [{ batch: d.batch || 'S/L', quantity: q, expirationDate: d.expirationDate || '', ...(num(d.unidadesPorCaja) > 0 ? { porCaja: Math.floor(num(d.unidadesPorCaja)) } : {}) }] : [];
+    }
+    const normLoteKey = (b) => String(b == null ? 'S/L' : b).trim().toUpperCase() || 'S/L';
+    /** v21.281: prioriza el lote elegido por el usuario antes del orden FEFO (retrocompatible si no se indica). */
+    function ordenarLotesConPreferido(lotes, lotePreferido) {
+        const cmp = typeof window.fefoCompare === 'function' ? window.fefoCompare : () => 0;
+        const base = (lotes || []).slice().sort(cmp);
+        if (!lotePreferido || !lotePreferido.batch) return base;
+        const bPref = normLoteKey(lotePreferido.batch), vPref = String(lotePreferido.expirationDate || '').trim();
+        const esPref = (l) => normLoteKey(l.batch) === bPref && (!vPref || String(l.expirationDate || '').trim() === vPref);
+        return [...base.filter(esPref), ...base.filter(l => !esPref(l))];
+    }
+    /** v21.281: calcula cajas y unidades sueltas para mostrar en el acta y en el documento PDF/Word. */
+    function calcularCajas(cantidad, porCaja) {
+        const q = Math.max(0, Math.floor(num(cantidad))), uc = Math.max(0, Math.floor(num(porCaja)));
+        if (!(q > 0 && uc > 0)) return { cajasExactas: '', cajasEnteras: 0, sueltas: q, porCaja: uc, texto: '' };
+        const cj = Math.floor(q / uc), rest = q % uc;
+        const texto = cj > 0
+            ? (rest === 0 ? `${cj} ${cj === 1 ? 'caja' : 'cajas'} de ${uc} u.` : `${cj} ${cj === 1 ? 'caja' : 'cajas'} de ${uc} u. + ${rest} u.`)
+            : `${q} u. (caja de ${uc} u.)`;
+        return { cajasExactas: rest === 0 ? cj : '', cajasEnteras: cj, sueltas: rest, porCaja: uc, texto };
     }
     /** Descuenta `cantidad` por FEFO. Devuelve {usados, batches, quantity} o lanza si no alcanza. */
     function descontarFEFO(d, cantidad) {
@@ -86,13 +106,12 @@
      * (sobregiro), se descuentan primero. 2) Entrega lo que alcance. 3) Lo que falte queda como sobregiro nuevo
      * asociado al acta. Saldo contable = quantity − sobregiro (puede ser negativo). quantity nunca baja de 0.
      */
-    function planificar(d, cantidad, acta) {
+    function planificar(d, cantidad, acta, lotePreferido) {
         const c = num(cantidad);
         if (!(c > 0) || c !== Math.floor(c)) throw new Error('La cantidad debe ser un entero mayor que 0.');
         let q = num(d.quantity), sg = num(d.sobregiro);
         let det = detalleDe(d), cubiertas = [];
-        const cmp = typeof window.fefoCompare === 'function' ? window.fefoCompare : () => 0;
-        const lotes = lotesDeDoc(d).sort(cmp);
+        const lotes = ordenarLotesConPreferido(lotesDeDoc(d), lotePreferido);
         const cuadrado = Math.min(sg, q), cuadreUsados = [];
         if (cuadrado > 0) { quitarFEFO(lotes, cuadrado, cuadreUsados); q -= cuadrado; sg -= cuadrado; const r = consumirDetalle(det, cuadrado); det = r.det; cubiertas = r.cubiertas; }
         const take = Math.min(c, q), usados = [];
@@ -111,12 +130,11 @@
         const r = consumirDetalle(detalleDe(d), n);
         return { cuadrado: n, batches: lotes.filter(l => l.quantity > 0), quantity: q - n, sobregiro: sg - n, sobregiroDetalle: r.det, cubiertas: r.cubiertas, usados };
     }
-    /** v21.235: reserva de stock al emitir un acta. Saca del disponible (quantity − sobregiro − `menos`) hasta `cantidad` por FEFO.
+    /** v21.235 / v21.281: reserva de stock al emitir un acta. Saca del disponible (quantity − sobregiro − `menos`) priorizando `lotePreferido` o FEFO.
      *  Devuelve {r, usados, batches, quantity}: lo reservado ya no está en quantity (nadie más lo puede usar) y queda en `reservado` del producto. */
-    function reservarEn(d, cantidad, menos) {
+    function reservarEn(d, cantidad, menos, lotePreferido) {
         const disp = Math.max(0, num(d.quantity) - num(d.sobregiro) - num(menos)), r = Math.min(Math.max(0, Math.floor(num(cantidad))), disp);
-        const cmp = typeof window.fefoCompare === 'function' ? window.fefoCompare : () => 0;
-        const lotes = lotesDeDoc(d).sort(cmp), usados = [];
+        const lotes = ordenarLotesConPreferido(lotesDeDoc(d), lotePreferido), usados = [];
         if (r > 0) quitarFEFO(lotes, r, usados);
         return { r, usados, batches: lotes.filter(l => l.quantity > 0), quantity: num(d.quantity) - r };
     }
@@ -272,7 +290,7 @@
     async function leerStock(origen) {
         const f = fs(), stock = [];
         const snap = await f.getDocs(f.query(f.collection(db(), 'Insumos'), f.where('location', '==', origen), f.limit(1500)));
-        snap.forEach(d => { const x = d.data(); if (x.status !== 'CUARENTENA') stock.push({ id: d.id, codigo: String(x.codigoMP || '') || codDe(x.name), name: x.name || '', quantity: num(x.quantity), sobregiro: num(x.sobregiro), reserv: reservadoItem(d.id, x.name) + num(x.reservado), disp: Math.max(0, num(x.quantity) - num(x.sobregiro) - reservadoItem(d.id, x.name)), controlado: !!x.controlado, provisional: !!x.provisional, batches: lotesDeDoc(x) }); });
+        snap.forEach(d => { const x = d.data(); if (x.status !== 'CUARENTENA') stock.push({ id: d.id, codigo: String(x.codigoMP || '') || codDe(x.name), name: x.name || '', quantity: num(x.quantity), sobregiro: num(x.sobregiro), reserv: reservadoItem(d.id, x.name) + num(x.reservado), disp: Math.max(0, num(x.quantity) - num(x.sobregiro) - reservadoItem(d.id, x.name)), controlado: !!x.controlado, provisional: !!x.provisional, unidadesPorCaja: Math.floor(num(x.unidadesPorCaja)), batches: lotesDeDoc(x) }); });
         stock.sort((a, b) => (b.disp > 0) - (a.disp > 0) || a.name.localeCompare(b.name, 'es'));
         return stock;
     }
@@ -299,7 +317,7 @@
             const d = vivo.get(i.id) || e.d, bod = bodegaDe(i, origen);
             if ((d.location || '') !== bod) throw new Error(`${i.nombre} ya no está en ${bod}: actualiza la pantalla.`);
             if (d.status === 'CUARENTENA') throw new Error(`${i.nombre} está en CUARENTENA.`);
-            const rr = reservarEn(d, i.cantidad, vivo.has(i.id) ? 0 : (legadoDe ? legadoDe(i) : 0));
+            const rr = reservarEn(d, i.cantidad, vivo.has(i.id) ? 0 : (legadoDe ? legadoDe(i) : 0), i.loteElegido || null);
             if (d.controlado && rr.r < num(i.cantidad)) throw new Error(`${i.nombre} es medicamento controlado: no puede entregarse sin stock en sistema.`);
             vivo.set(i.id, { ...d, quantity: rr.quantity, batches: rr.batches, reservado: num(d.reservado) + rr.r, reservas: { ...(d.reservas || {}), [numero]: num((d.reservas || {})[numero]) + rr.r } });
             if (rr.r > 0) porItem[k] = { qty: rr.r, lotes: rr.usados };
@@ -371,7 +389,26 @@
             const rs = await leerReserva(tx, items);
             const plan = planReserva(rs, items, b.origen, numero, (i) => reservadoItem(i.id, i.nombre));
             const resBod = resumenBodegas(items, b.origen);
-            const itemsActa = items.map((i, k) => ({ ...(plan.porItem[k] ? { reserva: plan.porItem[k] } : {}), id: i.id || null, nombre: String(i.nombre || '').toUpperCase() === i.nombre ? i.nombre : i.nombre, bodega: bodegaDe(i, b.origen), cantidad: num(i.cantidad), ...(i.manual && !i.id ? { manual: true } : {}), ...(i.codigo ? { codigoMP: String(i.codigo) } : {}), ...(!b.oc && num(i.solicitado) > num(i.cantidad) ? { solicitado: num(i.solicitado), entregadoTotal: num(i.cantidad) } : {}), ...(i.fisico && normN(i.fisico) !== normN(i.nombre) ? { entregaFisica: { nombre: String(i.fisico).trim().toUpperCase(), ...(codDe(i.fisico) ? { codigoMP: codDe(i.fisico) } : {}) } } : {}), ...(b.oc ? { ocI: i.ocI, solicitado: i.solicitado, entregadoTotal: i.entregadoTotal } : {}), ...(i.distI != null ? { distI: i.distI } : {}) }));
+            const itemsActa = items.map((i, k) => {
+                const cjInf = calcularCajas(i.cantidad, i.porCaja);
+                return {
+                    ...(plan.porItem[k] ? { reserva: plan.porItem[k] } : {}),
+                    id: i.id || null,
+                    nombre: String(i.nombre || '').toUpperCase() === i.nombre ? i.nombre : i.nombre,
+                    bodega: bodegaDe(i, b.origen),
+                    cantidad: num(i.cantidad),
+                    ...(i.loteElegido && i.loteElegido.batch ? { loteElegido: { batch: String(i.loteElegido.batch), expirationDate: String(i.loteElegido.expirationDate || '') } } : {}),
+                    ...(num(i.porCaja) > 0 ? { porCaja: Math.floor(num(i.porCaja)) } : {}),
+                    ...(cjInf.cajasExactas !== '' ? { cajas: cjInf.cajasExactas } : (cjInf.cajasEnteras > 0 ? { cajas: cjInf.cajasEnteras } : {})),
+                    ...(cjInf.texto ? { detalleCajas: cjInf.texto } : {}),
+                    ...(i.manual && !i.id ? { manual: true } : {}),
+                    ...(i.codigo ? { codigoMP: String(i.codigo) } : {}),
+                    ...(!b.oc && num(i.solicitado) > num(i.cantidad) ? { solicitado: num(i.solicitado), entregadoTotal: num(i.cantidad) } : {}),
+                    ...(i.fisico && normN(i.fisico) !== normN(i.nombre) ? { entregaFisica: { nombre: String(i.fisico).trim().toUpperCase(), ...(codDe(i.fisico) ? { codigoMP: codDe(i.fisico) } : {}) } } : {}),
+                    ...(b.oc ? { ocI: i.ocI, solicitado: i.solicitado, entregadoTotal: i.entregadoTotal } : {}),
+                    ...(i.distI != null ? { distI: i.distI } : {})
+                };
+            });
             tx.set(ctrRef, { ultimo: n, anio, updatedAt: f.serverTimestamp() });
             escribirReserva(tx, plan, items, numero, b.origen, b.centro.trim(), usuario);
             const acta = {
@@ -427,7 +464,7 @@
         const resp = await guardarRespaldo(a.numero, file, usuario, a.oc && a.oc.id);
         const origDef = (Array.isArray(a.bodegasOrigen) && a.bodegasOrigen[0]) || a.bodegaOrigen;
         const b = { origen: origDef, centro: a.centro, pendientes: a.pendientes || [], documentos: a.documentos || [], recibe: a.recibe || {}, oc: a.oc && a.oc.id ? { id: a.oc.id, key: a.oc.columna, numeroOC: a.oc.numeroOC, memo: a.oc.memo, cdp: a.oc.cdp } : null,
-            items: (a.items || []).map(i => ({ id: i.id || null, manual: !i.id, nombre: i.nombre, bodega: i.bodega || origDef, codigo: i.codigoMP || '', cantidad: num(i.cantidad), ...(a.reservaStock && i.reserva && num(i.reserva.qty) > 0 ? { reserva: i.reserva } : {}), solicitado: num(i.solicitado), ocI: i.ocI, ...(i.distI != null ? { distI: i.distI } : {}), fisico: i.entregaFisica ? i.entregaFisica.nombre : '' })), dist: a.distribucion || null };
+            items: (a.items || []).map(i => ({ id: i.id || null, manual: !i.id, nombre: i.nombre, bodega: i.bodega || origDef, codigo: i.codigoMP || '', cantidad: num(i.cantidad), ...(i.loteElegido ? { loteElegido: i.loteElegido } : {}), ...(num(i.porCaja) > 0 ? { porCaja: Math.floor(num(i.porCaja)) } : {}), ...(a.reservaStock && i.reserva && num(i.reserva.qty) > 0 ? { reserva: i.reserva } : {}), solicitado: num(i.solicitado), ocI: i.ocI, ...(i.distI != null ? { distI: i.distI } : {}), fisico: i.entregaFisica ? i.entregaFisica.nombre : '' })), dist: a.distribucion || null };
         return emitir(b, usuario, { numero: a.numero, respaldo: resp });
     }
     async function subirFirmada(a, file, usuario) {
@@ -517,7 +554,7 @@
             const calc = refs.map((r, k) => {
                 const d0 = vivo.get(r.clave) || datos[k];
                 const rv = opc.numero && r.i.reserva ? num(r.i.reserva.qty) : 0, resto = num(r.i.cantidad) - rv;
-                const p = resto > 0 ? planificar({ ...d0, name: datos[k].name }, resto, numero)
+                const p = resto > 0 ? planificar({ ...d0, name: datos[k].name }, resto, numero, r.i.loteElegido || null)
                     : { usados: [], cuadreUsados: [], batches: lotesDeDoc(d0), quantity: num(d0.quantity), sobregiro: num(d0.sobregiro), sobregiroDetalle: detalleDe(d0), cubiertas: [], faltante: 0, cuadrado: 0 };
                 const conRes = rv > 0 || !!(d0._tocaReserva);
                 const reservado = Math.max(0, num(d0.reservado) - rv), reservas = rv > 0 ? sinReserva(d0.reservas, numero) : (d0.reservas || {});
@@ -525,7 +562,28 @@
                 if (datos[k].controlado && p.faltante > 0) throw new Error(`${r.i.nombre} es medicamento controlado: no puede entregarse sin stock en sistema.`);
                 return { ...p, rv, resto, usadosTot: [...(rv > 0 ? (r.i.reserva.lotes || []) : []), ...p.usados], reservado, reservas, conRes };
             });
-            const itemsActa = refs.map((r, k) => ({ id: r.ref.id, nombre: r.i.nombre, bodega: datos[k].location || bodegaDe(r.i, b.origen), cantidad: num(r.i.cantidad), lotes: calc[k].usadosTot, sinRespaldo: calc[k].faltante, ...(datos[k].codigoMP || r.i.codigo ? { codigoMP: String(datos[k].codigoMP || r.i.codigo) } : {}), ...(!b.oc && num(r.i.solicitado) > num(r.i.cantidad) ? { solicitado: num(r.i.solicitado), entregadoTotal: num(r.i.cantidad) } : {}), ...(r.i.nuevo ? { provisional: true } : {}), ...(r.i.fisico && normN(r.i.fisico) !== normN(r.i.nombre) ? { entregaFisica: { nombre: String(r.i.fisico).trim().toUpperCase(), ...(codDe(r.i.fisico) ? { codigoMP: codDe(r.i.fisico) } : {}) } } : {}), ...(b.oc ? { ocI: r.i.ocI, solicitado: r.i.solicitado, entregadoTotal: r.i.entregadoTotal } : {}), ...(r.i.distI != null ? { distI: r.i.distI } : {}) }));
+            const itemsActa = refs.map((r, k) => {
+                const pcIt = Math.floor(num(r.i.porCaja) || num(datos[k].unidadesPorCaja) || 0);
+                const cjInf = calcularCajas(r.i.cantidad, pcIt);
+                return {
+                    id: r.ref.id,
+                    nombre: r.i.nombre,
+                    bodega: datos[k].location || bodegaDe(r.i, b.origen),
+                    cantidad: num(r.i.cantidad),
+                    lotes: calc[k].usadosTot,
+                    sinRespaldo: calc[k].faltante,
+                    ...(r.i.loteElegido && r.i.loteElegido.batch ? { loteElegido: { batch: String(r.i.loteElegido.batch), expirationDate: String(r.i.loteElegido.expirationDate || '') } } : {}),
+                    ...(pcIt > 0 ? { porCaja: pcIt } : {}),
+                    ...(cjInf.cajasExactas !== '' ? { cajas: cjInf.cajasExactas } : (cjInf.cajasEnteras > 0 ? { cajas: cjInf.cajasEnteras } : {})),
+                    ...(cjInf.texto ? { detalleCajas: cjInf.texto } : {}),
+                    ...(datos[k].codigoMP || r.i.codigo ? { codigoMP: String(datos[k].codigoMP || r.i.codigo) } : {}),
+                    ...(!b.oc && num(r.i.solicitado) > num(r.i.cantidad) ? { solicitado: num(r.i.solicitado), entregadoTotal: num(r.i.cantidad) } : {}),
+                    ...(r.i.nuevo ? { provisional: true } : {}),
+                    ...(r.i.fisico && normN(r.i.fisico) !== normN(r.i.nombre) ? { entregaFisica: { nombre: String(r.i.fisico).trim().toUpperCase(), ...(codDe(r.i.fisico) ? { codigoMP: codDe(r.i.fisico) } : {}) } } : {}),
+                    ...(b.oc ? { ocI: r.i.ocI, solicitado: r.i.solicitado, entregadoTotal: r.i.entregadoTotal } : {}),
+                    ...(r.i.distI != null ? { distI: r.i.distI } : {})
+                };
+            });
             refs.forEach((r, k) => {
                 const d = datos[k], c = calc[k], bod = d.location || bodegaDe(r.i, b.origen);
                 const limite = num(d.criticalLimit || d.stock_minimo || 50);
@@ -676,14 +734,123 @@
             bajar(D.generarDOCX(acta, { logoBytes }), D.nombreArchivo(acta, 'docx'), 'application/vnd.openxmlformats-officedocument.wordprocessingml.document');
         }
     }
-    const actaParaDoc = (a) => ({ ...a, items: (a.items || []).map(i => ({ nombre: i.nombre, cantidad: i.cantidad, solicitado: i.solicitado, entregadoTotal: i.entregadoTotal })) });
+    const actaParaDoc = (a) => ({
+        ...a,
+        items: (a.items || []).map(i => ({
+            nombre: i.nombre,
+            cantidad: i.cantidad,
+            solicitado: i.solicitado,
+            entregadoTotal: i.entregadoTotal,
+            ...(Array.isArray(i.lotes) && i.lotes.length ? { lotes: i.lotes } : (i.reserva && Array.isArray(i.reserva.lotes) && i.reserva.lotes.length ? { lotes: i.reserva.lotes } : {})),
+            ...(i.loteElegido ? { loteElegido: i.loteElegido } : {}),
+            ...(num(i.porCaja) > 0 ? { porCaja: Math.floor(num(i.porCaja)) } : {}),
+            ...(num(i.cajas) > 0 ? { cajas: Math.floor(num(i.cajas)) } : {}),
+            ...(i.detalleCajas ? { detalleCajas: i.detalleCajas } : {})
+        }))
+    });
 
     // ---------------------------------------------------------------
-    // Interfaz
+    // Interfaz · Lotes y cajas en Actas de entrega (v21.281)
     // ---------------------------------------------------------------
     const root = () => document.getElementById('act-root');
     let tab = 'emitir';
+    let editLoteIdx = null;   // índice del ítem del borrador cuyo editor de lote/cajas está abierto
     const TABS = [['emitir', 'ph-file-plus', 'Emitir acta'], ['emitidas', 'ph-files', 'Actas emitidas'], ['centros', 'ph-buildings', 'Histórico por centro']];
+    const pdLote = (v) => { try { return window.SAR_Utils && window.SAR_Utils.parseDate ? window.SAR_Utils.parseDate(v) : null; } catch (e) { return null; } };
+    const fmtFechaLote = (v) => { const d = pdLote(v); if (d && !isNaN(d)) return `${String(d.getDate()).padStart(2, '0')}-${String(d.getMonth() + 1).padStart(2, '0')}-${d.getFullYear()}`; const m = /^(\d{4})-(\d{2})(?:-(\d{2}))?/.exec(String(v || '')); return m ? (m[3] ? `${m[3]}-${m[2]}-${m[1]}` : `${m[2]}-${m[1]}`) : ''; };
+    const fechaISOLote = (v) => { const d = pdLote(v); if (d && !isNaN(d)) return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`; const m = /^(\d{4})-(\d{2})-(\d{2})/.exec(String(v || '')); return m ? `${m[1]}-${m[2]}-${m[3]}` : ''; };
+    const claveLoteOpt = (b) => `${normLoteKey(b && b.batch)}|${String((b && b.expirationDate) || '').trim()}`;
+    const sugerirPorCajaActa = (nombre, stockDoc) => {
+        const u0 = Math.floor(num(stockDoc && stockDoc.unidadesPorCaja));
+        if (u0 > 0) return u0;
+        return (window.SAR_Bultos && window.SAR_Bultos.sugerirPorCaja) ? window.SAR_Bultos.sugerirPorCaja(nombre || '') : 0;
+    };
+    function lotesDisponiblesDe(item) {
+        const sLive = item && item.id ? stock.find(x => x.id === item.id) : null;
+        const raw = (sLive && Array.isArray(sLive.batches) && sLive.batches.length)
+            ? sLive.batches
+            : (Array.isArray(item && item.lotesDisponibles) ? item.lotesDisponibles : []);
+        const cmp = typeof window.fefoCompare === 'function' ? window.fefoCompare : () => 0;
+        return raw.filter(b => num(b.quantity) > 0).map(b => ({ batch: b.batch || 'S/L', quantity: num(b.quantity), expirationDate: b.expirationDate || '', ...(num(b.porCaja) > 0 ? { porCaja: Math.floor(num(b.porCaja)) } : {}) })).sort(cmp);
+    }
+    function armarMetaStockItem(s, c) {
+        const lotesDisp = (Array.isArray(s && s.batches) ? s.batches : []).filter(b => num(b.quantity) > 0).map(b => ({ batch: b.batch || 'S/L', quantity: num(b.quantity), expirationDate: b.expirationDate || '', ...(num(b.porCaja) > 0 ? { porCaja: Math.floor(num(b.porCaja)) } : {}) }));
+        const primero = lotesDisp[0] || null;
+        const porCaja = Math.floor(num(primero && primero.porCaja) || num(s && s.unidadesPorCaja) || sugerirPorCajaActa(s && s.name, s) || 0);
+        const cj = calcularCajas(c, porCaja);
+        return {
+            lotesDisponibles: lotesDisp,
+            ...(primero ? { loteElegido: { batch: primero.batch, expirationDate: primero.expirationDate || '' } } : {}),
+            ...(porCaja > 0 ? { porCaja } : {}),
+            ...(cj.cajasExactas !== '' ? { cajas: cj.cajasExactas } : {})
+        };
+    }
+    /** Guarda la corrección de lote, vencimiento y unidades/caja directamente en Firestore (Insumos + Historial_Movimientos en una transacción). */
+    async function guardarEdicionLoteEnStock(item, loteOriginalKey, nuevoLote, nuevoVence, nuevoPorCaja) {
+        if (!item || !item.id) throw new Error('Solo los productos con registro en inventario pueden editar su lote.');
+        const f = fs(), insRef = f.doc(f.collection(db(), 'Insumos'), item.id);
+        const histRef = f.doc(f.collection(db(), 'Historial_Movimientos'));
+        const origKey = normLoteKey(loteOriginalKey && loteOriginalKey.batch);
+        const origVence = String((loteOriginalKey && loteOriginalKey.expirationDate) || '').trim();
+        const nomLote = normLoteKey(nuevoLote);
+        const venceLimpio = String(nuevoVence || '').trim();
+        const pc = Math.max(0, Math.floor(num(nuevoPorCaja)));
+        const usuario = usuarioEmail();
+        let batchesFinales = [];
+        await f.runTransaction(db(), async (tx) => {
+            const sn = await tx.get(insRef);
+            if (!sn.exists()) throw new Error('El producto ya no existe en inventario.');
+            const d = sn.data();
+            const bs = lotesDeDoc(d).map(b => ({ ...b }));
+            let tocado = false;
+            bs.forEach(b => {
+                const matchNom = normLoteKey(b.batch) === origKey;
+                const matchVen = !origVence || String(b.expirationDate || '').trim() === origVence;
+                if (matchNom && matchVen) {
+                    b.batch = nomLote;
+                    b.expirationDate = venceLimpio;
+                    if (pc > 0) b.porCaja = pc; else delete b.porCaja;
+                    tocado = true;
+                }
+            });
+            if (!tocado && bs.length === 1) {
+                bs[0].batch = nomLote;
+                bs[0].expirationDate = venceLimpio;
+                if (pc > 0) bs[0].porCaja = pc; else delete bs[0].porCaja;
+            }
+            const cmp = typeof window.fefoCompare === 'function' ? window.fefoCompare : () => 0;
+            const ord = bs.slice().sort(cmp), primero = ord[0];
+            const conUc = bs.find(b => num(b.porCaja) > 0);
+            batchesFinales = bs;
+            tx.update(insRef, {
+                batches: bs,
+                ...(primero ? { batch: primero.batch, expirationDate: primero.expirationDate || '' } : {}),
+                ...(conUc ? { unidadesPorCaja: Math.floor(num(conUc.porCaja)) } : (pc === 0 && num(d.unidadesPorCaja) > 0 ? { unidadesPorCaja: 0 } : {})),
+                updatedAt: f.serverTimestamp()
+            });
+            tx.set(histRef, {
+                type: 'CORRECCION_LOTE_ACTA',
+                insumoName: d.name || item.nombre,
+                item: d.name || item.nombre,
+                quantity: 0,
+                delta: 0,
+                user: usuario,
+                date: f.serverTimestamp(),
+                document: 'EDICION-LOTE',
+                batch: nomLote,
+                origin: d.location || item.bodega || '',
+                dest: d.location || item.bodega || '',
+                idInsumoOrigen: item.id,
+                observacion: `Corrección de lote/cajas desde Actas de entrega: ${origKey} -> ${nomLote}${venceLimpio ? ' (vence ' + venceLimpio + ')' : ''}${pc > 0 ? ' · ' + pc + ' u./caja' : ''}`
+            });
+        });
+        item.lotesDisponibles = batchesFinales.filter(b => num(b.quantity) > 0);
+        item.loteElegido = { batch: nomLote, expirationDate: venceLimpio };
+        item.porCaja = pc;
+        const sLive = stock.find(x => x.id === item.id);
+        if (sLive) { sLive.batches = batchesFinales; if (pc > 0) sLive.unidadesPorCaja = pc; }
+        guardarBorrador();
+    }
 
     function pintar() {
         const r = root(); if (!r) return;
@@ -709,10 +876,55 @@
         const entregan = pares.filter(([i]) => !esCero(i)), enCero = pares.filter(([i]) => esCero(i));
         const resBodBorr = resumenBodegas(borrador.items, borrador.origen);
         const bodConteo = (() => { const m = new Map(); entregan.forEach(([i]) => { const b = bodegaDe(i, borrador.origen); if (b) m.set(b, (m.get(b) || 0) + 1); }); return [...m.entries()]; })();
+        const chipsLotesStock = (s) => {
+            const ls = (Array.isArray(s.batches) ? s.batches : []).filter(b => num(b.quantity) > 0);
+            if (!ls.length) return '';
+            return `<div class="act-lotes-chips">${ls.slice(0, 4).map(b => {
+                const cj = calcularCajas(b.quantity, b.porCaja || s.unidadesPorCaja);
+                return `<span class="act-lote-chip"><b>${esc(b.batch || 'S/L')}</b> · ${num(b.quantity)} u.${cj.texto ? ' (' + esc(cj.texto) + ')' : ''}${b.expirationDate && fmtFechaLote(b.expirationDate) ? ' · vence ' + esc(fmtFechaLote(b.expirationDate)) : ''}</span>`;
+            }).join('')}${ls.length > 4 ? `<span class="act-lote-chip">+${ls.length - 4} lotes</span>` : ''}</div>`;
+        };
         const filaItem = (i, k) => {
             const bod = bodegaDe(i, borrador.origen);
-            return `<div class="act-fila"><div class="act-fn">${window.SAR_Imagenes ? window.SAR_Imagenes.thumb(i.nombre, { codigo: i.codigo }) : ''}${esc(i.nombre)}${i.manual ? ' <small>(manual · provisional)</small>' : ''}<small>${bod ? `<span class="act-bod-tag">${esc(bod)}</span> ` : ''}${i.codigo ? '<b>ID ' + esc(i.codigo) + '</b> · ' : (i.manual ? '' : `<input class="act-cod" data-k="${k}" inputmode="numeric" placeholder="Sin ID: escríbelo aquí (opcional)" aria-label="ID de Mercado Público"> `)}Disponible: ${num(i.stock)}${num(i.solicitado) > num(i.cantidad) ? ` · pedido ${num(i.solicitado)} · <b>pendiente ${num(i.solicitado) - num(i.cantidad)}</b>` : ''}${num(i.cantidad) > num(i.stock) ? ` · <span class="act-sin">sin respaldo: ${num(i.cantidad) - num(i.stock)}</span>` : ''}${num(i.cantidad) > num(i.stock) ? (() => { const o = enOtras(i.nombre, i.codigo, bod); return o.length ? '<br>' + otrasHTML(o, k) : ''; })() : ''}</small>${fotoDe(i, k)}<small class="act-fis-w"><input class="act-fis" data-k="${k}" list="act-fisl" value="${esc(i.fisico || '')}" placeholder="¿Entregas físicamente otro similar? Escríbelo (solo interno, no sale en el acta)" aria-label="Producto que se entrega físicamente"></small></div>
-                <input type="number" min="0" value="${num(i.solicitado) > num(i.cantidad) ? num(i.solicitado) : ''}" class="act-qty act-sedit" data-k="${k}" placeholder="Pedido" aria-label="Cantidad pedida"><input type="number" min="0" value="${i.cantidad}" class="act-qty act-edit" data-k="${k}" aria-label="Cantidad a entregar"><button type="button" class="btn btn-outline act-del" data-k="${k}" aria-label="Quitar">✕</button></div>`;
+            const lotesDisp = lotesDisponiblesDe(i);
+            const claveSel = i.loteElegido && i.loteElegido.batch ? claveLoteOpt(i.loteElegido) : '';
+            const loteAct = claveSel ? (lotesDisp.find(b => claveLoteOpt(b) === claveSel) || lotesDisp.find(b => normLoteKey(b.batch) === normLoteKey(i.loteElegido.batch))) : (lotesDisp[0] || null);
+            const pcSug = Math.floor(num(i.porCaja) || num(loteAct && loteAct.porCaja) || sugerirPorCajaActa(i.nombre, null) || 0);
+            const cjCalc = calcularCajas(i.cantidad, pcSug);
+            const edAbierto = editLoteIdx === k;
+            const excedeLote = loteAct && claveSel && num(i.cantidad) > num(loteAct.quantity);
+            const movTxt = `Moviendo: <b>${claveSel ? 'Lote ' + esc(i.loteElegido.batch) : (loteAct ? 'Auto FEFO (' + esc(loteAct.batch) + ')' : 'Sin lote')}</b> · <b>${num(i.cantidad)} u.</b>${cjCalc.texto ? ` · <b>${esc(cjCalc.texto)}</b>` : ''}`;
+            return `<div class="act-fila act-fila--det"><div class="act-fn">${window.SAR_Imagenes ? window.SAR_Imagenes.thumb(i.nombre, { codigo: i.codigo }) : ''}${esc(i.nombre)}${i.manual ? ' <small>(manual · provisional)</small>' : ''}<small>${bod ? `<span class="act-bod-tag">${esc(bod)}</span> ` : ''}${i.codigo ? '<b>ID ' + esc(i.codigo) + '</b> · ' : (i.manual ? '' : `<input class="act-cod" data-k="${k}" inputmode="numeric" placeholder="Sin ID: escríbelo aquí (opcional)" aria-label="ID de Mercado Público"> `)}Disponible: ${num(i.stock)}${num(i.solicitado) > num(i.cantidad) ? ` · pedido ${num(i.solicitado)} · <b>pendiente ${num(i.solicitado) - num(i.cantidad)}</b>` : ''}${num(i.cantidad) > num(i.stock) ? ` · <span class="act-sin">sin respaldo: ${num(i.cantidad) - num(i.stock)}</span>` : ''}${num(i.cantidad) > num(i.stock) ? (() => { const o = enOtras(i.nombre, i.codigo, bod); return o.length ? '<br>' + otrasHTML(o, k) : ''; })() : ''}</small>
+                <div class="act-lote-bar">
+                  <label class="act-lote-lbl"><span>Lote a mover (${lotesDisp.length} disp.)</span>
+                    <select class="act-lote-sel" data-k="${k}" aria-label="Elegir lote a mover de ${esc(i.nombre)}">
+                      <option value="">Automático (FEFO · vence primero)</option>
+                      ${lotesDisp.map(b => {
+                        const cl = claveLoteOpt(b), cjB = calcularCajas(b.quantity, b.porCaja || pcSug);
+                        return `<option value="${esc(cl)}"${cl === claveSel ? ' selected' : ''}>${esc(b.batch)} · ${num(b.quantity)} u.${cjB.texto ? ' (' + esc(cjB.texto) + ')' : ''}${b.expirationDate && fmtFechaLote(b.expirationDate) ? ' · vence ' + esc(fmtFechaLote(b.expirationDate)) : ''}</option>`;
+                      }).join('')}
+                    </select>
+                  </label>
+                  ${i.id ? `<button type="button" class="btn btn-outline btn-sm act-edl-btn" data-k="${k}">${edAbierto ? 'Cerrar editor' : 'Editar lote / cajas'}</button>` : ''}
+                </div>
+                ${edAbierto && i.id ? `<div class="act-edl-box" data-k="${k}">
+                  <small class="act-edl-h">Editar lote en inventario (${esc(bod)}) — se guarda con auditoría sin cambiar stock:</small>
+                  <div class="act-edl-grid">
+                    <label><span>Lote</span><input type="text" class="form-control act-edl-b" value="${esc((loteAct && loteAct.batch) || (i.loteElegido && i.loteElegido.batch) || 'S/L')}" placeholder="Ej: 4600002756"></label>
+                    <label><span>Vencimiento</span><input type="date" class="form-control act-edl-v" value="${esc(fechaISOLote((loteAct && loteAct.expirationDate) || (i.loteElegido && i.loteElegido.expirationDate) || ''))}"></label>
+                    <label><span>U. por caja</span><input type="number" min="0" step="1" inputmode="numeric" class="form-control act-edl-uc" value="${pcSug > 0 ? pcSug : ''}" placeholder="Ej: 100"></label>
+                  </div>
+                  <div class="act-edl-acc"><button type="button" class="btn btn-primary btn-sm act-edl-save" data-k="${k}">Guardar lote y cajas</button><button type="button" class="btn btn-outline btn-sm act-edl-cancel" data-k="${k}">Cancelar</button></div>
+                </div>` : ''}
+                <div class="act-mov-cajas">
+                  <label class="act-mc-f"><span>Cajas</span><input type="number" min="0" step="1" inputmode="numeric" value="${cjCalc.cajasExactas === '' ? '' : cjCalc.cajasExactas}" placeholder="${cjCalc.cajasEnteras > 0 ? cjCalc.cajasEnteras + '+' + cjCalc.sueltas : 'Cajas'}" class="act-qty act-cj-edit" data-k="${k}" aria-label="Cantidad de cajas a mover"></label>
+                  <label class="act-mc-f"><span>U./caja</span><input type="number" min="0" step="1" inputmode="numeric" value="${pcSug > 0 ? pcSug : ''}" placeholder="U/caja" class="act-qty act-uc-edit" data-k="${k}" aria-label="Unidades por caja"></label>
+                  <label class="act-mc-f"><span>Unidades</span><input type="number" min="0" value="${i.cantidad}" class="act-qty act-edit" data-k="${k}" aria-label="Cantidad a entregar en unidades"></label>
+                  <label class="act-mc-f"><span>Pedido</span><input type="number" min="0" value="${num(i.solicitado) > num(i.cantidad) ? num(i.solicitado) : ''}" class="act-qty act-sedit" data-k="${k}" placeholder="Opcional" aria-label="Cantidad pedida"></label>
+                  <button type="button" class="btn btn-outline act-del" data-k="${k}" aria-label="Quitar">✕</button>
+                </div>
+                <div class="act-mov-res">${movTxt}${excedeLote ? ` · <span class="act-sin">este lote tiene ${num(loteAct.quantity)} u.; las ${num(i.cantidad) - num(loteAct.quantity)} u. restantes saldrán por FEFO</span>` : ''}</div>
+                ${fotoDe(i, k)}<small class="act-fis-w"><input class="act-fis" data-k="${k}" list="act-fisl" value="${esc(i.fisico || '')}" placeholder="¿Entregas físicamente otro similar? Escríbelo (solo interno, no sale en el acta)" aria-label="Producto que se entrega físicamente"></small></div></div>`;
         };
         const errores = validarBorrador(borrador);
         r.innerHTML = `
@@ -738,7 +950,7 @@
               <label class="act-l act-chk"><input type="checkbox" id="act-mc"> Es medicamento controlado (no se permite sin stock)</label></details>
             ${(() => { const d = window.SAR_Unificar && borrador.origen ? window.SAR_Unificar.detectar(stock.map(s => ({ id: s.id, data: { name: s.name, codigoMP: /^\d{5,}$/.test(String(s.codigo || '')) ? s.codigo : '' } }))) : []; return d.length ? `<div class="act-aviso-dup"><span>Hay <b>${d.length}</b> producto${d.length === 1 ? '' : 's'} repetido${d.length === 1 ? '' : 's'} en esta bodega.</span> <button type="button" class="btn btn-outline btn-sm" data-unificar-bodega="${esc(borrador.origen)}">Unificar repetidos</button></div>` : ''; })()}
             <div class="act-stock">${!borrador.origen ? '<p class="act-hint">Elige una bodega para ver su stock.</p>' : !lista.length ? '<p class="act-hint">Sin resultados. Si no está en el sistema, agrégalo a mano abajo.</p>' : lista.map(s => `
-              <div class="act-fila${yaEsta(s.id) ? ' act-ya' : ''}"><div class="act-fn">${window.SAR_Imagenes ? window.SAR_Imagenes.thumb(s.name, { codigo: s.codigo }) : ''}${esc(s.name)}${s.controlado ? ' <small>(controlado)</small>' : ''}${s.provisional ? ' <small>(provisional)</small>' : ''}<small>${s.codigo ? '<b>ID ' + esc(s.codigo) + '</b> · ' : '<span class="act-sin">sin ID</span> · '}${s.disp > 0 ? 'Disponible: ' + s.disp + (s.reserv > 0 ? ' · reservado en actas por confirmar: ' + s.reserv : '') : '<span class="act-sin">Sin stock en sistema</span>'}${s.sobregiro > 0 ? ' · sobregiro: ' + s.sobregiro : ''}</small></div>
+              <div class="act-fila${yaEsta(s.id) ? ' act-ya' : ''}"><div class="act-fn">${window.SAR_Imagenes ? window.SAR_Imagenes.thumb(s.name, { codigo: s.codigo }) : ''}${esc(s.name)}${s.controlado ? ' <small>(controlado)</small>' : ''}${s.provisional ? ' <small>(provisional)</small>' : ''}<small>${s.codigo ? '<b>ID ' + esc(s.codigo) + '</b> · ' : '<span class="act-sin">sin ID</span> · '}${s.disp > 0 ? 'Disponible: ' + s.disp + (s.reserv > 0 ? ' · reservado en actas por confirmar: ' + s.reserv : '') : '<span class="act-sin">Sin stock en sistema</span>'}${s.sobregiro > 0 ? ' · sobregiro: ' + s.sobregiro : ''}</small>${chipsLotesStock(s)}</div>
                 ${yaEsta(s.id) ? '<span class="act-chip">agregado</span>' : `<input type="number" min="0" class="act-qty" data-sid="${esc(s.id)}" placeholder="Pedido" aria-label="Cantidad pedida (opcional)"><input type="number" min="1" value="1" class="act-qty" data-qid="${esc(s.id)}" aria-label="Cantidad a entregar"><button type="button" class="btn btn-outline act-add" data-id="${esc(s.id)}">Agregar</button>`}</div>`).join('')}
               ${enCat.length ? '<p class="act-hint"><b>Sin stock en esta bodega</b> (del catálogo, registrados antes o en otras bodegas). Si está en otra bodega, al agregarlo se toma automáticamente desde esa bodega sin alterar los demás productos del acta; si no hay en ninguna, queda como manual · provisional (deuda):</p>' + enCat.map(x => `
               <div class="act-fila${yaCat(x) ? ' act-ya' : ''}"><div class="act-fn">${window.SAR_Imagenes ? window.SAR_Imagenes.thumb(x.nombre, { codigo: x.codigo }) : ''}${esc(x.nombre)} <small>(${x.derivado ? 'registrado en ' + esc(x.derivado) : 'catálogo'})</small><small>${x.codigo ? '<b>ID ' + esc(x.codigo) + '</b>' : '<span class="act-sin">sin ID</span>'} · <span class="act-sin">Sin stock en esta bodega</span>${(() => { const o = enOtras(x.nombre, x.codigo, borrador.origen); return o.length ? '<br>' + otrasHTML(o) : ''; })()}</small></div>
@@ -894,7 +1106,7 @@
                 if (!s || !(num(s.disp) > 0)) { toast('Sin stock disponible', `En ${nueva} no queda stock libre de ${it.nombre}.`, 'warning'); return; }
                 if (borrador.items.some((x, j) => j !== k && x.id && x.id === s.id)) { toast('Ya está en el acta', `«${s.name}» ya está agregado desde ${nueva}. Ajusta su cantidad en esa fila.`, 'warning'); return; }
                 if (s.controlado && num(it.cantidad) > num(s.disp)) { toast('Medicamento controlado', `En ${nueva} hay ${s.disp} disponibles: no puede entregarse sin stock en sistema.`, 'error'); return; }
-                borrador.items[k] = { ...it, id: s.id, manual: false, bodega: nueva, nombre: s.name, codigo: s.codigo || it.codigo || '', stock: s.disp, controlado: s.controlado };
+                borrador.items[k] = { ...it, id: s.id, manual: false, bodega: nueva, nombre: s.name, codigo: s.codigo || it.codigo || '', stock: s.disp, controlado: s.controlado, ...armarMetaStockItem(s, it.cantidad) };
                 guardarBorrador(); pintar();
                 toast('Bodega asignada: ' + nueva, `«${s.name}» ahora descuenta de ${nueva} (disponible: ${s.disp}). Los demás productos mantienen su bodega.`, 'success');
             } finally { ocupado = false; }
@@ -932,7 +1144,7 @@
                 }
                 if (s0.controlado && c > dispN) { toast('Medicamento controlado', `En ${nueva} hay ${dispN} disponibles: no puede entregarse sin stock en sistema.`, 'error'); return; }
                 if (s0.id && borrador.items.some(i => i.id === s0.id)) { toast('Ya está en el acta', `«${s0.name}» ya está agregado desde ${nueva}: cambia su cantidad en la lista del acta.`, 'warning'); return; }
-                borrador.items.push({ id: s0.id, nombre: s0.name, bodega: nueva, codigo: s0.codigo || cod, cantidad: c, solicitado: solC > c ? solC : 0, stock: dispN, controlado: s0.controlado });
+                borrador.items.push({ id: s0.id, nombre: s0.name, bodega: nueva, codigo: s0.codigo || cod, cantidad: c, solicitado: solC > c ? solC : 0, stock: dispN, controlado: s0.controlado, ...armarMetaStockItem(s0, c) });
                 refrescar();
                 toast('Agregado desde ' + nueva, `«${s0.name}» quedó asignado a ${nueva} (${dispN} disponibles${dispN < c ? `, faltan ${c - dispN} sin respaldo` : ''}). Los demás productos mantienen su bodega.`, dispN < c ? 'warning' : 'success');
             } finally { ocupado = false; b.disabled = false; }
@@ -946,7 +1158,7 @@
             if (s.controlado && c > s.disp) { toast('Medicamento controlado', 'No puede entregarse sin stock en sistema.', 'error'); return; }
             const sp = r.querySelector(`.act-qty[data-sid="${CSS.escape(b.dataset.id)}"]`), sol = Math.floor(num(sp && sp.value));
             if (borrador.items.some(i => (i.id && i.id === s.id) || (bodegaDe(i, borrador.origen) === borrador.origen && normN(i.nombre) === normN(s.name)))) { toast('Ya está en el acta', 'Ese producto ya está agregado desde esta bodega: cambia su cantidad en la lista del acta.', 'warning'); return; }
-            borrador.items.push({ id: s.id, nombre: s.name, bodega: borrador.origen, codigo: s.codigo || '', cantidad: c, solicitado: sol > c ? sol : 0, stock: s.disp, controlado: s.controlado }); refrescar();
+            borrador.items.push({ id: s.id, nombre: s.name, bodega: borrador.origen, codigo: s.codigo || '', cantidad: c, solicitado: sol > c ? sol : 0, stock: s.disp, controlado: s.controlado, ...armarMetaStockItem(s, c) }); refrescar();
         }));
         // Sugerencias con foto: al escribir una letra aparece el nombre sugerido, su ID y su fotografía (stock de la bodega + catálogo, incluidos los ingresados manualmente)
         const fuenteSug = () => {
@@ -960,7 +1172,66 @@
             $$('.act-fis').forEach(i => window.SAR_Sugerir.enlazar(i, fuenteSug, null));
         }
         $$('.act-fis').forEach(i => i.addEventListener('change', () => { const it = borrador.items[+i.dataset.k]; if (it) { it.fisico = i.value.trim(); guardarBorrador(); } }));
-        $$('.act-edit').forEach(i => i.addEventListener('change', () => { borrador.items[+i.dataset.k].cantidad = Math.floor(num(i.value)); refrescar(); }));
+        $$('.act-lote-sel').forEach(selEl => selEl.addEventListener('change', () => {
+            const it = borrador.items[+selEl.dataset.k]; if (!it) return;
+            const val = String(selEl.value || '');
+            if (!val) { delete it.loteElegido; }
+            else {
+                const lotesDisp = lotesDisponiblesDe(it);
+                const hit = lotesDisp.find(b => claveLoteOpt(b) === val);
+                if (hit) {
+                    it.loteElegido = { batch: hit.batch, expirationDate: hit.expirationDate || '' };
+                    if (num(hit.porCaja) > 0) it.porCaja = Math.floor(num(hit.porCaja));
+                }
+            }
+            refrescar();
+        }));
+        $$('.act-edl-btn').forEach(btn => btn.addEventListener('click', () => {
+            const k = +btn.dataset.k;
+            editLoteIdx = editLoteIdx === k ? null : k;
+            pintar();
+        }));
+        $$('.act-edl-cancel').forEach(btn => btn.addEventListener('click', () => { editLoteIdx = null; pintar(); }));
+        $$('.act-edl-save').forEach(btn => btn.addEventListener('click', async () => {
+            const k = +btn.dataset.k, it = borrador.items[k], box = btn.closest('.act-edl-box');
+            if (!it || !box) return;
+            const bIn = box.querySelector('.act-edl-b'), vIn = box.querySelector('.act-edl-v'), uIn = box.querySelector('.act-edl-uc');
+            const lotesDisp = lotesDisponiblesDe(it);
+            const orig = (it.loteElegido && it.loteElegido.batch) ? it.loteElegido : (lotesDisp[0] || { batch: 'S/L', expirationDate: '' });
+            btn.disabled = true;
+            try {
+                await guardarEdicionLoteEnStock(it, orig, bIn ? bIn.value : orig.batch, vIn ? vIn.value : '', uIn ? uIn.value : 0);
+                editLoteIdx = null;
+                toast('Lote actualizado', `${it.nombre}: lote ${it.loteElegido.batch}${num(it.porCaja) > 0 ? ' · ' + it.porCaja + ' u./caja' : ''} guardado en inventario.`, 'success');
+                pintar();
+            } catch (er) {
+                toast('No se guardó el lote', er.message || String(er), 'error');
+                btn.disabled = false;
+            }
+        }));
+        $$('.act-cj-edit').forEach(inp => inp.addEventListener('change', () => {
+            const it = borrador.items[+inp.dataset.k]; if (!it) return;
+            const cj = Math.max(0, Math.floor(num(inp.value)));
+            const pc = Math.floor(num(it.porCaja) || sugerirPorCajaActa(it.nombre, null) || 0);
+            if (cj > 0 && pc > 0) { it.cajas = cj; it.porCaja = pc; it.cantidad = cj * pc; }
+            else if (cj === 0) { delete it.cajas; }
+            else { toast('Unidades por caja', 'Indica cuántas unidades trae cada caja para calcular el total.', 'info'); }
+            refrescar();
+        }));
+        $$('.act-uc-edit').forEach(inp => inp.addEventListener('change', () => {
+            const it = borrador.items[+inp.dataset.k]; if (!it) return;
+            const pc = Math.max(0, Math.floor(num(inp.value)));
+            it.porCaja = pc;
+            if (pc > 0 && num(it.cajas) > 0) it.cantidad = Math.floor(num(it.cajas)) * pc;
+            refrescar();
+        }));
+        $$('.act-edit').forEach(i => i.addEventListener('change', () => {
+            const it = borrador.items[+i.dataset.k]; if (!it) return;
+            it.cantidad = Math.max(0, Math.floor(num(i.value)));
+            const cj = calcularCajas(it.cantidad, it.porCaja);
+            if (cj.cajasExactas !== '') it.cajas = cj.cajasExactas; else delete it.cajas;
+            refrescar();
+        }));
         $$('.act-img').forEach(i => i.addEventListener('change', async () => { const it = borrador.items[+i.dataset.k], file = i.files && i.files[0]; if (!it || !file) return; try { it.imagen = await reducirFoto(file); refrescar(); } catch (e) { toast('Foto', e.message || 'No se pudo leer la foto.', 'error'); } }));
         $$('.act-img-quitar').forEach(b => b.addEventListener('click', () => { const it = borrador.items[+b.dataset.k]; if (it) { delete it.imagen; refrescar(); } }));
         $$('.act-cod').forEach(i => i.addEventListener('change', () => { const it = borrador.items[+i.dataset.k]; const v = String(i.value || '').replace(/\D/g, ''); if (!it || !v) return; it.codigo = v; it.codigoNuevo = true; refrescar(); }));
@@ -1125,7 +1396,16 @@
         const b = borrador; if (!b.items.length) { toast('Acta de prueba', 'Agrega al menos un producto.', 'warning'); return; }
         const f = fs(), usuario = usuarioEmail(), hoy = new Date();
         const numero = 'PRUEBA-' + hoy.toISOString().slice(0, 19).replace(/\D/g, '').slice(2);
-        let items = b.items.map(i => ({ id: i.id || '', nombre: i.nombre, cantidad: num(i.cantidad), ...(b.oc ? { ocI: i.ocI } : {}) }));
+        let items = b.items.map(i => {
+            const cjInf = calcularCajas(i.cantidad, i.porCaja);
+            return {
+                id: i.id || '', nombre: i.nombre, cantidad: num(i.cantidad),
+                ...(i.loteElegido ? { loteElegido: i.loteElegido } : {}),
+                ...(num(i.porCaja) > 0 ? { porCaja: Math.floor(num(i.porCaja)) } : {}),
+                ...(cjInf.texto ? { detalleCajas: cjInf.texto } : {}),
+                ...(b.oc ? { ocI: i.ocI } : {})
+            };
+        });
         let pendientes = b.pendientes.map(p => ({ nombre: p.nombre, cantidad: num(p.cantidad) }));
         if (b.oc) {
             try {
@@ -1197,7 +1477,7 @@
             try { window.SAR_Cola.encolar({ tipo: 'acta-emitir', titulo: `Acta ${fol} · ${String(borrador.centro).trim()} · ${total} u.`, datos: { b, usuario: usuarioEmail(), en: new Date().toISOString() } }); }
             catch (e) { toast('No se guardó en el teléfono', (e.message || e) + ' El borrador sigue aquí: libera espacio o espera la conexión.', 'error'); return; }
             guardarCentro(borrador.centro).catch(() => {});
-            const local = { numero: `${fol} (PROVISIONAL)`, fecha: new Date().toISOString().slice(0, 10), centro: borrador.centro.trim(), bodegaOrigen: resBodE.texto, estado: 'EMITIDA', items: borrador.items.map(i => ({ id: i.id || null, nombre: i.nombre, bodega: bodegaDe(i, borrador.origen), cantidad: num(i.cantidad), ...(i.codigo ? { codigo: i.codigo } : {}), ...(i.solicitado != null ? { solicitado: num(i.solicitado) } : {}) })), pendientes: (borrador.pendientes || []).map(p => ({ nombre: p.nombre, cantidad: num(p.cantidad) })), documentos: (borrador.documentos || []).map(d => ({ tipo: d.tipo, numero: d.numero, detalle: d.detalle || '' })), entrega: { nombre: firma.nombre, cargo: firma.cargo }, recibe: { nombre: (borrador.recibe && borrador.recibe.nombre) || '', cargo: (borrador.recibe && borrador.recibe.cargo) || '' }, creadoEn: new Date().toISOString() };
+            const local = { numero: `${fol} (PROVISIONAL)`, fecha: new Date().toISOString().slice(0, 10), centro: borrador.centro.trim(), bodegaOrigen: resBodE.texto, estado: 'EMITIDA', items: borrador.items.map(i => { const cjInf = calcularCajas(i.cantidad, i.porCaja); return { id: i.id || null, nombre: i.nombre, bodega: bodegaDe(i, borrador.origen), cantidad: num(i.cantidad), ...(i.loteElegido ? { loteElegido: i.loteElegido } : {}), ...(num(i.porCaja) > 0 ? { porCaja: Math.floor(num(i.porCaja)) } : {}), ...(cjInf.texto ? { detalleCajas: cjInf.texto } : {}), ...(i.codigo ? { codigo: i.codigo } : {}), ...(i.solicitado != null ? { solicitado: num(i.solicitado) } : {}) }; }), pendientes: (borrador.pendientes || []).map(p => ({ nombre: p.nombre, cantidad: num(p.cantidad) })), documentos: (borrador.documentos || []).map(d => ({ tipo: d.tipo, numero: d.numero, detalle: d.detalle || '' })), entrega: { nombre: firma.nombre, cargo: firma.cargo }, recibe: { nombre: (borrador.recibe && borrador.recibe.nombre) || '', cargo: (borrador.recibe && borrador.recibe.cargo) || '' }, creadoEn: new Date().toISOString() };
             borrador = { ...vacio(), origen: borrador.origen, centro: '' }; guardarBorrador(); pintar();
             toast('Sin internet: acta en cola', `${fol}: se emitirá con su número AE definitivo apenas vuelva la conexión (mantén el Visor abierto). Puedes imprimir el PDF provisional para firmar.`, 'info');
             try { await descargar(actaParaDoc(local), 'pdf'); } catch (e) { toast('PDF provisional', 'No se pudo generar sin internet: ' + (e.message || e), 'warning'); }
@@ -1243,13 +1523,21 @@
             else if (!bodegas.some(b => b.name === borrador.origen)) { const c = bodegas.find(b => /central/i.test(b.name)); borrador.origen = c ? c.name : null; }
             if (borrador.origen) (borrador.items || []).forEach(i => { if (!i.bodega) i.bodega = borrador.origen; });
             await cargarStock();
+            (borrador.items || []).forEach(it => {
+                if (!it.id) return;
+                const sLive = stock.find(x => x.id === it.id);
+                if (sLive) {
+                    it.lotesDisponibles = (sLive.batches || []).filter(b => num(b.quantity) > 0);
+                    if (!it.porCaja && num(sLive.unidadesPorCaja) > 0) it.porCaja = Math.floor(num(sLive.unidadesPorCaja));
+                }
+            });
             if (precarga) {   // viene de "Pendientes por entregar": el acta queda lista con lo que hay en stock
                 const pc = precarga; precarga = null; borrador.centro = pc.centro; borrador.items = []; borrador.dist = pc.dist || null;
                 pc.lista.forEach(p => {
                     const s = stock.find(x => (p.codigo && String(x.codigo).replace(/\D/g, '') === String(p.codigo).replace(/\D/g, '')) || normN(x.name) === normN(p.nombre));
                     const dI = p.distI != null ? { distI: p.distI } : {};
                     if (!s || !(s.disp > 0)) { if (p.sinStock) borrador.items.push({ id: null, manual: true, bodega: borrador.origen, nombre: String(p.nombre || '').toUpperCase(), codigo: p.codigo || '', cantidad: 0, solicitado: num(p.pendiente), stock: 0, ...dI }); return; }
-                    const c = Math.min(num(p.entregable), s.disp); borrador.items.push({ id: s.id, nombre: s.name, bodega: borrador.origen, codigo: s.codigo || p.codigo || '', cantidad: c, solicitado: num(p.pendiente) > c ? num(p.pendiente) : 0, stock: s.disp, controlado: s.controlado, ...dI });
+                    const c = Math.min(num(p.entregable), s.disp); borrador.items.push({ id: s.id, nombre: s.name, bodega: borrador.origen, codigo: s.codigo || p.codigo || '', cantidad: c, solicitado: num(p.pendiente) > c ? num(p.pendiente) : 0, stock: s.disp, controlado: s.controlado, ...armarMetaStockItem(s, c), ...dI });
                 });
                 guardarBorrador(); if (!borrador.items.length) toast('Pendientes', 'No encontré esos productos en la bodega de origen elegida.', 'warning');
             }
@@ -1260,6 +1548,6 @@
     let precarga = null, manualImg = '', manualAbierto = false;
     const vistaMImg = () => manualImg ? `<img src="${esc(manualImg)}" alt="" class="act-mimg-v"><button type="button" class="btn btn-outline btn-sm" id="act-mimg-q">Quitar</button>` : '<small>WEBP, JPG, PNG… (queda en el catálogo)</small>';
     function precargar(centro, lista, dist) { precarga = { centro, lista: lista || [], dist: dist || null }; if (window.location.hash === '#view-actas-entrega') abrir(); else window.location.hash = 'view-actas-entrega'; }
-    window.SAR_ActasEntrega = { precargar, recargarStock: async () => { await cargarStock(); if (typeof pintar === 'function') pintar(); }, ver: verActa, verPorNumero: async (n) => { let a = historial.find(x => x.numero === n); if (!a) { await cargarHistorial(); a = historial.find(x => x.numero === n); } if (!a) { try { const sn = await fs().getDoc(fs().doc(fs().collection(db(), 'Actas_Entrega'), n)); if (sn.exists()) a = { id: sn.id, ...sn.data() }; } catch (e) { /* sin lectura */ } } return verActa(n, a); }, avisarFirmada: (a, file) => file.arrayBuffer().then(buf => window.SAR_Avisos && window.SAR_Avisos.avisarActa('firmada', a, { firmada: { bytes: new Uint8Array(buf), mime: file.type, nombre: file.name } })), precargar, listaCentros, abrir, bodegaDe, resumenBodegas, planReserva, planificar, cuadrar, restaurarConSobregiro, detalleDe, descargarActa: (a, f) => descargar(actaParaDoc(a), f), descontarFEFO, restaurarLotes, numeroActa, validarBorrador, emitir, anular, reservarEn, reservarAntiguas, confirmarEntrega, lotesDeDoc, subirFirmada, verRespaldo, descargarRespaldo: (a) => verRespaldo(a, true) };
+    window.SAR_ActasEntrega = { precargar, recargarStock: async () => { await cargarStock(); if (typeof pintar === 'function') pintar(); }, ver: verActa, verPorNumero: async (n) => { let a = historial.find(x => x.numero === n); if (!a) { await cargarHistorial(); a = historial.find(x => x.numero === n); } if (!a) { try { const sn = await fs().getDoc(fs().doc(fs().collection(db(), 'Actas_Entrega'), n)); if (sn.exists()) a = { id: sn.id, ...sn.data() }; } catch (e) { /* sin lectura */ } } return verActa(n, a); }, avisarFirmada: (a, file) => file.arrayBuffer().then(buf => window.SAR_Avisos && window.SAR_Avisos.avisarActa('firmada', a, { firmada: { bytes: new Uint8Array(buf), mime: file.type, nombre: file.name } })), precargar, listaCentros, abrir, bodegaDe, resumenBodegas, calcularCajas, ordenarLotesConPreferido, planReserva, planificar, cuadrar, restaurarConSobregiro, detalleDe, descargarActa: (a, f) => descargar(actaParaDoc(a), f), descontarFEFO, restaurarLotes, numeroActa, validarBorrador, emitir, anular, reservarEn, reservarAntiguas, confirmarEntrega, lotesDeDoc, subirFirmada, verRespaldo, descargarRespaldo: (a) => verRespaldo(a, true) };
     if (typeof module !== 'undefined') module.exports = window.SAR_ActasEntrega;
 })(typeof window !== 'undefined' ? window : globalThis, typeof document !== 'undefined' ? document : { body: { dataset: {} } });

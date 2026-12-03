@@ -1,0 +1,21 @@
+[
+  [null, null, null, null, null, null, null, null, null, null],
+  [null, null, null, null, null, null, null, null, null, null],
+  [null, null, null, "1298355-1045-AG26", null, null, null, null, null, null],
+  [null, null, null, null, null, null, null, null, null, null],
+  [null, null, null, "SDC°76 CDP°4362-5319 Cesfam San Manuel (PERCAPITA)", "MONTO", "SDC°38 CDP°3568 SAR (MINSAL)", "MONTO", "SDC°60 CDP°4407 SAR (MINSAL)", "MONTO", null],
+  [null, null, null, null, null, null, null, null, null, null],
+  [null, null, null, null, null, null, null, null, null, null],
+  [null, "SOLICITADO", "MONTO", null, null, null, null, null, null, null],
+  [null, "Electrodo parche desfibrilador externo automático adulto, compatible con DEA ZOLL PLUS", 59904, 2, 119808, null, null, null, null, null],
+  [null, "Electrodo parche desfibrilador externo automático pediátrico sólo compatible con DEA ZOLL PLUS", 59904, 2, 119808, null, null, null, null, null],
+  [null, "Parches de DEA adulto, deben ser compatibles con Modelo AED plus marca zoll medical", 59904, null, null, 4, 239616, null, null, null],
+  [null, "Parches de DEA pediátricos, deben ser compatibles con Modelo AED plus marca zoll medical", 59904, null, null, 5, 299520, null, null, null],
+  [null, "Parches de DEA pediátricos, deben ser compatibles con Modelo AED plus marca zoll medical", 59904, null, null, null, null, 4, 239616, null],
+  [null, null, "NETO", null, 239616, null, 539136, null, 239616, null],
+  [null, null, "IVA", null, 45527.03999999998, null, 102435.83999999997, null, 45527.03999999998, null],
+  [null, null, "TOTAL", null, 285143.04, null, 641571.84, null, 285143.04, 1211858],
+  [null, null, "PRESUPUESTO POR CENTRO", null, 285143, null, 807454, null, 895000, null],
+  [null, null, "SALDO", null, 0, null, 165882.16000000003, null, 609856.96, null],
+  [null, null, null, "Contra Parte Técnica para coordinar despacho y recepción de los insumos es Srta Ximena Paredes contacto: +56972165125, correo electrónico: ximena.paredes@cormumel.cl, dirección de despacho: Eleuterio Ramírez #387 Villa Manuel Rodriguez , favor entregar con guia de despacho por centro de salud y posteriormente emitir solo 1 factura ", null, null, null, null, null, null]
+]

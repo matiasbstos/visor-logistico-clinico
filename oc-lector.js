@@ -445,35 +445,72 @@
     const celda = (v) => (v == null ? '' : String(v)).replace(/\s+/g, ' ').trim();
     function extraerDistribucionExcel(filas) {
         const r = { tipo: 'DIST_OC', avisos: [], columnas: [], lineas: [], variante: 'EXCEL' };
-        { const f0 = filas.slice(0, 3).map(f => (f || []).map(celda).join(' ')).join(' '), mo = /(\d{3,8}-\d{1,5}-[A-Z]{2}\d{2})/.exec(f0); if (mo) r.numeroOC = mo[1]; }
-        const iCab = filas.findIndex((f, n) => n < 15 && (f || []).some(c => /MEMO\s*(?:N|#)/i.test(celda(c))));
-        if (iCab < 0) { r.avisos.push('No encontré las columnas "MEMO N° …" en el Excel.'); return r; }
+        { const f0 = filas.slice(0, 4).map(f => (f || []).map(celda).join(' ')).join(' '), mo = /(\d{3,8}-\d{1,5}-[A-Z]{2}\d{2})/.exec(f0); if (mo) r.numeroOC = mo[1]; }
+        const iCab = filas.findIndex((f, n) => n < 15 && (f || []).some(c => /(?:MEMO|SDC)\s*(?:N\s*[°º.]?|[°º#])/i.test(celda(c))));
+        if (iCab < 0) { r.avisos.push('No encontré las columnas "MEMO N° …" o "SDC° …" en el Excel.'); return r; }
         const cab = filas[iCab] || [];
-        const grupos = [];                       // una columna por memo+centro; si el centro trae varios CDP (columnas) se juntan
+        const grupos = [];                       // una columna por memo/SDC+centro; si el centro trae varios CDP (columnas) se juntan
         cab.forEach((c, i) => {
-            const t = celda(c); const m = /MEMO\s*(?:N\s*[°º.]?|#)\s*(\d+)\s*(.*?)\s*(?:CDP\s*(?:N\s*[°º.]?|#)?\s*([\d\s\-–y,]+))?$/i.exec(t); if (!m) return;
-            const sep = separarFinanciamientoYCentro(m[2]);
-            const centro = sep.centro, financiamiento = sep.financiamiento;
-            const cdps = m[3] ? (m[3].match(/\d+/g) || []) : [];
-            let g = grupos.find(x => x.memo === m[1] && x.centro === centro);
-            if (!g) { g = { memo: m[1], centro, financiamiento, cdps: [], idx: [], key: `${slug(centro) || 'col' + (grupos.length + 1)}-${m[1]}` }; grupos.push(g); }
+            const t = celda(c);
+            let m = /MEMO\s*(?:N\s*[°º.]?|#)\s*(\d+)\s*(.*?)\s*(?:CDP\s*(?:N\s*[°º.]?|#)?\s*([\d\s\-–y,]+))?$/i.exec(t);
+            let centro = '', financiamiento = '', cdps = [];
+            if (m) {
+                const sep = separarFinanciamientoYCentro(m[2]);
+                centro = sep.centro; financiamiento = sep.financiamiento;
+                cdps = m[3] ? (m[3].match(/\d+/g) || []) : [];
+            } else {
+                // Formato "SDC°76 CDP°4362-5319 Cesfam San Manuel (PERCAPITA)"
+                m = /SDC\s*(?:N\s*[°º.]?|[°º#])?\s*(\d+)\s*(?:CDP\s*(?:N\s*[°º.]?|[°º#])?\s*([\d\s\-–y,]+))?\s*(.*)$/i.exec(t);
+                if (!m) return;
+                cdps = m[2] ? (m[2].match(/\d+/g) || []) : [];
+                let resto = limpiar(m[3] || '');
+                const mFin = /\(([^)]+)\)\s*$/.exec(resto);
+                if (mFin) {
+                    financiamiento = mFin[1].trim().toUpperCase();
+                    resto = limpiar(resto.slice(0, mFin.index));
+                }
+                const sep = separarFinanciamientoYCentro(resto);
+                centro = sep.centro;
+                if (!financiamiento && sep.financiamiento) financiamiento = sep.financiamiento;
+            }
+            const memo = m[1];
+            let g = grupos.find(x => x.memo === memo && x.centro === centro);
+            if (!g) { g = { memo, centro, financiamiento, cdps: [], idx: [], key: `${slug(centro) || 'col' + (grupos.length + 1)}-${memo}` }; grupos.push(g); }
             else if (!g.financiamiento && financiamiento) g.financiamiento = financiamiento;
             cdps.forEach(d => { if (!g.cdps.includes(d)) g.cdps.push(d); }); g.idx.push(i);
         });
-        if (!grupos.length) { r.avisos.push('No se leyó ningún memo en el encabezado del Excel.'); return r; }
-        // fila de títulos (DESCRIPCION / PROVEEDOR / VALOR NETO / CANTIDAD…)
-        const iTit = filas.findIndex((f, n) => n >= iCab && (f || []).some(c => /^(descripci|productos?$|detalle|insumos?$|art[ií]culos?$|[ií]tem$|nombre)/i.test(celda(c))));
+        if (!grupos.length) { r.avisos.push('No se leyó ningún memo o SDC en el encabezado del Excel.'); return r; }
+        // fila de títulos (DESCRIPCION / PRODUCTOS / SOLICITADO / PROVEEDOR / VALOR NETO / CANTIDAD…)
+        const RE_TIT_DESC = /^(?:descripci|productos?$|solicitado$|detalle|insumos?$|art[ií]culos?$|[ií]tem$|nombre)/i;
+        const iTit = filas.findIndex((f, n) => n >= iCab && (f || []).some(c => RE_TIT_DESC.test(celda(c))));
         const tit = filas[iTit >= 0 ? iTit : iCab + 1] || [];
-        const esCant = (i) => /^cant/i.test(celda(tit[i])), esTot = (i) => /^total/i.test(celda(tit[i]));
+        const esCant = (i) => /^cant/i.test(celda(tit[i])), esTot = (i) => /^(?:total|monto)$/i.test(celda(tit[i])) || /^monto$/i.test(celda(cab[i]));
         grupos.forEach(g => { g.idx = g.idx.map(i => esCant(i) ? i : (esTot(i) && esCant(i - 1)) ? i - 1 : esCant(i + 1) ? i + 1 : i); });
-        const cDesc = Math.max(0, tit.findIndex(c => /^(descripci|productos?$|detalle|insumos?$|art[ií]culos?$|[ií]tem$|nombre)/i.test(celda(c)))), cProv = tit.findIndex(c => /^proveedor/i.test(celda(c))), cNeto = tit.findIndex(c => /valor\s*neto|precio|neto\s*unit|v\.?\s*unit/i.test(celda(c))), cTot = tit.findIndex(c => /cantidad\s*total/i.test(celda(c)));
+        const cDesc = Math.max(0, tit.findIndex(c => RE_TIT_DESC.test(celda(c))));
+        const cProv = tit.findIndex(c => /^proveedor/i.test(celda(c)));
+        let cNeto = tit.findIndex(c => /valor\s*neto|precio|neto\s*unit|v\.?\s*unit/i.test(celda(c)));
+        if (cNeto < 0) cNeto = tit.findIndex((c, idx) => idx > cDesc && idx < Math.min(...grupos.map(g => g.idx[0])) && /^monto$/i.test(celda(c)));
+        const cTot = tit.findIndex(c => /cantidad\s*total/i.test(celda(c)));
         const num = (v) => typeof v === 'number' ? v : (Number(String(v == null ? '' : v).replace(/[^\d,.-]/g, '').replace(/\./g, '').replace(',', '.')) || 0);
-        const ETQ = { NETO: 'neto', IVA: 'iva', TOTAL: 'total', PRESUPUESTO: 'presupuesto', SALDO: 'saldo' };
-        const pie = {}, pares = grupos.some(g => esTot(g.idx[0] + 1)), desp = pares ? 1 : 0, iPrim = Math.min(...grupos.map(g => g.idx[0]));   // formato «CANTIDAD | TOTAL» por memo: los montos del pie están en la columna TOTAL
+        const ETQ = { NETO: 'neto', IVA: 'iva', TOTAL: 'total', PRESUPUESTO: 'presupuesto', 'PRESUPUESTO POR CENTRO': 'presupuesto', SALDO: 'saldo' };
+        const pie = {}, pares = grupos.some(g => esTot(g.idx[0] + 1)), desp = pares ? 1 : 0, iPrim = Math.min(...grupos.map(g => g.idx[0]));   // formato «CANTIDAD | TOTAL/MONTO» por memo: los montos del pie están en la columna derecha
         const provConteo = new Map();
         for (let n = (iTit >= 0 ? iTit : iCab + 1) + 1; n < filas.length; n++) {
             const f = filas[n] || [], d = celda(f[cDesc]), e = ETQ[celda(f[cDesc + 1]).toUpperCase()] || ETQ[d.toUpperCase()] || (!d ? ETQ[(f.slice(0, iPrim).map(x => celda(x).toUpperCase()).find(x => ETQ[x]) || '')] : undefined);
             if (e && (!d || ETQ[d.toUpperCase()])) { pie[e] = f; continue; }
+            const txtFila = f.map(celda).filter(Boolean).join(' ');
+            if (!d && /contra\s*parte\s*t[eé]cnica|direcci[oó]n\s*de\s*despacho/i.test(txtFila)) {
+                r.notaDespacho = txtFila;
+                const mc = /contra\s*parte\s*t[eé]cnica(?:\s+para[^:\n]*?)?\s*(?:\bes\b|:|;)\s*([^,;:\n]+?)(?=\s+contacto|\s+correo|\s*,|$)/i.exec(txtFila);
+                if (mc) r.contraparte = limpiar(mc[1]);
+                const mt = /contacto\s*[:;]?\s*([+\d][\d\s-]{6,15}\d)/i.exec(txtFila);
+                if (mt) r.contacto = limpiar(mt[1]);
+                const me = /correo(?:\s+electr[oó]nico)?\s*[:;]?\s*(\S+@\S+)/i.exec(txtFila);
+                if (me) r.emailContacto = me[1].replace(/[,.;]+$/, '');
+                const md = /direcci[oó]n\s*de\s*despacho\s*[:;]?\s*([^,]+?)(?=\s*,?\s*favor\b|$)/i.exec(txtFila);
+                if (md) r.direccionDespacho = limpiar(md[1]);
+                continue;
+            }
             if (d && /^despacho\b/i.test(d) && !(cNeto >= 0 && num(f[cNeto]) > 0)) { r.notaDespacho = d; continue; }
             if (!d || (cNeto >= 0 && f[cNeto] != null && typeof f[cNeto] !== 'number' && num(f[cNeto]) === 0)) continue;
             const id = (/^\((\d{5,9})\)/.exec(d) || [])[1] || '';

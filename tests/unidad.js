@@ -1449,3 +1449,27 @@ t('v21.278: saneador OCR clínico + fusión híbrida de guías + renombrar produ
   assert.strictEqual(res.lineas[0].descripcionOriginal, 'oLcHLOREXAN 2% DtEErrl');
   assert.strictEqual(res.lineas[0].insumoName, 'DICHLOREXAN 2% (SOL. JAB.) 1L. - DIFEM');
 });
+
+t('v21.280: cuadro en Excel 1298355-1045-AG26 con formato SDC°/CDP°/Centro (FINANCIAMIENTO), SOLICITADO/MONTO y contraparte', () => {
+  global.window = global.window || global;
+  const L = require('../oc-lector.js');
+  const d = L.extraerDistribucionExcel(require('./fixtures/dist-dea-1045.json'));
+  assert.deepStrictEqual(d.avisos, []);
+  assert.strictEqual(d.numeroOC, '1298355-1045-AG26');
+  assert.strictEqual(d.columnas.length, 3);
+  assert.strictEqual(d.lineas.length, 5);
+  assert.deepStrictEqual(d.columnas.map(c => [c.memo, c.centro, c.financiamiento, c.cdp, c.neto, c.iva, c.total, c.presupuesto]), [
+    ['76', 'CESFAM SAN MANUEL', 'PERCAPITA', '4362-5319', 239616, 45527, 285143, 285143],
+    ['38', 'SAR', 'MINSAL', '3568', 539136, 102436, 641572, 807454],
+    ['60', 'SAR', 'MINSAL', '4407', 239616, 45527, 285143, 895000]
+  ]);
+  assert.strictEqual(d.lineas[0].valorNeto, 59904);
+  assert.strictEqual(d.lineas[0].dist[d.columnas[0].key], 2);
+  assert.strictEqual(d.lineas[2].dist[d.columnas[1].key], 4);
+  assert.strictEqual(d.lineas[3].dist[d.columnas[1].key], 5);
+  assert.strictEqual(d.lineas[4].dist[d.columnas[2].key], 4);
+  assert.strictEqual(d.contraparte, 'Srta Ximena Paredes');
+  assert.strictEqual(d.contacto, '+56972165125');
+  assert.strictEqual(d.emailContacto, 'ximena.paredes@cormumel.cl');
+  assert.strictEqual(d.direccionDespacho, 'Eleuterio Ramírez #387 Villa Manuel Rodriguez');
+});

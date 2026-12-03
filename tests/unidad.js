@@ -1424,3 +1424,28 @@ t('v21.277: Guía ENSUS 37452 con OCR de escáner corrupto (CanUdad, 2A, 27 -AAO
   assert.strictEqual(L.guiaConTextoConfiable(g, 'CanUdad HLHCTRON'), false);
   assert.strictEqual(L.folioDesdeNombreArchivo('OC 1298355-996-AG26 GD 37277.pdf'), '37277');
 });
+
+t('v21.278: saneador OCR clínico + fusión híbrida de guías + renombrar producto en Recepción actualiza OC e inventario', () => {
+  global.window = global.window || global;
+  const L = require('../oc-lector.js');
+  const S = require('../seguimiento-oc.js');
+
+  assert.strictEqual(L.limpiarDescripcionOCR('oLcHLOREXAN 2% (SOL. JAB.) rL. (2400059) DtEErrl'), 'DICHLOREXAN 2% (SOL. JAB.) 1L. (2400059) DIFEM');
+  assert.strictEqual(L.limpiarDescripcionOCR('C NTA REACT VA DE ORINA 1O PARAMETROS FIOOU, (UR-1OG) - URIT'), 'CINTA REACTIVA DE ORINA 10 PARAMETROS F100U, (UR-10G) - URIT');
+  assert.strictEqual(L.limpiarDescripcionOCR('NOVA[4EO O L 20r¡1. (172]38) - LBF'), 'NOVAMED OIL 20ML. (172138) - LBF');
+  assert.strictEqual(L.limpiarDescripcionOCR('soNDA FOLEY 100% SrL.2V C/BALO[, 12 FR C10U. (095 052.17) SMED'), 'SONDA FOLEY 100% SIL. 2V C/BALON 12 FR C10U. (095 052.17) SMED');
+  assert.strictEqual(L.limpiarDescripcionOCR('IROCAR OSTEOCLIS S PEDIATR]CO 18G IV1I'), 'TROCAR OSTEOCLISIS PEDIATRICO 18G MT');
+
+  // Fusión híbrida: toma descripciones más limpias de la re-lectura en alta resolución manteniendo números cuadrados
+  const rSucio = { numeroGuia: '37452', totalNeto: 37500, lineas: [{ descripcion: 'NOVA[4EO O L 20r¡1.', cantidad: 3, valorNeto: 12500, totalLinea: 37500 }] };
+  const rLimpio = { numeroGuia: '37452', totalNeto: 37500, lineas: [{ descripcion: 'NOVAMED OIL 20ML. (172138) - LBF', cantidad: 3, valorNeto: 12500, totalLinea: 37500 }] };
+  const fus = L.fusionarGuiasOCR(rSucio, rLimpio);
+  assert.strictEqual(fus.lineas[0].descripcion, 'NOVAMED OIL 20ML. (172138) - LBF');
+
+  // Renombrar producto en recepción actualiza descripción de la OC, guarda descripcionOriginal e insumoName
+  const oc = { lineas: [{ descripcion: 'oLcHLOREXAN 2% DtEErrl', dist: { sar: 20 }, recibido: {}, ingresado: {}, entregado: {} }] };
+  const res = S.aplicarRecepcion(oc, 'sar', [{ i: 0, cantidad: 20, insumoName: 'DICHLOREXAN 2% (SOL. JAB.) 1L. - DIFEM' }], [], null, true, { 0: 'DICHLOREXAN 2% (SOL. JAB.) 1L. - DIFEM' });
+  assert.strictEqual(res.lineas[0].descripcion, 'DICHLOREXAN 2% (SOL. JAB.) 1L. - DIFEM');
+  assert.strictEqual(res.lineas[0].descripcionOriginal, 'oLcHLOREXAN 2% DtEErrl');
+  assert.strictEqual(res.lineas[0].insumoName, 'DICHLOREXAN 2% (SOL. JAB.) 1L. - DIFEM');
+});

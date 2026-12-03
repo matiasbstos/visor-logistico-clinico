@@ -5360,10 +5360,11 @@ th { letter-spacing: .04em; font-weight: 700; color: #475569; }
 .cierre-box .r-celda { white-space: nowrap; min-width: 150px; }
 .cierre-box .r-celda .r-c { width: 76px; min-width: 76px; display: inline-block; }
 .cierre-box .r-celda .r-ok { display: inline-flex; vertical-align: middle; }
-.cierre-box .soc-tabla input.r-n { min-width: 200px; }
+.cierre-box .soc-tabla input.r-n { min-width: 280px; width: 100%; }
 .cierre-box .soc-tabla input.r-l { min-width: 90px; }
 .cierre-box .soc-tabla input[type=date] { min-width: 140px; }
-.cierre-box .soc-tabla td.r-prod { min-width: 220px; }
+.cierre-box .soc-tabla td.r-prod { min-width: 240px; }
+.cierre-box .soc-tabla .r-prod-edit { margin-left: 6px; padding: 2px 6px; font-size: 11px; vertical-align: middle; }
 .cierre-box .soc-tabla select.r-t { min-width: 130px; }
 
 /* v20.66 · seguimiento de OC y menú lateral */

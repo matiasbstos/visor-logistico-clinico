@@ -1454,6 +1454,61 @@
         return mSolo ? mSolo[1] : '';
     }
 
+    /** Cuenta distorsiones típicas de OCR corrupto (corchetes/símbolos dentro de texto, mezcla de minúsculas en MAYÚSCULAS o letras sueltas partidas). */
+    function contarRuidoOCR(texto) {
+        const s = String(texto || '');
+        if (!s) return 0;
+        const simb = (s.match(/[\[\]{}§¡¦]/g) || []).length;
+        const mix = (s.match(/(?:[a-z][A-Z]{2,}|[A-Z]{2,}[a-z][A-Z])/g) || []).length;
+        const part = (s.match(/\b(?:C\s+NTA|REACT\s+VA|O\s+L|H\s+DROGEL|DIG\s+TAL|POV\s+DONA|OSTEOCLIS\s+S|STOMAHES\s+VE|P\/P\s+EL)\b/gi) || []).length;
+        return simb + mix + part * 2;
+    }
+
+    /** Sanea errores sistemáticos de OCR en descripciones de insumos clínicos (ENSUS / Reutter / guías escaneadas). */
+    function limpiarDescripcionOCR(desc) {
+        let s = limpiar(desc);
+        if (!s) return '';
+        const reglas = [
+            [/\b(?:d?oL|o[lL1])c?HLOREXAN\b/gi, 'DICHLOREXAN'],
+            [/\bNOVA\[4E[OD]\b/gi, 'NOVAMED'],
+            [/\bO\s+L\b/g, 'OIL'],
+            [/\bC\s+NTA\b/gi, 'CINTA'],
+            [/\bREACT\s+VA\b/gi, 'REACTIVA'],
+            [/\bF[lI1]OOU\b/gi, 'F100U'],
+            [/\b1O\b/g, '10'],
+            [/\bUR-1OG\b/gi, 'UR-10G'],
+            [/\bsoNDA\b/g, 'SONDA'],
+            [/\bSrL\.?\s*2V\b/gi, 'SIL. 2V'],
+            [/\bSrL\./g, 'SIL.'],
+            [/C\/BALO\[,?/gi, 'C/BALON'],
+            [/\bIROCAR\b/gi, 'TROCAR'],
+            [/OSTEOCLIS\s+S\b/gi, 'OSTEOCLISIS'],
+            [/PEDIATR\]CO/gi, 'PEDIATRICO'],
+            [/\bADUL[Ttfo]o\b/gi, 'ADULTO'],
+            [/\b(?:r5c|15c)\b/gi, '15G'],
+            [/\b(?:IV1[IT]|rr'?lT)\b/g, 'MT'],
+            [/\bcuT[ti\[][mr]?ED\b/gi, 'CUTIMED'],
+            [/\bSoRBACT\b/g, 'SORBACT'],
+            [/STOMAHES\s+VE/gi, 'STOMAHESIVE'],
+            [/COLOSTO\[[¡i]?\s*A/gi, 'COLOSTOMIA'],
+            [/P\/P\s+EL\b/gi, 'P/PIEL'],
+            [/\{S\s+N\s+ARDOR\)/gi, '(SIN ARDOR)'],
+            [/\bH\s+DROGEL\b/gi, 'HIDROGEL'],
+            [/\bDIG\s+TAL\b/gi, 'DIGITAL'],
+            [/AL[lI1]{2,}v[lI1]{2,}N\s+O/gi, 'ALUMINIO'],
+            [/2Cñl\b/gi, '2CM.'],
+            [/\bPOV\s+DONA\b/gi, 'POVIDONA'],
+            [/\bTOpTCA\b/gi, 'TOPICA'],
+            [/\b(?:DtEErrl|DTFEM|DtFEM)\b/gi, 'DIFEM'],
+            [/\brL\./g, '1L.'],
+            [/(\d{1,3})\s*(?:r[¡i]1|r,¡1|N41)\.?(?=\s|$|[.,;)])/gi, '$1ML.'],
+            [/\((\d{3})\](\d{2})\)/g, '($11$2)'],
+            [/\b7OOO13\b/g, '700043']
+        ];
+        reglas.forEach(([re, rep]) => { s = s.replace(re, rep); });
+        return limpiar(s);
+    }
+
     /** Verifica si la capa de texto extraída de una guía PDF es limpia y cuadra con el neto (si no, conviene re-leer la imagen con OCR fresco). */
     function guiaConTextoConfiable(g, rawTxt) {
         if (!g || !Array.isArray(g.lineas) || !g.lineas.length) return false;
@@ -1461,8 +1516,8 @@
         const suma = g.lineas.reduce((s, l) => s + (Number(l.totalLinea) || (Number(l.cantidad) || 0) * (Number(l.valorNeto) || 0)), 0);
         if (g.totalNeto > 0 && Math.abs(suma - g.totalNeto) > Math.max(50, g.totalNeto * 0.02)) return false;
         const textoDesc = g.lineas.map(l => l.descripcion).join(' ');
-        if (/[\[\]{}§¡¦]/.test(textoDesc)) return false;
-        if (/CanUdad|HLHCTRON|DESPACN|GLJTA|Descripcj/i.test(String(rawTxt || ''))) return false;
+        if (contarRuidoOCR(textoDesc) > 0) return false;
+        if (/CanUdad|HLHCTRON|DESPACN|GLJTA|Descripcj|NOVA\[4|oLcHLOR/i.test(String(rawTxt || ''))) return false;
         return true;
     }
 
@@ -1480,9 +1535,32 @@
             else if (errRel <= 0.05) sc += 60;
             else sc -= Math.round(errRel * 40);
         }
-        const ruido = (ls.map(l => l.descripcion).join(' ').match(/[\[\]{}§¡¦]/g) || []).length;
-        sc -= ruido * 8;
+        const ruido = contarRuidoOCR(ls.map(l => l.descripcion).join(' '));
+        sc -= ruido * 22;
         return sc;
+    }
+
+    /** Fusiona dos lecturas de la misma guía: toma los números cuadrados de la mejor y las descripciones más limpias de la otra. */
+    function fusionarGuiasOCR(a, b) {
+        if (!a) return b;
+        if (!b) return a;
+        const mejor = puntajeGuia(b) >= puntajeGuia(a) ? b : a;
+        const otra = mejor === b ? a : b;
+        const out = { ...mejor, lineas: (mejor.lineas || []).map(l => ({ ...l })) };
+        if (!out.numeroGuia && otra.numeroGuia) out.numeroGuia = otra.numeroGuia;
+        if (!out.numeroOC && otra.numeroOC) out.numeroOC = otra.numeroOC;
+        if ((otra.lineas || []).length === out.lineas.length) {
+            out.lineas = out.lineas.map((l, i) => {
+                const ol = otra.lineas[i];
+                if (!ol) return l;
+                const mismoItem = (l.cantidad === ol.cantidad) || (l.valorNeto && ol.valorNeto && Math.abs(l.valorNeto - ol.valorNeto) <= 5);
+                if (mismoItem && contarRuidoOCR(ol.descripcion) < contarRuidoOCR(l.descripcion)) {
+                    return { ...l, descripcion: ol.descripcion, ...((!l.lotes || !l.lotes.length) && ol.lotes && ol.lotes.length ? { lotes: ol.lotes } : {}) };
+                }
+                return l;
+            });
+        }
+        return out;
     }
 
     /** Extrae cabecera, referencia OC y productos con lotes de una Guía de Despacho Electrónica ENSUS / GDExpress. */
@@ -1685,7 +1763,7 @@
         };
 
         const l2d = extraer2D();
-        const finalLineas = l2d.length ? l2d : extraer1D();
+        const finalLineas = (l2d.length ? l2d : extraer1D()).map(x => ({ ...x, descripcion: limpiarDescripcionOCR(x.descripcion) }));
         finalLineas.forEach(x => lineasOut.push(x));
 
         const avisos = [];
@@ -2026,6 +2104,28 @@
         return c;
     }
 
+    /** Mejora contraste en escala de grises antes de Tesseract (aclara fondo gris del escáner y refuerza texto negro). */
+    function prepararCanvasOCR(src) {
+        try {
+            const c = document.createElement('canvas');
+            c.width = src.width; c.height = src.height;
+            const ctx = c.getContext('2d');
+            ctx.drawImage(src, 0, 0);
+            const img = ctx.getImageData(0, 0, c.width, c.height);
+            const d = img.data;
+            for (let i = 0; i < d.length; i += 4) {
+                const lum = 0.299 * d[i] + 0.587 * d[i + 1] + 0.114 * d[i + 2];
+                // Estiramiento de contraste suave: fondo >= 205 pasa a blanco puro; trazos oscuros <= 135 se refuerzan
+                const v = lum >= 205 ? 255 : (lum <= 115 ? 0 : Math.round(((lum - 115) / 90) * 255));
+                d[i] = d[i + 1] = d[i + 2] = v;
+            }
+            ctx.putImageData(img, 0, 0);
+            return c;
+        } catch (_) {
+            return src;
+        }
+    }
+
     /** Renderiza páginas útiles (sin hojas en blanco) como canvases para OCR local en navegador. */
     async function canvasesDeArchivo(file, bufferOpt, scale = 2.0) {
         if (esImagen(file)) {
@@ -2089,11 +2189,12 @@
             for (let i = 0; i < pags.length; i++) {
                 pagActual = i;
                 if (onProgreso) onProgreso(`Leyendo página ${i + 1} de ${pags.length} con OCR local…`);
-                let res = await worker.recognize(pags[i].canvas);
+                const canvasPrep = comoGuia ? prepararCanvasOCR(pags[i].canvas) : pags[i].canvas;
+                let res = await worker.recognize(canvasPrep);
                 const txtP = (res && res.data && res.data.text) || '';
                 if (!rePalabrasDoc.test(txtP)) {
                     // Intenta rotar 180° por si la hoja fue escaneada al revés
-                    const res180 = await worker.recognize(rotarCanvas180(pags[i].canvas));
+                    const res180 = await worker.recognize(rotarCanvas180(canvasPrep));
                     const txt180 = (res180 && res180.data && res180.data.text) || '';
                     if (rePalabrasDoc.test(txt180) || txt180.length > txtP.length * 1.3) res = res180;
                 }
@@ -2172,11 +2273,11 @@
             respaldoGuia = guiaSii;
         }
         if (respaldoGuia) {
-            // La capa OCR incrustada por el escáner estaba corrupta o incompleta: re-leer la imagen nítida con Tesseract alta resolución y elegir la mejor
+            // La capa OCR incrustada por el escáner estaba corrupta o incompleta: re-leer la imagen nítida con Tesseract alta resolución y fusionar lo mejor
             try {
-                if (onProgreso) onProgreso('Capa OCR del escáner incompleta; re-leyendo imagen en alta resolución…');
+                if (onProgreso) onProgreso('Capa OCR del escáner con ruido; re-leyendo imagen en alta resolución…');
                 const ocrFresh = await leerConOCRBrowser(file, onProgreso, buffer, { comoGuia: true });
-                return puntajeGuia(ocrFresh) >= puntajeGuia(respaldoGuia) ? ocrFresh : respaldoGuia;
+                return fusionarGuiasOCR(respaldoGuia, ocrFresh);
             } catch (_) {
                 return respaldoGuia;
             }
@@ -2218,6 +2319,6 @@
     }
     async function leerDistribucion(file) { const r = await leerArchivo(file); if (r.tipo === 'OC_MP') throw new Error('Ese archivo es una orden de compra: súbelo en el primer recuadro (el cuadro va aquí).'); if (r.tipo !== 'DIST_OC') throw new Error('Ese archivo no es un cuadro de distribución (busco columnas "MEMO N° …", FINANCIAMIENTO y CDP).'); return r; }
 
-    window.SAR_Lector = { cargarPdfJs, cargarTesseract, leerHoja, extraerDistribucionExcel, extraerOCExcel, esExcel, esImagen, leer, leerArchivo, leerDistribucion, leerOCEscaneada, leerConOCRBrowser, itemsDeTesseract, normalizarOCEscaneada, separarFinanciamientoYCentro, esOCGenerica, parsearSublineaEnsus, folioDesdeNombreArchivo, guiaConTextoConfiable, puntajeGuia, reconoceGuiaEnsus, extraerGuiaEnsus, reconoceGuiaSII, extraerGuiaSII, consolidarGuiasEnOC, reconoceOC_OCR, extraerOC_OCR, reconoceFacturaReutter, extraerFacturaReutter, reconoceFacturaSII, extraerFacturaSII, paginaConContenido, paginasDeArchivo, canvasesDeArchivo, montoOCR, fechaFlexibleISO, extraerDistribucion, extraerDistribucionB, unirDistribucion, detectar, extraerOC, extraerCorreo, lineas, LECTORES };
+    window.SAR_Lector = { cargarPdfJs, cargarTesseract, leerHoja, extraerDistribucionExcel, extraerOCExcel, esExcel, esImagen, leer, leerArchivo, leerDistribucion, leerOCEscaneada, leerConOCRBrowser, itemsDeTesseract, normalizarOCEscaneada, separarFinanciamientoYCentro, esOCGenerica, parsearSublineaEnsus, folioDesdeNombreArchivo, contarRuidoOCR, limpiarDescripcionOCR, guiaConTextoConfiable, puntajeGuia, fusionarGuiasOCR, reconoceGuiaEnsus, extraerGuiaEnsus, reconoceGuiaSII, extraerGuiaSII, consolidarGuiasEnOC, reconoceOC_OCR, extraerOC_OCR, reconoceFacturaReutter, extraerFacturaReutter, reconoceFacturaSII, extraerFacturaSII, paginaConContenido, paginasDeArchivo, canvasesDeArchivo, montoOCR, fechaFlexibleISO, extraerDistribucion, extraerDistribucionB, unirDistribucion, detectar, extraerOC, extraerCorreo, lineas, LECTORES };
     if (typeof module !== 'undefined') module.exports = window.SAR_Lector;
 })(typeof window !== 'undefined' ? window : globalThis, typeof document !== 'undefined' ? document : {});

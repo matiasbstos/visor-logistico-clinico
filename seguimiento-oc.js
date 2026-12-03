@@ -1457,9 +1457,20 @@
         const pc = (ingresos.find(g => g.porCaja > 0) || {}).porCaja || 0;
         return { batches: lotes, quantity: num(doc && doc.quantity) + total, ingresado: total, ...(pc ? { porCaja: pc } : {}) };
     }
-    /** Aplica lo recibido a las líneas de la OC (admite detalle multi-columna vía d.columna). Puro. */
-    function aplicarRecepcion(data, key, det, incidencias, extra, ingresaStock) {
+    /** Aplica lo recibido a las líneas de la OC (admite detalle multi-columna vía d.columna y renombres de descripción). Puro. */
+    function aplicarRecepcion(data, key, det, incidencias, extra, ingresaStock, renombres) {
         const lineas = (data.lineas || []).map(l => ({ ...l, recibido: { ...(l.recibido || {}) }, ingresado: { ...(l.ingresado || {}) }, entregado: { ...(l.entregado || {}) } }));
+        if (renombres && typeof renombres === 'object') {
+            Object.entries(renombres).forEach(([idxStr, nuevoNom]) => {
+                const l = lineas[Number(idxStr)], nom = String(nuevoNom || '').trim();
+                if (!l || !nom) return;
+                if (nom !== l.descripcion) {
+                    if (!l.descripcionOriginal) l.descripcionOriginal = l.descripcion;
+                    l.descripcion = nom;
+                }
+                l.insumoName = nom;
+            });
+        }
         det.forEach(d => { const k = d.columna || key, l = lineas[d.i]; l.recibido[k] = num(l.recibido[k]) + d.cantidad; if (ingresaStock) l.ingresado[k] = num(l.ingresado[k]) + d.cantidad; if (d.insumoName) l.insumoName = d.insumoName; });
         return { lineas, incidencias: [...(data.incidencias || []), ...incidencias.map((n, k) => ({ id: `inc-${Date.now()}-${k}`, ...n, estado: 'ABIERTA', fecha: hoyISO(), ...(extra || {}) }))] };
     }
@@ -1475,8 +1486,8 @@
             const nota = `\n(Hecha sin conexión el ${new Date(d.en || Date.now()).toLocaleString('es-CL')}; folio provisional ${d.recP || ''}.)`;
             const txt = String(d.textoBase || '').split('§REC§').join(recId) + nota;
             if ((d.extras || []).length && (oc.lineas || []).length === d.baseN) oc.lineas = [...(oc.lineas || []), ...d.extras];
-            await recepcionConStock(oc, { provDoc: d.provDoc, extras: d.extras || [], baseN: d.baseN, onPaso: null, recId, hora: d.hora, key: d.key, columnas: d.columnas, det: d.det || [], incidencias: d.incidencias || [], guia: d.guia, fecha: d.fecha, obs: d.obs, notificar: false, ingresaStock: d.ingresaStock, central: d.central, texto: txt, titulo: d.titulo, textoCorreo: '' });
-            oc.lineas = aplicarRecepcion(oc, d.key, d.det || [], [], null, d.ingresaStock).lineas;
+            await recepcionConStock(oc, { provDoc: d.provDoc, extras: d.extras || [], baseN: d.baseN, onPaso: null, recId, hora: d.hora, key: d.key, columnas: d.columnas, det: d.det || [], incidencias: d.incidencias || [], renombres: d.renombres || null, guia: d.guia, fecha: d.fecha, obs: d.obs, notificar: false, ingresaStock: d.ingresaStock, central: d.central, texto: txt, titulo: d.titulo, textoCorreo: '' });
+            oc.lineas = aplicarRecepcion(oc, d.key, d.det || [], [], null, d.ingresaStock, d.renombres || null).lineas;
             if (d.notificar && !d.correoEnviado) {
                 try { await cargarConfig(); } catch (e) { /* sin configuración: se intenta igual */ }
                 const r = await enviarCorreo(DESTINO_RECEPCION, armarCorreo(oc, d.titulo, txt, usuario()), { respaldo: true });
@@ -1502,9 +1513,9 @@
             if (window.SAR_Cola.actualizar) window.SAR_Cola.actualizar(op.id, { correoEnviado: true });
         }
     });
-    async function recepcionConStock(oc, { provDoc, extras, baseN, onPaso, recId, hora, key, columnas, det, incidencias, guia, fecha, obs, notificar, ingresaStock, central, texto, titulo, textoCorreo }) {
+    async function recepcionConStock(oc, { provDoc, extras, baseN, onPaso, recId, hora, key, columnas, det, incidencias, renombres, guia, fecha, obs, notificar, ingresaStock, central, texto, titulo, textoCorreo }) {
         const f = fs(); const paso = (t) => { if (onPaso) onPaso(t); };
-        const aplicadoLocal = aplicarRecepcion(oc, key, det, incidencias, null, ingresaStock);
+        const aplicadoLocal = aplicarRecepcion(oc, key, det, incidencias, null, ingresaStock, renombres);
         let correo = null;
         const ocRef = f.doc(f.collection(db(), 'Seguimiento_OC'), oc.id);
         const evRef = f.doc(f.collection(db(), 'Seguimiento_OC', oc.id, 'Eventos'));
@@ -1545,7 +1556,7 @@
             const porColLinea = new Map();
             det.forEach(d => { const k = d.columna || key, ck = d.i + '|' + k; porColLinea.set(ck, (porColLinea.get(ck) || 0) + d.cantidad); });
             porColLinea.forEach((cant, ck) => { const [iStr, k] = ck.split('|'), l = (fresca.lineas || [])[Number(iStr)] || {}, pe = num(l.dist && l.dist[k]) - num(l.recibido && l.recibido[k]); if (cant > Math.max(0, pe)) throw new Error(`"${String(l.descripcion || '').slice(0, 40)}": solo quedan ${Math.max(0, pe)} por recibir (otra recepción se registró antes). Cierra y vuelve a abrir.`); });
-            tx.update(ocRef, { ...aplicarRecepcion(fresca, key, det, incidencias, null, ingresaStock), ...(guia ? { ultimaGuia: guia } : {}), ultimaRecepcion: fecha, recepciones: [...(fresca.recepciones || []), { recId, fecha, hora, guia: guia || '', columna: key, ...(colsList ? { columnas: colsList } : {}), bodega: ingresaStock ? central : '', ingresoAStock: !!ingresaStock, usuario: usuario(), unidades: det.reduce((t, d) => t + d.cantidad, 0), detalle: det.map(d => ({ descripcion: oc.lineas[d.i].descripcion, insumoName: d.insumoName || '', cantidad: d.cantidad, lote: d.lote || '', vence: d.vence || '', ...(d.columna ? { columna: d.columna } : {}) })) }], actualizadoEn: f.serverTimestamp() });
+            tx.update(ocRef, { ...aplicarRecepcion(fresca, key, det, incidencias, null, ingresaStock, renombres), ...(guia ? { ultimaGuia: guia } : {}), ultimaRecepcion: fecha, recepciones: [...(fresca.recepciones || []), { recId, fecha, hora, guia: guia || '', columna: key, ...(colsList ? { columnas: colsList } : {}), bodega: ingresaStock ? central : '', ingresoAStock: !!ingresaStock, usuario: usuario(), unidades: det.reduce((t, d) => t + d.cantidad, 0), detalle: det.map(d => ({ descripcion: (renombres && renombres[d.i]) || oc.lineas[d.i].descripcion, insumoName: d.insumoName || '', cantidad: d.cantidad, lote: d.lote || '', vence: d.vence || '', ...(d.columna ? { columna: d.columna } : {}) })) }], actualizadoEn: f.serverTimestamp() });
             const cuadresEv = [];   /* v21.228: lo adeudado que se descontó al ingresar (para poder anular la recepción sin perder unidades) */
             lecturas.forEach(([g, snap]) => {
                 const actual = snap.exists() ? snap.data() : null, m = mezclarIngreso(actual, g.ingresos);
@@ -1726,6 +1737,7 @@
             <label class="soc-toggle"><input type="checkbox" id="r-lv"> Anotar lote y vencimiento ahora (también se puede hacer después)</label>
             <label>Bodega de destino<span class="r-dest-fila"><select id="r-dest"><option>${esc(central)}</option></select><button type="button" class="btn btn-outline btn-sm" id="r-nueva-b">+ Nueva bodega</button></span></label>
             <label class="soc-toggle" id="r-stock-w"><input type="checkbox" id="r-stock" checked> Ingresar lo recibido al stock de ${esc(central)} (así se descuenta al entregarlo por acta)</label>
+            <label class="soc-toggle"><input type="checkbox" id="r-renombrar-oc" checked> Si cambio «Producto en inventario», corregir también el nombre en esta orden y en la Recepción Conforme</label>
             <label>Observación (opcional)<input type="text" id="r-obs" maxlength="300"></label>
             <label class="soc-toggle"><input type="checkbox" id="r-correo" checked> Avisar por correo a la lista</label>
             <div id="r-aviso" class="r-aviso" hidden></div>
@@ -1735,12 +1747,18 @@
                 const toast = (t, m, tipo) => { window.showToast && window.showToast(t, m, tipo || 'info'); if (tipo === 'warning' || tipo === 'error') { const b = o.querySelector('#r-aviso'); if (b) { b.hidden = false; b.className = 'r-aviso r-aviso--' + tipo; b.innerHTML = `<b>${esc(t)}</b> ${esc(m)}`; b.scrollIntoView({ block: 'center', behavior: 'smooth' }); } } };
                 const q = (s) => o.querySelector(s), ingresaStock = q('#r-stock').checked; central = q('#r-dest').value || central;
                 const keysS = keysSel(), porKey = new Map(keysS.map(k => [k, { det: [], incidencias: [] }]));
+                const renombrarOC = !!(q('#r-renombrar-oc') && q('#r-renombrar-oc').checked);
+                const renombres = { ...renombresManual };
                 o.querySelectorAll('tr[data-i]').forEach(tr => {
                     const k = tr.dataset.k || keysS[0], g = porKey.get(k) || porKey.get(keysS[0]); if (!g) return;
                     const v = num(tr.querySelector('.r-c').value), tipo = tr.querySelector('.r-t').value, i = Number(tr.dataset.i);
-                    if (v > 0) { const venc = tr.querySelector('.r-v'); g.det.push({ i, columna: k, cantidad: v, lote: tr.querySelector('.r-l') ? tr.querySelector('.r-l').value : '', vence: venc && venc.value ? venc.value : '', cajas: tr.querySelector('.r-cj') ? Math.max(0, Math.floor(num(tr.querySelector('.r-cj').value))) : 0, insumoName: tr.querySelector('.r-n') ? tr.querySelector('.r-n').value.trim() : '' }); }
-                    if (tipo) g.incidencias.push({ producto: oc.lineas[i].descripcion, tipo, detalle: tr.querySelector('.r-td').value.trim() });
+                    const inpNom = tr.querySelector('.r-n'), nomEdit = inpNom ? inpNom.value.trim() : '';
+                    const nomBase = String((oc.lineas[i] && oc.lineas[i].descripcion) || '').trim();
+                    if (renombrarOC && nomEdit && nomEdit !== nomBase) renombres[i] = nomEdit;
+                    if (v > 0) { const venc = tr.querySelector('.r-v'); g.det.push({ i, columna: k, cantidad: v, lote: tr.querySelector('.r-l') ? tr.querySelector('.r-l').value : '', vence: venc && venc.value ? venc.value : '', cajas: tr.querySelector('.r-cj') ? Math.max(0, Math.floor(num(tr.querySelector('.r-cj').value))) : 0, insumoName: nomEdit }); }
+                    if (tipo) g.incidencias.push({ producto: renombres[i] || oc.lineas[i].descripcion, tipo, detalle: tr.querySelector('.r-td').value.trim() });
                 });
+                Object.entries(renombres).forEach(([idxStr, nuevo]) => { const l = oc.lineas[Number(idxStr)]; if (l && nuevo) { if (!l.descripcionOriginal) l.descripcionOriginal = l.descripcion; l.descripcion = nuevo; l.insumoName = nuevo; } });
                 const activos = keysS.filter(k => porKey.get(k).det.length || porKey.get(k).incidencias.length);
                 if (!activos.length) { toast('Sin datos', 'Indica una cantidad recibida o una incidencia.', 'warning'); return false; }
                 const allDet = activos.flatMap(k => porKey.get(k).det);
@@ -1782,7 +1800,7 @@
                 if (window.SAR_Cola && !(await window.SAR_Cola.hayConexion())) {
                     if (window.SAR_Cola.pendientes().some(x => x.tipo === 'recepcion-oc' && x.datos && x.datos.ocId === oc.id)) { toast('Ya hay una recepción en cola', `La OC ${oc.numeroOC} tiene una recepción esperando internet: recibe lo demás cuando se aplique, para no sumar dos veces.`, 'warning'); return false; }
                     const recP = window.SAR_Folio ? window.SAR_Folio.provisional('REC') : 'REC-P-' + Date.now().toString(36);
-                    window.SAR_Cola.encolar({ tipo: 'recepcion-oc', titulo: `Recepción ${recP} · OC ${oc.numeroOC} · ${unidadesOff} u.`, datos: { ocId: oc.id, unificada: true, recP, key: activos[0], columnas: activos, det: allDet.map(d => ({ ...d })), incidencias: allInc, textoBase: textoUnificado('§REC§'), provDoc: (docLeido && docLeido.empresa) || '', extras, baseN, hora, guia, fecha, obs, notificar: q('#r-correo').checked, ingresaStock, central, titulo: tituloRec, en: new Date().toISOString() } });
+                    window.SAR_Cola.encolar({ tipo: 'recepcion-oc', titulo: `Recepción ${recP} · OC ${oc.numeroOC} · ${unidadesOff} u.`, datos: { ocId: oc.id, unificada: true, recP, key: activos[0], columnas: activos, det: allDet.map(d => ({ ...d })), incidencias: allInc, renombres, textoBase: textoUnificado('§REC§'), provDoc: (docLeido && docLeido.empresa) || '', extras, baseN, hora, guia, fecha, obs, notificar: q('#r-correo').checked, ingresaStock, central, titulo: tituloRec, en: new Date().toISOString() } });
                     toast('Sin internet: recepción en cola', `OC ${oc.numeroOC}: ${unidadesOff} u.${ingresaStock ? ' entrarán a ' + central : ''} apenas vuelva la conexión (mantén el Visor abierto).${fGuiasN ? ' Las guías escaneadas adjúntalas después desde la orden.' : ''}`, 'info');
                     return;
                 }
@@ -1793,11 +1811,11 @@
                 let recNueva = null;
                 try {
                 const fGuias = filasG.filter(x => x.file);
-                await recepcionConStock(oc, { provDoc: (docLeido && docLeido.empresa) || '', extras, baseN, onPaso: prog.paso, recId, hora, key: activos[0], columnas: activos, det: allDet, incidencias: allInc, guia, fecha, obs, notificar: q('#r-correo').checked, ingresaStock, central, texto: textoFinal, titulo: tituloRec, textoCorreo: textoFinal });
+                await recepcionConStock(oc, { provDoc: (docLeido && docLeido.empresa) || '', extras, baseN, onPaso: prog.paso, recId, hora, key: activos[0], columnas: activos, det: allDet, incidencias: allInc, renombres, guia, fecha, obs, notificar: q('#r-correo').checked, ingresaStock, central, texto: textoFinal, titulo: tituloRec, textoCorreo: textoFinal });
                 if (ingresaStock) await aprenderNombres(oc, allDet);
                 else { const ex = extras.map(l => ({ i: oc.lineas.indexOf(l), insumoName: l.descripcion })).filter(d => d.i >= 0); if (ex.length) await aprenderNombres(oc, ex); }
-                recNueva = { recId, fecha, hora, guia: guia || '', columna: activos[0], ...(activos.length > 1 ? { columnas: activos } : {}), unidades, usuario: usuario(), ingresoAStock: !!ingresaStock, bodega: ingresaStock ? central : '', detalle: allDet.map(d => ({ descripcion: oc.lineas[d.i].descripcion, cantidad: d.cantidad, ...(d.columna ? { columna: d.columna } : {}) })) };
-                oc.lineas = aplicarRecepcion(oc, activos[0], allDet, [], null, ingresaStock).lineas;
+                recNueva = { recId, fecha, hora, guia: guia || '', columna: activos[0], ...(activos.length > 1 ? { columnas: activos } : {}), unidades, usuario: usuario(), ingresoAStock: !!ingresaStock, bodega: ingresaStock ? central : '', detalle: allDet.map(d => ({ descripcion: renombres[d.i] || oc.lineas[d.i].descripcion, cantidad: d.cantidad, ...(d.columna ? { columna: d.columna } : {}) })) };
+                oc.lineas = aplicarRecepcion(oc, activos[0], allDet, [], null, ingresaStock, renombres).lineas;
                 for (const [n, x] of fGuias.entries()) { prog.paso(fGuias.length > 1 ? `Guardando la guía ${n + 1} de ${fGuias.length} en la orden…` : 'Guardando la guía en la orden…'); await guardarFile(oc.id, x.file, 'Guía de despacho' + (x.n ? ' N° ' + x.n : '') + ' · ' + recId); }
                 } catch (err) { prog.error(err); throw err; }
                 prog.listo(`Listo: ${recId} · ${unidades} unidades${ingresaStock ? ` en ${central}` : ''}. Quedó registrada en Auditoría y en los informes contable y disponible.`);
@@ -1814,14 +1832,38 @@
                 if (ingresaStock && typeof window.loadFirstPage === 'function') window.loadFirstPage();   // Existencias al día
                 toast('Recepción cargada', ingresaStock ? `${recId}: ${unidades} unidades ingresadas a ${central}. Registrada en los informes contable y disponible (Auditoría). Entrégalas a los centros desde Actas de entrega.` : `${recId}: se actualizó lo recibido.`, 'success');
             }, { ancho: true, ok: 'Guardar recepción' });
+        const renombresManual = {};
+        const borradoresNom = {};
         const keysSel = () => { const k = [...ov.querySelectorAll('.r-mc')].filter(c => c.checked).map(c => c.dataset.key); return k.length ? k : [cols[0].key]; };
         const sincronizarMemo = () => { const sel = ov.querySelector('#r-col'); if (sel) sel.value = keysSel()[0]; const t = ov.querySelector('#r-mc-todos'); if (t) t.checked = [...ov.querySelectorAll('.r-mc')].every(c => c.checked); };
+        const fuenteSugerirInv = () => [
+            ...nombresInv.map(n => ({ nombre: n, codigo: '', nota: 'inventario' })),
+            ...[...catalogo.values()].map(c => ({ nombre: String(c.insumoName || c.descripcion || '').toUpperCase(), codigo: c.codigoMP ? String(c.codigoMP) : '', nota: 'catálogo' })).filter(x => x.nombre)
+        ];
         const pintar = () => {
+            // Preservar nombres ya editados si el usuario activa Lote/Vence o agrega un producto
+            ov.querySelectorAll('tr[data-i] .r-n').forEach(inp => { const tr = inp.closest('tr'); if (tr && inp.value.trim()) borradoresNom[tr.dataset.i] = inp.value; });
             const keys = keysSel(), st = ov.querySelector('#r-stock').checked, lv = ov.querySelector('#r-lv').checked;
             ov.querySelector('#r-lineas').innerHTML = '<div class="soc-tabla"><table><thead><tr><th>Producto</th><th>Pedido</th><th>Recibido</th><th>Pendiente</th><th>Llega ahora</th>' + (st ? '<th>Producto en inventario</th>' + (lv ? '<th>Lote</th><th>Vence</th>' : '') + '<th title="Cuántas cajas o bultos llegaron de este producto: se imprime una etiqueta por caja">Cajas</th>' : '') + '<th>Incidencia</th></tr></thead><tbody>' +
-                keys.map((key, kn) => (keys.length > 1 ? `<tr class="r-mh"><td colspan="9">${esc((cols.find(c => c.key === key) || {}).centro || '')} · memo ${esc((cols.find(c => c.key === key) || {}).memo || '')}${(cols.find(c => c.key === key) || {}).cdp ? ' · CDP ' + esc(cols.find(c => c.key === key).cdp) : ''}</td></tr>` : '') + oc.lineas.map((l, i) => { const p = num(l.dist && l.dist[key]), ya = num(l.recibido && l.recibido[key]), pe = Math.max(0, p - ya); return (p || (l.agregada && kn === 0)) ? `<tr data-i="${i}" data-k="${esc(key)}" data-pe="${pe}"${l.agregada && !p ? ' data-nuevo="1"' : ''}><td class="r-prod" data-l="Producto">${window.SAR_Imagenes ? window.SAR_Imagenes.thumb(l.descripcion, { codigo: l.codigoMP, candidata: true }) : ''}${esc(l.descripcion)}${l.codigoMP ? `<small class="soc-id">ID ${esc(l.codigoMP)}</small>` : ''}</td><td data-l="Pedido">${p}</td><td data-l="Recibido">${ya}</td><td data-l="Pendiente"><strong>${pe}</strong></td><td class="r-celda" data-l="Llega ahora"><input type="number" min="0" max="${pe}" class="r-c" value="" aria-label="Unidades que llegaron"><button type="button" class="btn btn-outline btn-sm r-ok" title="Llegó completo"${pe ? '' : ' disabled'}>✔ ${pe || 'listo'}</button></td>` +
-                    (st ? `<td data-l="Producto en inventario"><input class="r-n" list="r-inv" aria-label="Producto en inventario" value="${esc(l.insumoName || ((catalogo.get(catId(l)) || {}).insumoName) || l.descripcion)}"></td>` + (lv ? `<td data-l="Lote"><input class="r-l" aria-label="Lote" placeholder="S/L"></td><td data-l="Vence"><input type="date" class="r-v" aria-label="Fecha de vencimiento"></td>` : '') + `<td data-l="Cajas"><input type="number" min="0" class="r-cj" inputmode="numeric" aria-label="Cajas o bultos recibidos" placeholder="${(window.SAR_Bultos && window.SAR_Bultos.sugerirPorCaja(l.descripcion)) ? '≈' + Math.max(1, Math.ceil(pe / window.SAR_Bultos.sugerirPorCaja(l.descripcion))) : 'N°'}" title="Cuenta las cajas físicas: se imprime una etiqueta por caja"></td>` : '') +
+                keys.map((key, kn) => (keys.length > 1 ? `<tr class="r-mh"><td colspan="9">${esc((cols.find(c => c.key === key) || {}).centro || '')} · memo ${esc((cols.find(c => c.key === key) || {}).memo || '')}${(cols.find(c => c.key === key) || {}).cdp ? ' · CDP ' + esc(cols.find(c => c.key === key).cdp) : ''}</td></tr>` : '') + oc.lineas.map((l, i) => { const p = num(l.dist && l.dist[key]), ya = num(l.recibido && l.recibido[key]), pe = Math.max(0, p - ya); const descVis = renombresManual[i] || l.descripcion; const valInv = borradoresNom[i] != null ? borradoresNom[i] : (renombresManual[i] || l.insumoName || ((catalogo.get(catId(l)) || {}).insumoName) || l.descripcion); return (p || (l.agregada && kn === 0)) ? `<tr data-i="${i}" data-k="${esc(key)}" data-pe="${pe}"${l.agregada && !p ? ' data-nuevo="1"' : ''}><td class="r-prod" data-l="Producto">${window.SAR_Imagenes ? window.SAR_Imagenes.thumb(descVis, { codigo: l.codigoMP, candidata: true }) : ''}<span class="r-prod-txt">${esc(descVis)}</span><button type="button" class="btn btn-outline btn-sm r-prod-edit" title="Editar o corregir el nombre de este producto" aria-label="Editar nombre">✎</button>${l.codigoMP ? `<small class="soc-id">ID ${esc(l.codigoMP)}</small>` : ''}</td><td data-l="Pedido">${p}</td><td data-l="Recibido">${ya}</td><td data-l="Pendiente"><strong>${pe}</strong></td><td class="r-celda" data-l="Llega ahora"><input type="number" min="0" max="${pe}" class="r-c" value="" aria-label="Unidades que llegaron"><button type="button" class="btn btn-outline btn-sm r-ok" title="Llegó completo"${pe ? '' : ' disabled'}>✔ ${pe || 'listo'}</button></td>` +
+                    (st ? `<td data-l="Producto en inventario"><input class="r-n" list="r-inv" aria-label="Producto en inventario" title="${esc(valInv)}" value="${esc(valInv)}" placeholder="Escribe para buscar o corregir el nombre…"></td>` + (lv ? `<td data-l="Lote"><input class="r-l" aria-label="Lote" placeholder="S/L"></td><td data-l="Vence"><input type="date" class="r-v" aria-label="Fecha de vencimiento"></td>` : '') + `<td data-l="Cajas"><input type="number" min="0" class="r-cj" inputmode="numeric" aria-label="Cajas o bultos recibidos" placeholder="${(window.SAR_Bultos && window.SAR_Bultos.sugerirPorCaja(descVis)) ? '≈' + Math.max(1, Math.ceil(pe / window.SAR_Bultos.sugerirPorCaja(descVis))) : 'N°'}" title="Cuenta las cajas físicas: se imprime una etiqueta por caja"></td>` : '') +
                     `<td data-l="Incidencia"><select class="r-t" aria-label="Incidencia"><option value="">Sin incidencia</option>${Object.entries(INCIDENCIAS).map(([k, t]) => `<option value="${k}">${esc(t)}</option>`).join('')}</select><input class="r-td" aria-label="Detalle de la incidencia" placeholder="Detalle"></td></tr>` : ''; }).join('')).join('') + '</tbody></table></div>';
+            if (window.SAR_Sugerir) {
+                ov.querySelectorAll('tr[data-i] .r-n').forEach(inp => {
+                    window.SAR_Sugerir.enlazar(inp, fuenteSugerirInv, (x) => {
+                        const tr = inp.closest('tr');
+                        inp.value = x.nombre;
+                        inp.title = x.nombre;
+                        if (tr) {
+                            borradoresNom[tr.dataset.i] = x.nombre;
+                            if (ov.querySelector('#r-renombrar-oc') && ov.querySelector('#r-renombrar-oc').checked) {
+                                const sp = tr.querySelector('.r-prod-txt');
+                                if (sp) sp.textContent = x.nombre;
+                            }
+                        }
+                    });
+                });
+            }
         };
         ov.querySelector('#r-add').addEventListener('click', () => { const f = ov.querySelector('#r-add-f'); f.hidden = !f.hidden; if (!f.hidden) ov.querySelector('#ra-n').focus(); });
         if (window.SAR_Sugerir) window.SAR_Sugerir.enlazar(ov.querySelector('#ra-n'), () => [...nombresInv.map(n => ({ nombre: n, codigo: '', nota: 'inventario' })), ...[...catalogo.values()].map(c => ({ nombre: String(c.descripcion || c.insumoName || '').toUpperCase(), codigo: c.codigoMP ? String(c.codigoMP) : '', nota: 'catálogo' })).filter(x => x.nombre)], (x) => { const c = ov.querySelector('#ra-c'); if (c && x.codigo && !c.value) c.value = x.codigo; });
@@ -1842,8 +1884,35 @@
             let pe = 0, lleg = 0, sobra = 0; ov.querySelectorAll('tr[data-i]').forEach(tr => { const v = num(tr.querySelector('.r-c').value); pe += num(tr.dataset.pe); lleg += Math.min(num(tr.dataset.pe), v); if (!tr.dataset.nuevo) { sobra += Math.max(0, v - num(tr.dataset.pe)); tr.classList.toggle('r-sobra', v > num(tr.dataset.pe)); } });
             const el = ov.querySelector('#r-resumen'); if (el) el.innerHTML = `Pendiente: <b>${pe}</b> un. · llegan ahora: <b>${lleg}</b> · quedarían pendientes: <b>${Math.max(0, pe - lleg)}</b>${sobra ? ` · <span class="cierre-error">${sobra} de más</span>` : ''}`;
         };
-        ov.addEventListener('input', (e) => { if (e.target.classList && e.target.classList.contains('r-c')) resumen(); });
+        ov.addEventListener('input', (e) => {
+            if (e.target.classList && e.target.classList.contains('r-c')) resumen();
+            if (e.target.classList && e.target.classList.contains('r-n')) {
+                const tr = e.target.closest('tr');
+                e.target.title = e.target.value;
+                if (tr) {
+                    borradoresNom[tr.dataset.i] = e.target.value;
+                    if (ov.querySelector('#r-renombrar-oc') && ov.querySelector('#r-renombrar-oc').checked && e.target.value.trim()) {
+                        const sp = tr.querySelector('.r-prod-txt');
+                        if (sp) sp.textContent = e.target.value.trim();
+                    }
+                }
+            }
+        });
         ov.addEventListener('click', (e) => {
+            const ed = e.target.closest('.r-prod-edit');
+            if (ed) {
+                const tr = ed.closest('tr'), idx = Number(tr.dataset.i), cur = renombresManual[idx] || (oc.lineas[idx] && oc.lineas[idx].descripcion) || '';
+                const inpN = tr.querySelector('.r-n');
+                if (inpN) { inpN.focus(); inpN.select(); return; }
+                const nv = window.prompt('Corregir nombre del producto en la orden:', cur);
+                if (nv && nv.trim()) {
+                    renombresManual[idx] = nv.trim();
+                    borradoresNom[idx] = nv.trim();
+                    const sp = tr.querySelector('.r-prod-txt');
+                    if (sp) sp.textContent = nv.trim();
+                }
+                return;
+            }
             const ok = e.target.closest('.r-ok'); if (ok) { const tr = ok.closest('tr'); const c = tr.querySelector('.r-c'); c.value = c.value && num(c.value) === num(tr.dataset.pe) ? '' : tr.dataset.pe; resumen(); }
             if (e.target.closest('#r-total')) { ov.querySelectorAll('tr[data-i]').forEach(tr => { if (num(tr.dataset.pe)) tr.querySelector('.r-c').value = tr.dataset.pe; }); resumen(); }
             if (e.target.closest('#r-nada')) { ov.querySelectorAll('.r-c').forEach(i => { i.value = ''; }); resumen(); }

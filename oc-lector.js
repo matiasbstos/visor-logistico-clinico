@@ -636,16 +636,18 @@
         const ocAny = /\b(\d{4,8}-\d{1,5}-(?:AG|CM|SE|LE|LP|TD)\d{2})\b/i.exec(todo);
         r.numeroOC = (ocExplicit ? ocExplicit[1] : ocAny ? ocAny[1] : '').toUpperCase();
 
-        // Proveedor (en la misma línea de SEÑOR(ES) o en la siguiente)
-        const iProv = T.findIndex(t => /SE[ÑN]OR\s*\(?ES\)?/i.test(t));
-        if (iProv >= 0) {
+        // Proveedor (en la misma línea de SEÑOR(ES) o en la siguiente; ignora "CORP. MUNICIPAL MELIPILLA" si es el comprador en una guía adjunta)
+        const esComprador = (s) => /CORP\.?\s*(?:MUNICIPAL|ÑIUN|MUN\s*C)|MELIPILLA\s+PARA\s+LA/i.test(String(s || ''));
+        const idxsProv = T.map((t, idx) => (/SE[ÑN]OR\s*\(?ES\)?/i.test(t) ? idx : -1)).filter(idx => idx >= 0);
+        r.proveedor = ''; r.rutProveedor = '';
+        for (const iProv of idxsProv) {
             let prov = limpiar(T[iProv].replace(/^.*SE[ÑN]OR\s*\(?ES\)?\s*[:;|]?/i, ''));
             if (!prov && T[iProv + 1] && !/^RUT\b/i.test(T[iProv + 1])) prov = limpiar(T[iProv + 1]);
+            if (esComprador(prov)) continue;
             r.proveedor = prov.toUpperCase();
             const rutM = /(\d{1,2}\.\d{3}\.\d{3}-[\dkK])/.exec(T.slice(iProv, iProv + 6).join(' '));
-            r.rutProveedor = rutM ? rutM[1].toUpperCase() : '';
-        } else {
-            r.proveedor = ''; r.rutProveedor = '';
+            r.rutProveedor = (rutM && rutM[1] !== '71.293.900-1') ? rutM[1].toUpperCase() : '';
+            if (r.proveedor) break;
         }
 
         const fe = /Fecha\s*Env[ií¡]o\s*OC[^0-9\n]{0,10}(\d{2}[-/]\d{2}[-/]\d{4})(?:[^\d\n]{1,5}(\d{2}:\d{2})(?::\d{2})?)?/i.exec(todo);
@@ -1441,8 +1443,50 @@
         return tieneGuia && !esSoloOC;
     }
 
+    /** Extrae un posible folio de guía (4 a 7 dígitos) desde el nombre del archivo si el OCR no pudo leer el recuadro N°. */
+    function folioDesdeNombreArchivo(nombre) {
+        const s = String(nombre || '').replace(/\.[^.]+$/, '');
+        if (!s) return '';
+        const sinOC = s.replace(/\d{4,8}-\d{1,5}-[A-Z]{2}\d{2}/gi, ' ').replace(/\b(?:20\d{2}|19\d{2})\b/g, ' ');
+        const mPref = /(?:GU[IÍ]A|GD|GDE|DOC|FOLIO|N[°º]?)\s*[-_.\s#]*0*(\d{4,7})\b/i.exec(sinOC);
+        if (mPref) return mPref[1];
+        const mSolo = /\b0*(\d{4,7})\b/.exec(sinOC);
+        return mSolo ? mSolo[1] : '';
+    }
+
+    /** Verifica si la capa de texto extraída de una guía PDF es limpia y cuadra con el neto (si no, conviene re-leer la imagen con OCR fresco). */
+    function guiaConTextoConfiable(g, rawTxt) {
+        if (!g || !Array.isArray(g.lineas) || !g.lineas.length) return false;
+        if (!g.numeroGuia) return false;
+        const suma = g.lineas.reduce((s, l) => s + (Number(l.totalLinea) || (Number(l.cantidad) || 0) * (Number(l.valorNeto) || 0)), 0);
+        if (g.totalNeto > 0 && Math.abs(suma - g.totalNeto) > Math.max(50, g.totalNeto * 0.02)) return false;
+        const textoDesc = g.lineas.map(l => l.descripcion).join(' ');
+        if (/[\[\]{}§¡¦]/.test(textoDesc)) return false;
+        if (/CanUdad|HLHCTRON|DESPACN|GLJTA|Descripcj/i.test(String(rawTxt || ''))) return false;
+        return true;
+    }
+
+    /** Puntúa dos lecturas de la misma guía para elegir la más completa, cuadrada y limpia. */
+    function puntajeGuia(g) {
+        if (!g) return -1;
+        const ls = Array.isArray(g.lineas) ? g.lineas : [];
+        let sc = ls.length * 10;
+        if (g.numeroGuia) sc += 25;
+        if (g.numeroOC) sc += 10;
+        const suma = ls.reduce((s, l) => s + (Number(l.totalLinea) || (Number(l.cantidad) || 0) * (Number(l.valorNeto) || 0)), 0);
+        if (g.totalNeto > 0 && suma > 0) {
+            const errRel = Math.abs(suma - g.totalNeto) / g.totalNeto;
+            if (errRel <= 0.01) sc += 120;
+            else if (errRel <= 0.05) sc += 60;
+            else sc -= Math.round(errRel * 40);
+        }
+        const ruido = (ls.map(l => l.descripcion).join(' ').match(/[\[\]{}§¡¦]/g) || []).length;
+        sc -= ruido * 8;
+        return sc;
+    }
+
     /** Extrae cabecera, referencia OC y productos con lotes de una Guía de Despacho Electrónica ENSUS / GDExpress. */
-    function extraerGuiaEnsus(items) {
+    function extraerGuiaEnsus(items, nombreArchivo) {
         const TOL_E = 5;
         const agrupar = (arr) => {
             const ord = [...(arr || [])].filter(i => limpiar(i.str)).sort((a, b) => a.y - b.y || a.x - b.x);
@@ -1471,20 +1515,20 @@
         }
 
         const T = L.map(l => l.texto), todo = T.join('\n');
-        const maxX = itemsBase.reduce((m, i) => Math.max(m, i.x || 0), 0);
+        const maxX = itemsBase.reduce((m, i) => Math.max(m, (i.x || 0) + (i.w || 0)), 0);
 
         const yTop = L.length ? L[0].y : 0;
         const txtCaja = agrupar(itemsBase.filter(i => i.y <= yTop + 180 && (maxX > 250 ? i.x >= maxX * 0.52 : true))).map(l => l.texto).join('\n');
         const mFolio = /N\s*[°º"'o.]?\s*0*(\d{4,9})\b/i.exec(txtCaja)
             || /(?:GU[IÍ1]A\s+DE\s+DESPAC[^\n]{0,40}\n[\s\S]{0,40}?)N\s*[°º"'o.]?\s*0*(\d{4,9})\b/i.exec(todo);
-        const numeroGuia = mFolio ? mFolio[1] : '';
+        const numeroGuia = (mFolio ? mFolio[1] : '') || folioDesdeNombreArchivo(nombreArchivo);
 
         const normOCocr = (s) => String(s || '').replace(/S/g, '9').replace(/[Oo]/g, '0').replace(/[lI]/g, '1').replace(/[\s,._]+/g, '-').toUpperCase();
         const lRefOC = L.find(l => /Orden\s+de\s+Compra/i.test(l.texto) || /\b\d[\dS]{5,7}[\s,-]+\d{2,5}[\s,-]+(?:AG|CM|SE|LE|LP|TD)\d{2}\b/i.test(l.texto));
         const mOC = /\b(\d[\dS]{3,7}[\s,-]+\d{1,5}[\s,-]+(?:AG|CM|SE|LE|LP|TD|CC|MC)\d{2})\b/i.exec(lRefOC ? lRefOC.texto : todo);
         const numeroOC = mOC ? normOCocr(mOC[1]) : '';
-        const mPed = /\b(P[-\s]?\d{4,8})\b/i.exec(todo);
-        const notaPedido = mPed ? mPed[1].replace(/\s+/g, '-').toUpperCase() : '';
+        const mPed = /\b(P[-\s,]?\d{4,8})\b/i.exec(todo);
+        const notaPedido = mPed ? mPed[1].replace(/[\s,]+/g, '-').toUpperCase() : '';
 
         const fechaRefOC = lRefOC ? (fechaFlexibleISO(lRefOC.texto.replace(mOC ? mOC[0] : '', '')) || fechaEnsusISO(lRefOC.texto.replace(mOC ? mOC[0] : '', ''))) : '';
         const lFec = L.find(l => /Fecha\s*Emisi/i.test(l.texto));
@@ -1497,11 +1541,26 @@
         const mCont = /Contacto\s*[:;|]?\s*([^\n]+)/i.exec(todo);
         const contacto = mCont ? limpiar(mCont[1].replace(/\s*(?:Ind\.|Regi[oó]n|Operaci).*$/i, '')) : 'contacto@ensus.cl';
 
-        const iEnc = L.findIndex(l => /Descripci|Descr\s*pci/i.test(l.texto) && /Cant/i.test(l.texto) && (/Unitario|Total|Neto|Unid/i.test(l.texto)));
+        const iEnc = L.findIndex(l => /Descr/i.test(l.texto) && /Can[tUli1]/i.test(l.texto));
         const yEnc = iEnc >= 0 ? L[iEnc].y : 260;
-        const lFinTab = L.find(l => l.y > yEnc + 10 && /^(?:Santiago\s*,|Descuento\b|Neto\b|Nelo\b|Son\s*:|Timbre\s+Electr|ALMACENAR\s+EN)/i.test(l.texto));
+        const lFinTab = L.find(l => l.y > yEnc + 10 && /^(?:Sant\s*ago\s*,|Santiago\s*,|Descuen[tl]o\b|Neto\b|Nelo\b|Son\s*[:r]|Timbre\s+Electr|T\s*mbre|ALMACENAR\s+EN)/i.test(l.texto));
         const yFinTab = lFinTab ? lFinTab.y - 2 : Infinity;
         const LTabla = L.filter(l => l.y > yEnc + 4 && l.y < yFinTab);
+
+        // Limpiador numérico tolerante a ruido OCR en guías ENSUS (ej. "2A"→20, "'12"→12, "347 _224"→347224, "60 0c0"→60000, "27 -AAO"→27000, "35.01.1"→35011)
+        const montoEnsus = (s) => {
+            let t = String(s == null ? '' : s).trim();
+            if (!t) return 0;
+            t = t.replace(/^['"`´]+|['"`´]+$/g, '')
+                .replace(/[Oo]/g, '0').replace(/[lI¡í]/g, '1')
+                .replace(/(?<=\d)[cC](?=\d)/g, '0')
+                .replace(/([0-9])\s*[_-]\s*([0-9Aa])/g, '$1.$2')
+                .replace(/([0-9.])([Aa]+)/g, (_, p, a) => p + '0'.repeat(a.length))
+                .replace(/(\d)\s+(\d{3}\b)/g, '$1$2')
+                .replace(/(\d+)\.(\d{2})\.(\d)\b/g, '$1$2$3');
+            const m = /(\d[\d.,]*)/.exec(t);
+            return m ? montoOCR(m[1]) : 0;
+        };
 
         const totPie = (re, exRe) => {
             for (const l of L) {
@@ -1509,8 +1568,11 @@
                 if (!re.test(l.texto) || (exRe && exRe.test(l.texto))) continue;
                 const der = maxX > 300 ? l.items.filter(it => it.x >= maxX * 0.55) : l.items;
                 const fuente = (der.length ? der : l.items).map(it => it.str).join(' ').replace(/\b19(?:[.,]00)?\s*%/g, ' ').replace(/[_]/g, '.');
-                const nums = fuente.match(/\d[\d.,OolI]*/g);
-                if (nums && nums.length) return montoOCR(nums[nums.length - 1]);
+                const nums = fuente.match(/\d[\d.,OolIA\s]*/g);
+                if (nums && nums.length) {
+                    const v = montoEnsus(nums[nums.length - 1]);
+                    if (v > 0) return v;
+                }
             }
             return 0;
         };
@@ -1518,14 +1580,15 @@
         const iva = totPie(/19%\s*[Ilt]?VA|\bIVA\b/i, null);
         const total = totPie(/\bTotal\b/i, /Total\s*Neto|Subtotal/i) || (totalNeto + iva);
 
-        const RE_COD_ENSUS = /^[A-Z0-9]{4,7}[-.,_ ]?[A-Z0-9]{4,10}$/i;
-        const esSublineaLote = (txt) => parsearSublineaEnsus(txt).length > 0 || /^\s*C\s*[:;r.]?\s*[\d.,]+\s*[,;.]?\s*[L1I]\s*[:;r.]/i.test(txt) || /^\s*\d{2}[-/.]\d{2}[-/.]\d{2,4}\s*$/.test(txt);
+        const RE_COD_ENSUS = /^[¡!A-Z0-9]{4,7}[-.,_ ]?[A-Z0-9]{4,10}$/i;
+        const esSublineaLote = (txt) => parsearSublineaEnsus(txt).length > 0 || /^\s*C\s*[:;r.]?\s*[\d.,A]+\s*[,;.]?\s*[L1I]\s*[:;r.]/i.test(txt) || /^\s*\d{2}[-/.]\d{2}[-/.]\d{2,4}\s*$/.test(txt);
         const sanearTriplete = (cant, prec, val) => {
             if (!cant && prec > 0 && val > 0) cant = Math.round(val / prec);
             if (!prec && val > 0 && cant > 0) prec = Math.round(val / cant);
             if (!val && prec > 0 && cant > 0) val = Math.round(cant * prec);
-            if (cant > 0 && prec > 0 && val > 0 && Math.abs(cant * prec - val) > 5) {
-                if (val % cant === 0 && Math.abs((val / cant) - prec) / Math.max(prec, 1) < 0.35) prec = val / cant;
+            if (cant > 0 && prec > 0 && val > 0 && Math.abs(cant * prec - val) > 0) {
+                if (val % cant === 0 && (Math.abs((val / cant) - prec) / Math.max(prec, 1) < 0.4 || String(val / cant).startsWith(String(prec)))) prec = val / cant;
+                else if (val % prec === 0 && Math.abs((val / prec) - cant) / Math.max(cant, 1) < 0.4) cant = val / prec;
                 else if (Math.abs(cant * prec - val) / Math.max(val, 1) < 0.05) val = Math.round(cant * prec);
             }
             return { cant, prec, val };
@@ -1536,24 +1599,25 @@
             if (iEnc < 0 || maxX <= 300) return [];
             const encIts = L[iEnc].items;
             const pick = (re) => encIts.find(it => re.test(limpiar(it.str)));
-            const hCod = pick(/C[oó]d/i), hDesc = pick(/Descr/i), hCant = pick(/Cant/i), hUnid = pick(/Unid/i), hPrec = pick(/Unitario|^P\.?$/i), hVal = pick(/Total/i);
-            if (!hCant || (!hPrec && !hVal)) return [];
-            const xDescMin = hDesc ? Math.min(hDesc.x - 20, hCod ? hCod.x + 55 : hDesc.x - 20) : (hCod ? hCod.x + 65 : 135);
-            const xCantMin = hCant.x - 18;
-            const xUnidMin = hUnid ? hUnid.x - 10 : (hCant.x + 32);
-            const xPrecMin = (hPrec ? hPrec.x : hCant.x + 70) - 18;
-            const xValMin = (hVal ? hVal.x : xPrecMin + 65) - 18;
+            const hCod = pick(/C[oó0]d/i), hDesc = pick(/Descr/i), hCant = pick(/Can[tUli1]/i), hUnid = pick(/Un[i1]d/i), hPrec = pick(/Unitario|^P\.?$/i), hVal = pick(/Total|Neto/i);
+            // Proporciones estándar del formulario GDExpress/ENSUS como respaldo si el OCR rompió alguna columna del encabezado
+            const xCodMin = hCod ? hCod.x - 22 : maxX * 0.08;
+            const xDescMin = hDesc ? Math.min(hDesc.x - 20, hCod ? hCod.x + 55 : hDesc.x - 20) : (hCod ? hCod.x + 65 : maxX * 0.23);
+            const xCantMin = hCant ? hCant.x - 18 : maxX * 0.61;
+            const xUnidMin = hUnid ? hUnid.x - 10 : (hCant ? hCant.x + 34 : maxX * 0.69);
+            const xPrecMin = hPrec ? hPrec.x - 18 : maxX * 0.76;
+            const xValMin = hVal ? hVal.x - 18 : maxX * 0.86;
             const out = [];
 
             for (const l of LTabla) {
-                const codTxt = limpiar(l.items.filter(it => it.x >= (hCod ? hCod.x - 22 : 45) && it.x < xDescMin).map(it => it.str).join(' ')).replace(/^\d{1,2}\s+/, '');
+                const codTxt = limpiar(l.items.filter(it => it.x >= xCodMin && it.x < xDescMin).map(it => it.str).join(' ')).replace(/^\d{1,2}\s+/, '').replace(/^[¡!]/, 'I');
                 const descTxt = limpiar(l.items.filter(it => it.x >= xDescMin && it.x < xCantMin).map(it => it.str).join(' '));
                 const cantTxt = limpiar(l.items.filter(it => it.x >= xCantMin && it.x < xUnidMin).map(it => it.str).join(' '));
                 const unidTxt = limpiar(l.items.filter(it => it.x >= xUnidMin && it.x < xPrecMin).map(it => it.str).join(' '));
-                const precTxt = limpiar(l.items.filter(it => it.x >= xPrecMin && it.x < xValMin).map(it => it.str).join(' ')).replace(/_/g, '.');
-                const valTxt = limpiar(l.items.filter(it => it.x >= xValMin).map(it => it.str).join(' ')).replace(/_/g, '.');
+                const precTxt = limpiar(l.items.filter(it => it.x >= xPrecMin && it.x < xValMin).map(it => it.str).join(' '));
+                const valTxt = limpiar(l.items.filter(it => it.x >= xValMin).map(it => it.str).join(' '));
 
-                let cant = montoOCR(cantTxt), prec = montoOCR(precTxt), val = montoOCR(valTxt);
+                let cant = montoEnsus(cantTxt), prec = montoEnsus(precTxt), val = montoEnsus(valTxt);
                 const esLote = esSublineaLote(descTxt) || esSublineaLote(l.texto);
 
                 if (!esLote && (cant > 0 || val > 0 || (codTxt && RE_COD_ENSUS.test(codTxt) && descTxt))) {
@@ -1563,7 +1627,7 @@
                         out.push({
                             descripcion: descTxt,
                             codigoMP: '',
-                            codigoProveedor: codTxt.replace(/\s+/g, '-').toUpperCase(),
+                            codigoProveedor: codTxt.replace(/[\s,]+/g, '-').toUpperCase(),
                             unidad: limpiar(unidTxt).toUpperCase() || 'UN',
                             licitacion: '',
                             cantidad: cant,
@@ -1599,13 +1663,13 @@
                     }
                     continue;
                 }
-                const m = /^(?:\d{1,2}\s+)?([A-Z0-9]{4,7}-[A-Z0-9]{4,10})\s+(.+?)\s+(\d[\d.,]*)\s+([A-Z]\d{0,4}|UN|CJ|PQ|FR)\s+([\d._,]+)\s+([\d._,]+)\s*$/i.exec(t);
+                const m = /^(?:\d{1,2}\s+)?([¡!A-Z0-9]{4,7}[-,\s][A-Z0-9]{4,10})\s+(.+?)\s+('?\d[\d.,A]*)\s+([A-Z]\d{0,4}|c4a|UN|CJ|PQ|FR)\s+([\d._,\-A ]{2,14})\s+([\d._,cA ]{2,14})\s*$/i.exec(t);
                 if (m) {
-                    const fix = sanearTriplete(montoOCR(m[3]), montoOCR(m[5].replace(/_/g, '.')), montoOCR(m[6].replace(/_/g, '.')));
+                    const fix = sanearTriplete(montoEnsus(m[3]), montoEnsus(m[5]), montoEnsus(m[6]));
                     out.push({
                         descripcion: limpiar(m[2]),
                         codigoMP: '',
-                        codigoProveedor: m[1].toUpperCase(),
+                        codigoProveedor: m[1].replace(/^[¡!]/, 'I').replace(/[\s,]+/g, '-').toUpperCase(),
                         unidad: m[4].toUpperCase(),
                         licitacion: '',
                         cantidad: fix.cant,
@@ -1671,14 +1735,15 @@
     }
 
     /** Extrae Guía de Despacho Electrónica SII general reutilizando el extractor tabular SII. */
-    function extraerGuiaSII(items) {
+    function extraerGuiaSII(items, nombreArchivo) {
         const base = extraerFacturaSII(items);
+        const folio = base.numeroFactura || folioDesdeNombreArchivo(nombreArchivo);
         return {
             ...base,
             tipo: 'GUIA_OC',
             origenLectura: 'GUIA_SII',
-            numeroGuia: base.numeroFactura || '',
-            descripcion: base.numeroFactura ? `Guía de Despacho Electrónica N° ${base.numeroFactura}` : ''
+            numeroGuia: folio,
+            descripcion: folio ? `Guía de Despacho Electrónica N° ${folio}` : ''
         };
     }
 
@@ -1998,9 +2063,10 @@
     }
 
     /** Ejecuta OCR local en el navegador con Tesseract.js (100% gratis, sin clave API) sobre escaneos/fotos. */
-    async function leerConOCRBrowser(file, onProgreso, bufferOpt) {
+    async function leerConOCRBrowser(file, onProgreso, bufferOpt, opts) {
+        const comoGuia = !!(opts && opts.comoGuia);
         if (onProgreso) onProgreso('Preparando páginas del escaneo para OCR local (omitiendo hojas en blanco)…');
-        const pags = await canvasesDeArchivo(file, bufferOpt, 2.0);
+        const pags = await canvasesDeArchivo(file, bufferOpt, comoGuia ? 2.5 : 2.0);
         if (!pags.length) throw new Error('No se encontraron páginas legibles en el archivo.');
         if (onProgreso) onProgreso('Cargando motor OCR en el navegador…');
         const T = await cargarTesseract();
@@ -2031,21 +2097,26 @@
                     const txt180 = (res180 && res180.data && res180.data.text) || '';
                     if (rePalabrasDoc.test(txt180) || txt180.length > txtP.length * 1.3) res = res180;
                 }
-                itemsDeTesseract(res, pags[i].scale, offset).forEach(it => ocrItems.push(it));
+                const pageItems = itemsDeTesseract(res, pags[i].scale, offset);
+                pageItems.forEach(it => ocrItems.push(it));
                 offset += pags[i].heightPt + 20;
+                // Si la pág. 1 ya es una Guía completa (con timbre/totales), no perder tiempo ni mezclar copias de OC en pág. 2-6
+                const txtPFinal = (res && res.data && res.data.text) || '';
+                if (i === 0 && (reconoceGuiaEnsus(txtPFinal) || reconoceGuiaSII(txtPFinal)) && /Timbre|Neto|Total|CLIENTE/i.test(txtPFinal)) break;
             }
         } finally {
             await worker.terminate().catch(() => {});
         }
         if (!ocrItems.length) throw new Error('El OCR local no logró detectar texto en este documento. Intenta con una imagen más nítida o ingresa los datos a mano.');
         const txt = lineas(ocrItems).map(l => l.texto).join('\n');
+        const fname = file && file.name ? file.name : '';
         let r = null;
         if (reconoceFacturaReutter(txt)) {
             r = extraerFacturaReutter(ocrItems);
         } else if (reconoceGuiaEnsus(txt)) {
-            r = extraerGuiaEnsus(ocrItems);
+            r = extraerGuiaEnsus(ocrItems, fname);
         } else if (reconoceGuiaSII(txt)) {
-            r = extraerGuiaSII(ocrItems);
+            r = extraerGuiaSII(ocrItems, fname);
         } else if (reconoceFacturaSII(txt)) {
             r = extraerFacturaSII(ocrItems);
         } else if (reconoceOC_OCR(txt)) {
@@ -2071,13 +2142,14 @@
         const cfg = opts && opts.configCorreo;
         const comoGuia = !!(opts && opts.comoGuia);
         const onProgreso = opts && typeof opts.onProgreso === 'function' ? opts.onProgreso : null;
+        const fname = file && file.name ? file.name : '';
         if (esExcel(file)) return filasDeExcel(file);
         if (esImagen(file)) {
             if (!comoGuia && cfg && cfg.webhookUrl && cfg.token) {
                 try { return await leerOCEscaneada(file, cfg, onProgreso); }
                 catch (e) { /* sin clave IA o script viejo: pasa automáticamente a OCR local en el navegador */ }
             }
-            return leerConOCRBrowser(file, onProgreso);
+            return leerConOCRBrowser(file, onProgreso, null, { comoGuia });
         }
         const buffer = await file.arrayBuffer();
         const items = await itemsDePDF(buffer);
@@ -2089,13 +2161,25 @@
             const reutter = extraerFacturaReutter(items);
             if (reutter.lineas && reutter.lineas.length > 0) return reutter;
         }
+        let respaldoGuia = null;
         if (reconoceGuiaEnsus(txt)) {
-            const ensus = extraerGuiaEnsus(items);
-            if ((ensus.lineas && ensus.lineas.length > 0) || ensus.numeroGuia) return ensus;
+            const ensus = extraerGuiaEnsus(items, fname);
+            if (guiaConTextoConfiable(ensus, txt)) return ensus;
+            respaldoGuia = ensus;
+        } else if (reconoceGuiaSII(txt)) {
+            const guiaSii = extraerGuiaSII(items, fname);
+            if (guiaConTextoConfiable(guiaSii, txt)) return guiaSii;
+            respaldoGuia = guiaSii;
         }
-        if (reconoceGuiaSII(txt)) {
-            const guiaSii = extraerGuiaSII(items);
-            if ((guiaSii.lineas && guiaSii.lineas.length > 0) || guiaSii.numeroGuia) return guiaSii;
+        if (respaldoGuia) {
+            // La capa OCR incrustada por el escáner estaba corrupta o incompleta: re-leer la imagen nítida con Tesseract alta resolución y elegir la mejor
+            try {
+                if (onProgreso) onProgreso('Capa OCR del escáner incompleta; re-leyendo imagen en alta resolución…');
+                const ocrFresh = await leerConOCRBrowser(file, onProgreso, buffer, { comoGuia: true });
+                return puntajeGuia(ocrFresh) >= puntajeGuia(respaldoGuia) ? ocrFresh : respaldoGuia;
+            } catch (_) {
+                return respaldoGuia;
+            }
         }
         if (reconoceOC(txt)) {
             const digital = extraerOC(items);
@@ -2121,7 +2205,7 @@
                 if (tieneOCR) return extraerOC_OCR(items);
                 // Sin clave ANTHROPIC_API_KEY, script viejo o fallo remoto: ejecutar OCR local gratuito en el navegador
                 if (items.length < 15 || errIA.message === 'SIN_CLAVE' || errIA.message === 'SCRIPT_VIEJO') {
-                    return leerConOCRBrowser(file, onProgreso, buffer);
+                    return leerConOCRBrowser(file, onProgreso, buffer, { comoGuia });
                 }
                 throw new Error('No se pudo leer la orden escaneada: ' + (errIA.message || errIA) + '. Puedes ingresar los datos a mano.');
             }
@@ -2129,11 +2213,11 @@
 
         // 3) Sin Apps Script configurado (o lectura directa de guía): usar capa OCR embebida o OCR local en navegador
         if (tieneOCR && !comoGuia) return extraerOC_OCR(items);
-        if (items.length < 15 || comoGuia) return leerConOCRBrowser(file, onProgreso, buffer);
+        if (items.length < 15 || comoGuia) return leerConOCRBrowser(file, onProgreso, buffer, { comoGuia });
         return leer(items);
     }
     async function leerDistribucion(file) { const r = await leerArchivo(file); if (r.tipo === 'OC_MP') throw new Error('Ese archivo es una orden de compra: súbelo en el primer recuadro (el cuadro va aquí).'); if (r.tipo !== 'DIST_OC') throw new Error('Ese archivo no es un cuadro de distribución (busco columnas "MEMO N° …", FINANCIAMIENTO y CDP).'); return r; }
 
-    window.SAR_Lector = { cargarPdfJs, cargarTesseract, leerHoja, extraerDistribucionExcel, extraerOCExcel, esExcel, esImagen, leer, leerArchivo, leerDistribucion, leerOCEscaneada, leerConOCRBrowser, itemsDeTesseract, normalizarOCEscaneada, separarFinanciamientoYCentro, esOCGenerica, parsearSublineaEnsus, reconoceGuiaEnsus, extraerGuiaEnsus, reconoceGuiaSII, extraerGuiaSII, consolidarGuiasEnOC, reconoceOC_OCR, extraerOC_OCR, reconoceFacturaReutter, extraerFacturaReutter, reconoceFacturaSII, extraerFacturaSII, paginaConContenido, paginasDeArchivo, canvasesDeArchivo, montoOCR, fechaFlexibleISO, extraerDistribucion, extraerDistribucionB, unirDistribucion, detectar, extraerOC, extraerCorreo, lineas, LECTORES };
+    window.SAR_Lector = { cargarPdfJs, cargarTesseract, leerHoja, extraerDistribucionExcel, extraerOCExcel, esExcel, esImagen, leer, leerArchivo, leerDistribucion, leerOCEscaneada, leerConOCRBrowser, itemsDeTesseract, normalizarOCEscaneada, separarFinanciamientoYCentro, esOCGenerica, parsearSublineaEnsus, folioDesdeNombreArchivo, guiaConTextoConfiable, puntajeGuia, reconoceGuiaEnsus, extraerGuiaEnsus, reconoceGuiaSII, extraerGuiaSII, consolidarGuiasEnOC, reconoceOC_OCR, extraerOC_OCR, reconoceFacturaReutter, extraerFacturaReutter, reconoceFacturaSII, extraerFacturaSII, paginaConContenido, paginasDeArchivo, canvasesDeArchivo, montoOCR, fechaFlexibleISO, extraerDistribucion, extraerDistribucionB, unirDistribucion, detectar, extraerOC, extraerCorreo, lineas, LECTORES };
     if (typeof module !== 'undefined') module.exports = window.SAR_Lector;
 })(typeof window !== 'undefined' ? window : globalThis, typeof document !== 'undefined' ? document : {});

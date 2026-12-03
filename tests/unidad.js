@@ -1383,3 +1383,44 @@ Timbre Electrónico SII`;
   assert.strictEqual(rec.lineas.length, 13);
   assert.strictEqual(rec.lineas.filter(x => /CUTIMED SORBACT 4X6CM/.test(x.descripcion)).length, 3);
 });
+
+t('v21.277: Guía ENSUS 37452 con OCR de escáner corrupto (CanUdad, 2A, 27 -AAO, 35.01.1, 347 _224) lee los 11 productos y cuadra $3.413.378', () => {
+  global.window = global.window || global;
+  const L = require('../oc-lector.js');
+  const row = (y, cols) => cols.map(([x, str]) => ({ x, y, w: str.length * 4.5, str }));
+  const items = [
+    ...row(40, [[30, 'INGENIERIA, SOPORTE Y CADENA DE SUMINISTRO SPA'], [410, 'R.U.T.: 77.025.316.0']]),
+    ...row(60, [[190, 'Email: contacto@ensus.cl'], [410, 'GUIA DE DESPACHO']]),
+    ...row(75, [[410, 'HLHCTRONICA'], [410, 'f,to árl E,¡']]),
+    ...row(180, [[30, 'Orden de Compra'], [200, '1298355 996 AG26'], [280, '18-11-2026']]),
+    // Encabezado con "CanUdad" (OCR corrupto) y ancho 600
+    ...row(260, [[35, 'llem'], [80, 'Código'], [220, 'Descripcjón'], [380, 'CanUdad'], [425, 'Unidad'], [468, 'P. Unitario'], [530, 'TotalNeto']]),
+    ...row(280, [[40, '1'], [68, '4600,000DPFUT'], [145, 'CINTA REACTIVA DE ORINA 10 PARAMETROS F100U'], [390, '20'], [432, 'F100'], [480, '17.361'], [535, '347 _224']]),
+    ...row(291, [[145, 'C: 2.000 L: 26030842M1, 15-03-28']]),
+    ...row(304, [[40, '2'], [68, 'o2220-NMO20LBF'], [145, 'NOVA[4EO O L 20ml'], [390, '3'], [432, 'UN'], [480, '12_540'], [535, '37.500']]),
+    ...row(315, [[145, 'C: 3 L:26001-ABS 28-02-29']]),
+    ...row(328, [[40, '3'], [68, '14821-0042VCCSM'], [145, 'SONDA FOLEY 100% SIL 12 FR C10U'], [390, '15'], [432, 'c10'], [480, '27 -AAO'], [535, '417.000']]),
+    ...row(339, [[145, 'C: 150, L:0625080101 30-07-30']]),
+    ...row(352, [[40, '4'], [68, 'Hr400 00c08GN'], [145, 'TROCAR OSTEOCLISIS PEDIATRICO 18G'], [390, '3'], [432, 'UN'], [480, '219.444'], [535, '658.332']]),
+    ...row(368, [[40, '5'], [68, 'H1400-00S0AGN'], [145, 'TROCAR OSTEOCLISIS ADULTO 15G'], [390, '2'], [432, 'UN'], [480, '219-441'], [535, '438.888']]),
+    ...row(384, [[40, '6'], [68, 'o2220,00600P8sN'], [145, 'CUTIMED SORBACT 4X6CM P5U'], [390, "'12"], [432, 'P5'], [480, '35.01.1'], [535, '420.168']]),
+    ...row(400, [[40, '7'], [68, 'o2220-0003008SN'], [145, 'CUTIMED SORBACT AP 10X10CM C40U'], [390, '1'], [432, 'c4a'], [480, '511.890'], [535, '511.890']]),
+    ...row(416, [[40, '8'], [68, 'Q2220 0E000CV'], [145, 'POLVO STOMAHESIVE 28,3GR'], [390, '2A'], [432, 'UN'], [480, '15.800'], [535, '316.000']]),
+    ...row(432, [[40, '9'], [68, 'o2220-PPP00CB'], [145, 'PELICULA PROTECTORA P/PIEL 28ML'], [390, '2A'], [432, 'UN'], [480, '5.069'], [535, '101.380']]),
+    ...row(448, [[40, '10'], [68, 'o2230 CP98000CV'], [145, 'HIDROGEL C/PLATA 15GR'], [390, '15'], [432, 'UN'], [480, '4.000'], [535, '60 0c0']]),
+    ...row(464, [[40, '11'], [68, '¡4110-00032ADP'], [145, 'FERULA DIGITAL ALUMINIO ADULTO 2CM'], [390, '150'], [432, 'UN'], [480, '700'], [535, '105.000']]),
+    ...row(520, [[460, 'Nelo'], [530, '$ 3.413.378']]),
+    ...row(535, [[460, '19% IVA'], [530, '$ 648.542']]),
+    ...row(550, [[460, 'Total'], [530, '$ 4.061.920']])
+  ];
+  const g = L.extraerGuiaEnsus(items, 'GUIA 37452.pdf');
+  assert.strictEqual(g.numeroGuia, '37452');
+  assert.strictEqual(g.numeroOC, '1298355-996-AG26');
+  assert.strictEqual(g.lineas.length, 11);
+  assert.deepStrictEqual(g.lineas.map(x => x.cantidad), [20, 3, 15, 3, 2, 12, 1, 20, 20, 15, 150]);
+  assert.deepStrictEqual(g.lineas.map(x => x.valorNeto), [17361, 12500, 27800, 219444, 219444, 35014, 511890, 15800, 5069, 4000, 700]);
+  assert.strictEqual(g.lineas.reduce((s, x) => s + x.totalLinea, 0), 3413378);
+  // Verifica que el gate detecte el OCR corrupto para disparar re-lectura de alta resolución
+  assert.strictEqual(L.guiaConTextoConfiable(g, 'CanUdad HLHCTRON'), false);
+  assert.strictEqual(L.folioDesdeNombreArchivo('OC 1298355-996-AG26 GD 37277.pdf'), '37277');
+});

@@ -1320,7 +1320,7 @@
                 rev.guiasDetalle.push({ ...g, _file: file });
             }
             if (!rev.numeroOC && g.numeroOC) rev.numeroOC = g.numeroOC;
-            if (!rev.proveedor && g.proveedor) rev.proveedor = g.proveedor;
+            if ((!rev.proveedor || /CORP\.?\s*(?:MUNICIPAL|ÑIUN|MUN\s*C)|MELIPILLA/i.test(rev.proveedor)) && g.proveedor) rev.proveedor = g.proveedor;
             if (!rev.rutProveedor && g.rutProveedor) rev.rutProveedor = g.rutProveedor;
             if (!rev.emitida && g.emitida) rev.emitida = g.emitida;
             if (!rev.direccionDespacho && g.direccionDespacho) rev.direccionDespacho = g.direccionDespacho;
@@ -1348,7 +1348,7 @@
                 : '';
             if (box) {
                 box.innerHTML = `<strong>Guías de detalle (${gs.length}):</strong> ${cons.lineas.length} producto(s) · Suma neta ${peso(cons.sumaNetoGuias)}${difTxt}
-                    <div style="display:flex;flex-wrap:wrap;gap:6px;margin-top:6px;">${gs.map((g, i) => `<span style="display:inline-flex;align-items:center;gap:6px;background:#f1f5f9;border:1px solid #cbd5e1;border-radius:8px;padding:3px 8px;font-size:.82rem;"><b>Guía ${esc(g.numeroGuia || g.numeroFactura || '#' + (i + 1))}</b> · ${(g.lineas || []).length} prod. · ${peso(g.totalNeto)} <button type="button" class="p-guia-del" data-gi="${i}" style="border:0;background:none;cursor:pointer;color:#64748b;font-weight:700;" title="Quitar guía">✕</button></span>`).join('')}</div>
+                    <div style="display:flex;flex-wrap:wrap;gap:6px;margin-top:6px;">${gs.map((g, i) => { const etq = g.numeroGuia || g.numeroFactura || (g._file && g._file.name ? g._file.name.replace(/\.[^.]+$/, '') : '#' + (i + 1)); return `<span style="display:inline-flex;align-items:center;gap:6px;background:#f1f5f9;border:1px solid #cbd5e1;border-radius:8px;padding:3px 8px;font-size:.82rem;"><b>Guía ${esc(etq)}</b> · ${(g.lineas || []).length} prod. · ${peso(g.totalNeto)} <button type="button" class="p-guia-del" data-gi="${i}" style="border:0;background:none;cursor:pointer;color:#64748b;font-weight:700;" title="Quitar guía">✕</button></span>`; }).join('')}</div>
                     ${cons.avisos.length ? '<ul class="cierre-error" style="margin-top:6px;">' + cons.avisos.map(a => `<li>${esc(a)}</li>`).join('') + '</ul>' : ''}`;
                 box.querySelectorAll('.p-guia-del').forEach(b => b.addEventListener('click', () => {
                     leerRev(ov);

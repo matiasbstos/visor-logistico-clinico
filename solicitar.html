@@ -18,7 +18,7 @@
         document.addEventListener('DOMContentLoaded', function () { var b = document.querySelector('.sp-cab b'); if (b) b.textContent = 'Conteo e ingreso'; });
       } catch (e) { /* sin cambios */ } })();
     </script>
-    <link rel="stylesheet" href="style.css?v=21.275">
+    <link rel="stylesheet" href="style.css?v=21.279">
     <link href="https://fonts.googleapis.com/css2?family=Outfit:wght@300;400;500;600;700&display=swap" rel="stylesheet">
     <style>
         body.sp { margin: 0; background: #f5f7fb; font-family: 'Outfit', system-ui, sans-serif; min-height: 100vh; }
@@ -76,7 +76,7 @@
 <body class="sp" data-user-role="solicitante">
     <div class="sar-splash" id="sar-splash" aria-hidden="true"><svg viewBox="0 0 200 200"><polygon class="sp-hex" points="100,12 176.2,56 176.2,144 100,188 23.8,144 23.8,56"/><path class="sp-cruz" d="M88 62h24v26h26v24h-26v26H88v-26H62V88h26z"/><circle class="sp-pt" cx="146" cy="146" r="11"/></svg><b>VISOR</b><small>PEDIR INSUMOS</small></div>
     <script>(function () { var t0 = Date.now(), s = document.getElementById('sar-splash'); window.SAR_SplashFin = function () { if (!s || s.dataset.fin) return; s.dataset.fin = '1'; setTimeout(function () { s.classList.add('fuera'); setTimeout(function () { s.remove(); }, 400); }, Math.max(0, 1800 - (Date.now() - t0))); }; setTimeout(window.SAR_SplashFin, 5000); })();</script>
-    <header class="sp-cab"><img src="assets/logo/horizontal.svg" alt="Visor Logístico" class="sp-logo"><div><b>Pedir insumos</b><small>SAR Elsa Romo</small></div></header>
+    <header class="sp-cab"><img src="assets/logo/horizontal.svg" alt="Visor Logístico" class="sp-logo"><div><b>Pedir insumos</b><small>SAR Elsa Romo</small></div><div id="sp-user-bar" style="margin-left:auto;display:none;align-items:center;gap:8px;flex-wrap:wrap;justify-content:flex-end;"><small id="sp-user-info" style="color:#475569;font-weight:600;"></small><a id="sp-ir-visor" href="index.html" class="sp-salir" style="text-decoration:none;display:none;">Ir al Visor</a><button type="button" id="sp-cerrar-sesion" class="sp-salir">Cerrar sesión</button></div></header>
     <main id="sp-main"><div class="si-wrap"><p class="si-v">Cargando…</p></div></main>
     <div id="si-pide" hidden></div>
     <section class="sp-inst" aria-labelledby="sp-inst-t"><div class="sp-inst-c">
@@ -107,14 +107,14 @@
             bi.addEventListener('click', async () => { if (!evt) return; evt.prompt(); await evt.userChoice.catch(() => {}); evt = null; bi.hidden = true; });
         })();
     </script>
-    <script src="progreso.js?v=21.275"></script>
-    <script src="imagenes-producto.js?v=21.275"></script>
-    <script src="solicitudes-insumos.js?v=21.275"></script>
-    <script src="correlativos.js?v=21.275"></script>
-    <script src="bodega-transitoria.js?v=21.275"></script>
-    <script src="inventario-movil.js?v=21.275"></script>
-    <script src="toma-conciliacion.js?v=21.275"></script>
-    <script src="levantamiento-movil.js?v=21.275"></script>
+    <script src="progreso.js?v=21.279"></script>
+    <script src="imagenes-producto.js?v=21.279"></script>
+    <script src="solicitudes-insumos.js?v=21.279"></script>
+    <script src="correlativos.js?v=21.279"></script>
+    <script src="bodega-transitoria.js?v=21.279"></script>
+    <script src="inventario-movil.js?v=21.279"></script>
+    <script src="toma-conciliacion.js?v=21.279"></script>
+    <script src="levantamiento-movil.js?v=21.279"></script>
     <script type="module">
         import { initializeApp } from "https://www.gstatic.com/firebasejs/10.9.0/firebase-app.js";
         import { getAuth, signInAnonymously, onAuthStateChanged, signInWithEmailAndPassword, signOut } from "https://www.gstatic.com/firebasejs/10.9.0/firebase-auth.js";
@@ -146,12 +146,26 @@
             for (const id of [u.email, u.uid].filter(Boolean)) { try { const d = await getDoc(doc(db, 'Usuarios', id)); if (d.exists()) return String(d.data().rol || d.data().role || ''); } catch (e) { /* sin permiso */ } }
             return '';
         }
+        const barUser = document.getElementById('sp-user-bar'), infoUser = document.getElementById('sp-user-info'), btnSalirCab = document.getElementById('sp-cerrar-sesion'), btnVisor = document.getElementById('sp-ir-visor');
+        if (btnSalirCab) btnSalirCab.addEventListener('click', async () => {
+            btnSalirCab.disabled = true; btnSalirCab.textContent = 'Saliendo…';
+            try { await window.SAR_Sesion.salir(); } catch (_) { /* sigue */ }
+            window.location.href = 'index.html';
+        });
         onAuthStateChanged(auth, async (u) => {
             if (u) {
                 window.SAR_Rol = await leerRol(u); window.dispatchEvent(new Event('sar-rol'));
+                if (barUser && !u.isAnonymous && u.email) {
+                    barUser.style.display = 'flex';
+                    if (infoUser) infoUser.textContent = u.email + (window.SAR_Rol ? ' (' + window.SAR_Rol.toUpperCase() + ')' : '');
+                    if (btnVisor) btnVisor.style.display = ['superadmin', 'admin', 'administrador', 'global', 'operador', 'enfermero', 'enfermera', 'transitoria'].includes(String(window.SAR_Rol || '').toLowerCase()) ? 'inline-block' : 'none';
+                } else if (barUser) {
+                    barUser.style.display = 'none';
+                }
                 if (!pide.isConnected || pide.hidden) { main.innerHTML = ''; main.appendChild(pide); pide.hidden = false; }
                 window.SAR_Solicitudes.abrirPide().finally(() => window.SAR_SplashFin && window.SAR_SplashFin()); return;
             }
+            if (barUser) barUser.style.display = 'none';
             window.SAR_Rol = '';
             if (entrando) return; entrando = true;
             try { await signInAnonymously(auth); entrando = false; }   // sin cuenta ni clave: el teléfono queda identificado solo para ver SUS solicitudes

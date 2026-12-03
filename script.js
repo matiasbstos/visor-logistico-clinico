@@ -10442,6 +10442,18 @@ window.SAR_CrearUsuario = async function ({ nombre, prefijo, rol }) {
     if (!p) throw new Error('Ingresa un nombre de usuario válido (sin espacios).');
     if (!n) throw new Error('Ingresa el nombre completo del usuario.');
     const correoCompleto = p + '@cormumel.cl';
+    const yo = (auth && auth.currentUser && auth.currentUser.email || '').trim().toLowerCase();
+    const ROLES_ALTOS = ['superadmin', 'admin', 'administrador', 'global'];
+    const exSnap = await getDoc(doc(db, 'Usuarios', correoCompleto)).catch(() => null);
+    if (exSnap && exSnap.exists()) {
+        const rolActual = String((exSnap.data() || {}).rol || (exSnap.data() || {}).role || '').trim().toLowerCase();
+        if (correoCompleto === yo && rolActual !== r) {
+            throw new Error('No puedes cambiar el rol de tu propia cuenta activa. Crea un correo distinto para el contador.');
+        }
+        if (ROLES_ALTOS.includes(rolActual) && !ROLES_ALTOS.includes(r)) {
+            throw new Error(`La cuenta ${correoCompleto} ya es ${rolActual.toUpperCase()} y ya tiene permiso para contar desde el teléfono sin cambiarle el rol. Usa otro correo para crear un contador nuevo.`);
+        }
+    }
     const tempPass = 'Cormu' + Math.floor(1000 + Math.random() * 9000) + '*';
     const secondaryApp = getApps().find(a => a.name === 'SecondaryApp') || initializeApp(firebaseConfig, 'SecondaryApp');
     const secondaryAuth = getAuth(secondaryApp);

@@ -369,7 +369,10 @@ window.onunhandledrejection = function (event) {
  * @param {Object} newData Datos nuevos a setear
  * @param {Object} currentUser Objeto del usuario (ej: auth.currentUser)
  */
-export async function updateInventoryWithAudit(itemId, newData, currentUser) {
+export async function updateInventoryWithAudit(itemId, newData, currentUser, opts) {
+    /* v21.281 (B.A. #2): opts = { esperado, mov }. esperado = stock que veía el formulario al abrirse: si cambió, se aborta.
+       Si cambia la cantidad, el CAMBIO_CONTROLADO (con delta) va DENTRO de esta transacción. No se cambia la bodega con stock. */
+    const o = opts || {};
     if (!itemId || !newData || !currentUser?.uid) {
         throw new Error("Parámetros incompletos. Se requiere ID de insumo, datos y usuario autenticado.");
     }
@@ -388,6 +391,12 @@ export async function updateInventoryWithAudit(itemId, newData, currentUser) {
 
             const previousData = insumoDoc.data();
             const oldQty = Number(previousData.quantity) || 0;
+            if (o.esperado !== undefined && o.esperado !== null && oldQty !== (Number(o.esperado) || 0)) {
+                const e = new Error(`El stock cambió mientras editabas (ahora hay ${oldQty}, al abrir había ${Number(o.esperado) || 0}). Cierra y vuelve a abrir el producto.`); e.code = 'sar/stock-cambio'; throw e;
+            }
+            if (newData.location !== undefined && String(previousData.location || '').trim() !== String(newData.location || '').trim() && (oldQty > 0 || Number(previousData.reservado) > 0)) {
+                const e = new Error(`«${previousData.name || ''}» tiene stock en ${previousData.location || 'su bodega'}: para cambiarlo de bodega usa Transferencias.`); e.code = 'sar/usa-transferencias'; throw e;
+            }
 
             let newQty = oldQty;
             if (newData.quantityDiff !== undefined) {
@@ -446,6 +455,17 @@ export async function updateInventoryWithAudit(itemId, newData, currentUser) {
                 lastModified: serverTimestamp(),
                 lastModifierId: currentUser.uid
             });
+
+            // v21.281: el movimiento del cambio va en la misma transacción que el stock (delta = lo que cambió de verdad)
+            if (o.mov) {
+                const delta = newQty - oldQty, m = o.mov;
+                transaction.set(doc(collection(db, 'Historial_Movimientos')), {
+                    ...m.base,
+                    ...(delta !== 0 || m.base.codigoSeguimiento ? { type: 'CAMBIO_CONTROLADO', origen: 'EDITAR_INSUMO', antes: { ...(m.antes || {}), cantidad: oldQty }, despues: { ...(m.despues || {}), cantidad: newQty } } : { type: 'ajuste' }),
+                    insumoId: itemId, idInsumo: itemId, quantity: delta, delta,
+                    user: m.user || '', date: serverTimestamp()
+                });
+            }
 
             // Trail de Auditoría
             const auditLogRef = doc(collection(insumoRef, 'audit_logs'));
@@ -4483,6 +4503,7 @@ document.addEventListener('DOMContentLoaded', () => {
                     status: rawData.status || "ACTIVO"
                 };
                 { const so = document.getElementById('edit-location'), op = so && so.selectedOptions[0]; if (op && op.dataset.id) updatedData.bodegaId = op.dataset.id; }
+                { const o0 = window.__editOriginal || {}; if ((Number(o0.quantity) || 0) > 0 && Number(o0.reservado || 0) <= 0 && String(o0.location || '').trim() !== updatedData.location) { window.showAlertCenter('Usa Transferencias', `«${o0.name || ''}» tiene ${Number(o0.quantity) || 0} u. en ${o0.location || 'su bodega'}. Para cambiarlo de bodega usa Transferencias (mueve el stock con su movimiento).`); return; } }   /* v21.281 */
                 { const o0 = window.__editOriginal || {}; if (Number(o0.reservado) > 0 && String(o0.location || '').trim() !== updatedData.location) { window.showAlertCenter('No se puede cambiar la bodega', `Este producto tiene ${Number(o0.reservado)} u. reservadas por actas por confirmar (${Object.keys(o0.reservas || {}).join(', ')}) en ${o0.location}. Confírmalas o elimínalas antes de cambiarlo de bodega (o usa Transferencias para mover lo disponible).`); return; } }   /* v21.235 */
                 if (window.SAR_CodigoSAR && Array.isArray(updatedData.batches)) await window.SAR_CodigoSAR.codificarLotes(updatedData.name, updatedData.batches);
                 // Si cambia el nombre, el anterior queda como alias: así los ingresos, ajustes y sugerencias siguen apuntando al mismo producto y no se crea un duplicado
@@ -4515,19 +4536,16 @@ document.addEventListener('DOMContentLoaded', () => {
 
                 try {
                     // Usamos la función de auditoría inmutable definida al inicio de script.js
-                    await updateInventoryWithAudit(docId, updatedData, auth.currentUser || { uid: 'admin_local' });
-
-                    // Log de auditoría
-                    await addDoc(collection(db, 'Historial_Movimientos'), {
-                        date: serverTimestamp(),
-                        type: 'ajuste',
-                        insumoName: updatedData.name,
-                        user: auth.currentUser?.email || 'Admin',
-                        batch: updatedData.batch || 'S/L',
-                        quantity: 0,
-                        document: gob ? gob.codigo : 'EDICION-MANUAL'
+                    // v21.281: un solo movimiento, dentro de la transacción (antes: 'ajuste' 0 + CAMBIO_CONTROLADO sueltos y con el delta del formulario)
+                    const o0 = window.__editOriginal || {};
+                    await updateInventoryWithAudit(docId, updatedData, auth.currentUser || { uid: 'admin_local' }, {
+                        esperado: o0.quantity !== undefined ? (Number(o0.quantity) || 0) : undefined,
+                        mov: {
+                            base: { insumoName: updatedData.name, item: updatedData.name, batch: updatedData.batch || 'S/L', document: gob ? gob.codigo : 'EDICION-MANUAL', ...(gob ? { codigoSeguimiento: gob.codigo, motivo: gob.motivo || '', nota: gob.nota || '' } : {}) },
+                            antes: gob ? gob.antes : { bodega: o0.location || '' }, despues: gob ? gob.despues : { bodega: updatedData.location },
+                            user: auth.currentUser ? auth.currentUser.email : ''
+                        }
                     });
-                    if (gob) await window.SAR_Gobernanza.registrar({ nombre: updatedData.name, lote: updatedData.batch, delta: gob.despues.cantidad - gob.antes.cantidad, codigo: gob.codigo, motivo: gob.motivo, nota: gob.nota, origen: 'EDITAR_INSUMO', antes: gob.antes, despues: gob.despues, insumoId: docId });
 
                     // Foto cargada a mano: queda en el catálogo y tiene prioridad sobre la automática
                     try {
@@ -4549,7 +4567,8 @@ document.addEventListener('DOMContentLoaded', () => {
                     window.loadFirstPage(); // Refrescar tabla
                 } catch (err) {
                     console.error("Update Error:", err);
-                    showToast('Error Crítico', 'Fallo al sincronizar cambios con el núcleo.', 'error');
+                    if (err && /^sar\//.test(err.code || '')) window.showAlertCenter('No se guardó', err.message, true);
+                    else showToast('Error Crítico', 'Fallo al sincronizar cambios con el núcleo.', 'error');
                 } finally {
                     btn.innerHTML = originalText;
                     btn.disabled = false;
@@ -9256,6 +9275,8 @@ document.addEventListener('DOMContentLoaded', () => {
                 await runTransaction(db, async (transaction) => {
                     const snap = await transaction.get(docRef);
                     if (!snap.exists()) throw new Error("La bandeja no existe.");
+                    // v21.281 (B.A. #1): con dos pestañas o un doble clic la segunda confirmación volvía a sumar. Solo se recibe una vez.
+                    if (snap.data().estado !== 'EN_RECEPCION') throw new Error("Esta bandeja ya fue recibida (estado " + (snap.data().estado || 'desconocido') + "). Actualiza la lista.");
                     const insData = {}; for (const [k, id] of Object.entries(docIdsMap)) { const s0 = await transaction.get(doc(db, 'Insumos', id)); if (s0.exists()) insData[k] = s0.data(); }   /* v21.230 */
 
                     // 2. Sumar stock a retornar al Insumos
@@ -9270,7 +9291,8 @@ document.addEventListener('DOMContentLoaded', () => {
                             const newItemRef = doc(collection(db, 'Insumos'));
                             transaction.set(newItemRef, {
                                 name: item.nombre,
-                                quantity: item.cantidad,
+                                quantity: Number(item.cantidad) || 0,
+                                batches: (Number(item.cantidad) || 0) > 0 ? [{ batch: 'RETORNO', quantity: Number(item.cantidad) || 0, expirationDate: 'N/A' }] : [],
                                 lpn: 'N/A',
                                 lote: 'RETORNO',
                                 expirationDate: 'N/A',
@@ -9288,8 +9310,10 @@ document.addEventListener('DOMContentLoaded', () => {
                             date: serverTimestamp(),
                             insumoName: item.nombre,
                             detalle: 'Devolución de Bandeja de Turno (Recepción Física Bodega)',
-                            cantidad: item.cantidad,
-                            quantity: item.cantidad,
+                            cantidad: Number(item.cantidad) || 0,
+                            quantity: Number(item.cantidad) || 0,
+                            delta: Number(item.cantidad) || 0,
+                            insumoId: docIdsMap[key],
                             nombreInsumo: item.nombre,
                             documentoRespaldo: 'Bandeja ID: ' + docId.substring(0, 8),
                             usuario: auth.currentUser.email,

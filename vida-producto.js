@@ -5,6 +5,8 @@
    (por firmar / firmadas / anuladas), salidas y descuentos de stock, mermas, ajustes, y el stock actual
    por bodega con sus lotes. Solo lee datos; no modifica nada.
    Fuentes: Seguimiento_OC, Historial_Movimientos, Actas_Entrega, Insumos (caché) y Catalogo_Productos.
+   v21.281: también los eventos de sus cajas (Contadores/evbulto-*: abrir, sacar unidades con etiqueta UNI, corregir, vacía),
+   que no mueven stock (delta 0): se ven en el recorrido sin cambiar el saldo del kárdex.
    ========================================================================== */
 (function (window, document) {
   'use strict';
@@ -60,6 +62,7 @@
    * Arma la línea de tiempo. datos: { ocs:[…], historial:[…], actas:[…], insumos:[…] }, p: {codigos, nombres}.
    * Devuelve { eventos:[{f, tipo, clase, titulo, detalle, cant}], resumen:{pedido, recibido, ingresado, entregado, merma}, stock:[{bodega, cant, lotes}] }
    */
+  const EV_CAJA = { ABIERTA: 'Caja abierta', SACA: 'Unidades sacadas de la caja', QUEDAN: 'Corrección de lo que queda en la caja', VACIA: 'Caja vacía', CERRADA: 'Caja vuelta a cerrada' };
   function construir(datos, p) {
     const ev = [], res = { pedido: 0, recibido: 0, ingresado: 0, entregado: 0, merma: 0, reservado: 0 };
     (datos.ocs || []).forEach(oc => {
@@ -85,6 +88,10 @@
         const estado = a.estado === 'ANULADA' ? 'ANULADA' : pend ? 'por confirmar (stock reservado)' : (a.respaldo ? 'firmada, stock descontado' : 'confirmada, sin acta firmada subida');
         ev.push({ raw: { tipo: 'Acta de entrega', numero: a.numero, fecha: a.fecha, centro: a.centro, bodegaOrigen: a.bodegaOrigen, estado: a.estado, confirmacion: a.confirmacion && a.confirmacion.estado, producto: i.nombre, cantidad: i.cantidad, solicitado: i.solicitado, lotes: i.lotes || (i.reserva && i.reserva.lotes), reservado: i.reserva && i.reserva.qty, sinRespaldo: i.sinRespaldo, emitidaPor: a.creadoPor || a.emitidaPor, oc: a.oc && (a.oc.numero || a.oc.numeroOC) }, f: iso(a.fecha), clase: 'acta', titulo: `Acta ${a.numero} · ${a.centro || ''}`, detalle: `${num(i.cantidad)} u. · ${estado}${a.historica ? ' · histórica' : ''}${i.solicitado && num(i.solicitado) > num(i.cantidad) ? ' · pedido ' + i.solicitado : ''}`, cant: num(i.cantidad), delta: 0, tipo: 'ACTA', bodega: a.bodegaOrigen || '', codigo: a.numero || '', motivo: 'Acta de entrega · ' + estado });
       });
+    });
+    (datos.cajas || []).filter(e => e && e.tipo === 'evento-bulto' && (coincide(e.nombre, '', p) || (e.insumoId && (datos.insumos || []).some(i => i.id === e.insumoId)))).forEach(e => {
+      const unis = Array.isArray(e.unis) ? e.unis : [], t = EV_CAJA[e.accion] || 'Caja · ' + String(e.accion || '');
+      ev.push({ raw: e, f: iso(e.en), clase: 'caja', titulo: `${t} ${e.folio || ''}`.trim(), detalle: [e.accion === 'SACA' ? `${num(e.qty)} u. sacadas` : e.accion === 'QUEDAN' ? `quedan ${num(e.quedan)} u. (${num(e.qty) > 0 ? '+' : ''}${num(e.qty)})` : '', e.accion !== 'QUEDAN' ? `quedan ${num(e.quedan)} u.` : '', e.lote ? 'lote ' + e.lote : '', e.bodega || '', unis.length ? 'etiquetas ' + unis[0] + (unis.length > 1 ? ' a ' + unis[unis.length - 1] : '') : '', e.motivo ? 'motivo: ' + e.motivo : '', e.por ? 'por ' + e.por : '', 'no mueve stock'].filter(Boolean).join(' · '), cant: num(e.qty), delta: 0, tipo: 'EVENTO_CAJA', bodega: e.bodega || '', lote: e.lote || '', user: e.por || '', codigo: e.folio || '', motivo: e.motivo || '' });
     });
     ev.sort((x, y) => String(x.f || '9').localeCompare(String(y.f || '9')));
     const stock = (datos.insumos || []).map(i => ({ bodega: i.location || '—', cant: num(i.quantity), lotes: (i.batches || []).filter(b => num(b.quantity) > 0).map(b => ({ batch: b.batch || 'S/L', cant: num(b.quantity), vence: b.expirationDate || '' })), estado: i.status || '' }));
@@ -124,20 +131,25 @@
     const insumos = (window.insumosDataCache || []).filter(i => coincide(i.name, i.codigoMP || i.code, p));
     insumos.forEach(i => p.nombres.add(norm(i.name)));
     const nombresReales = [...new Set([sel.nombre, ...insumos.map(i => i.name), ...cat.filter(c => coincide(c.descripcion, c.codigoMP, p)).map(c => c.insumoName).filter(Boolean)])].slice(0, 10);
-    const [ocs, actas, historial] = await Promise.all([
+    const [ocs, actas, historial, cajas] = await Promise.all([
       f.getDocs(f.collection(db(), 'Seguimiento_OC')).then(sn => { const l = []; sn.forEach(d => l.push({ id: d.id, ...d.data() })); return l; }).catch(() => []),
       f.getDocs(f.query(f.collection(db(), 'Actas_Entrega'), f.orderBy('creadoEn', 'desc'), f.limit(400))).then(sn => { const l = []; sn.forEach(d => l.push(d.data())); return l; }).catch(() => []),
       /* v21.231: también los movimientos que guardan el producto como `item` (ajustes, bandejas) o solo por su id */
       (async () => { if (!nombresReales.length) return []; const H = f.collection(db(), 'Historial_Movimientos'), ids = [...new Set(insumos.map(i => i.id).filter(Boolean))].slice(0, 10), vistos = new Map();
         const qs = [f.query(H, f.where('insumoName', 'in', nombresReales), f.limit(1000)), f.query(H, f.where('item', 'in', nombresReales), f.limit(1000))];
         if (ids.length) ['idInsumoOrigen', 'idInsumoDestino', 'insumoId'].forEach(c => qs.push(f.query(H, f.where(c, 'in', ids), f.limit(1000))));
+        const r = await Promise.all(qs.map(q => f.getDocs(q).catch(() => null))); r.forEach(sn => sn && sn.forEach(d => vistos.set(d.id, d.data()))); return [...vistos.values()]; })().catch(() => []),
+      /* v21.281: eventos de cajas (campos evInsumo / evNombre: solo los llevan los eventos, así no se leen todas las cajas) */
+      (async () => { const C = f.collection(db(), 'Contadores'), ids = [...new Set(insumos.map(i => i.id).filter(Boolean))].slice(0, 10), vistos = new Map(), qs = [];
+        if (nombresReales.length) qs.push(f.query(C, f.where('evNombre', 'in', nombresReales), f.limit(1000)));
+        if (ids.length) qs.push(f.query(C, f.where('evInsumo', 'in', ids), f.limit(1000)));
         const r = await Promise.all(qs.map(q => f.getDocs(q).catch(() => null))); r.forEach(sn => sn && sn.forEach(d => vistos.set(d.id, d.data()))); return [...vistos.values()]; })().catch(() => [])
     ]);
-    return { p, datos: { ocs, actas, historial, insumos } };
+    return { p, datos: { ocs, actas, historial, insumos, cajas } };
   }
 
   // ---------------- interfaz ----------------
-  const CLASES = { oc: 'var(--sar-blue)', rec: 'var(--sar-green)', ing: 'var(--sar-green)', mov: 'var(--sar-blue)', sal: 'var(--sar-orange)', baj: 'var(--sar-red)', aju: 'var(--sar-yellow)', acta: 'var(--sar-orange)' };
+  const CLASES = { oc: 'var(--sar-blue)', rec: 'var(--sar-green)', ing: 'var(--sar-green)', mov: 'var(--sar-blue)', sal: 'var(--sar-orange)', baj: 'var(--sar-red)', aju: 'var(--sar-yellow)', acta: 'var(--sar-orange)', caja: 'var(--sar-gray, #64748b)' };
   function html(sel, r) {
     const s = r.resumen, tot = r.stock.reduce((t, x) => t + x.cant, 0);
     const k = (n, t, c) => `<div class="vp-k" style="--c:${c}"><b>${n}</b><span>${t}</span></div>`;

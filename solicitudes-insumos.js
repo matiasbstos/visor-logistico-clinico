@@ -519,26 +519,28 @@
   /** Lo leído por la pistola → la caja y el lote de la línea que le corresponde (o un aviso). */
   async function leerCaja(n, i, txt) {
     const s = solicitudes.find(x => x.numero === n), l = s && (s.lineas || [])[i], B = window.SAR_Bultos; if (!l || !B || !B.leer) return;
-    const folio = B.folioDe(txt); pist = { n, i };
+    let folio = B.folioDe(txt); pist = { n, i };
     if (!folio) { pist.msg = `«${String(txt).slice(0, 30)}» no es una etiqueta de caja (BUL).`; return pintarBandeja(); }
     const yaCs = cajasL[keyL(n, i)] || [];
     /* B.A.: una caja física sale una sola vez: no puede estar en otra línea ni en otra solicitud sin procesar */
     if (yaCs.some(x => x.folio === folio)) { pist.msg = `${folio} ya está pistoleada en este producto.`; return pintarBandeja(); }
-    let b; try { b = await B.leer(folio); } catch (e) { pist.msg = 'No pude leer la caja: ' + (e.message || e); return pintarBandeja(); }
+    let b; try { if (B.leerLeido) { const x = await B.leerLeido(txt); b = x.b; folio = x.folio || folio; } else b = await B.leer(folio); } catch (e) { pist.msg = 'No pude leer la caja: ' + (e.message || e); return pintarBandeja(); }   /* v21.281: 10 dígitos pueden ser una caja (BUL) o una unidad (UNI) */
+    if (b && yaCs.some(x => x.folio === folio)) { pist.msg = `${folio} ya está pistoleada en este producto.`; return pintarBandeja(); }
     if (!b) { pist.msg = `${folio} no existe en el sistema.`; return pintarBandeja(); }
     if (B.esTag && B.esTag(b)) { pist.msg = B.avisoTag(folio); return pintarBandeja(); }   /* v21.249: un tag CONTADO aún no es una caja */
     /* B.A.: la caja, su caja grande y sus cajas pequeñas son la misma mercadería: ninguna puede estar elegida en otra línea u otra solicitud sin procesar */
-    const familia = new Set([folio, b.padre, ...(Array.isArray(b.hijos) ? b.hijos : [])].filter(Boolean));
+    const uni = !!(B.esUnidad && B.esUnidad(b));   /* v21.281: una unidad UNI ya se restó de su caja: no es «la misma mercadería» que su caja de origen */
+    const familia = new Set(uni ? [folio] : [folio, b.padre, ...(Array.isArray(b.hijos) ? b.hijos : [])].filter(Boolean));
     const otraL = Object.entries(cajasL).find(([k, a]) => k !== keyL(n, i) && a.some(x => familia.has(x.folio)));
     const enSol = solicitudes.find(x => x.estado !== 'ANULADA' && x.estado !== 'ENTREGADA' && (x.lineas || []).some((l2, i2) => !(x.numero === n && i2 === i) && (l2.seleccion || []).some(z => (z.bultos || []).some(bx => familia.has(bx.folio)) && !(l2.movidos || []).includes(grupoDe(z)))));
     if (otraL || enSol) { pist.msg = `${folio} (o su caja grande / sus cajas pequeñas) ya está elegida en ${enSol ? 'la solicitud ' + (enSol.correlativo || enSol.numero) : 'otro producto'}: una caja sale una sola vez.`; return pintarBandeja(); }
-    if (b.padre && yaCs.some(x => x.folio === b.padre)) { pist.msg = `${folio} va dentro de ${b.padre}, que ya pistoleaste: no se cuenta dos veces.`; return pintarBandeja(); }
+    if (!uni && b.padre && yaCs.some(x => x.folio === b.padre)) { pist.msg = `${folio} va dentro de ${b.padre}, que ya pistoleaste: no se cuenta dos veces.`; return pintarBandeja(); }
     if (Array.isArray(b.hijos) && yaCs.some(x => b.hijos.includes(x.folio))) { pist.msg = `Ya pistoleaste una caja pequeña de ${folio}: sigue con sus cajas pequeñas.`; return pintarBandeja(); }
     try { if (window.SAR_Sonidos) window.SAR_Sonidos.tocar('ok'); } catch (e) { /* sin sonido */ }
     const cands = candDe(l, s), lote = String(b.lote || 'S/L');
     const delProd = cands.filter(c => (b.insumoId && c.insumoId === b.insumoId) || norm((insumos.find(x => x.id === c.insumoId) || {}).name) === norm(b.nombre));
     if (!delProd.length) { pist.msg = `Esa caja es de «${b.nombre}», no de lo que se pide aquí.`; return pintarBandeja(); }
-    if (b.estado === 'VACIA' || num(b.contenido) <= 0) { pist.msg = `${folio} figura vacía.`; return pintarBandeja(); }
+    if (b.estado === 'VACIA' || b.estado === 'ENTREGADA' || num(b.contenido) <= 0) { pist.msg = `${folio} ${b.estado === 'ENTREGADA' ? 'ya se entregó' : 'figura vacía'}.`; return pintarBandeja(); }
     const mismos = delProd.filter(c => String(c.lote) === lote && (!b.vence || !c.vence || String(c.vence).slice(0, 7) === String(b.vence).slice(0, 7)));
     const c = mismos.find(x => !b.bodega || x.bodega === b.bodega);   /* no se adivina: la caja está en una bodega concreta */
     if (!c && mismos.length) { pist.msg = `La caja dice ${b.bodega}, pero el lote ${lote} tiene stock en ${[...new Set(mismos.map(x => x.bodega))].join(', ')}. Corrige la bodega de la caja (Escanear bulto) o mueve el stock.`; return pintarBandeja(); }

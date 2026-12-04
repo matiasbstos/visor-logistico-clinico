@@ -9,6 +9,8 @@
        – Contar (pistolear): caja cerrada suma sola sus unidades; caja abierta pregunta cuánto queda; no cuenta dos veces la misma.
    Datos (sin reglas nuevas): Contadores/bulto-<folio> (tipo 'bulto'), correlativo en Contadores/correlativo-bultos-AAAA,
    conteos en Contadores/conteo-bultos-<fecha>.
+   v21.281: «Sacar unidades»: Contadores/bulto-UNI-AAAA-NNNNNN (nivel 'unidad', mismo contador), marca de idempotencia
+   Contadores/saca-<id> y cada evento de la caja en Contadores/evbulto-<id> (tipo 'evento-bulto', delta 0). No mueve stock.
    ========================================================================== */
 (function (window, document) {
   'use strict';
@@ -28,9 +30,11 @@
     return s;
   };
   const URL_APP = 'https://sarinventario.web.app/';
-  /** v21.238: unidades que aporta una etiqueta al total (las cajas interiores ya están dentro de su caja grande) */
-  const uds = (b) => b && b.nivel === 'interior' ? 0 : num(b && b.inicial != null ? b.inicial : b && b.contenido);
-  const grandes = (l) => (l || []).filter(b => b.nivel !== 'interior');
+  /** v21.281: etiqueta de UNIDAD (UNI-AAAA-NNNNNN): una unidad que se sacó de una caja. No es una caja: no suma, no se cuenta ni se despacha como caja. */
+  const esUnidad = (b) => !!b && b.nivel === 'unidad';
+  /** v21.238: unidades que aporta una etiqueta al total (las cajas interiores ya están dentro de su caja grande; las UNI ya se restaron de su caja) */
+  const uds = (b) => b && (b.nivel === 'interior' || b.nivel === 'unidad') ? 0 : num(b && b.inicial != null ? b.inicial : b && b.contenido);
+  const grandes = (l) => (l || []).filter(b => b.nivel !== 'interior' && b.nivel !== 'unidad');
 
   // ---------------- lógica pura ----------------
   /** «CAJA X 100», «CAJA DE 50 UNIDADES», «X100», «CAJA 100 UNIDADES» → 100 (unidades por caja sugeridas). */
@@ -51,10 +55,18 @@
   }
   /** Folio ↔ código de barras (solo dígitos, Code 128 C): BUL-2026-000123 ↔ 2026000123. */
   const digitos = (folio) => String(folio || '').replace(/\D/g, '');
-  /** Lo que se lee (QR con URL, texto del folio o dígitos de la pistola) → folio. */
+  /** Lo que se lee (QR con URL, texto del folio o dígitos de la pistola) → folio.
+   *  v21.281: acepta UNI-AAAA-NNNNNN y quita el prefijo AIM que algunas pistolas anteponen (]C0, ]A0…).
+   *  Con solo 10 dígitos devuelve BUL (BUL y UNI comparten contador: el mismo número es una u otra); leerLeido prueba las dos. */
+  const sinAIM = (t) => String(t || '').trim().replace(/^\][A-Za-z]\d/, '');
   function folioDe(leido) {
-    const t = String(leido || '').trim(), m = /BUL-?(\d{4})-?(\d{6})/i.exec(t); if (m) return `BUL-${m[1]}-${m[2]}`;
+    const t = sinAIM(leido), m = /(BUL|UNI)-?(\d{4})-?(\d{6})/i.exec(t); if (m) return `${m[1].toUpperCase()}-${m[2]}-${m[3]}`;
     const d = t.replace(/\D/g, ''); return /^\d{10}$/.test(d) ? `BUL-${d.slice(0, 4)}-${d.slice(4)}` : '';
+  }
+  /** v21.281: folios que puede ser una lectura: con prefijo escrito, solo ese; con 10 dígitos, primero BUL y después UNI. */
+  function foliosPosibles(leido) {
+    const f = folioDe(leido); if (!f) return [];
+    return /(BUL|UNI)-?\d{4}-?\d{6}/i.test(sinAIM(leido)) ? [f] : [f, 'UNI-' + f.slice(4)];
   }
   /** Conteo por bultos: suma por producto|lote|bodega (cerrada = su contenido; abierta = lo que se informó). */
   function resumirConteo(leidos) {
@@ -92,10 +104,10 @@
     lista.forEach((b, k) => {
       if (k) d.addPage([100, 60], 'landscape');
       d.setTextColor(0); d.setDrawColor(0);
-      const interior = b.nivel === 'interior';
+      const interior = b.nivel === 'interior', unidad = esUnidad(b);   /* v21.281: la UNI usa la MISMA plantilla (regla del usuario): solo cambian los textos */
       if (logo) d.addImage(logo.d, 'JPEG', 3, 2.2, 18, 18 / logo.r, 'logo', 'FAST');
       d.setFont('helvetica', 'bold'); d.setFontSize(7);
-      const etqTipo = interior
+      const etqTipo = unidad ? 'UNIDAD' : interior
         ? `CAJA ${num(b.padreN)}/${num(b.padreDe)} · INTERIOR${b.estado === 'ABIERTA' ? ' · ABIERTA' : ''}`
         : (b.estado === 'ABIERTA' ? 'CAJA · ABIERTA' : 'CAJA');
       d.text(etqTipo, 97, 4.4, { align: 'right' });
@@ -112,7 +124,9 @@
       const cant = `${num(b.inicial != null ? b.inicial : b.contenido)} u.`; d.setFontSize(24); d.text(cant, 3, y + 9); const finCant = 3 + d.getTextWidth(cant) + 4;
       d.setFont('helvetica', 'normal'); d.setFontSize(7.5);
       const ajusta = (t, ancho) => { let x = String(t); while (x.length > 4 && d.getTextWidth(x) > ancho) x = x.slice(0, -2); return x === String(t) ? x : x.replace(/\s*$/, '') + '…'; };
-      const det = interior
+      const det = unidad
+        ? [`de ${b.padre || 'su caja'}${num(b.padreDe) ? ` · caja ${num(b.padreN)}/${num(b.padreDe)}` : ''}`, `Emitida ${fechaCL(String(b.creadoEn || b.en || '').slice(0, 10))}${b.bodega ? ' · ' + b.bodega : ''}`]
+        : interior
         ? [`Va dentro de ${b.padre || 'la caja grande'}${b.estado === 'ABIERTA' ? ' (abierta)' : ''}`, b.bodega || '']
         : [b.estructuraTexto ? `= ${b.estructuraTexto}` : (b.subcajas ? `= ${num(b.subcajas)} cajas interiores × ${num(b.porSubcaja)} u.` : `${num(b.porCaja)} u. por caja · ${num(b.de)} caja${num(b.de) === 1 ? '' : 's'}`), `Total en cajas: ${num(b.totalGrupo)} u.${b.bodega ? ' · ' + b.bodega : ''}`];
       det.filter(Boolean).forEach((t, i) => d.text(ajusta(t, 97 - finCant), 97, y + 4.2 + i * 3.4, { align: 'right' }));
@@ -139,6 +153,7 @@
     /* v21.223: relee la caja antes de escribir (otro equipo pudo abrirla, contarla o imprimirla) para no pisar su historial */
     try { const fr = await Promise.race([leer(b.folio), new Promise(r => setTimeout(() => r(null), 2500))]); if (fr) Object.assign(b, fr); } catch (e) { /* sin conexión: sigue con lo local */ }
     if (typeof cambios === 'function') cambios = cambios(b);
+    if (cambios.estado === 'ABIERTA' && !b.abiertaEn && !cambios.abiertaEn) cambios = { ...cambios, abiertaEn: new Date().toISOString(), abiertaPor: usuario() };   /* v21.281: «Abierta el … por …» */
     const h = (b.historial || []).concat([{ accion, por: usuario(), en: new Date().toISOString(), ...(cambios.contenido != null ? { contenido: cambios.contenido } : {}), ...(det || {}) }]).slice(-40);
     const x = { ...cambios, historial: h, actualizado: new Date().toISOString() };
     await Promise.race([fs().setDoc(ref(b.folio), x, { merge: true }), new Promise(r => setTimeout(r, 2500))]); Object.assign(b, x); return b;
@@ -204,7 +219,8 @@
     try { sessionStorage.removeItem('etq-pend'); } catch (e) { /* sin almacenamiento */ }
     return lista;
   }
-  async function listar(lim) { const f = fs(), sn = await f.getDocs(f.query(f.collection(db(), 'Contadores'), f.where('tipo', '==', 'bulto'), f.limit(lim || 2000))), l = []; sn.forEach(d => l.push(d.data())); return l.sort((a, b) => String(b.folio).localeCompare(String(a.folio))); }
+  /** v21.281: las etiquetas de unidad (UNI) no son cajas: solo vienen si se piden ({unidades: true}). */
+  async function listar(lim, opc) { const f = fs(), sn = await f.getDocs(f.query(f.collection(db(), 'Contadores'), f.where('tipo', '==', 'bulto'), f.limit(lim || 2000))), l = []; sn.forEach(d => { const x = d.data(); if ((opc && opc.unidades) || !esUnidad(x)) l.push(x); }); return l.sort((a, b) => String(b.folio).localeCompare(String(a.folio))); }
 
   // ---------------- diálogo: crear o reimprimir etiquetas ----------------
   let insumos = null;
@@ -418,11 +434,22 @@
   /** Detiene un lector (el indicado, o el último abierto). */
   async function pararCamara(cual) { const l = cual && cual.stop ? cual : lector; if (!l) return; try { await l.stop(); } catch (e) { /* ya detenida */ } try { l.clear(); } catch (e) { /* nada */ } if (lector === l) lector = null; }
 
+  const ESTADOS = { CERRADA: 'Cerrada', ABIERTA: 'Abierta', VACIA: 'Vacía', ETIQUETADA: 'Etiquetada', ENTREGADA: 'Entregada' };
   function fichaBulto(b) {
-    return `<div class="bu-card"><div class="bu-card-h"><b>${esc(b.folio)}</b><span class="bu-est bu-est-${esc(b.estado)}">${esc(b.estado === 'CERRADA' ? 'Cerrada' : b.estado === 'ABIERTA' ? 'Abierta' : 'Vacía')}</span></div>
-      <p class="bu-n">${esc(b.nombre)}</p><p class="si-v">${b.nivel === 'interior' ? `Caja interior ${b.n} de ${b.de} · dentro de la caja ${num(b.padreN)}/${num(b.padreDe)} (${esc(b.padre || '')})` : `Caja ${b.n} de ${b.de}${b.subcajas ? ` · ${num(b.subcajas)} cajas interiores de ${num(b.porSubcaja)} u.` : ''}`} · lote ${esc(b.lote)}${b.vence ? ' · vence ' + esc(fechaCL(b.vence)) : ''}</p>
-      <p class="bu-q"><b>${b.contenido}</b> u. en la caja <small>(${b.nivel === 'interior' ? 'caja interior' : b.porCaja + ' por caja'} · total del lote ${b.totalGrupo} u.)</small></p>
+    const ab = abiertaInfo(b), em = num(b.unidadesEmitidas);
+    /* v21.281: muestra lo que QUEDA (contenido), cuándo y quién la abrió, y cuántas unidades ya salieron con etiqueta */
+    return `<div class="bu-card"><div class="bu-card-h"><b>${esc(b.folio)}</b><span class="bu-est bu-est-${esc(b.estado)}">${esc(ESTADOS[b.estado] || b.estado || '')}</span></div>
+      <p class="bu-n">${esc(b.nombre)}</p><p class="si-v">${b.nivel === 'interior' ? `Caja interior ${num(b.n)} de ${num(b.de)} · dentro de la caja ${num(b.padreN)}/${num(b.padreDe)} (${esc(b.padre || '')})` : `Caja ${num(b.n)} de ${num(b.de)}${b.subcajas ? ` · ${num(b.subcajas)} cajas interiores de ${num(b.porSubcaja)} u.` : ''}`} · lote ${esc(b.lote)}${b.vence ? ' · vence ' + esc(fechaCL(b.vence)) : ''}</p>
+      <p class="bu-q">${b.estado === 'CERRADA' ? '' : 'quedan '}<b>${num(b.contenido)}</b> u. <small>(${b.nivel === 'interior' ? 'caja interior' : num(b.porCaja) + ' por caja'} · llena traía ${num(b.inicial != null ? b.inicial : b.porCaja)} u.${em ? ` · ${em} sacada${em === 1 ? '' : 's'} con etiqueta` : ''})</small></p>
+      ${ab ? `<p class="bu-abierta"><i class="ph-bold ph-box-arrow-up" aria-hidden="true"></i> Abierta el ${esc(fechaCL(String(ab.en || '').slice(0, 10)))}${ab.por ? ' por ' + esc(ab.por) : ''}</p>` : ''}
       <p class="si-v">${esc(b.bodega || '')}${b.proveedor ? ' · ' + esc(b.proveedor) : ''}${b.oc ? ' · OC ' + esc(b.oc) : ''}${b.rec ? ' · ' + esc(b.rec) : ''}</p></div>`;
+  }
+  /** v21.281: ficha chica de una etiqueta de unidad (sin acciones de stock). */
+  function fichaUnidad(u) {
+    return `<div class="bu-card bu-card--uni"><div class="bu-card-h"><b>${esc(u.folio)}</b><span class="bu-est bu-est-${esc(u.estado)}">${esc(ESTADOS[u.estado] || u.estado || '')}</span></div>
+      <p class="bu-n">${esc(u.nombre)}</p><p class="si-v">Unidad ${num(u.n)} de ${num(u.de)} · de <b>${esc(u.padre || '')}</b>${num(u.padreDe) ? ` (caja ${num(u.padreN)}/${num(u.padreDe)})` : ''}</p>
+      <p class="si-v">lote ${esc(u.lote || 'S/L')}${u.vence ? ' · vence ' + esc(fechaCL(u.vence)) : ''}${u.bodega ? ' · ' + esc(u.bodega) : ''}</p>
+      <p class="si-v">Etiquetada el ${esc(fechaCL(String(u.creadoEn || u.en || '').slice(0, 10)))}${u.creadaPor ? ' por ' + esc(u.creadaPor) : ''} · ${esc(textoImp(u))}</p></div>`;
   }
   /** v21.238: tocar una caja interior (abrirla, vaciarla o pistolearla) significa que su caja grande está abierta. */
   function abrirPadre(b) { if (!b || !b.padre) return; leer(b.padre).then(pa => { if (pa && pa.estado === 'CERRADA') guardar(pa, { estado: 'ABIERTA' }, 'ABIERTA', { porInterior: b.folio }).catch(() => {}); }).catch(() => {}); }
@@ -435,18 +462,20 @@
     const traer = async (fo) => { if (!fo || mapa.has(fo)) return mapa.get(fo); const sn = await tx.get(rf(fo)); const d = sn.exists() ? { ...sn.data() } : null; mapa.set(fo, d); return d; };
     const plan = [];
     for (const c of (cajas || [])) { const b = await traer(c.folio); if (!b || esTag(b)) continue; const q = Math.max(0, Math.floor(num(c.qty))); if (!q) continue;
+      if (esUnidad(b)) { if (q > 1) throw new Error(`${b.folio} es una unidad etiquetada: sale de a 1.`); if (['ENTREGADA', 'VACIA'].includes(b.estado)) throw new Error(`${b.folio} ya salió (${b.estado === 'ENTREGADA' ? 'entregada' : 'vacía'}).`); plan.push({ b, q: 1, entera: true, unidad: true }); continue; }   /* v21.281: no toca su caja madre (ya se restó al sacarla) */
       const entera = q >= num(b.contenido) && num(b.contenido) > 0;
       if (b.nivel === 'interior' && b.padre) await traer(b.padre);
       if (Array.isArray(b.hijos) && entera) for (const h of b.hijos) await traer(h);
       plan.push({ b, q, entera }); }
     /* una caja pequeña y su caja grande en el mismo movimiento contarían dos veces la misma mercadería */
-    if (!o.soloTraslado) { const fs2 = new Set(plan.map(x => x.b.folio)); if (plan.some(x => x.b.padre && fs2.has(x.b.padre))) throw new Error('Se eligió una caja grande y también una de sus cajas pequeñas: quita una de las dos.'); }
+    if (!o.soloTraslado) { const fs2 = new Set(plan.map(x => x.b.folio)); if (plan.some(x => !x.unidad && x.b.padre && fs2.has(x.b.padre))) throw new Error('Se eligió una caja grande y también una de sus cajas pequeñas: quita una de las dos.'); }
     return () => {
       const ahora = new Date().toISOString(), por = usuario(), cambios = new Map();
       const mod = (b, campos, accion, det) => { const prev = cambios.get(b.folio) || { ...b }; Object.assign(prev, campos); prev.historial = (prev.historial || b.historial || []).concat([{ accion, por, en: ahora, ...det }]).slice(-40); prev.actualizado = ahora; cambios.set(b.folio, prev); return prev; };
       const actual = (fo) => cambios.get(fo) || mapa.get(fo);
-      if (o.soloTraslado) { plan.forEach(({ b: b0 }) => { const b = actual(b0.folio); if (b.bodega === 'En tránsito') { mod(b, { bodega: o.destino }, 'TRASLADO', { ref: o.ref || '', a: o.destino, recibido: true }); (b.hijos || []).forEach(h => { const hb = actual(h); if (hb && hb.bodega === 'En tránsito') mod(hb, { bodega: o.destino }, 'TRASLADO', { ref: o.ref || '', a: o.destino, recibido: true }); }); } }); cambios.forEach((x, fo) => tx.set(rf(fo), x, { merge: true })); return; }   /* recepción de una reposición: la caja llega a su bodega */
-      plan.forEach(({ b: b0, q, entera }) => { const b = actual(b0.folio), tiene = num(b.contenido), sale = Math.min(q, tiene), det = { qty: sale, ref: o.ref || '', ...(q > tiene ? { pedido: q, nota: 'la caja tenía menos según el sistema' } : {}) };
+      if (o.soloTraslado) { plan.forEach(({ b: b0 }) => { const b = actual(b0.folio); if (b.bodega === 'En tránsito' && esUnidad(b)) { mod(b, { bodega: o.destino }, 'TRASLADO', { ref: o.ref || '', a: o.destino, recibido: true }); return; } if (b.bodega === 'En tránsito') { mod(b, { bodega: o.destino }, 'TRASLADO', { ref: o.ref || '', a: o.destino, recibido: true }); (b.hijos || []).forEach(h => { const hb = actual(h); if (hb && hb.bodega === 'En tránsito') mod(hb, { bodega: o.destino }, 'TRASLADO', { ref: o.ref || '', a: o.destino, recibido: true }); }); } }); cambios.forEach((x, fo) => tx.set(rf(fo), x, { merge: true })); return; }   /* recepción de una reposición: la caja llega a su bodega */
+      plan.forEach(({ b: b0, q, entera, unidad }) => { if (unidad) { const u = actual(b0.folio); if (o.destino) mod(u, { bodega: 'En tránsito' }, 'TRASLADO', { qty: 1, ref: o.ref || '', a: o.destino, enCamino: true }); else mod(u, { contenido: 0, estado: 'ENTREGADA' }, 'SALIDA', { qty: 1, ref: o.ref || '' }); return; }
+        const b = actual(b0.folio), tiene = num(b.contenido), sale = Math.min(q, tiene), det = { qty: sale, ref: o.ref || '', ...(q > tiene ? { pedido: q, nota: 'la caja tenía menos según el sistema' } : {}) };
         if (o.destino && entera) mod(b, { bodega: 'En tránsito', ...(b.padre ? { padre: null, padreAntes: b.padre } : {}) }, 'TRASLADO', { ...det, a: o.destino, enCamino: true });   /* reposición: la caja completa viaja («En tránsito» hasta que se reciba); una caja pequeña que viaja sola deja de colgar de su caja grande */
         else mod(b, { contenido: tiene - sale, estado: tiene - sale > 0 ? 'ABIERTA' : 'VACIA' }, 'SALIDA', det);
         if (b.nivel === 'interior' && b.padre && actual(b.padre)) { const pa = actual(b.padre), r = Math.max(0, num(pa.contenido) - sale); mod(pa, o.destino && entera ? { contenido: r, estado: r > 0 ? 'ABIERTA' : 'VACIA' } : { contenido: r, estado: r > 0 ? 'ABIERTA' : 'VACIA' }, 'SALIDA', { qty: sale, ref: o.ref || '', porInterior: b.folio }); }
@@ -458,13 +487,145 @@
   /** v21.243: salida desde una caja pistoleada (p. ej. al despachar una solicitud): baja su contenido y lo deja en el historial.
    *  Caja interior → baja también la caja grande (y la marca abierta). Caja grande con `cajasChicas` → esas interiores salen enteras (VACIA en la caja). */
   async function sacar(folio, qty, ref, cajasChicas) {
-    const b = await leer(folio); if (!b) throw new Error(folio + ' no existe.'); if (esTag(b)) throw new Error(avisoTag(folio)); const q = Math.max(0, Math.floor(num(qty))); if (!q) return b;
+    const b = await leer(folio); if (!b) throw new Error(folio + ' no existe.'); if (esTag(b)) throw new Error(avisoTag(folio)); if (esUnidad(b)) throw new Error(`${folio} es una unidad etiquetada, no una caja.`); const q = Math.max(0, Math.floor(num(qty))); if (!q) return b;
     const baja = (x, n) => { const r = Math.max(0, num(x.contenido) - n); return { contenido: r, estado: r > 0 ? 'ABIERTA' : 'VACIA' }; };
     await guardar(b, (x) => baja(x, q), 'SALIDA', { qty: q, ref: ref || '' });
     if (b.nivel === 'interior' && b.padre) { const pa = await leer(b.padre); if (pa) await guardar(pa, (x) => baja(x, q), 'SALIDA', { qty: q, ref: ref || '', porInterior: folio }); }
     else if (Array.isArray(b.hijos) && num(cajasChicas) > 0) { let k = 0; for (const h of b.hijos) { if (k >= num(cajasChicas)) break; const hb = await leer(h); if (hb && hb.estado !== 'VACIA') { await guardar(hb, { contenido: 0, estado: 'VACIA' }, 'SALIDA', { qty: num(hb.contenido), ref: ref || '', enCajaGrande: folio }); k++; } } }
     return b;
   }
+  // ---------------- sacar unidades de una caja (v21.281) ----------------
+  /* Decisión del usuario (04-12): sacar unidades de una caja y etiquetarlas NO mueve stock (no se escribe en Insumos ni en
+     Historial_Movimientos): solo baja el conteo interno de la caja. Cada unidad queda SIEMPRE como etiqueta UNI (trazabilidad);
+     imprimirla es opcional. Cada evento de la caja (ABIERTA, SACA, QUEDAN, VACIA, CERRADA) queda en su historial y, en la misma
+     transacción, en Contadores/evbulto-<id> (tipo 'evento-bulto', delta 0) para que la «Vida del producto» lo lea por producto. */
+  const MAX_SACA = 300;
+  const nuevoId = () => Date.now().toString(36) + '-' + Math.random().toString(36).slice(2, 8);
+  const limpiaId = (x) => String(x || '').replace(/[^A-Za-z0-9_-]/g, '').slice(0, 60) || nuevoId();
+  const esControlado = (x) => !!x && x.controlado != null && x.controlado !== false && String(x.controlado).trim() !== '';
+  const rolActual = () => String((document.body && document.body.dataset && document.body.dataset.userRole) || '').toLowerCase().trim();
+  const esAdmin = () => ['admin', 'superadmin', 'administrador', 'global'].includes(rolActual());
+  /** ¿Venció? vence 'AAAA-MM-DD' o 'AAAA-MM' (vence el último día del mes). Sin fecha: no. */
+  function vencida(vence, hoy) {
+    const s = String(vence || ''), h = hoy || hoyISO(); let lim = '';
+    if (/^\d{4}-\d{2}-\d{2}/.test(s)) lim = s.slice(0, 10);
+    else if (/^\d{4}-\d{2}$/.test(s)) { const a = Number(s.slice(0, 4)), m = Number(s.slice(5, 7)); lim = s + '-' + String(new Date(Date.UTC(a, m, 0)).getUTCDate()).padStart(2, '0'); }
+    else return false;
+    return lim < h;
+  }
+  /** Motivo por el que NO se pueden sacar n unidades de la caja b ('' = se puede). ins = el insumo (para controlado y cuarentena). */
+  function rechazoSacar(b, n, ins, hoy) {
+    if (!b) return 'La caja no existe en el sistema.';
+    if (esTag(b)) return avisoTag(b.folio);
+    if (esUnidad(b)) return `${b.folio} es una unidad: ya está fuera de su caja.`;
+    if (esControlado(b) || esControlado(ins)) return 'Medicamento controlado: no puede quedar como unidades sueltas.';
+    if (ins && ins.status === 'CUARENTENA') return 'El producto está en CUARENTENA: no se sacan unidades.';
+    if (b.estado === 'VACIA' || num(b.contenido) <= 0) return `${b.folio} figura vacía.`;
+    if (vencida(b.vence, hoy)) return `${b.folio} está vencida (${fechaCL(b.vence)}): no se sacan unidades.`;
+    const q = Math.floor(num(n));
+    if (!(q >= 1)) return 'Indica cuántas unidades sacas (1 o más).';
+    if (q > num(b.contenido)) return `La caja tiene ${num(b.contenido)} u.: no puedes sacar ${q}.`;
+    if (q > MAX_SACA) return `Son más de ${MAX_SACA} unidades de una vez: sácalas en partes.`;
+    return '';
+  }
+  /** Hasta cuánto puede volver a tener la caja: inicial − unidades ya etiquetadas (esas están fuera). */
+  const topeCaja = (b) => Math.max(0, num(b && b.inicial != null ? b.inicial : b && b.porCaja) - num(b && b.unidadesEmitidas));
+  /** «Abierta el … por …»: del campo nuevo o, en cajas anteriores, de su historial. */
+  function abiertaInfo(b) {
+    if (!b || b.estado === 'CERRADA') return null;
+    if (b.abiertaEn) return { en: b.abiertaEn, por: b.abiertaPor || '' };
+    const h = (b.historial || []).find(x => ['ABIERTA', 'QUEDAN', 'SACA', 'SALIDA', 'VACIA'].includes(x.accion));
+    return h ? { en: h.en, por: h.por || '' } : null;
+  }
+  /** Fila del historial de la caja (todo lo que la «Vida del producto» necesita ver). */
+  function filaEvento(b, accion, d, por, en) {
+    return { accion, qty: num(d.qty), quedan: num(d.quedan), contenido: num(d.quedan), por, en, insumoId: b.insumoId || '', lote: b.lote || 'S/L', bodega: b.bodega || '', unis: d.unis || [], ...(d.motivo ? { motivo: String(d.motivo).slice(0, 200) } : {}), ...(d.porInterior ? { porInterior: d.porInterior } : {}) };
+  }
+  /** Documento Contadores/evbulto-<id>: el mismo evento, consultable por producto (evInsumo / evNombre) sin leer todas las cajas. delta 0: no mueve stock. */
+  function docEvento(b, fila) {
+    return { tipo: 'evento-bulto', evInsumo: b.insumoId || '', evNombre: b.nombre || '', insumoId: b.insumoId || '', nombre: b.nombre || '', lote: fila.lote, vence: b.vence || '', bodega: fila.bodega, folio: b.folio, accion: fila.accion, qty: fila.qty, quedan: fila.quedan, unis: fila.unis, por: fila.por, en: fila.en, delta: 0, ...(fila.motivo ? { motivo: fila.motivo } : {}) };
+  }
+  /** Documento de una etiqueta de unidad. k = correlativo de la unidad dentro de su caja. */
+  function armarUnidad(b, folio, k, por, ahora) {
+    return { tipo: 'bulto', nivel: 'unidad', folio, padre: b.folio, padreN: num(b.n), padreDe: num(b.de), insumoId: b.insumoId || '', codigoMP: b.codigoMP || '', nombre: b.nombre || '', lote: b.lote || 'S/L', vence: b.vence || '', ...(b.elaboracion ? { elaboracion: b.elaboracion } : {}), oc: b.oc || '', rec: b.rec || '', proveedor: b.proveedor || '', fechaRecepcion: b.fechaRecepcion || '', bodega: b.bodega || '', contenido: 1, inicial: 1, porCaja: 1, estado: 'ETIQUETADA', impresa: false, impresiones: 0, n: k, de: num(b.inicial != null ? b.inicial : b.porCaja), creadaPor: por, creadoPor: por, en: ahora, creadoEn: ahora, historial: [{ accion: 'CREADO', por, en: ahora, desde: b.folio }] };
+  }
+  async function leerInsumo(id) { if (!id) return null; const f = fs(), s = await f.getDoc(f.doc(f.collection(db(), 'Insumos'), id)); return s.exists() ? s.data() : null; }
+  /** v21.281: lee lo pistoleado: con 10 dígitos prueba BUL y después UNI. → {folio, b} (b null si no existe). */
+  async function leerLeido(leido) {
+    const pos = foliosPosibles(leido);
+    for (const fo of pos) { const b = await leer(fo); if (b) return { folio: fo, b }; }
+    return { folio: pos[0] || '', b: null };
+  }
+  /** Saca n unidades de la caja (una transacción): baja su contenido (y el de su caja grande si es interior), crea n etiquetas UNI
+   *  y deja el evento en el historial y en Contadores/evbulto-<idSaca>. idSaca hace la operación idempotente (doble clic, reintento). */
+  async function sacarUnidades(folio, n, opc) {
+    const o = opc || {}, f = fs(), D = db(), q = Math.floor(num(n)), idSaca = limpiaId(o.idSaca);
+    const rS = f.doc(f.collection(D, 'Contadores'), 'saca-' + idSaca), rE = f.doc(f.collection(D, 'Contadores'), 'evbulto-' + idSaca), rA = f.doc(f.collection(D, 'Contadores'), 'evbulto-' + idSaca + '-abre');
+    const repetido = async (d) => ({ ...d, repetido: true, unis: (await Promise.all((d.folios || []).map(leer))).filter(Boolean) });
+    const prev = await f.getDoc(rS); if (prev.exists()) return repetido(prev.data());
+    /* se valida antes de reservar folios (un rechazo no gasta números) */
+    const b0 = await leer(folio), m0 = rechazoSacar(b0, q, b0 && b0.insumoId ? await leerInsumo(b0.insumoId) : null); if (m0) throw new Error(m0);
+    const { anio, ini } = await reservarFolios(q), folios = Array.from({ length: q }, (_, k) => `UNI-${anio}-${String(ini + k).padStart(6, '0')}`);
+    const r = await f.runTransaction(D, async (tx) => {
+      const sS = await tx.get(rS); if (sS.exists()) return { ...sS.data(), repetido: true };
+      const sB = await tx.get(ref(folio)), b = sB.exists() ? { ...sB.data() } : null;
+      let ins = null; if (b && b.insumoId) { const sI = await tx.get(f.doc(f.collection(D, 'Insumos'), b.insumoId)); ins = sI.exists() ? sI.data() : null; }
+      const mal = rechazoSacar(b, q, ins); if (mal) throw new Error(mal);
+      let pa = null; if (b.nivel === 'interior' && b.padre) { const sP = await tx.get(ref(b.padre)); pa = sP.exists() ? { ...sP.data() } : null; }
+      const ahora = new Date().toISOString(), por = usuario(), tenia = num(b.contenido), quedan = tenia - q, emit = num(b.unidadesEmitidas);
+      const filas = [];
+      if (b.estado === 'CERRADA') filas.push(filaEvento(b, 'ABIERTA', { qty: 0, quedan: tenia }, por, ahora));
+      filas.push(filaEvento(b, 'SACA', { qty: q, quedan, unis: folios, motivo: o.motivo }, por, ahora));
+      tx.set(ref(folio), { contenido: quedan, estado: quedan > 0 ? 'ABIERTA' : 'VACIA', ...(b.abiertaEn ? {} : { abiertaEn: ahora, abiertaPor: por }), unidadesEmitidas: emit + q, historial: (b.historial || []).concat(filas).slice(-40), actualizado: ahora }, { merge: true });
+      if (pa) { const rp = Math.max(0, num(pa.contenido) - q); tx.set(ref(b.padre), { contenido: rp, estado: rp > 0 ? 'ABIERTA' : 'VACIA', ...(pa.abiertaEn ? {} : { abiertaEn: ahora, abiertaPor: por }), historial: (pa.historial || []).concat([filaEvento(pa, 'SACA', { qty: q, quedan: rp, unis: folios, porInterior: folio }, por, ahora)]).slice(-40), actualizado: ahora }, { merge: true }); }   /* sin evbulto propio: el evento ya está en el de la caja interior */
+      const unis = folios.map((fo, k) => armarUnidad(b, fo, emit + k + 1, por, ahora)); unis.forEach(u => tx.set(ref(u.folio), u));
+      if (filas.length > 1) tx.set(rA, docEvento(b, filas[0]));
+      tx.set(rE, docEvento(b, filas[filas.length - 1]));
+      const marca = { tipo: 'saca', folio, qty: q, quedan, folios, por, en: ahora, imprimir: !!o.imprimir, ...(o.motivo ? { motivo: String(o.motivo).slice(0, 200) } : {}) };
+      tx.set(rS, marca);
+      return { ...marca, unis };
+    });
+    if (r.repetido) return repetido(r);
+    cacheCajas = null; return r;
+  }
+  /** Evento simple sobre una caja (QUEDAN, VACIA, CERRADA) en una transacción: caja + historial + Contadores/evbulto-<id>.
+   *  calc(b) → {cambios, qty, quedan, motivo} o lanza error. */
+  async function eventoCaja(folio, accion, calc, id) {
+    const f = fs(), D = db(), rE = f.doc(f.collection(D, 'Contadores'), 'evbulto-' + limpiaId(id));
+    const r = await f.runTransaction(D, async (tx) => {
+      const sE = await tx.get(rE); if (sE.exists()) return { ...sE.data(), repetido: true };
+      const sB = await tx.get(ref(folio)); if (!sB.exists()) throw new Error(folio + ' no existe en el sistema.');
+      const b = { ...sB.data() }; if (esTag(b)) throw new Error(avisoTag(folio)); if (esUnidad(b)) throw new Error(`${folio} es una unidad, no una caja.`);
+      const c = calc(b), ahora = new Date().toISOString(), por = usuario(), fila = filaEvento(b, accion, c, por, ahora);
+      const cambios = { ...c.cambios, ...(c.cambios.estado === 'ABIERTA' && !b.abiertaEn ? { abiertaEn: ahora, abiertaPor: por } : {}) };
+      tx.set(ref(folio), { ...cambios, historial: (b.historial || []).concat([fila]).slice(-40), actualizado: ahora }, { merge: true });
+      const ev = docEvento(b, fila); tx.set(rE, ev); return { ...ev, caja: { ...b, ...cambios } };
+    });
+    cacheCajas = null; return r;
+  }
+  /** «Corregir lo que queda»: número y motivo obligatorio (QUEDAN). No puede superar inicial − unidades etiquetadas. */
+  function corregirQueda(folio, n, motivo, id) {
+    const q = Math.floor(num(n)), m = String(motivo || '').trim();
+    if (m.length < 3) return Promise.reject(new Error('Escribe el motivo de la corrección.'));
+    return eventoCaja(folio, q > 0 ? 'QUEDAN' : 'VACIA', (b) => { const t = topeCaja(b); if (q < 0 || q > t) throw new Error(`No puede quedar más de ${t} u.${num(b.unidadesEmitidas) ? ` (${num(b.unidadesEmitidas)} ya se sacaron con etiqueta)` : ''}.`); return { cambios: { contenido: q, estado: q > 0 ? 'ABIERTA' : 'VACIA' }, qty: q - num(b.contenido), quedan: q, motivo: m }; }, id);
+  }
+  function marcarVacia(folio, id) { return eventoCaja(folio, 'VACIA', (b) => ({ cambios: { contenido: 0, estado: 'VACIA' }, qty: -num(b.contenido), quedan: 0 }), id); }
+  /** Encargado: «Volver a cerrada (llena)». Con unidades etiquetadas no queda CERRADA: vuelve a inicial − emitidas, ABIERTA. */
+  function volverACerrada(folio, motivo, id) {
+    return eventoCaja(folio, 'CERRADA', (b) => { const t = topeCaja(b), e = num(b.unidadesEmitidas) > 0; return { cambios: { contenido: t, estado: e ? (t > 0 ? 'ABIERTA' : 'VACIA') : 'CERRADA' }, qty: t - num(b.contenido), quedan: t, motivo: (motivo ? String(motivo).trim() + ' · ' : '') + (e ? `restablecida a ${t} u. (${num(b.unidadesEmitidas)} etiquetadas fuera)` : 'vuelta a cerrada') }; }, id);
+  }
+  /** FEFO: las otras cajas del mismo producto (en TODAS las bodegas), por vencimiento; «mejores» = abiertas o que vencen antes. */
+  const venceK = (v) => { const s = String(v || ''); return /^\d{4}-\d{2}$/.test(s) ? s + '-31' : (s.slice(0, 10) || '9999-12-31'); };
+  function fefo(b, todas, hoy) {
+    const mismo = (x) => (b.insumoId && x.insumoId === b.insumoId) || norm(x.nombre) === norm(b.nombre);
+    const otras = (todas || []).filter(x => x && x.folio !== b.folio && x.folio !== b.padre && x.tipo === 'bulto' && !esUnidad(x) && !esTag(x) && x.nivel !== 'interior' && !['VACIA', 'ENTREGADA'].includes(x.estado) && num(x.contenido) > 0 && x.bodega !== 'En tránsito' && !vencida(x.vence, hoy) && mismo(x))
+      .sort((a, c) => venceK(a.vence).localeCompare(venceK(c.vence)) || (a.estado === 'ABIERTA' ? -1 : 0) - (c.estado === 'ABIERTA' ? -1 : 0) || String(a.folio).localeCompare(String(c.folio)));
+    const mejores = otras.filter(x => x.estado === 'ABIERTA' || venceK(x.vence) < venceK(b.vence));
+    return { otras, mejores };
+  }
+  let cacheCajas = null, cacheEn = 0;
+  async function todasCajas() { if (cacheCajas && Date.now() - cacheEn < 60000) return cacheCajas; cacheCajas = await listar(5000); cacheEn = Date.now(); return cacheCajas; }
+
   async function escanear(modo) {
     const conteo = modo === 'conteo', leidos = [], vistos = new Set(), cubiertos = new Set(), abiertosPadre = new Set(), grandesCerradas = new Set();
     const ov = ventana(conteo ? 'Contar por bultos (pistolear)' : 'Escanear bulto', `
@@ -489,25 +650,104 @@
       res.querySelector('#bu-qok').onclick = () => { if (valida()) fin(num(qq.value)); }; qq.onkeydown = (e) => { if (e.key === 'Enter') { e.preventDefault(); if (valida()) fin(num(qq.value)); } };
       res.querySelector('#bu-vac').onclick = () => fin(0);
     };
+    /* ---- v21.281: «Escanear bulto»: sacar N (acción principal), corregir lo que queda, vacía, reimprimir y «Más acciones» (encargado) ---- */
+    const releer = (folio) => { ultimo = ''; procesar(folio); };
+    const pintarUnidad = (u) => {
+      res.innerHTML = fichaUnidad(u) + `<p class="si-v">Una unidad etiquetada no tiene acciones de stock: sale con la solicitud o el acta que la entregue.</p><div class="fp-facc"><button type="button" class="btn btn-secondary" data-a="origen"><i class="ph-bold ph-package" aria-hidden="true"></i> Ver caja de origen</button><button type="button" class="btn btn-secondary" data-a="re"><i class="ph-bold ph-printer" aria-hidden="true"></i> Reimprimir</button></div>`;
+      res.querySelector('[data-a="origen"]').onclick = () => { if (u.padre) releer(u.padre); };
+      res.querySelector('[data-a="re"]').onclick = () => imprimir([u]).then(() => leer(u.folio)).then(x => { if (x) pintarUnidad(x); }).catch(e => toast('No se pudo', e.message, 'error'));
+    };
+    const pintarVer = async (b, hecho) => {
+      const folio = b.folio, idSaca = nuevoId(), cerrada = b.estado === 'CERRADA', max = num(b.contenido), vacia = b.estado === 'VACIA' || max <= 0;
+      let ins = null; try { ins = await leerInsumo(b.insumoId); } catch (e) { /* sin conexión: se valida de nuevo al sacar */ }
+      const bloqueo = vacia ? '' : rechazoSacar(b, 1, ins);
+      const aviso = hecho ? `<div class="bu-hecho" role="status"><i class="ph-bold ph-check-circle" aria-hidden="true"></i><span>Sacaste <b>${num(hecho.qty)} u.</b> de ${esc(folio)} · quedan <b>${num(hecho.quedan)} u.</b><br><small>${esc((hecho.folios || [])[0] || '')}${(hecho.folios || []).length > 1 ? ' a ' + esc(hecho.folios[hecho.folios.length - 1]) : ''}${hecho.impresas ? ' · etiquetas enviadas a imprimir' : ' · etiquetas creadas sin imprimir'}</small></span>${hecho.impresas ? '' : '<button type="button" class="btn btn-secondary btn-sm" data-a="imp-unis">Imprimir ahora</button>'}</div>` : '';
+      res.innerHTML = aviso + fichaBulto(b)
+        + (vacia ? '' : bloqueo ? `<p class="bu-bloq"><i class="ph-bold ph-prohibit" aria-hidden="true"></i> ${esc(bloqueo)}</p>`
+          : `<div class="bu-saca"><label class="bu-saca-t" for="bu-sn">¿Cuántas sacas?</label>
+            <div class="bu-man bu-saca-f"><button type="button" class="si-pnav" data-d="-1" aria-label="Una menos">−</button><input id="bu-sn" type="number" min="1" max="${max}" class="si-in si-cn" value="1" inputmode="numeric" aria-label="Unidades que sacas"><button type="button" class="si-pnav" data-d="1" aria-label="Una más">+</button>
+            <button type="button" class="btn btn-primary" id="bu-sok"><i class="ph-bold ph-hand-grabbing" aria-hidden="true"></i> ${cerrada ? 'Abrir y sacar' : 'Sacar'} <span id="bu-snn">1</span></button></div>
+            <label class="bu-chk"><input type="checkbox" id="bu-simp" checked> Imprimir etiquetas de unidad</label>
+            <small class="si-v">No cambia el stock de la bodega: solo baja lo que queda en esta caja. Cada unidad queda con su etiqueta UNI.</small>
+            ${Array.isArray(b.hijos) && b.hijos.length ? '<small class="bu-av">Esta caja trae cajas interiores: si sacas de una de ellas, pistolea esa caja interior.</small>' : ''}
+            <div id="bu-fefo"></div></div>`)
+        + `<div class="fp-facc bu-sec">${vacia ? '' : '<button type="button" class="btn btn-secondary" data-a="corr"><i class="ph-bold ph-pencil-simple" aria-hidden="true"></i> Corregir lo que queda</button><button type="button" class="btn btn-secondary" data-a="vacia">Está vacía</button>'}<button type="button" class="btn btn-secondary" data-a="re"><i class="ph-bold ph-printer" aria-hidden="true"></i> Reimprimir etiqueta</button>${esAdmin() ? '<button type="button" class="btn btn-secondary" data-a="mas" aria-expanded="false">Más acciones <i class="ph-bold ph-caret-down" aria-hidden="true"></i></button>' : ''}</div>
+          <div id="bu-mas" class="bu-mas" hidden></div><div id="bu-corr"></div>
+          <details class="bu-otras"><summary>Otras cajas de este producto (todas las bodegas)</summary><div id="bu-otl"><p class="si-v">Cargando…</p></div></details>`;
+      const $ = (s2) => res.querySelector(s2);
+      /* otras cajas, por vencimiento (FEFO): siempre se muestran */
+      const pintarOtras = (l) => { const el = $('#bu-otl'); if (!el) return; el.innerHTML = l.length ? `<ul class="bu-ol">${l.slice(0, 40).map(x => `<li><button type="button" class="bu-lnk" data-ir="${esc(x.folio)}">${esc(x.folio)}</button> <span>${esc(x.bodega || '—')} · ${x.vence ? 'vence ' + esc(fechaCL(x.vence)) : 'sin vencimiento'} · ${x.estado === 'ABIERTA' ? 'abierta, quedan' : 'cerrada,'} ${num(x.contenido)} u.</span></li>`).join('')}</ul>` : '<p class="si-v">No hay otras cajas con unidades de este producto.</p>'; el.querySelectorAll('[data-ir]').forEach(x => x.onclick = () => releer(x.dataset.ir)); };
+      todasCajas().then(l => pintarOtras(fefo(b, l).otras)).catch(() => { const el = $('#bu-otl'); if (el) el.innerHTML = '<p class="si-v">No pude leer las otras cajas.</p>'; });
+      const iu = $('[data-a="imp-unis"]'); if (iu) iu.onclick = async () => { iu.disabled = true; try { await pdf(hecho.unis); await marcarImpresas(hecho.unis, ''); iu.textContent = 'Enviadas'; } catch (e) { iu.disabled = false; toast('No se pudo imprimir', e.message || String(e), 'error'); } };
+      const sn = $('#bu-sn'), sok = $('#bu-sok');
+      if (sn) {
+        const val = () => Math.floor(num(sn.value)), pinta = () => { const n2 = Math.min(max, Math.max(1, val() || 1)); $('#bu-snn').textContent = String(n2); };
+        res.querySelectorAll('[data-d]').forEach(x => x.onclick = () => { sn.value = Math.min(max, Math.max(1, val() + num(x.dataset.d))); pinta(); });
+        /* si la pistola escribió aquí un folio, es una lectura nueva (no una cantidad) */
+        const esLectura = () => { const raw = String(sn.value || '').trim(); if (raw.replace(/\D/g, '').length >= 7) { sn.value = '1'; pinta(); releer(raw); return true; } return false; };
+        sn.oninput = () => { if (!esLectura()) pinta(); };
+        const correr = async (motivo) => {
+          const n2 = val(); if (esLectura()) return;
+          if (!(n2 >= 1) || n2 > max) { toast('Cantidad', `Indica entre 1 y ${max} u.`, 'warning'); return; }
+          const imp = !!($('#bu-simp') || {}).checked; sok.disabled = true;
+          const P = window.SAR_Progreso, prog = P && P.iniciar ? P.iniciar(`Sacando ${n2} u. de ${folio}…`, ['Registrando las unidades…']) : null;
+          try {
+            const r = await sacarUnidades(folio, n2, { idSaca, imprimir: imp, motivo });
+            let impresas = false;
+            if (imp && r.unis && r.unis.length) { if (prog) prog.paso('Armando las etiquetas…'); try { await pdf(r.unis); await marcarImpresas(r.unis, ''); impresas = true; } catch (e) { toast('Etiquetas', 'Las unidades quedaron registradas, pero no se pudo imprimir: ' + (e.message || e), 'warning'); } }
+            if (prog) prog.listo(`${num(r.qty)} u. sacadas · quedan ${num(r.quedan)}`);
+            const b2 = await leer(folio); await pintarVer(b2 || b, { ...r, impresas });
+          } catch (e) { if (prog) prog.error(); sok.disabled = false; toast('No se sacaron', e.message || String(e), 'error'); }
+        };
+        sok.onclick = async () => {
+          const n2 = val(); if (esLectura()) return; if (!(n2 >= 1) || n2 > max) { toast('Cantidad', `Indica entre 1 y ${max} u.`, 'warning'); return; }
+          if (!cerrada) return correr('');
+          /* FEFO: antes de abrir una caja cerrada, ¿hay una abierta o que vence antes? (avisa, no bloquea) */
+          let alt = { mejores: [] }; try { alt = fefo(b, await todasCajas()); } catch (e) { /* sin lista: se abre igual */ }
+          if (!alt.mejores.length) return correr('');
+          const fe = $('#bu-fefo'), m1 = alt.mejores[0];
+          fe.innerHTML = `<div class="bu-fefo" role="alert"><b>Conviene sacar de ${esc(m1.folio)}</b> <small>(${esc(m1.bodega || '—')} · ${m1.vence ? 'vence ' + esc(fechaCL(m1.vence)) : 'sin vencimiento'} · ${m1.estado === 'ABIERTA' ? 'abierta, ' : ''}quedan ${num(m1.contenido)} u.)</small>
+            <ul class="bu-ol">${alt.mejores.slice(0, 8).map(x => `<li><button type="button" class="bu-lnk" data-ir="${esc(x.folio)}">Usar ${esc(x.folio)}</button> <span>${esc(x.bodega || '—')} · ${x.vence ? 'vence ' + esc(fechaCL(x.vence)) : 'sin vencimiento'} · ${x.estado === 'ABIERTA' ? 'abierta' : 'cerrada'} · ${num(x.contenido)} u.</span></li>`).join('')}</ul>
+            <label class="bu-l">Si igual abres esta caja, ¿por qué?<input id="bu-fmot" class="si-in" maxlength="140" placeholder="Ej.: la otra está en otra bodega"></label>
+            <div class="fp-facc"><button type="button" class="btn btn-secondary" id="bu-figual">Abrir esta igual</button></div></div>`;
+          fe.querySelectorAll('[data-ir]').forEach(x => x.onclick = () => releer(x.dataset.ir));
+          $('#bu-figual').onclick = () => { const m = String($('#bu-fmot').value || '').trim(); if (m.length < 3) { toast('Motivo', 'Escribe por qué abres esta caja y no la que vence antes.', 'warning'); $('#bu-fmot').focus(); return; } correr('FEFO: ' + m); };
+          $('#bu-fmot').focus();
+        };
+        sn.onkeydown = (e) => { if (e.key === 'Enter') { e.preventDefault(); sok.click(); } };
+        setTimeout(() => { try { sn.focus(); sn.select(); } catch (e) { /* sin foco */ } }, 50);
+      }
+      res.querySelectorAll('.bu-sec [data-a]').forEach(x => x.onclick = async () => {
+        const a = x.dataset.a;
+        if (a === 're') { imprimir([b]).catch(e => toast('No se pudo', e.message, 'error')); return; }
+        if (a === 'vacia') { const P = window.SAR_Progreso; if (P && P.confirmar && !(await P.confirmar({ titulo: '¿La caja está vacía?', texto: `${esc(folio)} quedará en 0 u. No cambia el stock de la bodega.`, si: 'Sí, está vacía', no: 'Volver' }))) return;
+          try { await marcarVacia(folio, nuevoId()); if (b.padre) abrirPadre(b); releer(folio); } catch (e) { toast('No se guardó', e.message || String(e), 'error'); } return; }
+        if (a === 'corr') { const el = $('#bu-corr'), t = topeCaja(b), idC = nuevoId();
+          el.innerHTML = `<div class="bu-queda"><b>Corregir lo que queda en la caja</b><small>Solo si el conteo de la caja está mal (no es para sacar unidades). Queda en el historial con el motivo.</small>
+            <div class="bu-g3"><label class="bu-l">Quedan (u.)<input id="bu-cq" type="number" min="0" max="${t}" class="si-in" value="${max}" inputmode="numeric"></label><label class="bu-l">Motivo (obligatorio)<input id="bu-cm" class="si-in" maxlength="140" placeholder="Ej.: se contó de nuevo"></label></div>
+            <div class="fp-facc"><button type="button" class="btn btn-secondary" id="bu-cx">Cancelar</button><button type="button" class="btn btn-primary" id="bu-cok">Guardar</button></div></div>`;
+          el.querySelector('#bu-cx').onclick = () => { el.innerHTML = ''; };
+          el.querySelector('#bu-cok').onclick = async (e) => { const raw = String(el.querySelector('#bu-cq').value || '').trim(); if (raw.replace(/\D/g, '').length >= 7) { releer(raw); return; }
+            e.currentTarget.disabled = true; try { await corregirQueda(folio, num(raw), el.querySelector('#bu-cm').value, idC); if (b.padre) abrirPadre(b); releer(folio); } catch (er) { e.currentTarget.disabled = false; toast('No se guardó', er.message || String(er), 'error'); } };
+          el.querySelector('#bu-cq').focus(); return; }
+        if (a === 'mas') { const m = $('#bu-mas'), ab = m.hidden; m.hidden = !ab; x.setAttribute('aria-expanded', String(ab)); const t = topeCaja(b), em = num(b.unidadesEmitidas);
+          m.innerHTML = `<button type="button" class="btn btn-secondary btn-sm" id="bu-vcer"><i class="ph-bold ph-arrow-counter-clockwise" aria-hidden="true"></i> ${em ? `Restablecer a ${t} u.` : 'Volver a cerrada (llena)'}</button><small class="si-v">${em ? `Hay ${em} unidad${em === 1 ? '' : 'es'} etiquetada${em === 1 ? '' : 's'} fuera de la caja: no puede quedar cerrada.` : 'Solo si se abrió por error y está completa.'}</small>`;
+          m.querySelector('#bu-vcer').onclick = async () => { const P = window.SAR_Progreso, idV = nuevoId();
+            const mot = P && P.pedir ? await P.pedir({ titulo: em ? `¿Restablecer ${folio} a ${t} u.?` : `¿Volver ${folio} a cerrada?`, texto: `Quedará con <b>${t} u.</b>${em ? ' (abierta)' : ' y cerrada'}. No cambia el stock de la bodega. ¿Por qué?`, valor: 'Se abrió por error', si: em ? 'Restablecer' : 'Volver a cerrada', no: 'Cancelar' }) : 'Se abrió por error';
+            if (mot == null) return; try { await volverACerrada(folio, mot, idV); releer(folio); } catch (e) { toast('No se guardó', e.message || String(e), 'error'); } };
+        }
+      });
+    };
     const procesar = async (txt) => {
-      const folio = folioDe(txt); if (!folio) { res.innerHTML = `<p class="cfg-mal">«${esc(String(txt).slice(0, 40))}» no es una etiqueta de bulto.</p>`; return; }
-      if (ocupado || (folio === ultimo && Date.now() - tUlt < 2500)) return; ultimo = folio; tUlt = Date.now(); ocupado = true;
+      const folio0 = folioDe(txt); if (!folio0) { res.innerHTML = `<p class="cfg-mal">«${esc(String(txt).slice(0, 40))}» no es una etiqueta de bulto.${/^\d{8}$|^\d{12,14}$/.test(sinAIM(txt).replace(/\D/g, '')) ? ' Parece el código del proveedor: pistolea la etiqueta BUL de la caja.' : ''}</p>`; return; }
+      if (ocupado || (folio0 === ultimo && Date.now() - tUlt < 2500)) return; ultimo = folio0; tUlt = Date.now(); ocupado = true;
       try {
-        const b = await leer(folio); if (!b) { res.innerHTML = `<p class="cfg-mal">${esc(folio)} no existe en el sistema.</p>`; return; }
+        const { folio, b } = await leerLeido(txt); if (!b) { res.innerHTML = `<p class="cfg-mal">${esc(folio)} no existe en el sistema.</p>`; return; }
         if (esTag(b)) { res.innerHTML = `<p class="cfg-mal">${esc(avisoTag(folio))}</p>`; return; }   /* escanear y contar por bultos */
         try { if (window.SAR_Sonidos) window.SAR_Sonidos.tocar('ok'); } catch (e) { /* sin sonido */ }
         if (navigator.vibrate) navigator.vibrate(60);
-        if (!conteo) {
-          res.innerHTML = fichaBulto(b) + `<div class="fp-facc">${b.estado === 'CERRADA' ? '<button type="button" class="btn btn-primary" data-a="abrir">Abrir caja</button>' : ''}${b.estado === 'ABIERTA' ? '<button type="button" class="btn btn-primary" data-a="queda">¿Cuánto queda?</button>' : ''}${b.estado !== 'VACIA' ? '<button type="button" class="btn btn-secondary" data-a="vacia">Marcar vacía</button>' : '<button type="button" class="btn btn-secondary" data-a="cerrar">Volver a cerrada (llena)</button>'}<button type="button" class="btn btn-secondary" data-a="re">Reimprimir etiqueta</button></div>`;
-          res.querySelectorAll('[data-a]').forEach(x => x.onclick = async () => {
-            const a = x.dataset.a;
-            if (a === 'abrir' || a === 'queda') pedirQueda(b, () => { ultimo = ''; procesar(folio); });
-            else if (a === 'vacia') { await guardar(b, { contenido: 0, estado: 'VACIA' }, 'VACIA'); if (b.padre) abrirPadre(b); ultimo = ''; procesar(folio); }
-            else if (a === 'cerrar') { await guardar(b, { contenido: b.inicial || b.porCaja, estado: 'CERRADA' }, 'CERRADA'); ultimo = ''; procesar(folio); }
-            else if (a === 're') imprimir([b]).catch(e => toast('No se pudo', e.message, 'error'));
-          });
-          return;
-        }
+        if (!conteo) { if (esUnidad(b)) pintarUnidad(b); else await pintarVer(b); return; }
+        if (esUnidad(b)) { res.innerHTML = `<p class="si-v">${esc(folio)} es una unidad (de ${esc(b.padre || 'otra caja')}): no suma. Cuenta su caja de origen.</p>`; return; }
         if (vistos.has(folio)) { res.innerHTML = `<p class="si-v">${esc(folio)} ya estaba contado${cubiertos.has(folio) ? ' (va dentro de su caja grande, que se contó cerrada)' : ''}: no se suma dos veces.</p>`; return; }
         if (b.estado === 'VACIA') { res.innerHTML = fichaBulto(b) + '<p class="si-v">Esta caja figura vacía: no suma. Si tiene producto, ábrela desde «Escanear bulto».</p>'; return; }
         /* v21.238: niveles. Caja grande cerrada = todo su contenido (sus interiores quedan contadas); si la caja grande está abierta,
@@ -555,7 +795,7 @@
   const textoImp = (b) => { const e = estadoImp(b); return e === 'reimpresa' ? `Reimpresa ${num(b.impresiones) - 1} ${num(b.impresiones) - 1 === 1 ? 'vez' : 'veces'}` : ETQ_IMP[e]; };
   /** Estado de toda una orden: lo más urgente primero. */
   function estadoOC(bultos, faltan) {
-    const e = (bultos || []).map(estadoImp), hay = (k) => e.includes(k);
+    const e = (bultos || []).filter(b => !esUnidad(b)).map(estadoImp), hay = (k) => e.includes(k);
     if (num(faltan) > 0) return { k: 'faltan', t: bultos && bultos.length ? 'Faltan etiquetas' : 'Sin etiquetas' };
     if (!e.length) return { k: 'vacia', t: 'Sin etiquetas (anterior)' };
     if (hay('editada')) return { k: 'editada', t: 'Cambios por reimprimir' };
@@ -844,6 +1084,6 @@
     inp.addEventListener('input', () => { clearTimeout(tm); tm = setTimeout(() => registrar('nada'), 250); });
     pintar(''); setTimeout(() => inp.focus(), 50); return ov;
   }
-  window.SAR_Bultos = { esTag, avisoTag, reservarFolios, reservarTramo, quedanReservados, leerCajasTx, leerConCamara, leer, sacar, probarPistola, hojaPrueba, code39, i2de5, planCajas, registrarConteo, diferencias, enLote, porOC, abrirEtiquetas, editar, imprimir, marcarImpresas, estadoImp, estadoOC, faltantesOC, desdeRecepcion, repartirEnCajas, cargarQR, matrizQR, abrir, etiquetar, escanear, ofrecerRecepcion, pdf, crear, listar, sugerirPorCaja, repartirCajas, folioDe, digitos, resumirConteo };
+  window.SAR_Bultos = { esTag, avisoTag, esUnidad, uds, foliosPosibles, leerLeido, sacarUnidades, eventoCaja, corregirQueda, marcarVacia, volverACerrada, topeCaja, rechazoSacar, fefo, vencida, armarUnidad, filaEvento, docEvento, abiertaInfo, reservarFolios, reservarTramo, quedanReservados, leerCajasTx, leerConCamara, leer, sacar, probarPistola, hojaPrueba, code39, i2de5, planCajas, registrarConteo, diferencias, enLote, porOC, abrirEtiquetas, editar, imprimir, marcarImpresas, estadoImp, estadoOC, faltantesOC, desdeRecepcion, repartirEnCajas, cargarQR, matrizQR, abrir, etiquetar, escanear, ofrecerRecepcion, pdf, crear, listar, sugerirPorCaja, repartirCajas, folioDe, digitos, resumirConteo };
   if (typeof module !== 'undefined' && module.exports) module.exports = window.SAR_Bultos;
 })(typeof window !== 'undefined' ? window : globalThis, typeof document !== 'undefined' ? document : { body: null, addEventListener() {} });

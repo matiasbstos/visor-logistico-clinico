@@ -169,10 +169,11 @@
   }
   /** Pistola o cámara: etiqueta BUL (producto + lote + contenido) o código del producto. */
   async function leido(txt) {
-    const B = window.SAR_Bultos, folio = B && B.folioDe ? B.folioDe(txt) : '';
+    const B = window.SAR_Bultos; let folio = B && B.folioDe ? B.folioDe(txt) : '';
     if (folio) {
-      const b = await B.leer(folio).catch(() => null); if (!b) { toast('Etiqueta', `${folio} no existe en el sistema.`, 'warning'); return; }
+      let b = null; if (B.leerLeido) { const x = await B.leerLeido(txt).catch(() => ({})); b = x.b || null; folio = x.folio || folio; } else b = await B.leer(folio).catch(() => null); if (!b) { toast('Etiqueta', `${folio} no existe en el sistema.`, 'warning'); return; }
       if (B.esTag && B.esTag(b)) { toast('Tag CONTADO', B.avisoTag(folio), 'warning'); return; }   /* v21.249: un tag aún no es una caja */
+      if (B.esUnidad && B.esUnidad(b)) { toast('Unidad etiquetada', `${folio} es una unidad (de ${b.padre || 'otra caja'}): no suma como caja. Cuéntala con las unidades sueltas.`, 'warning'); return; }   /* v21.281 */
       const x = insumos.find(i => i.id === b.insumoId) || insumos.find(i => norm(i.name) === norm(b.nombre)); if (!x) { toast('Etiqueta', `La caja es de «${b.nombre}», que no está en ${toma.bodega}.`, 'warning'); return; }
       await refrescar(x.id); const p = ficha(x.id); if (p.conteos.some(c => c.folio === folio)) { toast('Ya contada', `${folio} ya está en el conteo.`, 'warning'); sel = x.id; pintar(); return; }
       /* v21.248 (Howard A1): una caja grande y sus interiores no se cuentan dos veces */

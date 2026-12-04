@@ -6378,6 +6378,21 @@ body[data-user-role="solicitante"] .superadmin-only { display: none !important; 
 .bu-card{border:1px solid #e2e8f0;border-radius:10px;padding:12px;background:#fff}.bu-card-h{display:flex;justify-content:space-between;align-items:center}.bu-n{margin:6px 0 2px;font-weight:700;color:#1e293b}.bu-q{margin:6px 0;font-size:1.05rem}.bu-q b{font-size:1.4rem;color:var(--primary,#1a3668)}
 .bu-est{padding:2px 10px;border-radius:12px;font-size:.72rem;font-weight:700;background:#e2e8f0}.bu-est-CERRADA{background:#dcfce7;color:#166534}.bu-est-ABIERTA{background:#fef3c7;color:#92400e}.bu-est-VACIA{background:#fee2e2;color:#991b1b}
 .bu-queda{margin-top:10px;background:#fffbeb;border:1px solid #fde68a;border-radius:8px;padding:10px;display:flex;flex-direction:column;gap:8px}
+/* v21.281: Escanear bulto → sacar unidades (acción principal), corregir, FEFO y etiqueta de unidad */
+.bu-saca{margin-top:12px;border:1px solid #bfdbfe;background:#eff6ff;border-radius:10px;padding:12px;display:flex;flex-direction:column;gap:8px}
+.bu-saca-t{font-weight:700;color:#1e293b;font-size:1rem}
+.bu-saca-f .si-pnav{width:44px;height:44px;font-size:1.2rem}.bu-saca-f .si-cn{flex:0 0 96px;min-width:0;width:96px;min-height:44px;text-align:center;font-size:1.15rem;font-weight:700}
+.bu-saca-f .btn-primary{min-height:44px;flex:1 1 180px}
+.bu-sec{margin-top:10px}
+.bu-abierta{margin:2px 0 4px;color:#92400e;font-size:.85rem;font-weight:600}
+.bu-bloq{margin-top:10px;padding:10px 12px;border-radius:8px;background:#fef2f2;border:1px solid #fecaca;color:#991b1b;font-weight:600}
+.bu-hecho{display:flex;gap:10px;align-items:center;flex-wrap:wrap;margin-bottom:10px;padding:10px 12px;border-radius:8px;background:#f0fdf4;border:1px solid #bbf7d0;color:#166534}.bu-hecho>i{font-size:1.4rem}.bu-hecho>span{flex:1;min-width:180px}.bu-hecho small{color:#3f6212}
+.bu-fefo{margin-top:6px;padding:10px 12px;border-radius:8px;background:#fffbeb;border:1px solid #fde68a;display:flex;flex-direction:column;gap:6px}.bu-fefo>b{color:#92400e}
+.bu-ol{list-style:none;margin:4px 0 0;padding:0;display:flex;flex-direction:column;gap:4px;font-size:.85rem}.bu-ol li{display:flex;gap:6px;flex-wrap:wrap;align-items:baseline}.bu-ol span{color:#475569}
+.bu-otras{margin-top:10px;border:1px solid #e2e8f0;border-radius:8px;padding:8px 12px;background:#fff}.bu-otras summary{cursor:pointer;font-weight:600;color:#334155}
+.bu-mas[hidden]{display:none}.bu-mas{margin-top:8px;padding:10px;border:1px dashed #cbd5e1;border-radius:8px;display:flex;flex-direction:column;gap:6px;align-items:flex-start}
+.bu-est-ETIQUETADA{background:#dbeafe;color:#1e40af}.bu-est-ENTREGADA{background:#e2e8f0;color:#334155}
+.bu-card--uni{border-color:#bfdbfe}
 .bu-acc{display:grid;grid-template-columns:repeat(auto-fit,minmax(190px,1fr));gap:12px}@media(max-width:1000px){.bu-acc{grid-template-columns:repeat(2,1fr)}}@media(max-width:560px){.bu-acc{grid-template-columns:1fr}}
 .bu-big{display:flex;flex-direction:column;align-items:flex-start;gap:4px;padding:18px;border:1px solid #e2e8f0;border-radius:12px;background:#fff;cursor:pointer;text-align:left;font:inherit;box-shadow:0 1px 3px rgba(15,23,42,.06)}.bu-big i{font-size:28px;color:var(--primary,#1a3668)}.bu-big b{color:#1e293b;font-size:1rem}.bu-big small{color:#64748b}.bu-big:hover{border-color:var(--primary,#1a3668)}
 /* v21.209 · Pedir insumos: tipo de pedido, buscador único y cámara con la identidad del Visor */

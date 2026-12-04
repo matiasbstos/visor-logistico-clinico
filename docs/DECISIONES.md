@@ -1977,7 +1977,7 @@ Decisiones del usuario (04-12): sacar unidades e imprimir su etiqueta **no mueve
 
 **Revisión B.A. y Amy (antes de publicar):** sacar de una caja interior suma `unidadesEmitidas` también en la caja grande (para que «volver a cerrada» no invente unidades); no se saca de una caja grande con interiores (se pistolea la interior), ni de una caja en tránsito, ni sin internet (no gasta folios); al volver a CERRADA se borran `abiertaEn`/`abiertaPor` y al reabrir se escriben de nuevo; en «¿Cuántas sacas?» una lectura de pistola se reconoce tras 300 ms y solo si es un folio. Pendiente menor: «Reimprimir» de la caja reescribe el historial fuera de transacción.
 
-### 4.324 Etiquetas: proveedor y OC en la caja interior, agregar etiquetas a una OC, seleccionar por producto y cambio de lote que llega a Existencias (rama feat/etiquetas-mejoras, sin versión)
+### 4.324 Etiquetas: proveedor y OC en la caja interior, agregar etiquetas a una OC, seleccionar por producto y cambio de lote que llega a Existencias (rama feat/etiquetas-mejoras, v21.282)
 Regla del usuario: **el diseño de las etiquetas no cambia**.
 - **C1 · Caja interior:** lleva la línea «proveedor · OC · REC · Recibido» de la caja grande, en la misma posición y con el mismo tamaño. «Va dentro de BUL-…» se mantiene. Las UNI ya la llevaban.
 - **C2 · «Agregar etiquetas»** en Impresión de etiquetas → OC → cada grupo de producto. Abre «Crear etiquetas» con `prefAgregar(etiqueta)`: OC (fija, de solo lectura), proveedor, REC, fecha de recepción, producto (`insumoId`) y bodega. Lote y vencimiento quedan en blanco para escribirlos. Las nuevas forman su propio grupo dentro de la misma OC. No mueve stock.

@@ -522,6 +522,9 @@
     if (ins && ins.status === 'CUARENTENA') return 'El producto está en CUARENTENA: no se sacan unidades.';
     if (b.estado === 'VACIA' || num(b.contenido) <= 0) return `${b.folio} figura vacía.`;
     if (vencida(b.vence, hoy)) return `${b.folio} está vencida (${fechaCL(b.vence)}): no se sacan unidades.`;
+    /* revisión B.A./Amy: de una caja grande con interiores se saca pistoleando la interior; en tránsito las UNI quedarían trabadas */
+    if (Array.isArray(b.hijos) && b.hijos.length) return `${b.folio} trae cajas interiores: pistolea la caja interior de la que sacas.`;
+    if (b.bodega === 'En tránsito') return `${b.folio} va en tránsito: recíbela en su bodega antes de sacar unidades.`;
     const q = Math.floor(num(n));
     if (!(q >= 1)) return 'Indica cuántas unidades sacas (1 o más).';
     if (q > num(b.contenido)) return `La caja tiene ${num(b.contenido)} u.: no puedes sacar ${q}.`;
@@ -565,6 +568,7 @@
     const prev = await f.getDoc(rS); if (prev.exists()) return repetido(prev.data());
     /* se valida antes de reservar folios (un rechazo no gasta números) */
     const b0 = await leer(folio), m0 = rechazoSacar(b0, q, b0 && b0.insumoId ? await leerInsumo(b0.insumoId) : null); if (m0) throw new Error(m0);
+    if (window.SAR_Cola && window.SAR_Cola.hayConexion && !(await window.SAR_Cola.hayConexion())) throw new Error('Sacar unidades necesita internet (para no gastar folios sin conexión).');
     const { anio, ini } = await reservarFolios(q), folios = Array.from({ length: q }, (_, k) => `UNI-${anio}-${String(ini + k).padStart(6, '0')}`);
     const r = await f.runTransaction(D, async (tx) => {
       const sS = await tx.get(rS); if (sS.exists()) return { ...sS.data(), repetido: true };
@@ -576,8 +580,8 @@
       const filas = [];
       if (b.estado === 'CERRADA') filas.push(filaEvento(b, 'ABIERTA', { qty: 0, quedan: tenia }, por, ahora));
       filas.push(filaEvento(b, 'SACA', { qty: q, quedan, unis: folios, motivo: o.motivo }, por, ahora));
-      tx.set(ref(folio), { contenido: quedan, estado: quedan > 0 ? 'ABIERTA' : 'VACIA', ...(b.abiertaEn ? {} : { abiertaEn: ahora, abiertaPor: por }), unidadesEmitidas: emit + q, historial: (b.historial || []).concat(filas).slice(-40), actualizado: ahora }, { merge: true });
-      if (pa) { const rp = Math.max(0, num(pa.contenido) - q); tx.set(ref(b.padre), { contenido: rp, estado: rp > 0 ? 'ABIERTA' : 'VACIA', ...(pa.abiertaEn ? {} : { abiertaEn: ahora, abiertaPor: por }), historial: (pa.historial || []).concat([filaEvento(pa, 'SACA', { qty: q, quedan: rp, unis: folios, porInterior: folio }, por, ahora)]).slice(-40), actualizado: ahora }, { merge: true }); }   /* sin evbulto propio: el evento ya está en el de la caja interior */
+      tx.set(ref(folio), { contenido: quedan, estado: quedan > 0 ? 'ABIERTA' : 'VACIA', ...(b.abiertaEn && b.estado !== 'CERRADA' ? {} : { abiertaEn: ahora, abiertaPor: por }), unidadesEmitidas: emit + q, historial: (b.historial || []).concat(filas).slice(-40), actualizado: ahora }, { merge: true });
+      if (pa) { const rp = Math.max(0, num(pa.contenido) - q); tx.set(ref(b.padre), { contenido: rp, estado: rp > 0 ? 'ABIERTA' : 'VACIA', ...(pa.abiertaEn && pa.estado !== 'CERRADA' ? {} : { abiertaEn: ahora, abiertaPor: por }), unidadesEmitidas: num(pa.unidadesEmitidas) + q, historial: (pa.historial || []).concat([filaEvento(pa, 'SACA', { qty: q, quedan: rp, unis: folios, porInterior: folio }, por, ahora)]).slice(-40), actualizado: ahora }, { merge: true }); }   /* sin evbulto propio: el evento ya está en el de la caja interior */
       const unis = folios.map((fo, k) => armarUnidad(b, fo, emit + k + 1, por, ahora)); unis.forEach(u => tx.set(ref(u.folio), u));
       if (filas.length > 1) tx.set(rA, docEvento(b, filas[0]));
       tx.set(rE, docEvento(b, filas[filas.length - 1]));
@@ -612,7 +616,7 @@
   function marcarVacia(folio, id) { return eventoCaja(folio, 'VACIA', (b) => ({ cambios: { contenido: 0, estado: 'VACIA' }, qty: -num(b.contenido), quedan: 0 }), id); }
   /** Encargado: «Volver a cerrada (llena)». Con unidades etiquetadas no queda CERRADA: vuelve a inicial − emitidas, ABIERTA. */
   function volverACerrada(folio, motivo, id) {
-    return eventoCaja(folio, 'CERRADA', (b) => { const t = topeCaja(b), e = num(b.unidadesEmitidas) > 0; return { cambios: { contenido: t, estado: e ? (t > 0 ? 'ABIERTA' : 'VACIA') : 'CERRADA' }, qty: t - num(b.contenido), quedan: t, motivo: (motivo ? String(motivo).trim() + ' · ' : '') + (e ? `restablecida a ${t} u. (${num(b.unidadesEmitidas)} etiquetadas fuera)` : 'vuelta a cerrada') }; }, id);
+    return eventoCaja(folio, 'CERRADA', (b) => { const t = topeCaja(b), e = num(b.unidadesEmitidas) > 0; return { cambios: { contenido: t, estado: e ? (t > 0 ? 'ABIERTA' : 'VACIA') : 'CERRADA', ...(e ? {} : { abiertaEn: null, abiertaPor: null }) }, qty: t - num(b.contenido), quedan: t, motivo: (motivo ? String(motivo).trim() + ' · ' : '') + (e ? `restablecida a ${t} u. (${num(b.unidadesEmitidas)} etiquetadas fuera)` : 'vuelta a cerrada') }; }, id);
   }
   /** FEFO: las otras cajas del mismo producto (en TODAS las bodegas), por vencimiento; «mejores» = abiertas o que vencen antes. */
   const venceK = (v) => { const s = String(v || ''); return /^\d{4}-\d{2}$/.test(s) ? s + '-31' : (s.slice(0, 10) || '9999-12-31'); };
@@ -685,7 +689,8 @@
         res.querySelectorAll('[data-d]').forEach(x => x.onclick = () => { sn.value = Math.min(max, Math.max(1, val() + num(x.dataset.d))); pinta(); });
         /* si la pistola escribió aquí un folio, es una lectura nueva (no una cantidad) */
         const esLectura = () => { const raw = String(sn.value || '').trim(); if (raw.replace(/\D/g, '').length >= 7) { sn.value = '1'; pinta(); releer(raw); return true; } return false; };
-        sn.oninput = () => { if (!esLectura()) pinta(); };
+        /* la pistola escribe carácter a carácter: se espera a que termine (300 ms) y solo es lectura si es un folio */
+        let tSn = 0; sn.oninput = () => { clearTimeout(tSn); tSn = setTimeout(() => { const raw = String(sn.value || '').trim(); if (raw.replace(/\D/g, '').length >= 7 && folioDe(raw)) esLectura(); else pinta(); }, 300); };
         const correr = async (motivo) => {
           const n2 = val(); if (esLectura()) return;
           if (!(n2 >= 1) || n2 > max) { toast('Cantidad', `Indica entre 1 y ${max} u.`, 'warning'); return; }

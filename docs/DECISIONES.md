@@ -1935,7 +1935,7 @@ B.A. probó `ingresarStockLevantamiento` (4.320) con el código real, en simulac
 
 El botón queda desactivado y la función rechaza la operación. Lo contado no se pierde: sigue en `Conteos_Cajas`. La reemplaza la bandeja «Levantamientos por aprobar» (decisión del usuario, 27-11).
 
-### 4.322 Sacar unidades de una caja con etiqueta UNI, sin mover stock, y eventos de caja en la vida del producto (rama feat/bultos-sacar, sin versión)
+### 4.322 Sacar unidades de una caja con etiqueta UNI, sin mover stock, y eventos de caja en la vida del producto (v21.281)
 Decisiones del usuario (04-12): sacar unidades e imprimir su etiqueta **no mueve stock**; el stock cambia solo con transferencias, ajustes, solicitudes, actas e ingresos. Al sacar se crea **siempre** el registro UNI, aunque no se imprima. Los controlados no pueden quedar como unidades sueltas. La etiqueta UNI usa la **misma plantilla** 100×60 de la BUL; solo cambian los textos.
 - **«Escanear bulto» (`bultos.js`):**
   - La ficha muestra «quedan N u.», «Abierta el dd-mm-aaaa por X» y cuántas unidades ya salieron con etiqueta.
@@ -1974,3 +1974,5 @@ Decisiones del usuario (04-12): sacar unidades e imprimir su etiqueta **no mueve
   - asociar el código del proveedor (GS1) al producto;
   - historial e informe contable con detalle por movimiento y por bodega;
   - configuración de la pistola Spectra RGW700.
+
+**Revisión B.A. y Amy (antes de publicar):** sacar de una caja interior suma `unidadesEmitidas` también en la caja grande (para que «volver a cerrada» no invente unidades); no se saca de una caja grande con interiores (se pistolea la interior), ni de una caja en tránsito, ni sin internet (no gasta folios); al volver a CERRADA se borran `abiertaEn`/`abiertaPor` y al reabrir se escriben de nuevo; en «¿Cuántas sacas?» una lectura de pistola se reconoce tras 300 ms y solo si es un folio. Pendiente menor: «Reimprimir» de la caja reescribe el historial fuera de transacción.

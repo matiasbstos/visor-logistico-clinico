@@ -49,6 +49,7 @@ window.escapeHTML = cargar('window.escapeHTML = function');
 window.SAR_celdaSegura = cargar('window.SAR_celdaSegura = function');
 window.SAR_lotesAjuste = cargar('window.SAR_lotesAjuste = function');
 window.ejecutarAjusteDirecto = cargar('window.ejecutarAjusteDirecto = async function');
+window.SAR_idToma = cargar('window.SAR_idToma = function');
 const updateInventoryWithAudit = cargar('export async function updateInventoryWithAudit');
 const aplicarIngresoProveedor = cargar('async function aplicarIngresoProveedor', { insumosDataCache: undefined });
 const tomaCatalogCache = [];
@@ -255,6 +256,116 @@ const sinTick = () => new Promise(r => setImmediate(r));
     const ultima = cs.sort((a, b) => a.correccionN - b.correccionN).pop(); assert.strictEqual((await ver('g2')).quantity, ultima.despues.quantity); assert.strictEqual(libro('g2'), (await ver('g2')).quantity);
   });
 
+  // ================= cuadre global =================
+  await t('cuadre global: Σ delta del historial = Σ stock (todos los productos de estas pruebas)', async () => {
+    const ids = F.todos('Insumos').map(i => i.id).concat(['a_box', 'x2']);
+    const stock = F.todos('Insumos').reduce((t, i) => t + (Number(i.quantity) || 0), 0);
+    // stock inicial sembrado sin movimiento (setDoc de prueba) = stock − libro; se compara la VARIACIÓN contra el libro
+    const sembrado = { b1: 20, e1: 100, e2: 50, e3: 7, e4: 0, p1: 50, w1: 100, w2: 30, a_box: 5, z_central: 200, t1: 0, t2: 10, m1: 50, c1: 4, x1: 37, x2: 0, s1: 10, i1: 10, r1: 20, g1: 0, g2: 0 };
+    const variacion = stock - Object.values(sembrado).reduce((a, b) => a + b, 0);
+    const l = [...new Set(ids)].reduce((t, id) => t + libro(id), 0);
+    assert.strictEqual(l, variacion, `libro ${l} vs variación de stock ${variacion}`);
+  });
+
+  // ================= Revisión de B.A. (scratchpad/ba/pr: regresion, colision, vida, reinicio) =================
+  const tomaItem = (id, nombre, q, ubic, lote) => ({ id, name: nombre, quantity: q, batch: lote || 'L1', expirationDate: '2027-06', location: ubic || 'Bodega Central', user: EMAIL });
+  const vCorr = async (nombre, d, oldCant) => ({ snap: await tomaRegistro(nombre, 'Bodega Central'), diffQty: d, newMed: nombre, target: { location: 'Bodega Central' }, newUbic: 'Bodega Central', newCat: 'General', currentUserEmail: EMAIL, oldCant, newCant: oldCant + d, oldCat: 'General', newLote: 'L1', changes: [], motivo: 'x', auditDetail: 'x' });
+  const borrarReg = async (nombre, ubic, target) => { const reg = (await tomaRegistro(nombre, ubic)).docs[0]; await runTransaction(db, borrar({ refDel: doc(db, 'Historial_Movimientos', 'toma-del-' + target.id), refSuma: doc(db, 'Historial_Movimientos', target.movId || ('toma-' + target.id)), reg, target })); };
+  await t('B.A. A: toma 10, corrección a 6 y borrar el registro → vuelve a 50', async () => {
+    await base('ta', 50, { name: 'TA', name_lowercase: 'ta' });
+    const it = tomaItem('INV-A1', 'TA', 10); await syncToFirestore(it); assert.strictEqual(it.sumado, 10);
+    await runTransaction(db, correccion(await vCorr('TA', -4, 10)));
+    assert.strictEqual((await ver('ta')).quantity, 56);
+    await borrarReg('TA', 'Bodega Central', { id: 'INV-A1', name: 'TA', quantity: 6, location: 'Bodega Central' });   // sesión antigua: sin `sumado`, cantidad ya corregida
+    assert.strictEqual((await ver('ta')).quantity, 50); assert.strictEqual(libro('ta'), 0);
+  });
+  await t('B.A. B: toma 10, merma 3 y borrar el registro → 47 (la merma es pérdida real)', async () => {
+    await base('tb', 50, { name: 'TB', name_lowercase: 'tb' });
+    const it = tomaItem('INV-B1', 'TB', 10); await syncToFirestore(it);
+    await runTransaction(db, merma(await vMerma('TB', 'Bodega Central', 3)));
+    assert.strictEqual((await ver('tb')).quantity, 57);
+    await borrarReg('TB', 'Bodega Central', { id: 'INV-B1', name: 'TB', quantity: 7, sumado: it.sumado, movId: it.movId, location: 'Bodega Central' });   // la app guarda `sumado` en la sesión
+    assert.strictEqual((await ver('tb')).quantity, 47);
+  });
+  await t('B.A. C/D: editar el precio con la bodega sin location o con otra capitalización no exige Transferencias', async () => {
+    await sembrar(() => setDoc(ins('tc'), { name: 'TC', quantity: 5, batches: [{ batch: 'RETORNO', quantity: 5, expirationDate: 'N/A' }], lote: 'RETORNO' }));
+    await updateInventoryWithAudit('tc', { name: 'TC', quantity: 5, unitPrice: 990, batch: 'RETORNO', location: 'Bodega Central', ubicacion: 'Bodega Central' }, auth.currentUser, { esperado: 5, mov: { base: { insumoName: 'TC' }, user: EMAIL } });
+    await sembrar(() => setDoc(ins('td'), { name: 'TD', location: 'bodega central', quantity: 5, batches: [{ batch: 'L1', quantity: 5, expirationDate: '' }] }));
+    await updateInventoryWithAudit('td', { name: 'TD', quantity: 5, unitPrice: 990, batch: 'L1', location: 'Bodega Central' }, auth.currentUser, { esperado: 5, mov: { base: { insumoName: 'TD' }, user: EMAIL } });
+    assert.strictEqual((await ver('tc')).unitPrice, 990); assert.strictEqual((await ver('td')).unitPrice, 990);
+  });
+  await t('B.A. E: editar sin cambio, toma +4, merma de todo y eliminar con 0', async () => {
+    await base('te', 20, { name: 'TE', name_lowercase: 'te' });
+    await updateInventoryWithAudit('te', { name: 'TE', quantity: 20, unitPrice: 5, batch: 'L1', expirationDate: '2027-06', location: 'Bodega Central' }, auth.currentUser, { esperado: 20, mov: { base: { insumoName: 'TE', batch: 'L1', document: 'EDICION-MANUAL' }, user: EMAIL } });
+    await syncToFirestore(tomaItem('INV-E1', 'TE', 4, 'Bodega Central', 'L2'));
+    await runTransaction(db, merma(await vMerma('TE', 'Bodega Central', 24)));
+    const d = await ver('te'); assert.strictEqual(d.quantity, 0); assert.strictEqual(sumaLotes(d), 0); assert.strictEqual(libro('te'), -20);
+    await runTransaction(db, eliminar({ docId: 'te', itemName: 'TE' })); assert.strictEqual(await ver('te'), null);
+  });
+  await t('B.A. F: cierre con conteo igual al stock no escribe nada (3 veces)', async () => {
+    await base('tf', 30); const h0 = F.todos('Historial_Movimientos').length, a0 = F.todos('Auditoria').length;
+    for (let i = 0; i < 3; i++) { const r = await window.ejecutarAjusteDirecto('tf', 30, 'TF', 0, 'Cierre', null, { conteo: 30 }); assert.ok(r.sinCambio); }
+    assert.strictEqual(F.todos('Historial_Movimientos').length, h0); assert.strictEqual(F.todos('Auditoria').length, a0);
+  });
+  await t('B.A. G: cierre con reservado: físico = stock + reservado (delta = conteo − reservado − stock)', async () => {
+    await base('tg', 10, { reservado: 4, reservas: { 'AE-1': 4 } });
+    const r = await window.ejecutarAjusteDirecto('tg', 10, 'TG', 0, 'Cierre', null, { conteo: 14 }); assert.ok(r.sinCambio);
+    assert.strictEqual((await ver('tg')).quantity, 10);
+    await window.ejecutarAjusteDirecto('tg', 10, 'TG', 0, 'Cierre', null, { conteo: 12 }); assert.strictEqual((await ver('tg')).quantity, 8); assert.strictEqual((await ver('tg')).reservado, 4);
+    await rechaza(window.ejecutarAjusteDirecto('tg', 8, 'TG', 0, 'Cierre', null, { conteo: 3 }), /reservadas por actas/);
+  });
+  await t('B.A. colisión: dos registros con el mismo id antiguo son dos conteos distintos', async () => {
+    await base('k1', 0, { batches: [], name: 'SUERO K', name_lowercase: 'suero k' }); await base('k2', 0, { batches: [], name: 'GASA K', name_lowercase: 'gasa k' });
+    await syncToFirestore(tomaItem('INV-20261204-7QK2', 'SUERO K', 40)); await syncToFirestore(tomaItem('INV-20261204-7QK2', 'GASA K', 25));
+    assert.strictEqual((await ver('k1')).quantity, 40); assert.strictEqual((await ver('k2')).quantity, 25);
+    const g = tomaItem('INV-20261204-7QK2', 'GASA K', 25); await syncToFirestore(g); assert.strictEqual((await ver('k2')).quantity, 25, 'el reintento del segundo volvió a sumar');
+    const ids = new Set(Array.from({ length: 2000 }, () => window.SAR_idToma())); assert.strictEqual(ids.size, 2000); assert.ok([...ids][0].length >= 4 + 9 + 12);
+  });
+  await t('B.A. recepción física: también recibe bandejas en estados no cerrados; rechaza las cerradas o anuladas', async () => {
+    await base('rb', 10); await setDoc(doc(db, 'Bandejas_Turno', 'BX'), { estado: 'ENVIADA_BODEGA' }); await setDoc(doc(db, 'Bandejas_Turno', 'BY'), { estado: 'ANULADA' });
+    const v = (id) => ({ docRef: doc(db, 'Bandejas_Turno', id), docIdsMap: { rb: 'rb' }, stockARetornar: [{ nombre: 'RB', cantidad: 2 }], mermasExtras: [], docId: id + 'xxxxxxxx' });
+    await runTransaction(db, recepcion(v('BX'))); await rechaza(runTransaction(db, recepcion(v('BY'))), /anulada|recibida/);
+    assert.strictEqual((await ver('rb')).quantity, 12);
+  });
+  await t('B.A. cierre semanal: el enfermero queda bloqueado con aviso (no puede escribir AJUSTE_CRITICO ni Auditoria)', async () => {
+    const pa = cargar('window.SAR_puedeAjustarStock = function');
+    const rolAntes = document.body.getAttribute; document.body.getAttribute = () => 'enfermero';
+    try { assert.strictEqual(pa(), false); document.body.getAttribute = () => 'operador'; assert.strictEqual(pa(), true); } finally { document.body.getAttribute = rolAntes; }
+    const r = fs.readFileSync(R + 'firestore.rules', 'utf8'); assert.ok(!/'AJUSTE_CRITICO'/.test(r.slice(r.indexOf('function tipoEnfermero'), r.indexOf('function idReservado'))));
+  });
+  await t('B.A. vida completa de un producto: cada paso cuadra (libro = stock, lotes = stock)', async () => {
+    require(R + 'traspaso-bodegas.js'); const T = window.SAR_Traspaso, N = 'GASA VIDA', C = 'gv_c'; let box = '';
+    const cuadra = async (et) => { const tot = F.todos('Insumos').filter(i => i.name === N), st = tot.reduce((a, i) => a + (Number(i.quantity) || 0), 0), lb = libro(C) + (box ? libro(box) : 0);
+      assert.strictEqual(lb, st, et + `: libro ${lb} ≠ stock ${st}`); tot.forEach(i => assert.strictEqual(sumaLotes(i), Number(i.quantity), et + ': lotes ≠ stock')); };
+    await runTransaction(db, async (tx) => { tx.set(ins(C), { name: N, name_lowercase: N.toLowerCase(), location: 'Bodega Central', quantity: 100, batches: [{ batch: 'L1', quantity: 100, expirationDate: '2027-06' }] }); tx.set(doc(db, 'Historial_Movimientos', 'lev-x'), { type: 'INGRESO_LEVANTAMIENTO', insumoName: N, quantity: 100, delta: 100, idInsumoDestino: C, date: serverTimestamp(), user: EMAIL }); }); await cuadra('LEV');
+    box = (await T.moverUno(C, 'Bodega Central', 'Box', [{ clave: 'L1|2027-06', qty: 20 }], 'x')).destinoId; await cuadra('traspaso');
+    await T.salidaUno(C, 'Bodega Central', [{ clave: 'L1|2027-06', qty: 10 }], ''); await cuadra('salida por solicitud');
+    await window.ejecutarAjusteDirecto(C, 0, N, -3, 'x', null, {}); await cuadra('ajuste');
+    await syncToFirestore(tomaItem('INV-V1', N, 30, 'Box')); await cuadra('toma Box');
+    await rechaza(runTransaction(db, merma(await vMerma(N, 'Box', 60))), /no se pueden mermar/);
+    await runTransaction(db, merma(await vMerma(N, 'Box', 5))); await cuadra('merma');
+    const c = await ver(C); await updateInventoryWithAudit(C, { name: N, quantity: 80, batch: 'L1', expirationDate: '2027-06', location: 'Bodega Central' }, auth.currentUser, { esperado: c.quantity, mov: { base: { insumoName: N, codigoSeguimiento: 'CAM-1' }, user: EMAIL } }); await cuadra('editar');
+    await window.ejecutarAjusteDirecto(C, 999, N, 0, 'cierre', null, { conteo: 70 }); await cuadra('cierre semanal');
+    await setDoc(doc(db, 'Contadores', 'prv'), { cantidad: 10, devuelto: 0, estado: 'PENDIENTE' }); assert.ok(await P.devolver({ id: 'prv', insumoId: C, insumoName: N, batch: 'L1', centro: 'X', cantidad: 10, devuelto: 0 }, 4)); await cuadra('préstamo');
+    await borrarReg(N, 'Box', { id: 'INV-V1', name: N, quantity: 30, sumado: 30, location: 'Box' }); await cuadra('borrar registro de toma');
+    await rechaza(runTransaction(db, eliminar({ docId: box, itemName: N })), /Ajuste|Transferencias/);
+  });
+  await t('B.A. reinicio total: deja REINICIO_TOTAL por producto (también stock en texto) y conserva el historial', async () => {
+    globalThis.Blob = class {}; globalThis.URL = { createObjectURL: () => 'x', revokeObjectURL() {} }; window.location = { reload() {} };
+    const crearAntes = document.createElement, appAntes = document.body.appendChild; document.createElement = () => ({ click() {}, remove() {} }); document.body.appendChild = () => {};
+    try {
+      const purga = cargar('async function ejecutarPurgaDirecta', { showToast() {}, descargarRespaldoCompletoJSON: async () => {} });
+      await sembrar(() => setDoc(doc(db, 'Solicitudes_Criticas', 'w1'), { estado: 'Aprobada' }));
+      await sembrar(() => setDoc(ins('txt'), { name: 'TXT', quantity: '12', location: 'Box' }));
+      const antes = F.todos('Historial_Movimientos').length, nIns = F.todos('Insumos').length, ids = F.todos('Insumos').map(i => i.id);
+      const stockAntes = Object.fromEntries(F.todos('Insumos').map(i => [i.id, Number(i.quantity) || 0]));
+      await purga('w1', 'WIPE-1');
+      assert.strictEqual(F.todos('Insumos').length, 0); assert.strictEqual(F.todos('Historial_Movimientos').length, antes + nIns);
+      const rt = F.todos('Historial_Movimientos').filter(h => h.type === 'REINICIO_TOTAL');
+      ids.forEach(id => { const m = rt.find(h => h.insumoId === id); assert.ok(m, 'sin REINICIO_TOTAL para ' + id); assert.strictEqual(m.delta, -stockAntes[id] || 0, id + ' delta ' + m.delta); });
+    } finally { document.createElement = crearAntes; document.body.appendChild = appAntes; }
+  });
+
   // ================= Regla y escritores =================
   await t('firestore.rules: historial sin delete, create con movOk, sin edición de INGRESO_PROVEEDOR', async () => {
     const r = fs.readFileSync(R + 'firestore.rules', 'utf8'), b = r.slice(r.indexOf('match /Historial_Movimientos/{movId}'), r.indexOf('match /informes/'));
@@ -265,17 +376,6 @@ const sinTick = () => new Promise(r => setImmediate(r));
   });
   await t('escritores: ninguna fecha del historial en texto (patch-plantillas)', async () => {
     const pp = fs.readFileSync(R + 'patch-plantillas.js', 'utf8'); assert.ok(!/date: new Date\(\)\.toISOString\(\)/.test(pp));
-  });
-
-  // ================= cuadre global =================
-  await t('cuadre global: Σ delta del historial = Σ stock (todos los productos de estas pruebas)', async () => {
-    const ids = F.todos('Insumos').map(i => i.id).concat(['a_box', 'x2']);
-    const stock = F.todos('Insumos').reduce((t, i) => t + (Number(i.quantity) || 0), 0);
-    // stock inicial sembrado sin movimiento (setDoc de prueba) = stock − libro; se compara la VARIACIÓN contra el libro
-    const sembrado = { b1: 20, e1: 100, e2: 50, e3: 7, e4: 0, p1: 50, w1: 100, w2: 30, a_box: 5, z_central: 200, t1: 0, t2: 10, m1: 50, c1: 4, x1: 37, x2: 0, s1: 10, i1: 10, r1: 20, g1: 0, g2: 0 };
-    const variacion = stock - Object.values(sembrado).reduce((a, b) => a + b, 0);
-    const l = [...new Set(ids)].reduce((t, id) => t + libro(id), 0);
-    assert.strictEqual(l, variacion, `libro ${l} vs variación de stock ${variacion}`);
   });
 
   console.log(`\n${n} ok, ${mal} con falla · reintentos de transacción observados: ${F.db.reintentos || 0}`);

@@ -155,6 +155,23 @@ window.SAR_buscarInsumoCentral = async function (nombre) {
 /** v21.230: aplica un cambio de stock a los LOTES (no solo a la cantidad). delta < 0 saca por FEFO; delta > 0 devuelve al lote
  *  que vence primero (o S/L). Devuelve { quantity, batches } coherentes. Usado por bandejas de turno y carro. */
 /** v21.281: neutraliza fórmulas al exportar a CSV/Excel (= + - @ al comienzo de la celda se anteponen con '). */
+/* v21.281 (B.A.): el cierre semanal mueve stock con ejecutarAjusteDirecto (AJUSTE_CRITICO, Auditoria, folio AJU). Esa función solo existe
+   para bodega y administradores, y las reglas no le permiten esas escrituras al enfermero: se bloquea con aviso antes de tocar nada. */
+/** v21.281 (B.A.): id de registro de toma con 12+ caracteres aleatorios (antes 4: con 800 registros en un día chocaban con 17 % de probabilidad). */
+window.SAR_idToma = function (fecha) {
+    const d = (fecha || new Date()).toISOString().slice(0, 10).replace(/-/g, '');
+    let r = '';
+    try { r = (window.crypto && typeof window.crypto.randomUUID === 'function') ? window.crypto.randomUUID().replace(/-/g, '').slice(0, 16) : ''; } catch (e) { r = ''; }
+    while (r.length < 16) r += Math.random().toString(36).slice(2);
+    return 'INV-' + d + '-' + r.slice(0, 16).toUpperCase();
+};
+window.SAR_puedeAjustarStock = function () {
+    const rol = String((document.body && document.body.getAttribute('data-user-role')) || '').toLowerCase();
+    return typeof window.ejecutarAjusteDirecto === 'function' && ['admin', 'administrador', 'global', 'superadmin', 'operador'].includes(rol);
+};
+window.SAR_avisoSinAjuste = function () {
+    window.showAlertCenter('Cierre semanal', 'El cierre y los ajustes posteriores al cierre cambian el stock, por eso los hace bodega (operador o administrador). Tu conteo queda guardado: pide a bodega que cierre la semana.', true);
+};
 window.SAR_celdaSegura = function (v) {
     if (v == null) return '';
     if (typeof v === 'number' || typeof v === 'boolean') return v;
@@ -394,7 +411,9 @@ export async function updateInventoryWithAudit(itemId, newData, currentUser, opt
             if (o.esperado !== undefined && o.esperado !== null && oldQty !== (Number(o.esperado) || 0)) {
                 const e = new Error(`El stock cambió mientras editabas (ahora hay ${oldQty}, al abrir había ${Number(o.esperado) || 0}). Cierra y vuelve a abrir el producto.`); e.code = 'sar/stock-cambio'; throw e;
             }
-            if (newData.location !== undefined && String(previousData.location || '').trim() !== String(newData.location || '').trim() && (oldQty > 0 || Number(previousData.reservado) > 0)) {
+            /* v21.281 (B.A.): se compara normalizado (minúsculas, sin espacios) y sin location vale ubicacion o «Bodega Central» */
+            const _nBod = (t) => String(t || '').toLowerCase().replace(/\s+/g, '');
+            if (newData.location !== undefined && _nBod(previousData.location || previousData.ubicacion || 'Bodega Central') !== _nBod(newData.location) && (oldQty > 0 || Number(previousData.reservado) > 0)) {
                 const e = new Error(`«${previousData.name || ''}» tiene stock en ${previousData.location || 'su bodega'}: para cambiarlo de bodega usa Transferencias.`); e.code = 'sar/usa-transferencias'; throw e;
             }
 
@@ -914,7 +933,9 @@ document.addEventListener('DOMContentLoaded', () => {
                         accionDetallada = `Resta de stock: ${stockActual} -> ${nuevoStock} (-${cantidadAbs})`;
                     }
 
+                    let sinCambio = false;
                     await runTransaction(db, async (transaction) => {
+                        sinCambio = false;
                         const insumoRef = doc(db, 'Insumos', docId);
                         const insumoSnap = await transaction.get(insumoRef);
                         if (!insumoSnap.exists()) {
@@ -929,9 +950,14 @@ document.addEventListener('DOMContentLoaded', () => {
                         const dataActual = insumoSnap.data();
                         const stockReal = Number(dataActual.quantity) || 0;   /* v21.281 (B.A. #9): «"10"» o null no rompen la suma */
                         /* v21.281 (B.A. #4): opts.conteo = cantidad contada; el delta se calcula AQUÍ contra el stock real (no contra un catálogo en memoria) */
+                        /* v21.281 (B.A.): físico = stock + reservado (lo reservado por actas por confirmar sigue en el estante) → delta = conteo − reservado − stock */
                         if (opts && opts.conteo != null) {
-                            cantidadParsed = Math.max(0, Math.floor(Number(opts.conteo) || 0)) - stockReal;
-                            accionDetallada = `Conteo físico: ${stockReal} -> ${stockReal + cantidadParsed} (${cantidadParsed >= 0 ? '+' : ''}${cantidadParsed})`;
+                            const contado = Math.max(0, Math.floor(Number(opts.conteo) || 0)), reservadoAct = Number(dataActual.reservado) || 0;
+                            if (contado < reservadoAct) { const e = new Error(`${insumoNombre}: se contaron ${contado} y hay ${reservadoAct} u. reservadas por actas por confirmar (${Object.keys(dataActual.reservas || {}).join(', ') || 'sin detalle'}). Revisa si esas actas ya se entregaron antes de cerrar este conteo.`); e.code = 'sar/conteo-bajo-reservado'; throw e; }
+                            cantidadParsed = contado - reservadoAct - stockReal;
+                            accionDetallada = `Conteo físico: ${contado} (reservado ${reservadoAct}) · stock ${stockReal} -> ${stockReal + cantidadParsed} (${cantidadParsed >= 0 ? '+' : ''}${cantidadParsed})`;
+                            /* sin diferencia y sin deuda que saldar: no se escribe nada (ni historial ni Auditoria) */
+                            if (cantidadParsed === 0 && !(opts.saldarDeuda && (Number(dataActual.sobregiro) || 0) > 0)) { sinCambio = true; return; }
                         }
                         const nuevoStockTransaccion = stockReal + cantidadParsed;
 
@@ -1039,7 +1065,7 @@ document.addEventListener('DOMContentLoaded', () => {
                         });
                     });
 
-                    return { codigoAjuste, accionDetallada, delta: cantidadParsed };
+                    return { codigoAjuste, accionDetallada, delta: cantidadParsed, sinCambio };
                 };
 
                 if (btnEjecutarAjuste) {
@@ -4510,7 +4536,7 @@ document.addEventListener('DOMContentLoaded', () => {
                     status: rawData.status || "ACTIVO"
                 };
                 { const so = document.getElementById('edit-location'), op = so && so.selectedOptions[0]; if (op && op.dataset.id) updatedData.bodegaId = op.dataset.id; }
-                { const o0 = window.__editOriginal || {}; if ((Number(o0.quantity) || 0) > 0 && Number(o0.reservado || 0) <= 0 && String(o0.location || '').trim() !== updatedData.location) { window.showAlertCenter('Usa Transferencias', `«${o0.name || ''}» tiene ${Number(o0.quantity) || 0} u. en ${o0.location || 'su bodega'}. Para cambiarlo de bodega usa Transferencias (mueve el stock con su movimiento).`); return; } }   /* v21.281 */
+                { const o0 = window.__editOriginal || {}, _nB = (t) => String(t || '').toLowerCase().replace(/\s+/g, ''); if ((Number(o0.quantity) || 0) > 0 && Number(o0.reservado || 0) <= 0 && _nB(o0.location || o0.ubicacion || 'Bodega Central') !== _nB(updatedData.location)) { window.showAlertCenter('Usa Transferencias', `«${o0.name || ''}» tiene ${Number(o0.quantity) || 0} u. en ${o0.location || 'su bodega'}. Para cambiarlo de bodega usa Transferencias (mueve el stock con su movimiento).`); return; } }   /* v21.281 */
                 { const o0 = window.__editOriginal || {}; if (Number(o0.reservado) > 0 && String(o0.location || '').trim() !== updatedData.location) { window.showAlertCenter('No se puede cambiar la bodega', `Este producto tiene ${Number(o0.reservado)} u. reservadas por actas por confirmar (${Object.keys(o0.reservas || {}).join(', ')}) en ${o0.location}. Confírmalas o elimínalas antes de cambiarlo de bodega (o usa Transferencias para mover lo disponible).`); return; } }   /* v21.235 */
                 if (window.SAR_CodigoSAR && Array.isArray(updatedData.batches)) await window.SAR_CodigoSAR.codificarLotes(updatedData.name, updatedData.batches);
                 // Si cambia el nombre, el anterior queda como alias: así los ingresos, ajustes y sugerencias siguen apuntando al mismo producto y no se crea un duplicado
@@ -7417,7 +7443,7 @@ document.addEventListener('DOMContentLoaded', () => {
                         currentBatch.delete(itemSnap.ref);
                         if (collName === 'Insumos') {
                             const x = itemSnap.data() || {}, q = Number(x.quantity) || 0;
-                            currentBatch.set(doc(collection(db, 'Historial_Movimientos')), { type: 'REINICIO_TOTAL', insumoName: String(x.name || ''), insumoId: itemSnap.id, quantity: q, delta: -q, origin: String(x.location || ''), document: 'REINICIO-TOTAL', user: auth.currentUser.email, date: serverTimestamp() });
+                            currentBatch.set(doc(collection(db, 'Historial_Movimientos')), { type: 'REINICIO_TOTAL', insumoName: String(x.name || ''), insumoId: itemSnap.id, quantity: q, delta: q ? -q : 0, origin: String(x.location || ''), document: 'REINICIO-TOTAL', user: auth.currentUser.email, date: serverTimestamp() });
                             count++;
                         }
                         count++;
@@ -9286,7 +9312,7 @@ document.addEventListener('DOMContentLoaded', () => {
                     const snap = await transaction.get(docRef);
                     if (!snap.exists()) throw new Error("La bandeja no existe.");
                     // v21.281 (B.A. #1): con dos pestañas o un doble clic la segunda confirmación volvía a sumar. Solo se recibe una vez.
-                    if (snap.data().estado !== 'EN_RECEPCION') throw new Error("Esta bandeja ya fue recibida (estado " + (snap.data().estado || 'desconocido') + "). Actualiza la lista.");
+                    if (['CERRADA_FINAL', 'CERRADA_BODEGA', 'ANULADA'].includes(snap.data().estado)) throw new Error("Esta bandeja ya fue recibida o anulada (estado " + snap.data().estado + "). Actualiza la lista.");
                     const insData = {}; for (const [k, id] of Object.entries(docIdsMap)) { const s0 = await transaction.get(doc(db, 'Insumos', id)); if (s0.exists()) insData[k] = s0.data(); }   /* v21.230 */
 
                     // 2. Sumar stock a retornar al Insumos
@@ -12420,7 +12446,7 @@ function doGet(e) {
         const rawVto = String(it.expirationDate || it.fechaVencimiento || 'N/A').trim();
 
         return {
-            id: String(it.id || ('INV-' + new Date().toISOString().slice(0,10).replace(/-/g,'') + '-' + Math.random().toString(36).substring(2, 6).toUpperCase())),
+            id: String(it.id || window.SAR_idToma()),
             fase: String(it.fase || '1ra Toma (Inicial)'),
             hora: String(it.hora || new Date().toLocaleTimeString('es-CL', { hour: '2-digit', minute: '2-digit' })),
             timestamp: String(it.timestamp || new Date().toLocaleString('es-CL')),
@@ -13061,11 +13087,23 @@ function doGet(e) {
             const lote = String(item.batch || 'S/L').trim().toUpperCase() || 'S/L', vence = item.expirationDate || 'N/A';
             let finalQty = addedQty, autoCode = '', yaAplicado = false;
             // v21.281 (B.A. #6): id de movimiento fijo por registro de toma → un reintento tras un corte no vuelve a sumar.
-            const refH = item.id ? doc(db, 'Historial_Movimientos', 'toma-' + String(item.id).replace(/[^A-Za-z0-9_-]/g, '')) : doc(collection(db, 'Historial_Movimientos'));
+            const idT = String(item.id || '').replace(/[^A-Za-z0-9_-]/g, '');
+            // v21.281 (B.A.): si el movimiento toma-<id> ya existe pero es de OTRO producto, bodega o cantidad, es un choque de ids
+            // (ids antiguos de 4 caracteres), no un reintento: se usa un id alternativo fijo derivado del contenido del conteo.
+            const huella = (cleanName.toLowerCase() + '|' + ubic.toLowerCase() + '|' + addedQty + '|' + lote).split('').reduce((h, c) => (Math.imul(h, 31) + c.charCodeAt(0)) | 0, 7) >>> 0;
+            const refH1 = idT ? doc(db, 'Historial_Movimientos', 'toma-' + idT) : doc(collection(db, 'Historial_Movimientos'));
+            const refH2 = idT ? doc(db, 'Historial_Movimientos', 'toma-' + idT + '-' + huella.toString(36)) : null;
+            const esMismo = (x) => x && String(x.insumoName || '').toLowerCase() === cleanName.toLowerCase() && String(x.dest || x.destination || '') === ubic && Number(x.quantity) === addedQty;
+            let refH = refH1;
             await runTransaction(db, async (tx) => {
-                yaAplicado = false;
-                const previo = await tx.get(refH);
-                if (previo.exists()) { yaAplicado = true; return; }
+                yaAplicado = false; refH = refH1;
+                const previo = await tx.get(refH1);
+                if (previo.exists()) {
+                    if (esMismo(previo.data())) { yaAplicado = true; return; }
+                    refH = refH2;
+                    const previo2 = await tx.get(refH2);
+                    if (previo2.exists()) { yaAplicado = true; return; }
+                }
                 const ref = existente ? existente.ref : doc(insumosRef);
                 const ds = existente ? await tx.get(ref) : null, d = ds && ds.exists() ? ds.data() : null;
                 const q0 = d ? Number(d.quantity) || 0 : 0;
@@ -13089,6 +13127,8 @@ function doGet(e) {
                 });
             });
             if (yaAplicado) { console.log('[TomaInventario] Este conteo ya estaba aplicado; no se vuelve a sumar.'); return true; }
+            item.movId = refH.id; item.sumado = addedQty;   /* v21.281: lo que este registro sumó (lo usa «borrar registro») */
+            try { if (typeof getSessionItems === 'function') { const ls = getSessionItems(), x = ls.find(i => i && i.id === item.id); if (x) { x.movId = item.movId; x.sumado = item.sumado; saveSessionItems(ls); } } } catch (e) { /* solo memoria */ }
             const cached = tomaCatalogCache.find(it => it.name.toLowerCase() === cleanName.toLowerCase());
             if (cached) cached.quantity = finalQty;
             else tomaCatalogCache.push({ name: cleanName, code: autoCode, category: item.category, quantity: addedQty, unitPrice: item.unitPrice, criticalLimit: limitVal, location: item.location });
@@ -13386,14 +13426,16 @@ function doGet(e) {
                             const reg = (await tomaRegistro(target.name, target.location)).docs[0] || null;
                             const idLimpio = String(target.id || '').replace(/[^A-Za-z0-9_-]/g, '');
                             const refDel = idLimpio ? doc(db, 'Historial_Movimientos', 'toma-del-' + idLimpio) : doc(collection(db, 'Historial_Movimientos'));
-                            const refSuma = idLimpio ? doc(db, 'Historial_Movimientos', 'toma-' + idLimpio) : null;
+                            const refSuma = target.movId ? doc(db, 'Historial_Movimientos', String(target.movId)) : (idLimpio ? doc(db, 'Historial_Movimientos', 'toma-' + idLimpio) : null);
                             if (reg) await runTransaction(db, async (tx) => {
                                 const ya = await tx.get(refDel); if (ya.exists()) return;
                                 const suma = refSuma ? await tx.get(refSuma) : null;
                                 const sx = await tx.get(reg.ref); if (!sx.exists()) return;
                                 const d = sx.data(), q0 = Number(d.quantity) || 0;
-                                // lo que ese conteo sumó (si quedó registrado con id fijo) o lo que dice la sesión
-                                const sumado = suma && suma.exists() ? (Number(suma.data().delta ?? suma.data().quantity) || 0) : (Number(target.quantity) || 0);
+                                // v21.281 (B.A.): lo que ESTE registro suma hoy en el stock: lo sumado por el conteo más sus correcciones
+                                // (target.sumado; registros antiguos: la cantidad de la sesión, que ya trae las correcciones). Una merma
+                                // posterior es una pérdida real y no se deshace al borrar el registro.
+                                const sumado = suma && suma.exists() ? (Number(target.sumado ?? target.quantity) || 0) : (Number(target.quantity) || 0);
                                 const quitar = Math.min(q0, Math.max(0, sumado));
                                 const lt = window.SAR_lotesAjuste(d, -quitar);
                                 if (lt.quantity === 0 && !(Number(d.reservado) > 0)) tx.delete(reg.ref);   /* v21.235: con reservado no se borra */
@@ -13836,7 +13878,7 @@ function doGet(e) {
                 const prevStock = existingMatch ? (Number(existingMatch.quantity) || 0) : 0;
                 const totalAcumulado = prevStock + cant;
                 const formattedVto = isQuiebre && vto === 'N/A' ? 'N/A' : formatearMesAno(vto);
-                const recordId = 'INV-' + now.toISOString().slice(0,10).replace(/-/g,'') + '-' + Math.random().toString(36).substring(2, 6).toUpperCase();
+                const recordId = window.SAR_idToma(now);
 
                 const newRecord = {
                     id: recordId,
@@ -13970,6 +14012,7 @@ function doGet(e) {
                 const auditDetail = changes.length > 0 ? changes.join(' | ') : 'Actualización de datos';
 
                 // 1. Actualizar en Firestore
+                var corrEnNube = false;
                 try {
                     const insumosRef = collection(db, 'Insumos');
                     if (navigator.onLine === false) throw new Error('Sin conexión: la corrección necesita internet.');
@@ -13977,6 +14020,7 @@ function doGet(e) {
                     /* v21.230: stock (con sus lotes) e historial en una sola transacción; ya no se pisa la bodega ni el lote del producto entero */
                     /* v21.281 (B.A. #7): sin producto no se escribe historial; si la corrección deja el stock bajo 0 se rechaza (antes se truncaba y el libro no cuadraba) */
                     let insIdCorr = '';
+                    corrEnNube = false;
                     await runTransaction(db, async (tx) => {
                     if (snap.empty) { if (diffQty !== 0) { const e = new Error(`No encontré «${newMed}» en ${target.location || newUbic}: la corrección no se aplicó al stock.`); e.code = 'sar/sin-producto'; throw e; } }
                     else {
@@ -14007,6 +14051,7 @@ function doGet(e) {
                         observations: `[Auditoría Toma Inventario] ${motivo} (${auditDetail})`
                     });
                     });
+                    corrEnNube = true;
                 } catch (err) {
                     console.error("Error aplicando edición en Firestore:", err);
                     if (err && /^sar\//.test(err.code || '')) { window.showAlertCenter('Corrección no aplicada', err.message, true); return; }
@@ -14023,6 +14068,7 @@ function doGet(e) {
                 target.fase = newFase;
                 target.category = newCat;
                 target.quantity = newCant;
+                if (corrEnNube && insIdCorr && target.sumado != null) target.sumado = (Number(target.sumado) || 0) + diffQty;   /* v21.281: lo que este registro suma en el stock */
                 target.totalAcumulado = (target.totalAcumulado || oldCant) + diffQty;
                 target.batch = newLote;
                 target.expirationDate = newVto;
@@ -14312,7 +14358,7 @@ function doGet(e) {
                                 chunk.forEach(docSnap => {
                                     const x = docSnap.data() || {}, q = Number(x.quantity) || 0;
                                     batch.delete(docSnap.ref);
-                                    batch.set(doc(collection(db, 'Historial_Movimientos')), { type: 'REINICIO_TOTAL', insumoName: String(x.name || ''), insumoId: docSnap.id, quantity: q, delta: -q, origin: String(x.location || ''), document: 'REINICIO-TOMA', user: auth.currentUser.email, date: serverTimestamp(),
+                                    batch.set(doc(collection(db, 'Historial_Movimientos')), { type: 'REINICIO_TOTAL', insumoName: String(x.name || ''), insumoId: docSnap.id, quantity: q, delta: q ? -q : 0, origin: String(x.location || ''), document: 'REINICIO-TOMA', user: auth.currentUser.email, date: serverTimestamp(),
                                         observations: '[REINICIO TOTAL DE INVENTARIO desde Toma] El operador vació las existencias para comenzar desde cero.' });
                                 });
                                 await batch.commit();
@@ -16047,6 +16093,7 @@ function doGet(e) {
             window.showAlertCenter("Notificación", "No puede cerrar una semana sin haber realizado al menos un conteo físico.");
             return;
         }
+        if (!window.SAR_puedeAjustarStock()) { window.SAR_avisoSinAjuste(); return; }
 
         const confirmMsg = `¿Confirma el CIERRE FORMAL del Inventario Semanal para ${MESES_NOMBRES[state.month]} ${state.year} - Semana ${state.week}?\n\n• Se actualizará el stock global del sistema con las ${countedKeys.length} existencias contadas.\n• Se registrará la auditoría de variaciones en el historial.\n• Se enviará el consolidado al archivo de Google Sheets Semanal.`;
 
@@ -16539,6 +16586,7 @@ function doGet(e) {
 
             const activeWeekData = getActiveWeekData();
             if (!activeWeekData.items) activeWeekData.items = {};
+            if (activeWeekData.status === 'cerrado' && !window.SAR_puedeAjustarStock()) { window.SAR_avisoSinAjuste(); return; }
 
             const insumo = state.insumosCatalog.find(i => i.id === id);
             if (!insumo) return;
@@ -16570,6 +16618,7 @@ function doGet(e) {
                     await loadInsumosCatalog();
                 } catch (err) {
                     console.error("[Semanal] Error aplicando ajuste post-cierre:", err);
+                    window.showAlertCenter('Ajuste no aplicado al stock', 'El conteo quedó guardado en la semana, pero el stock no cambió: ' + ((err && err.message) || err), true);
                 }
             }
 

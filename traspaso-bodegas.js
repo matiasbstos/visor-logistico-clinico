@@ -126,7 +126,7 @@
       if (qty > num(d.quantity)) throw new Error('Stock insuficiente.');
       const { lotes, movidos } = sacarLotes(d, sel);
       tx.update(refO, { quantity: num(d.quantity) - qty, batches: lotes, updatedAt: F.serverTimestamp() });
-      tx.set(refH, { insumoName: d.name, quantity: qty, type: 'SALIDA_SOLICITUD', user: ((window.firebaseAuth || window.auth || {}).currentUser || {}).email || 'Usuario', date: F.serverTimestamp(), document: marca ? marca.numero : 'SALIDA', batch: movidos.length === 1 ? movidos[0].batch : 'MULTI-LOTE', origin: desde, lotes: movidos, idInsumoOrigen: id, ...(nota ? { nota, observacion: nota } : {}), ...(marca ? { solicitud: marca.numero } : {}) });
+      tx.set(refH, { insumoName: d.name, quantity: qty, delta: -qty, type: 'SALIDA_SOLICITUD', user: ((window.firebaseAuth || window.auth || {}).currentUser || {}).email || 'Usuario', date: F.serverTimestamp(), document: marca ? marca.numero : 'SALIDA', batch: movidos.length === 1 ? String(movidos[0].batch ?? 'S/L') : 'MULTI-LOTE', origin: desde, lotes: movidos, idInsumoOrigen: id, ...(nota ? { nota, observacion: nota } : {}), ...(marca ? { solicitud: marca.numero } : {}) });
       escribirMarca(tx, F, m, marca); if (cajasW) cajasW();
     });
   }

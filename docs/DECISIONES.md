@@ -1999,6 +1999,14 @@ Decisiones del usuario (04-12): físico = stock (`quantity`) + reservado (el mod
   8. Eliminar producto: una transacción que exige stock 0 y ninguna reserva. Si hay stock, pide hacer antes un ajuste o una transferencia.
   9. `AJUSTE_CRITICO` e `INGRESO_PROVEEDOR`: `Number(...) || 0` (stock y lotes guardados como texto) y valores absolutos calculados (sin `increment`). El ingreso guarda `delta`.
   10. Retorno de bandeja del operador: ajusta también los lotes con `SAR_lotesAjuste` y guarda `delta` e `insumoId`.
+- **Revisión de B.A. (segunda vuelta):**
+  - *Borrar un registro de toma corregido:* se quita lo que ese registro suma hoy (`sumado`, guardado en la sesión al sincronizar y actualizado con cada corrección). En registros antiguos sin `sumado`, se usa la cantidad de la sesión. Una merma posterior es una pérdida real y no se deshace (50 +10 −3 → borrar = 47; 50 +10 → corrige a 6 → borrar = 50).
+  - *Editar el precio:* la bodega se compara normalizada (minúsculas, sin espacios; sin `location` vale `ubicacion` o «Bodega Central»), así que ya no pide Transferencias sin motivo.
+  - *Ids de toma:* `SAR_idToma` genera 16 caracteres aleatorios (`crypto.randomUUID`); antes eran 4 y chocaban con un 17 % de probabilidad con 800 registros en un día. Si `toma-<id>` ya existe con otro producto, bodega o cantidad, es un choque y no un reintento: se usa un id alternativo fijo, derivado del contenido.
+  - *Conteo de cierre:* físico = stock + reservado, por eso `delta = conteo − reservado − stock`. Si lo contado no cubre lo reservado, se rechaza y pide revisar si esas actas ya se entregaron. Sin diferencia ni deuda que saldar, no se escribe nada (ni historial ni `Auditoria`).
+  - *Cierre semanal y post-cierre del enfermero:* se bloquean con aviso, porque `ejecutarAjusteDirecto` solo existe para bodega y administradores y las reglas no le permiten al enfermero `AJUSTE_CRITICO` ni `Auditoria`. Observación: `Auditoria` hoy es solo `isAdmin`, así que el operador tampoco puede hacer ajustes directos; no se cambió.
+  - *Recepción física:* se rechazan solo las bandejas ya cerradas o anuladas (`CERRADA_FINAL`, `CERRADA_BODEGA`, `ANULADA`).
+  - `SALIDA_SOLICITUD` guarda `delta`.
 - **Pruebas:** `tests/cuadre-stock.js` corre el código real (funciones y callbacks extraídos de `script.js`, más `prestamos-otros-centros.js` y `editar-ingreso.js`) sobre el Firestore en memoria de B.A. (`tests/apoyo/`). El auditor exige en cada confirmación que el cambio de stock sea igual a la suma de los `delta`. Cubre cada corrección, carreras de dos ejecuciones a la vez y un reintento tras un corte.
 - **Pendiente:** `registrarMovimiento` único; luego vida y contable (orden acordado). Los movimientos antiguos sin `delta` siguen calculándose por tipo (`deltaDe`).
 

@@ -4290,25 +4290,27 @@ document.addEventListener('DOMContentLoaded', () => {
                     // Confirmación de Seguridad solicitada
                     if (await window.SAR_Progreso.confirmar({ titulo: '¿Eliminar este registro?', texto: `<b>${window.escapeHTML(itemName)}</b>. Esta acción no se puede deshacer.`, si: 'Eliminar', no: 'Cancelar', peligro: true })) {
                         try {
-                            { const sx = await getDoc(doc(db, 'Insumos', docId)); if (sx.exists() && Number(sx.data().reservado) > 0) { showToast('No se puede eliminar', `Tiene ${Number(sx.data().reservado)} u. reservadas por actas por confirmar (${Object.keys(sx.data().reservas || {}).join(', ')}). Confirma o elimina esas actas primero.`, 'warning'); return; } }   /* v21.235 */
                             showToast('Borrando...', 'Comunicando con Firestore...', 'info');
-                            await deleteDoc(doc(db, 'Insumos', docId));
-
-                            // Log de auditoría
-                            await addDoc(collection(db, 'Historial_Movimientos'), {
-                                date: serverTimestamp(),
-                                type: 'salida',
-                                insumoName: itemName,
-                                user: auth.currentUser?.email || 'Admin',
-                                batch: 'S/L',
-                                quantity: 0,
-                                document: 'ELIMINACION-REGISTRO'
+                            // v21.281 (B.A. #8): nunca se borra con stock. Transacción que exige stock 0 y sin reservas; el movimiento (delta 0) va en ella.
+                            await runTransaction(db, async (tx) => {
+                                const ref = doc(db, 'Insumos', docId), sx = await tx.get(ref);
+                                if (!sx.exists()) { const e = new Error('El producto ya no existe.'); e.code = 'sar/sin-producto'; throw e; }
+                                const d = sx.data(), q = Number(d.quantity) || 0, rv = Number(d.reservado) || 0;
+                                if (rv > 0) { const e = new Error(`Tiene ${rv} u. reservadas por actas por confirmar. Confírmalas o elimínalas antes.`); e.code = 'sar/con-stock'; throw e; }
+                                if (q !== 0) { const e = new Error(`«${d.name || itemName}» tiene ${q} u. en ${d.location || 'su bodega'}. Antes de eliminarlo déjalo en 0 con un Ajuste (con motivo) o muévelo con Transferencias.`); e.code = 'sar/con-stock'; throw e; }
+                                tx.delete(ref);
+                                tx.set(doc(collection(db, 'Historial_Movimientos')), {
+                                    date: serverTimestamp(), type: 'salida', insumoName: d.name || itemName, insumoId: docId, idInsumoOrigen: docId,
+                                    user: auth.currentUser ? auth.currentUser.email : '', batch: 'S/L', quantity: 0, delta: 0, origin: String(d.location || ''),
+                                    document: 'ELIMINACION-REGISTRO'
+                                });
                             });
                             showToast('Registro Eliminado', 'El producto ha sido removido del sistema.', 'success');
                             tr.remove(); // Eliminación instantánea del DOM para UX premium
                         } catch (err) {
                             console.error("Delete Error:", err);
-                            showToast('Error', 'No se pudo eliminar el registro. Revisa reglas de seguridad.', 'error');
+                            if (err && /^sar\//.test(err.code || '')) window.showAlertCenter('No se puede eliminar', err.message, true);
+                            else showToast('Error', 'No se pudo eliminar el registro. Revisa reglas de seguridad.', 'error');
                         }
                     }
                 }
@@ -4853,7 +4855,8 @@ document.addEventListener('DOMContentLoaded', () => {
     /* v21.245: núcleo del ingreso de proveedor, separado del formulario para poder aplicarlo desde la cola sin internet.
        p = {data, nombreInput, insumoNormalizado, quantity, cleanBatch, formattedDate, porCajaIng, destinoNombre, destinoId, categoriaSel, codigoMP, docNombre, sinConexion?, en?} */
     async function aplicarIngresoProveedor(p, opId, alCodigo) {
-        const { data, nombreInput, insumoNormalizado, quantity, cleanBatch, formattedDate, porCajaIng } = p;
+        const { data, nombreInput, insumoNormalizado, cleanBatch, formattedDate, porCajaIng } = p;
+        const quantity = Number(p.quantity) || 0;   /* v21.281 (B.A. #9): siempre número */
         const auditRef = doc(db, 'Historial_Movimientos', 'ing-' + opId);   /* id fijo por operación: un reintento no suma dos veces */
         let repetido = false;
         let insumoId = null;
@@ -4922,13 +4925,13 @@ document.addEventListener('DOMContentLoaded', () => {
                 });
             } else {
                 const dataAnterior = insumoSnap.data();
-                let currentBatches = dataAnterior.batches || [];
+                let currentBatches = (dataAnterior.batches || []).map(b => ({ ...b, quantity: Number(b.quantity) || 0 }));
 
                 // Migración On-The-Fly si no tiene array batches
                 if (currentBatches.length === 0 && dataAnterior.batch) {
                     currentBatches.push({
                         batch: dataAnterior.batch,
-                        quantity: dataAnterior.quantity || 0,
+                        quantity: Number(dataAnterior.quantity) || 0,
                         expirationDate: dataAnterior.expirationDate || ''
                     });
                 }
@@ -4958,7 +4961,7 @@ document.addEventListener('DOMContentLoaded', () => {
                 const cq = window.SAR_CuadreIngreso ? window.SAR_CuadreIngreso.aplicar({ doc, collection, serverTimestamp }, db, transaction, { ref: insumoRef, antes: dataAnterior, quantity: (Number(dataAnterior.quantity) || 0) + quantity, batches: currentBatches, documento: codigoIngreso || 'Ingreso', bodega: dataAnterior.location || destinoNombre, nombre: dataAnterior.name, usuario: (auth.currentUser && auth.currentUser.email) || '' }) : null;
 
                 transaction.update(insumoRef, {
-                    ...(cq ? { quantity: cq.quantity, batches: cq.batches, sobregiro: cq.sobregiro, sobregiroDetalle: cq.sobregiroDetalle } : { quantity: increment(quantity), batches: currentBatches }),
+                    ...(cq ? { quantity: cq.quantity, batches: cq.batches, sobregiro: cq.sobregiro, sobregiroDetalle: cq.sobregiroDetalle } : { quantity: (Number(dataAnterior.quantity) || 0) + quantity, batches: currentBatches }),   /* v21.281: valor absoluto calculado en la transacción */
                     provider: String(data.providerId || dataAnterior.provider || 'S/I').trim(),
                     purchaseType: String(data.purchaseType || dataAnterior.purchaseType || 'S/I').trim(),
                     ...(!dataAnterior.codigoSAR && codigoSAR ? { codigoSAR } : {}),
@@ -4976,6 +4979,7 @@ document.addEventListener('DOMContentLoaded', () => {
                 insumoName: insumoSnap.exists() ? insumoSnap.data().name : nombreInput.trim(),
                 item: insumoSnap.exists() ? insumoSnap.data().name : nombreInput.trim(),
                 quantity: quantity,
+                delta: quantity,   /* v21.281: lo adeudado que se cuadra va en su propio CUADRE_SOBREGIRO con delta negativo */
                 type: 'INGRESO_PROVEEDOR',
                 ...(codigoIngreso ? { codigoIngreso } : {}),
                 ...(codigoLote ? { codigoLote } : {}),
@@ -9078,6 +9082,7 @@ document.addEventListener('DOMContentLoaded', () => {
                                 type: 'RETORNO_BANDEJA',
                                 item: med.nombreInsumo,
                                 quantity: sobrante,
+                                delta: sobrante, insumoId: insumosRefsMap[med.nombreInsumo].id,   /* v21.281 */
                                 user: auth.currentUser.email,
                                 date: window.firebaseFirestore.serverTimestamp(),
                                 origin: 'Bandeja: ' + (data.identificador || docId),
@@ -10662,13 +10667,16 @@ document.addEventListener('click', async (e) => {
                     if (!ref) throw new Error('INSUMO_NO_ENCONTRADO:' + nombre);
                     const iSnap = await transaction.get(ref);
                     if (!iSnap.exists()) throw new Error('INSUMO_NO_ENCONTRADO:' + nombre);
-                    reintegros.push({ ref, nombre, qty, stock: Number(iSnap.data().quantity) || 0 });
+                    reintegros.push({ ref, nombre, qty, stock: Number(iSnap.data().quantity) || 0, d: iSnap.data() });
                 }
 
                 // Escrituras
                 for (const r of reintegros) {
+                    /* v21.281 (B.A. #10): el retorno también vuelve a los LOTES (antes solo subía quantity y los lotes no cuadraban) */
+                    const lt = window.SAR_lotesAjuste(r.d, r.qty);
                     transaction.update(r.ref, {
-                        quantity: r.stock + r.qty,
+                        quantity: lt.quantity,
+                        batches: lt.batches,
                         lastUpdated: FS.serverTimestamp()
                     });
                     transaction.set(FS.doc(FS.collection(safeDb, 'Historial_Movimientos')), {
@@ -10677,8 +10685,10 @@ document.addEventListener('click', async (e) => {
                         item: r.nombre,
                         nombreInsumo: r.nombre,
                         quantity: r.qty,
+                        delta: lt.quantity - r.stock,
+                        insumoId: r.ref.id, idInsumoDestino: r.ref.id,
                         cantidadAnterior: r.stock,
-                        cantidadNueva: r.stock + r.qty,
+                        cantidadNueva: lt.quantity,
                         cantidadDiferencia: r.qty,
                         user: auth.currentUser.email,
                         usuario: auth.currentUser.email,
@@ -13965,10 +13975,17 @@ function doGet(e) {
                     if (navigator.onLine === false) throw new Error('Sin conexión: la corrección necesita internet.');
                     const snap = await tomaRegistro(newMed, target.location || newUbic);
                     /* v21.230: stock (con sus lotes) e historial en una sola transacción; ya no se pisa la bodega ni el lote del producto entero */
+                    /* v21.281 (B.A. #7): sin producto no se escribe historial; si la corrección deja el stock bajo 0 se rechaza (antes se truncaba y el libro no cuadraba) */
+                    let insIdCorr = '';
                     await runTransaction(db, async (tx) => {
-                    if (!snap.empty) {
+                    if (snap.empty) { if (diffQty !== 0) { const e = new Error(`No encontré «${newMed}» en ${target.location || newUbic}: la corrección no se aplicó al stock.`); e.code = 'sar/sin-producto'; throw e; } }
+                    else {
                         const existingDoc = snap.docs[0], ds = await tx.get(existingDoc.ref);
-                        if (ds.exists()) { const lt = window.SAR_lotesAjuste(ds.data(), diffQty); tx.update(existingDoc.ref, { quantity: lt.quantity, batches: lt.batches, category: newCat, updatedAt: serverTimestamp() }); }
+                        if (!ds.exists()) { const e = new Error(`«${newMed}» ya no existe en ${target.location || newUbic}.`); e.code = 'sar/sin-producto'; throw e; }
+                        const q0 = Number(ds.data().quantity) || 0;
+                        if (q0 + diffQty < 0) { const e = new Error(`«${newMed}» tiene ${q0} u.: no se pueden restar ${-diffQty}. Revisa el conteo.`); e.code = 'sar/supera-stock'; throw e; }
+                        const lt = window.SAR_lotesAjuste(ds.data(), diffQty); insIdCorr = existingDoc.id;
+                        tx.update(existingDoc.ref, { quantity: lt.quantity, batches: lt.batches, category: newCat, updatedAt: serverTimestamp() });
                     }
 
                     // Registrar Auditoría Completa en Historial_Movimientos
@@ -13976,8 +13993,10 @@ function doGet(e) {
                         date: serverTimestamp(),
                         type: 'auditoria_modificacion_inventario',
                         insumoName: newMed,
+                        ...(insIdCorr ? { insumoId: insIdCorr } : {}),
                         user: currentUserEmail,
                         quantity: diffQty,
+                        delta: insIdCorr ? diffQty : 0,
                         oldQuantity: oldCant,
                         newQuantity: newCant,
                         oldCategory: oldCat,
@@ -13990,6 +14009,7 @@ function doGet(e) {
                     });
                 } catch (err) {
                     console.error("Error aplicando edición en Firestore:", err);
+                    if (err && /^sar\//.test(err.code || '')) { window.showAlertCenter('Corrección no aplicada', err.message, true); return; }
                     if (typeof window.showToast === 'function') window.showToast('No se guardó en la nube', 'La corrección quedó en este equipo pero no en el inventario: ' + ((err && err.message) || err), 'error');
                 }
 
@@ -14073,10 +14093,17 @@ function doGet(e) {
                     if (navigator.onLine === false) throw new Error('Sin conexión: la merma necesita internet.');
                     const snap = await tomaRegistro(medName, target.location || ubic);
                     /* v21.230: descuento (con lotes), incidencia e historial en una sola transacción */
+                    /* v21.281 (B.A. #7): la merma no puede superar el stock; sin producto no hay descuento ni historial */
+                    let insIdMerma = '';
                     await runTransaction(db, async (tx) => {
-                    if (!snap.empty) {
+                    if (snap.empty) { const e = new Error(`No encontré «${medName}» en ${target.location || ubic}: la merma no se registró.`); e.code = 'sar/sin-producto'; throw e; }
+                    {
                         const existingDoc = snap.docs[0], ds = await tx.get(existingDoc.ref);
-                        if (ds.exists()) { const lt = window.SAR_lotesAjuste(ds.data(), -mermadaQty); tx.update(existingDoc.ref, { quantity: lt.quantity, batches: lt.batches, updatedAt: serverTimestamp() }); }
+                        if (!ds.exists()) { const e = new Error(`«${medName}» ya no existe en ${target.location || ubic}.`); e.code = 'sar/sin-producto'; throw e; }
+                        const q0 = Number(ds.data().quantity) || 0;
+                        if (mermadaQty > q0) { const e = new Error(`«${medName}» tiene ${q0} u. en el sistema: no se pueden mermar ${mermadaQty}.`); e.code = 'sar/supera-stock'; throw e; }
+                        const lt = window.SAR_lotesAjuste(ds.data(), -mermadaQty); insIdMerma = existingDoc.id;
+                        tx.update(existingDoc.ref, { quantity: lt.quantity, batches: lt.batches, updatedAt: serverTimestamp() });
                     }
 
                     // Registrar en Colección Incidencias
@@ -14099,8 +14126,10 @@ function doGet(e) {
                         date: serverTimestamp(),
                         type: 'merma_inventario',
                         insumoName: medName,
+                        insumoId: insIdMerma, idInsumoOrigen: insIdMerma,
                         user: currentUserEmail,
                         quantity: -mermadaQty,
+                        delta: -mermadaQty,
                         batch: lote,
                         destination: ubic,
                         category: cat,
@@ -14109,6 +14138,7 @@ function doGet(e) {
                     });
                 } catch (err) {
                     console.error("Error registrando incidencia en Firestore:", err);
+                    if (err && /^sar\//.test(err.code || '')) { window.showAlertCenter('Merma no registrada', err.message, true); return; }
                     if (typeof window.showToast === 'function') window.showToast('No se guardó en la nube', 'La merma quedó en este equipo pero no en el inventario: ' + ((err && err.message) || err), 'error');
                 }
 

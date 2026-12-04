@@ -51,7 +51,7 @@ t('reasignación TOTAL: las 2 cajas (600 u.) son todo el lote L1 → L1 pasa a L
   assert.strictEqual(r.movidas, 600); assert.ok(r.total); assert.ok(!r.parcial);
   assert.strictEqual(d.quantity, 900, 'quantity intacto'); assert.strictEqual(suma(d.batches), d.quantity);
   assert.deepStrictEqual(d.batches.map(b => [b.batch, b.quantity, b.expirationDate]), [['L9', 600, '2031-03-31'], ['L2', 300, '2029-06-30']]);
-  assert.strictEqual(d.batch, 'L9'); assert.strictEqual(d.expirationDate, '2031-03-31');
+  assert.strictEqual(d.batch, 'L2'); assert.strictEqual(d.expirationDate, '2029-06-30', 'la ficha muestra el lote que sale primero (FEFO)');
   ['BUL-2026-000100', 'BUL-2026-000101'].forEach(f => { const c = fsm.leer('Contadores', 'bulto-' + f); assert.strictEqual(c.lote, 'L9'); assert.strictEqual(c.vence, '2031-03-31'); assert.strictEqual(c.loteOrig, 'L1'); assert.strictEqual(c.editadoTrasImprimir, true); const h = c.historial[c.historial.length - 1]; assert.strictEqual(h.accion, 'EDITADO'); assert.strictEqual(h.reasigna.mov, 'rlote-t1'); assert.deepStrictEqual(h.campos, ['lote', 'vence']); });
 });
 
@@ -62,7 +62,7 @@ t('reasignación PARCIAL: 1 caja de 300 de un lote de 600 → solo esas 300 pasa
   assert.strictEqual(r.movidas, 300); assert.ok(r.parcial); assert.strictEqual(r.hay, 600);
   assert.strictEqual(d.quantity, 900); assert.strictEqual(suma(d.batches), d.quantity);
   assert.deepStrictEqual(d.batches.map(b => [b.batch, b.quantity]), [['L1', 300], ['L2', 300], ['L7', 300]]);
-  assert.strictEqual(d.batch, 'L1', 'parcial: el lote principal de la ficha no cambia');
+  assert.strictEqual(d.batch, 'L2', 'la ficha muestra el lote FEFO (L2 vence antes)');
   assert.strictEqual(fsm.leer('Contadores', 'bulto-BUL-2026-000100').lote, 'L1', 'la otra caja sigue en L1');
   assert.strictEqual(fsm.leer('Contadores', 'bulto-BUL-2026-000101').lote, 'L7');
 });
@@ -126,6 +126,76 @@ t('C2: las etiquetas agregadas a una OC existente quedan con OC, REC y proveedor
   l.forEach(b => { assert.strictEqual(b.oc, '1234-56-LE26'); assert.strictEqual(b.rec, 'REC-2026-000010'); assert.strictEqual(b.proveedor, 'PROV SPA'); assert.strictEqual(b.fechaRecepcion, '2026-12-01'); assert.strictEqual(b.lote, 'L8'); assert.strictEqual(b.insumoId, 'ins1'); assert.strictEqual(b.bodega, 'Bodega Central'); assert.notStrictEqual(b.grupo, 'BUL-2026-000100'); });
   const enOC = (await B.listar(5000)).filter(b => b.oc === '1234-56-LE26'); assert.strictEqual(enOC.length, 4, 'las 2 originales + las 2 nuevas en la misma OC');
   assert.strictEqual(fsm.leer('Insumos', 'ins1').quantity, 900, 'crear etiquetas no mueve stock');
+});
+
+/* ---------- revisión B.A. y Amy (scratchpad/ba/etq/sim.js y c2.js) ---------- */
+const una = (fsm, ins) => { fsm.poner('Insumos', 'ins1', { name: 'GASA ESTERIL 10X10', location: 'Bodega Central', ...ins }); };
+t('B.A. 1: con unidades reservadas por un acta en el lote, se bloquea y no cambia nada', async () => {
+  const { fsm, B } = entorno(); una(fsm, { quantity: 500, batches: [{ batch: 'L1', quantity: 500, expirationDate: '2030-01-31' }], reservado: 100, reservas: { 'AE-2026-0001': 100 } });
+  fsm.poner('Actas_Entrega', 'AE-2026-0001', { numero: 'AE-2026-0001', estado: 'EMITIDA', items: [{ id: 'ins1', nombre: 'GASA ESTERIL 10X10', cantidad: 100, reserva: { qty: 100, lotes: [{ batch: 'L1', used: 100, expirationDate: '2030-01-31' }] } }] });
+  await assert.rejects(() => B.reasignarLote(['BUL-2026-000100', 'BUL-2026-000101'], { lote: 'L9', vence: '2031-01-31' }), /Tiene 100 u\. reservadas por actas \(AE-2026-0001\): confírmalas o elimínalas/);
+  assert.deepStrictEqual(fsm.leer('Insumos', 'ins1').batches, [{ batch: 'L1', quantity: 500, expirationDate: '2030-01-31' }]); assert.strictEqual(fsm.leer('Contadores', 'bulto-BUL-2026-000100').lote, 'L1'); assert.strictEqual(movs(fsm).length, 0);
+  /* reserva en OTRO lote: sí se puede; acta sin detalle de lotes: se bloquea */
+  fsm.poner('Actas_Entrega', 'AE-2026-0001', { numero: 'AE-2026-0001', items: [{ id: 'ins1', reserva: { qty: 100, lotes: [{ batch: 'L2', used: 100 }] } }] });
+  assert.strictEqual((await B.reasignarLote(['BUL-2026-000101'], { lote: 'L9', vence: '2031-01-31' })).movidas, 300);
+  fsm.poner('Actas_Entrega', 'AE-2026-0001', { numero: 'AE-2026-0001', items: [] });
+  await assert.rejects(() => B.reasignarLote(['BUL-2026-000100'], { lote: 'L9', vence: '2031-01-31' }), /reservadas/);
+});
+t('B.A. 2: no borra lotes negativos ni entradas en 0 con datos; solo las que el movimiento dejó en 0', async () => {
+  const { fsm, B } = entorno(); una(fsm, { quantity: 595, batches: [{ batch: 'L1', quantity: 600, expirationDate: '2030-01-31' }, { batch: 'L2', quantity: -5, expirationDate: '2029-01-31' }, { batch: 'L0', quantity: 0, expirationDate: '2029-01-31', porCaja: 50 }] });
+  await B.reasignarLote(['BUL-2026-000100', 'BUL-2026-000101'], { lote: 'L9', vence: '2031-01-31' });
+  const d = fsm.leer('Insumos', 'ins1'); assert.strictEqual(suma(d.batches), 595); assert.strictEqual(d.quantity, 595);
+  assert.deepStrictEqual(d.batches, [{ batch: 'L9', quantity: 600, expirationDate: '2031-01-31' }, { batch: 'L2', quantity: -5, expirationDate: '2029-01-31' }, { batch: 'L0', quantity: 0, expirationDate: '2029-01-31', porCaja: 50 }]);
+  const r = B.moverLote([{ batch: 'L1', quantity: 300, expirationDate: '2030-01-31' }, { batch: 'L1', quantity: 300, expirationDate: '2030-02-28' }], { lote: 'L1', vence: '2030-01-31' }, { lote: 'L1', vence: '2030-02-28' }, 300);
+  assert.deepStrictEqual(r.batches, [{ batch: 'L1', quantity: 600, expirationDate: '2030-02-28' }], 'la entrada vaciada por el movimiento sí se quita');
+});
+t('B.A./Amy 3: vencimiento dentro del mismo mes se compara con la fecha completa y actualiza esas unidades', async () => {
+  const { fsm, B } = entorno(); una(fsm, { quantity: 600, batches: [{ batch: 'L1', quantity: 600, expirationDate: '2030-01-31' }] });
+  const r = await B.reasignarLote(['BUL-2026-000100', 'BUL-2026-000101'], { lote: 'L1', vence: '2030-01-15' }, { idMov: 'mes' });
+  assert.strictEqual(r.movidas, 600); assert.deepStrictEqual(fsm.leer('Insumos', 'ins1').batches, [{ batch: 'L1', quantity: 600, expirationDate: '2030-01-15' }]);
+  assert.ok(!/no tenía stock/.test(fsm.leer('Historial_Movimientos', 'rlote-mes').observacion));
+  const { fsm: f2, B: B2 } = entorno(); una(f2, { quantity: 900, batches: [{ batch: 'L1', quantity: 600, expirationDate: '2030-01-31' }, { batch: 'L2', quantity: 300, expirationDate: '2031-01-10' }] });
+  await B2.reasignarLote(['BUL-2026-000100'], { lote: 'L2', vence: '2031-01-31' });
+  assert.deepStrictEqual(f2.leer('Insumos', 'ins1').batches.map(b => [b.batch, b.quantity, b.expirationDate]), [['L1', 300, '2030-01-31'], ['L2', 300, '2031-01-10'], ['L2', 300, '2031-01-31']], 'otro día del mismo mes no se fusiona');
+});
+t('B.A. 4: lote en mayúsculas; vacío, N/A y S/L son equivalentes en lote y vencimiento', async () => {
+  for (const bl of ['', 'N/A', 'S/L', 's/l']) {
+    const { fsm, B } = entorno(); una(fsm, { quantity: 600, batches: [{ batch: bl, quantity: 600, expirationDate: 'N/A' }] });
+    fsm.poner('Contadores', 'bulto-BUL-2026-000100', caja({ lote: '', vence: '' }));
+    const r = await B.reasignarLote(['BUL-2026-000100'], { lote: 'l5', vence: '2030-05-31' });
+    assert.strictEqual(r.movidas, 300, 'batch ' + JSON.stringify(bl)); assert.strictEqual(r.loteDespues, 'L5'); assert.strictEqual(fsm.leer('Contadores', 'bulto-BUL-2026-000100').lote, 'L5');
+    assert.deepStrictEqual(fsm.leer('Insumos', 'ins1').batches.map(b => [b.batch, b.quantity]), [[bl, 300], ['L5', 300]]);
+  }
+  const { fsm, B } = entorno(); fsm.poner('Contadores', 'bulto-BUL-2026-000100', caja({ lote: 'S/L', vence: 'N/A' }));
+  assert.ok((await B.reasignarLote(['BUL-2026-000100'], { lote: '', vence: '' })).sinCambio, 'S/L/N/A → vacío no es un cambio');
+});
+t('B.A. 4b: dos equipos a la vez sobre la misma caja: el segundo (que vio L1) se rechaza', async () => {
+  const { fsm, B } = entorno(); una(fsm, { quantity: 600, batches: [{ batch: 'L1', quantity: 600, expirationDate: '2030-01-31' }] });
+  const rs = await Promise.allSettled([B.reasignarLote(['BUL-2026-000100'], { lote: 'L7', vence: '2030-01-31' }, { antes: { lote: 'L1', vence: '2030-01-31' } }), B.reasignarLote(['BUL-2026-000100'], { lote: 'L8', vence: '2030-01-31' }, { antes: { lote: 'L1', vence: '2030-01-31' } })]);
+  assert.strictEqual(rs.filter(x => x.status === 'fulfilled').length, 1); assert.ok(/cambió en otro equipo/.test(rs.find(x => x.status === 'rejected').reason.message));
+  assert.strictEqual(suma(fsm.leer('Insumos', 'ins1').batches), 600); assert.strictEqual(movs(fsm).length, 1);
+});
+t('Amy 4: una UNI sola no cambia de lote («desde su caja») y no se guarda nada', async () => {
+  const { fsm, B } = entorno(); fsm.poner('Contadores', 'bulto-UNI-2026-000500', caja({ folio: 'UNI-2026-000500', nivel: 'unidad', padre: 'BUL-2026-000100', contenido: 1 })); fsm.limpiarEscrituras();
+  await assert.rejects(() => B.reasignarLote(['UNI-2026-000500'], { lote: 'L9' }), /El lote de una unidad se cambia desde su caja/);
+  assert.deepStrictEqual(fsm.escrituras(), []);
+});
+t('menores: parcial a un vencimiento más próximo actualiza el lote FEFO de la ficha; unidades nuevas de la misma edición', async () => {
+  const { fsm, B } = entorno(); una(fsm, { quantity: 600, batch: 'L1', expirationDate: '2030-01-31', batches: [{ batch: 'L1', quantity: 600, expirationDate: '2030-01-31' }] });
+  await B.reasignarLote(['BUL-2026-000100'], { lote: 'L1', vence: '2027-02-28' });
+  let d = fsm.leer('Insumos', 'ins1'); assert.strictEqual(d.batch, 'L1'); assert.strictEqual(d.expirationDate, '2027-02-28');
+  const r = await B.reasignarLote(['BUL-2026-000101'], { lote: 'L3', vence: '2030-01-31' }, { contenidos: { 'BUL-2026-000101': 120 } });
+  d = fsm.leer('Insumos', 'ins1'); assert.strictEqual(r.movidas, 120); assert.strictEqual(suma(d.batches), 600);
+  assert.deepStrictEqual(d.batches.map(b => [b.batch, b.quantity, b.expirationDate]), [['L1', 180, '2030-01-31'], ['L1', 300, '2027-02-28'], ['L3', 120, '2030-01-31']]);
+});
+t('B.A. 6 (c2.js): lo etiquetado de más del mismo producto en la OC cubre lo que falta de un lote con nombre', () => {
+  const B = require('../bultos.js');
+  const oc = { numeroOC: '1-LE26', recepciones: [{ recId: 'REC-1', ingresoAStock: true, fecha: '2026-12-01', detalle: [{ insumoName: 'GASA', lote: 'L1', cantidad: 600 }] }] };
+  const et = (f, lote, c) => ({ tipo: 'bulto', folio: f, nombre: 'GASA', lote, contenido: c, inicial: c, estado: 'CERRADA' });
+  assert.deepStrictEqual(B.faltantesOC(oc, [et('B1', 'L1', 300)]).map(x => [x.lote, x.total]), [['L1', 300]]);
+  assert.deepStrictEqual(B.faltantesOC(oc, [et('B1', 'L1', 300), et('B3', 'L2', 300)]), [], 'L2 agregado cubre lo que faltaba de L1');
+  assert.deepStrictEqual(B.faltantesOC(oc, [et('B1', 'L1', 300), et('B3', 'L2', 100)]).map(x => [x.lote, x.total]), [['L1', 200]]);
+  assert.deepStrictEqual(B.faltantesOC(oc, [et('B1', 'L1', 300), { ...et('B3', 'L2', 300), nombre: 'OTRA' }]).map(x => [x.lote, x.total]), [['L1', 300]], 'otro producto no cubre');
 });
 
 t('C1: la caja interior imprime la línea de proveedor y OC en la misma posición que la caja grande; «Va dentro de» se mantiene', async () => {

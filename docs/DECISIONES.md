@@ -1992,5 +1992,18 @@ Regla del usuario: **el diseño de las etiquetas no cambia**.
   - Al editar una sola caja grande, sus cajas interiores cambian con ella.
   - Etiquetas sin `insumoId`: se avisa «Solo cambia la etiqueta» y el sistema no se toca.
   - Se ve en Existencias (lee `batches`), en la vida del producto («Lote reasignado (sin cambio de stock)», lote A → B, delta 0, sin cambiar el saldo), en la ficha y en el detalle del contable (etiquetas de los campos nuevos).
+- **Correcciones de la revisión (B.A. y Amy):**
+  - **Reservas de actas:** lo reservado por un acta por confirmar sigue en el estante, pero ya salió de `batches` con su lote. Si hay reserva en el lote de origen, se lee cada acta de `reservas` dentro de la transacción y se rechaza con «Tiene X u. reservadas por actas (…): confírmalas o elimínalas antes de cambiar el lote». Un acta sin detalle de lotes también bloquea. Reescribir `reserva.lotes` en la misma transacción no se hizo: `Actas_Entrega` solo admite update de un admin, así que un operador no podría.
+  - `moverLote` ya no filtra `quantity > 0`: conserva los lotes negativos y las entradas en 0 con sus datos, y solo quita las que el movimiento dejó en 0.
+  - El vencimiento se compara con la **fecha completa** (`fechaN`). Un cambio dentro del mismo mes actualiza esas unidades, y «no tenía stock» solo aparece si el lote no tenía.
+  - `loteN` pasa el lote a mayúsculas. `''`, `N/A` y `S/L` son equivalentes en el lote y en el vencimiento.
+  - Grupo mixto: solo las cajas con `insumoId` cambian el lote del sistema. Las demás solo cambian su etiqueta, y el aviso lo dice.
+  - Una UNI sola muestra «El lote de una unidad se cambia desde su caja» y no se guarda nada.
+  - Si el vencimiento guardado no es AAAA-MM-DD, el campo de fecha sale vacío: se conserva el valor guardado y no cuenta como cambio.
+  - Después de reasignar, se marca `editadoTrasImprimir` en las etiquetas editadas.
+  - `opc.antes`: si otro equipo cambió la etiqueta entretanto, la transacción se rechaza con «cambió en otro equipo».
+  - `batch`/`expirationDate` de la ficha pasan a ser los del lote FEFO, también en un cambio parcial a un vencimiento más próximo.
+  - `opc.contenidos`: si en la misma edición cambian las unidades, se mueve el contenido nuevo.
+  - `faltantesOC`: un 3.er paso cubre lo que falta de lotes con nombre con lo etiquetado de más del mismo producto en la OC, para evitar un faltante falso y etiquetas duplicadas.
 - **Reglas:** no se cambian (`Insumos` update ya exige operador o admin; `Historial_Movimientos` create, `hasRole()`).
 - **Pruebas:** `tests/etiquetas-mejoras.js`. El Firestore en memoria pasó a `tests/firestore-memoria.js`, compartido con `tests/bultos-sacar.js`.

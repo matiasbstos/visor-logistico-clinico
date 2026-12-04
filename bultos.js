@@ -824,6 +824,9 @@
     rec.forEach((x, key) => { if (loteK(key) === sl) return; const c = Math.min(x.total, et.get(key) || 0); falta.set(key, x.total - c); et.set(key, (et.get(key) || 0) - c); });
     et.forEach((v, key) => { if (v > 0) sobra.set(prod(key), (sobra.get(prod(key)) || 0) + v); });
     rec.forEach((x, key) => { if (loteK(key) !== sl) return; const p = prod(key), c = Math.min(x.total, sobra.get(p) || 0); falta.set(key, x.total - c); sobra.set(p, (sobra.get(p) || 0) - c); });
+    /* 4.324 (B.A.): 3.º lo que aún falta de lotes con nombre se cubre con lo etiquetado de más del mismo producto en esta OC
+       (p. ej. «Agregar etiquetas» con otro lote): si no, aparece un faltante falso y luego etiquetas duplicadas */
+    rec.forEach((x, key) => { if (loteK(key) === sl) return; const p = prod(key), fl = falta.get(key) || 0, c = Math.min(fl, sobra.get(p) || 0); if (c > 0) { falta.set(key, fl - c); sobra.set(p, (sobra.get(p) || 0) - c); } });
     return [...rec.entries()].map(([key, x]) => ({ ...x, falta: Math.max(0, falta.get(key) || 0) })).filter(x => x.falta > 0)
       .map(x => ({ nombre: x.nombre, codigoMP: ((oc.lineas || []).find(l => l.descripcion === x.descripcion) || {}).codigoMP || '', total: x.falta, lote: x.lote, vence: x.vence, bodega: x.bodega, proveedor: oc.proveedor || '', oc: oc.numeroOC || '', rec: x.recs.join(' + '), fechaRecepcion: x.fecha || hoyISO() }));
   }
@@ -982,9 +985,16 @@
   /** Página del menú «Impresión de etiquetas». */
   function abrirEtiquetas() { const r = document.getElementById('etq-root'); if (r) return porOC({ en: r }); }
   // ---------------- 4.324 (C4): cambiar lote o vencimiento en la etiqueta → también en Existencias ----------------
-  const loteN = (x) => String(x == null ? '' : x).trim() || 'S/L';
-  /** Mes de un vencimiento en cualquiera de los formatos guardados (AAAA-MM-DD, AAAA-MM, DD/MM/AAAA, MM/AAAA) → AAAA-MM. */
-  const mesV = (v) => { const t = String(v || '').trim(); let m = /^(\d{4})-(\d{2})/.exec(t); if (m) return m[1] + '-' + m[2]; m = /^\d{1,2}[/-](\d{1,2})[/-](\d{4})/.exec(t); if (m) return m[2] + '-' + m[1].padStart(2, '0'); m = /^(\d{1,2})[/-](\d{4})$/.exec(t); if (m) return m[2] + '-' + m[1].padStart(2, '0'); return t; };
+  /** Lote normalizado: mayúsculas; vacío, «N/A» y «S/L» son lo mismo (S/L). */
+  const SIN = ['', 'N/A', 'NA', 'S/L', 'SL', 'SIN LOTE'];
+  const loteN = (x) => { const t = String(x == null ? '' : x).trim().toUpperCase(); return SIN.includes(t) ? 'S/L' : t; };
+  /** Vencimiento normalizado para comparar la fecha completa: AAAA-MM-DD (o AAAA-MM si solo trae mes); vacío, «N/A» y «S/L» = ''. */
+  const fechaN = (v) => { const t = String(v == null ? '' : v).trim().toUpperCase(); if (SIN.includes(t)) return ''; let m = /^(\d{4})-(\d{2})-(\d{2})/.exec(t); if (m) return `${m[1]}-${m[2]}-${m[3]}`; m = /^(\d{4})-(\d{2})$/.exec(t); if (m) return `${m[1]}-${m[2]}`;
+    m = /^(\d{1,2})[/-](\d{1,2})[/-](\d{4})/.exec(t); if (m) return `${m[3]}-${m[2].padStart(2, '0')}-${m[1].padStart(2, '0')}`; m = /^(\d{1,2})[/-](\d{4})$/.exec(t); if (m) return `${m[2]}-${m[1].padStart(2, '0')}`; return t; };
+  const mesV = (v) => fechaN(v).slice(0, 7);
+  /** Vencimiento tal como se guarda: el escrito, o '' si es vacío / N/A / S/L. */
+  const venceG = (v) => fechaN(v) ? String(v).trim() : '';
+  const esISO = (v) => /^\d{4}-\d{2}-\d{2}$/.test(String(v || ''));
   /** Unidades que hay físicamente en estas etiquetas: el contenido de cada caja, sin contar dos veces una interior cuya caja grande
    *  también está en la lista; las UNI, los tags y las cajas vacías o entregadas no suman. Puro. */
   function unidadesEtiquetas(l) {
@@ -992,50 +1002,82 @@
     return (l || []).filter(b => b && !esUnidad(b) && !esTag(b) && !['VACIA', 'ENTREGADA'].includes(b.estado) && !(b.nivel === 'interior' && b.padre && en.has(b.padre))).reduce((t, b) => t + Math.max(0, num(b.contenido)), 0);
   }
   /** Mueve n unidades del lote `antes` ({lote, vence}) al lote `despues` dentro de `batches` (copia; no toca la cantidad total).
-   *  Primero saca de la entrada con el mismo mes de vencimiento; si el lote completo cabe en n, se renombra (total).
-   *  Si la entrada destino (mismo lote y vencimiento) ya existe, suma ahí. Puro. → {batches, movidas, hay, total} */
+   *  Se compara la fecha completa. Saca primero de la entrada con el mismo vencimiento, luego del mismo mes y luego del resto del lote.
+   *  Si una entrada pasa entera y no hay destino, se renombra en su lugar; si la entrada destino (mismo lote y fecha) existe, suma ahí.
+   *  Solo se quitan las entradas que el movimiento dejó en 0: las negativas, las en 0 y sus datos quedan como estaban. Puro.
+   *  → {batches, movidas, hay, total} */
   function moverLote(lotes, antes, despues, n) {
-    const L = (lotes || []).map(b => ({ ...b, quantity: num(b.quantity) })), de = loteN(antes && antes.lote), a = loteN(despues && despues.lote), va = String((despues && despues.vence) || '');
-    const esDestino = (b) => loteN(b.batch) === a && mesV(b.expirationDate) === mesV(va);
-    const mesA = mesV(antes && antes.vence);
-    const idx = L.map((b, i) => i).filter(i => loteN(L[i].batch) === de && L[i].quantity > 0 && !esDestino(L[i]))
-      .sort((i, j) => ((mesV(L[j].expirationDate) === mesA) - (mesV(L[i].expirationDate) === mesA)) || i - j);
-    const hay = idx.reduce((t, i) => t + L[i].quantity, 0), movidas = Math.min(Math.max(0, Math.floor(num(n))), hay);
-    if (!movidas) return { batches: L.filter(b => b.quantity > 0), movidas: 0, hay, total: false };
-    let falta = movidas, dest = L.findIndex(esDestino), sobra = 0, molde = null;
+    const L = (lotes || []).map(b => ({ ...b })), de = loteN(antes && antes.lote), a = loteN(despues && despues.lote), va = venceG(despues && despues.vence);
+    const fA = fechaN(antes && antes.vence), esDestino = (b) => loteN(b.batch) === a && fechaN(b.expirationDate) === fechaN(va);
+    const peso = (b) => fechaN(b.expirationDate) === fA ? 2 : mesV(b.expirationDate) === mesV(fA) ? 1 : 0;
+    const idx = L.map((b, i) => i).filter(i => loteN(L[i].batch) === de && num(L[i].quantity) > 0 && !esDestino(L[i])).sort((i, j) => (peso(L[j]) - peso(L[i])) || i - j);
+    const hay = idx.reduce((t, i) => t + num(L[i].quantity), 0), movidas = Math.min(Math.max(0, Math.floor(num(n))), hay);
+    if (!movidas) return { batches: L, movidas: 0, hay, total: false };
+    let falta = movidas, dest = L.findIndex(esDestino), sobra = 0, molde = null; const vacias = new Set();
     for (const i of idx) {
-      if (!falta) break; const t = Math.min(L[i].quantity, falta); falta -= t; molde = molde || L[i];
-      if (t === L[i].quantity && dest < 0) { L[i] = { ...L[i], batch: a, expirationDate: va }; dest = i; }   /* la entrada entera pasa al lote nuevo: se renombra en su lugar */
-      else { L[i].quantity -= t; sobra += t; }
+      if (!falta) break; const q = num(L[i].quantity), t = Math.min(q, falta); falta -= t; molde = molde || L[i];
+      if (t === q && dest < 0) { L[i] = { ...L[i], batch: a, expirationDate: va, quantity: q }; dest = i; }   /* la entrada entera pasa al lote nuevo: se renombra en su lugar */
+      else { L[i] = { ...L[i], quantity: q - t }; sobra += t; if (q - t === 0) vacias.add(i); }
     }
-    if (sobra) { if (dest >= 0) L[dest].quantity += sobra; else L.push({ ...molde, batch: a, expirationDate: va, quantity: sobra }); }
-    return { batches: L.filter(b => b.quantity > 0), movidas, hay, total: movidas === hay };
+    if (sobra) { if (dest >= 0) L[dest] = { ...L[dest], quantity: num(L[dest].quantity) + sobra }; else L.push({ ...molde, batch: a, expirationDate: va, quantity: sobra }); }
+    return { batches: L.filter((b, i) => !vacias.has(i)), movidas, hay, total: movidas === hay };
   }
   /** Lotes de la ficha (si no tiene lista de lotes, su stock queda como su lote o S/L). */
   const lotesFicha = (d) => Array.isArray(d.batches) && d.batches.length ? d.batches : (num(d.quantity) > 0 ? [{ batch: d.batch || 'S/L', quantity: num(d.quantity), expirationDate: d.expirationDate || '' }] : []);
+  /** El lote que sale primero (FEFO) entre los que tienen stock: es el `batch`/`expirationDate` que muestra la ficha. */
+  function primeroFEFO(l) {
+    const c = (l || []).filter(b => num(b.quantity) > 0); if (!c.length) return null;
+    const cmp = typeof window.fefoCompare === 'function' ? window.fefoCompare : (x, y) => { const fx = fechaN(x.expirationDate) || '9999', fy = fechaN(y.expirationDate) || '9999'; return fx < fy ? -1 : fx > fy ? 1 : 0; };
+    return c.slice().sort(cmp)[0];
+  }
+  /** Unidades reservadas por actas en el lote `lote` de este producto (lee las actas dentro de la transacción). Sin detalle de lotes = cuenta. */
+  async function reservasDelLote(tx, f, d, insumoId, lote) {
+    const res = Object.entries(d.reservas || {}).filter(([, q]) => num(q) > 0); if (!(num(d.reservado) > 0) && !res.length) return { qty: 0, actas: [] };
+    if (!res.length) return { qty: num(d.reservado), actas: ['(sin detalle)'] };
+    let qty = 0; const actas = [];
+    for (const [numero, q] of res) {
+      const sn = await tx.get(f.doc(f.collection(db(), 'Actas_Entrega'), numero)); let u = 0, conDetalle = false;
+      if (sn.exists()) (sn.data().items || []).filter(it => it && it.reserva && num(it.reserva.qty) > 0 && (it.id === insumoId || norm(it.nombre) === norm(d.name))).forEach(it => {
+        conDetalle = true; const ls = Array.isArray(it.reserva.lotes) && it.reserva.lotes.length ? it.reserva.lotes : [{ batch: 'S/L', used: it.reserva.qty }];
+        ls.forEach(x => { if (loteN(x.batch) === lote) u += num(x.used != null ? x.used : x.quantity); });
+      });
+      if (!conDetalle) u = num(q);   /* acta sin el detalle de lotes: no se sabe en qué lote está, se asume este */
+      if (u > 0) { qty += u; actas.push(numero); }
+    }
+    return { qty, actas };
+  }
   /** Cambia el lote y/o vencimiento de estas etiquetas y, en la MISMA transacción, mueve sus unidades al lote nuevo en la ficha de Insumos
    *  (solo esas: si el lote tiene más, el resto queda en el lote anterior) y registra REASIGNA_LOTE (delta 0) en Historial_Movimientos.
-   *  No toca `quantity`. opc.idMov: id del movimiento (repetir el mismo no lo aplica dos veces). */
+   *  No toca `quantity`. opc.idMov: id del movimiento (repetir el mismo no lo aplica dos veces) · opc.antes {lote, vence}: lo que vio el
+   *  usuario (si otro equipo ya lo cambió, se rechaza) · opc.contenidos {folio: n}: unidades nuevas de una caja editada en el mismo guardado. */
   async function reasignarLote(folios, nuevo, opc) {
     const f = fs(), o = opc || {}, lista = [...new Set((folios || []).filter(Boolean))]; if (!lista.length) throw new Error('No hay etiquetas que cambiar.');
-    const nl = loteN(nuevo && nuevo.lote), nv = String((nuevo && nuevo.vence) || ''), idMov = o.idMov || (Date.now().toString(36) + Math.random().toString(36).slice(2, 7));
+    const nl = loteN(nuevo && nuevo.lote), nv = venceG(nuevo && nuevo.vence), idMov = o.idMov || (Date.now().toString(36) + Math.random().toString(36).slice(2, 7));
     const movRef = f.doc(f.collection(db(), 'Historial_Movimientos'), 'rlote-' + idMov), ahora = new Date().toISOString(), por = usuario();
     return f.runTransaction(db(), async (tx) => {
       const cajas = [];
       for (const fo of lista) { const sn = await tx.get(ref(fo)); if (!sn.exists()) throw new Error(`La etiqueta ${fo} ya no existe.`); cajas.push({ ...sn.data(), folio: fo }); }
-      const antes = { lote: loteN(cajas[0].lote), vence: String(cajas[0].vence || '') };
-      if (cajas.some(b => loteN(b.lote) !== antes.lote || String(b.vence || '') !== antes.vence)) throw new Error('Las etiquetas elegidas tienen distinto lote o vencimiento: edítalas por separado.');
-      if (cajas.some(b => esUnidad(b) || esTag(b))) throw new Error('Una etiqueta de unidad o un tag no cambia de lote por separado.');
+      if (cajas.some(b => esUnidad(b))) throw new Error('El lote de una unidad se cambia desde su caja.');
+      if (cajas.some(b => esTag(b))) throw new Error('Un tag CONTADO no cambia de lote: todavía no es una caja.');
+      const antes = { lote: loteN(cajas[0].lote), vence: venceG(cajas[0].vence) };
+      if (cajas.some(b => loteN(b.lote) !== antes.lote || fechaN(b.vence) !== fechaN(antes.vence))) throw new Error('Las etiquetas elegidas tienen distinto lote o vencimiento: edítalas por separado.');
+      if (o.antes && (loteN(o.antes.lote) !== antes.lote || fechaN(o.antes.vence) !== fechaN(antes.vence))) throw new Error(`La etiqueta cambió en otro equipo (ahora lote ${antes.lote}${antes.vence ? ', vence ' + fechaCL(antes.vence) : ''}): vuelve a abrirla.`);
       const ids = [...new Set(cajas.map(b => b.insumoId).filter(Boolean))];
       if (ids.length !== 1) throw new Error(ids.length ? 'Las etiquetas son de productos distintos: edítalas por separado.' : 'Estas etiquetas no están ligadas a un producto de Existencias.');
-      if (antes.lote === nl && antes.vence === nv) return { sinCambio: true, movidas: 0 };
+      if (antes.lote === nl && fechaN(antes.vence) === fechaN(nv)) return { sinCambio: true, movidas: 0 };
       const iref = f.doc(f.collection(db(), 'Insumos'), ids[0]), is = await tx.get(iref); if (!is.exists()) throw new Error('El producto ya no existe en Existencias.');
       const ms = await tx.get(movRef); if (ms.exists()) { const e = new Error('Este cambio de lote ya estaba aplicado.'); e.ya = true; throw e; }
       const d = is.data(); if (d.status === 'CUARENTENA') throw new Error('El producto está en CUARENTENA: resuélvelo antes de cambiar el lote.');
-      const enCajas = unidadesEtiquetas(cajas), r = moverLote(lotesFicha(d), antes, { lote: nl, vence: nv }, enCajas);
+      /* lo reservado por actas por confirmar sigue en el estante (dentro de estas cajas) pero salió de `batches` con su lote: si el lote cambiara,
+         al liberar o confirmar el acta volvería al lote viejo. Se bloquea hasta que esas actas se confirmen o eliminen. */
+      const rv = await reservasDelLote(tx, f, d, ids[0], antes.lote);
+      if (rv.qty > 0) throw new Error(`Tiene ${rv.qty} u. reservadas por actas (${rv.actas.join(', ')}): confírmalas o elimínalas antes de cambiar el lote.`);
+      const cont = o.contenidos || {}, enCajas = unidadesEtiquetas(cajas.map(b => cont[b.folio] != null ? { ...b, contenido: num(cont[b.folio]) } : b));
+      const base = lotesFicha(d), r = moverLote(base, antes, { lote: nl, vence: nv }, enCajas);
       const suma = (l) => l.reduce((t, b) => t + num(b.quantity), 0);
-      if (suma(r.batches) !== suma(lotesFicha(d))) throw new Error('El cambio de lote alteraría la cantidad: no se aplicó.');
-      if (r.movidas > 0) tx.update(iref, { batches: r.batches, ...(r.total && loteN(d.batch) === antes.lote ? { batch: nl, expirationDate: nv } : {}), lastUpdated: f.serverTimestamp() });
+      if (suma(r.batches) !== suma(base)) throw new Error('El cambio de lote alteraría la cantidad: no se aplicó.');
+      const prox = r.movidas > 0 ? primeroFEFO(r.batches) : null;
+      if (r.movidas > 0) tx.update(iref, { batches: r.batches, ...(prox ? { batch: prox.batch, expirationDate: prox.expirationDate || '' } : {}), lastUpdated: f.serverTimestamp() });
       const bodega = d.location || d.bodegaNombre || '', parcial = r.movidas > 0 && !r.total;
       const obs = r.movidas ? `${parcial ? `${r.movidas} de ${r.hay} u.` : `Lote completo (${r.movidas} u.)`} del lote ${antes.lote}${antes.vence ? ' (vence ' + fechaCL(antes.vence) + ')' : ''} pasan al lote ${nl}${nv ? ' (vence ' + fechaCL(nv) + ')' : ''} al corregir ${lista.length === 1 ? 'la etiqueta ' + lista[0] : lista.length + ' etiquetas'}. La cantidad total no cambia.`
         : `Etiqueta corregida: el lote ${antes.lote} no tenía stock en la ficha de ${bodega || 'esta bodega'}; no se movieron unidades.`;
@@ -1043,7 +1085,7 @@
         batch: nl, expirationDate: nv, loteAntes: antes.lote, loteDespues: nl, venceAntes: antes.vence, venceDespues: nv, unidadesCajas: enCajas, unidadesLoteAntes: r.hay, parcial,
         etiquetas: lista, document: lista.length === 1 ? lista[0] : `${lista[0]} (+${lista.length - 1})`, user: por, date: f.serverTimestamp(), observacion: obs });
       const det = { loteAntes: antes.lote, loteDespues: nl, venceAntes: antes.vence, venceDespues: nv, movidas: r.movidas, mov: 'rlote-' + idMov };
-      const campos = [...(antes.lote !== nl ? ['lote'] : []), ...(antes.vence !== nv ? ['vence'] : [])];
+      const campos = [...(antes.lote !== nl ? ['lote'] : []), ...(fechaN(antes.vence) !== fechaN(nv) ? ['vence'] : [])];
       cajas.forEach(b => tx.set(ref(b.folio), { lote: nl, vence: nv, ...(b.loteOrig == null && antes.lote !== nl ? { loteOrig: b.lote || 'S/L' } : {}), editadoTrasImprimir: estadoImp(b) !== 'sin', historial: (b.historial || []).concat([{ accion: 'EDITADO', por, en: ahora, campos, reasigna: det }]).slice(-40), actualizado: ahora }, { merge: true }));
       return { ...det, hay: r.hay, total: r.total, parcial, cajas: enCajas, insumoId: ids[0], bodega };
     });
@@ -1062,27 +1104,33 @@
     const v = (id) => { const e = ov.querySelector('#' + id); return e ? e.value.trim() : null; };
     ov.querySelector('#be-x').onclick = () => ov.cerrar();
     ov.querySelector('#be-ok').onclick = async (e) => {
-      const nuevo = { nombre: v('be-nom'), lote: v('be-lote') || 'S/L', vence: v('be-vence'), bodega: v('be-bod'), proveedor: v('be-prov'), fechaRecepcion: v('be-fr') };
+      /* 4.324: lote en mayúsculas (vacío = S/L). Si el vencimiento guardado no es AAAA-MM-DD, el campo de fecha sale vacío: se conserva el guardado. */
+      const nuevo = { nombre: v('be-nom'), lote: loteN(v('be-lote')), vence: v('be-vence') || (esISO(a.vence) ? '' : String(a.vence || '')), bodega: v('be-bod'), proveedor: v('be-prov'), fechaRecepcion: v('be-fr') };
       if (!nuevo.nombre) { toast('Etiqueta', 'El producto no puede quedar vacío.', 'warning'); return; }
       const cant = puedeCant ? Math.floor(num(v('be-cant'))) : null; if (puedeCant && cant < 1) { toast('Etiqueta', 'Indica las unidades de la caja (1 o más).', 'warning'); return; }
-      const objetivo = unaSola ? [a] : grupo, cambiosDe = (b) => { const c = {}; Object.keys(nuevo).forEach(k => { if (String(b[k] || '') !== String(nuevo[k] || '')) c[k] = nuevo[k]; }); if (cant != null && b === a && cant !== num(b.contenido)) { c.contenido = cant; c.inicial = cant; } return c; };
+      const igual = (k, x, y) => k === 'lote' ? loteN(x) === loteN(y) : k === 'vence' ? fechaN(x) === fechaN(y) : String(x || '') === String(y || '');
+      const objetivo = unaSola ? [a] : grupo, cambiosDe = (b) => { const c = {}; Object.keys(nuevo).forEach(k => { if (!igual(k, b[k], nuevo[k])) c[k] = nuevo[k]; }); if (cant != null && b === a && cant !== num(b.contenido)) { c.contenido = cant; c.inicial = cant; } return c; };
       let conCambios = objetivo.map(b => [b, cambiosDe(b)]).filter(([, c]) => Object.keys(c).length);
       if (!conCambios.length) { ov.cerrar(); return; }
       /* 4.324 (C4): si cambia el lote o el vencimiento, también cambia en Existencias (una transacción, con REASIGNA_LOTE). Una caja grande arrastra sus interiores. */
       if (conCambios.some(([, c]) => c.lote != null || c.vence != null)) {
-        const hijos = new Set(objetivo.flatMap(b => Array.isArray(b.hijos) ? b.hijos : [])), cajasL = objetivo.concat(grupo.filter(b => hijos.has(b.folio) && !objetivo.includes(b))).filter(b => !esUnidad(b) && !esTag(b));
+        if (objetivo.some(b => esUnidad(b))) { toast('Etiqueta de unidad', 'El lote de una unidad se cambia desde su caja.', 'warning'); return; }
+        const hijos = new Set(objetivo.flatMap(b => Array.isArray(b.hijos) ? b.hijos : [])), cajasT = objetivo.concat(grupo.filter(b => hijos.has(b.folio) && !objetivo.includes(b))).filter(b => !esUnidad(b) && !esTag(b));
+        /* solo las cajas ligadas a un producto de Existencias cambian el lote del sistema; las demás solo cambian su etiqueta (se avisa) */
+        const cajasL = cajasT.filter(b => b.insumoId), sueltas = cajasT.length - cajasL.length;
+        const contenidos = cant != null && cant !== num(a.contenido) ? { [a.folio]: cant } : null, conCant = (l) => l.map(b => contenidos && contenidos[b.folio] != null ? { ...b, contenido: contenidos[b.folio] } : b);
         const P = window.SAR_Progreso, pregunta = (o) => P && P.confirmar ? P.confirmar(o) : Promise.resolve(window.confirm([o.titulo, o.texto, ...(o.lineas || [])].join('\n').replace(/<[^>]+>/g, '')));
-        if (cajasL.length && cajasL.every(b => b.insumoId)) {
-          let pv = null; try { const sn = await fs().getDoc(fs().doc(fs().collection(db(), 'Insumos'), cajasL[0].insumoId)); if (sn.exists()) pv = { d: sn.data(), r: moverLote(lotesFicha(sn.data()), { lote: a.lote, vence: a.vence }, nuevo, unidadesEtiquetas(cajasL)) }; } catch (er) { /* sin vista previa: la transacción calcula igual */ }
+        if (cajasL.length) {
+          let pv = null; try { const sn = await fs().getDoc(fs().doc(fs().collection(db(), 'Insumos'), cajasL[0].insumoId)); if (sn.exists()) pv = { d: sn.data(), r: moverLote(lotesFicha(sn.data()), { lote: a.lote, vence: a.vence }, nuevo, unidadesEtiquetas(conCant(cajasL))) }; } catch (er) { /* sin vista previa: la transacción calcula igual */ }
           const ok = await pregunta({ titulo: '¿Cambiar el lote en Existencias?', texto: '<b>Esto cambia el lote en Existencias</b>, no solo la etiqueta.', lineas: [
             `Lote <b>${esc(loteN(a.lote))}</b> → <b>${esc(nuevo.lote)}</b>${String(a.vence || '') !== nuevo.vence ? ` · vence ${esc(a.vence ? fechaCL(a.vence) : '—')} → <b>${esc(nuevo.vence ? fechaCL(nuevo.vence) : '—')}</b>` : ''}`,
             pv ? (pv.r.movidas ? (pv.r.total ? `Se renombra el lote completo: ${pv.r.movidas} u. en ${esc(pv.d.location || 'la bodega')}.` : `Se mueven <b>${pv.r.movidas} de ${pv.r.hay} u.</b> (las de ${cajasL.length === 1 ? 'esta caja' : 'estas cajas'}); quedan ${pv.r.hay - pv.r.movidas} u. en el lote ${esc(loteN(a.lote))}.`) : `El lote ${esc(loteN(a.lote))} no tiene stock en la ficha: solo cambia la etiqueta.`) : `Se mueven las unidades de ${cajasL.length === 1 ? 'esta caja' : 'estas cajas'} (${unidadesEtiquetas(cajasL)} u.).`,
-            'La cantidad total no cambia. Queda en el historial como «Lote reasignado» (REASIGNA_LOTE).'], si: 'Cambiar lote', no: 'Cancelar' });
+            'La cantidad total no cambia. Queda en el historial como «Lote reasignado» (REASIGNA_LOTE).', ...(sueltas ? [`${sueltas} etiqueta${sueltas === 1 ? '' : 's'} sin producto de Existencias: solo cambia${sueltas === 1 ? '' : 'n'} su etiqueta.`] : [])], si: 'Cambiar lote', no: 'Cancelar' });
           if (!ok) return;
           e.target.disabled = true;
-          try { await reasignarLote(cajasL.map(b => b.folio), { lote: nuevo.lote, vence: nuevo.vence }); }
+          try { await reasignarLote(cajasL.map(b => b.folio), { lote: nuevo.lote, vence: nuevo.vence }, { antes: { lote: a.lote, vence: a.vence }, ...(contenidos ? { contenidos } : {}) }); }
           catch (er) { toast('No se cambió el lote', er.message || String(er), 'error'); e.target.disabled = false; return; }
-          cajasL.forEach(b => { if (b.loteOrig == null && loteN(b.lote) !== nuevo.lote) b.loteOrig = b.lote; b.lote = nuevo.lote; b.vence = nuevo.vence; });
+          cajasL.forEach(b => { b.editadoTrasImprimir = estadoImp(b) !== 'sin'; if (b.loteOrig == null && loteN(b.lote) !== nuevo.lote) b.loteOrig = b.lote; b.lote = nuevo.lote; b.vence = venceG(nuevo.vence); });
           conCambios = objetivo.map(b => [b, cambiosDe(b)]).filter(([, c]) => Object.keys(c).length);
           if (!conCambios.length) { if (window.SAR_Progreso && window.SAR_Progreso.exito) window.SAR_Progreso.exito({ titulo: 'Lote cambiado', texto: 'Etiqueta y Existencias actualizadas · queda para reimprimir.' }); else toast('Lote cambiado', 'Etiqueta y Existencias actualizadas.', 'success'); ov.cerrar(); if (alGuardar) alGuardar(); return; }
         } else if (!(await pregunta({ titulo: 'Solo cambia la etiqueta', texto: 'Esta etiqueta no está ligada a un producto de Existencias: el lote del sistema no se cambia.', si: 'Cambiar la etiqueta', no: 'Cancelar' }))) return;

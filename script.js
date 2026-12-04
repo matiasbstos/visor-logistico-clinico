@@ -154,6 +154,13 @@ window.SAR_buscarInsumoCentral = async function (nombre) {
 };
 /** v21.230: aplica un cambio de stock a los LOTES (no solo a la cantidad). delta < 0 saca por FEFO; delta > 0 devuelve al lote
  *  que vence primero (o S/L). Devuelve { quantity, batches } coherentes. Usado por bandejas de turno y carro. */
+/** v21.281: neutraliza fórmulas al exportar a CSV/Excel (= + - @ al comienzo de la celda se anteponen con '). */
+window.SAR_celdaSegura = function (v) {
+    if (v == null) return '';
+    if (typeof v === 'number' || typeof v === 'boolean') return v;
+    const t = String(v);
+    return /^[=+\-@\t\r]/.test(t) ? "'" + t : t;
+};
 window.SAR_lotesAjuste = function (data, delta) {
     const d = data || {}, q0 = Number(d.quantity) || 0, cmp = typeof window.fefoCompare === 'function' ? window.fefoCompare : () => 0;
     let lotes = (Array.isArray(d.batches) && d.batches.length ? d.batches : (q0 > 0 ? [{ batch: d.batch || 'S/L', quantity: q0, expirationDate: d.expirationDate || '' }] : [])).map(b => ({ ...b, quantity: Number(b.quantity) || 0 })).sort(cmp);
@@ -174,8 +181,8 @@ window.fefoCompare = function(a, b) {
    1a. UTILERÍA ROBUSTA DE TIPOS (T-GUARD)
    ---------------------------------------------------- */
 window.escapeHTML = function (str) {
-    if (!str || typeof str !== 'string') return str;
-    return str.replace(/[&<>'"]/g, tag => ({
+    // v21.281 (seguridad): SIEMPRE devuelve texto. Antes un número, objeto o arreglo volvía crudo e iba sin escapar a innerHTML.
+    return String(str ?? '').replace(/[&<>'"]/g, tag => ({
         '&': '&amp;', '<': '&lt;', '>': '&gt;', "'": '&#39;', '"': '&quot;'
     }[tag] || tag));
 };
@@ -1201,10 +1208,10 @@ document.addEventListener('DOMContentLoaded', () => {
                         if (data.status === 'aprobado') { badgeColor = 'var(--success)'; textColor = '#fff'; }
                         else if (data.status === 'rechazado') { badgeColor = 'var(--danger)'; textColor = '#fff'; }
 
-                        const statusBadge = `<span class="action-badge" style="background:${badgeColor}; color:${textColor}; font-weight:700;">${data.status.toUpperCase()}</span>`;
-                        const variation = `<span style="font-weight:700; color:${data.cantidad > 0 ? 'var(--success)' : 'var(--danger)'}">${data.cantidad > 0 ? '+' : ''}${data.cantidad}</span>`;
+                        const statusBadge = `<span class="action-badge" style="background:${badgeColor}; color:${textColor}; font-weight:700;">${window.escapeHTML(String(data.status || '').toUpperCase())}</span>`;
+                        const variation = `<span style="font-weight:700; color:${Number(data.cantidad) > 0 ? 'var(--success)' : 'var(--danger)'}">${Number(data.cantidad) > 0 ? '+' : ''}${Number(data.cantidad) || 0}</span>`;
 
-                        let detalles = `Prev: ${data.previousStock} -> Proy: ${data.projectedStock}`;
+                        let detalles = `Prev: ${Number(data.previousStock) || 0} -> Proy: ${Number(data.projectedStock) || 0}`;
                         if (data.lote) detalles += ` | Lote: <strong>${window.escapeHTML(data.lote)}</strong>${data.vence ? ' (vence ' + window.escapeHTML(data.vence) + ')' : ''}`;   /* v21.239 */
                         if (data.status === 'rechazado' && data.rejectionReason) {
                             detalles += ` | Motivo Rechazo: <strong>${window.escapeHTML(data.rejectionReason)}</strong>`;
@@ -1260,7 +1267,7 @@ document.addEventListener('DOMContentLoaded', () => {
                             const row = document.createElement('tr');
                             const dateStr = data.date?.toDate?.() ? data.date.toDate().toLocaleString() : 'Reciente';
                             
-                            const variation = `<span style="font-weight:700; color:${data.cantidad > 0 ? 'var(--success)' : 'var(--danger)'}">${data.cantidad > 0 ? '+' : ''}${data.cantidad}</span>`;
+                            const variation = `<span style="font-weight:700; color:${Number(data.cantidad) > 0 ? 'var(--success)' : 'var(--danger)'}">${Number(data.cantidad) > 0 ? '+' : ''}${Number(data.cantidad) || 0}</span>`;
 
                             const actions = `
                                 <div style="display:flex; gap:8px;">
@@ -5168,7 +5175,7 @@ document.addEventListener('DOMContentLoaded', () => {
                                 </div>
                             </div>
                             <div style="text-align:right;">
-                                <div class="font-bold text-green">+${data.quantity}</div>
+                                <div class="font-bold text-green">+${Number(data.quantity) || 0}</div>
                                 <div class="text-muted" style="font-size:10px;">${timeStr}</div>
                             </div>
                         </div>`;
@@ -5396,7 +5403,7 @@ document.addEventListener('DOMContentLoaded', () => {
                 const dateFmt = date.toLocaleDateString('es-CL');
                 const timeFmt = date.toLocaleTimeString('es-CL', { hour: '2-digit', minute: '2-digit' });
 
-                let baseType = (m.type || m.tipo || 'S/T').toLowerCase();
+                let baseType = String(m.type || m.tipo || 'S/T').toLowerCase();
                 if (baseType === 'carga_masiva_excel') baseType = 'carga masiva';
 
                 const typeClass = baseType === 'entrada' ? 'green-badge' :
@@ -5412,7 +5419,7 @@ document.addEventListener('DOMContentLoaded', () => {
 
                 tr.innerHTML = `
                 <td><div class="item-name">${dateFmt}</div><div class="item-category">${timeFmt}</div></td>
-                <td><span class="action-badge ${typeClass}">${typeText}</span></td>
+                <td><span class="action-badge ${typeClass}">${window.escapeHTML(typeText)}</span></td>
                 <td>
                     <div class="flex-item-icon">
                         <i class="ph ph-package"></i>
@@ -5423,11 +5430,15 @@ document.addEventListener('DOMContentLoaded', () => {
                         </div>
                     </div>
                 </td>
-                <td><div class="item-name">L: ${window.escapeHTML(m.batch || m.lote || 'S/L')}</div><div class="${qtyClass} font-bold">${qtySign} ${m.quantity || 0} uds</div></td>
+                <td><div class="item-name">L: ${window.escapeHTML(m.batch || m.lote || 'S/L')}</div><div class="${qtyClass} font-bold">${qtySign} ${Number(m.quantity) || 0} uds</div></td>
                 <td><div class="item-category">Doc: ${window.escapeHTML(m.document || m.supportDocument || 'S/N')}</div>${m.codigoIngreso ? `<div class="item-category"><b>${window.escapeHTML(m.codigoIngreso)}</b></div>` : ''}</td>
                 <td><span class="doc-badge">${window.escapeHTML(m.document || m.supportDocument || 'FACT-000')}</span></td>
-                <td><button class="btn btn-icon" onclick="window.showAlertCenter('Mensaje del Sistema', 'Detalle:\\nProducto: ${window.escapeHTML(m.insumoName || m.articleName || 'Insumo').replace(/'/g, "\\'")}\\nFecha: ${dateFmt} ${timeFmt}\\nUsuario: ${window.escapeHTML(m.user || m.operatorUid || m.usuario || 'S/I').replace(/'/g, "\\'")}')"><i class="ph ph-eye"></i></button>${m.type === 'INGRESO_PROVEEDOR' ? `<button type="button" class="btn btn-icon btn-edit-mov admin-only" data-id="${window.escapeHTML(m.id || '')}" title="Editar ingreso" aria-label="Editar ingreso"><i class="ph ph-pencil-simple"></i></button>` : ''}${m.editado ? '<div class="item-category" title="Este ingreso fue corregido">editado</div>' : ''}</td>
+                <td><button type="button" class="btn btn-icon btn-ver-mov" data-id="${window.escapeHTML(m.id || '')}" title="Ver detalle" aria-label="Ver detalle"><i class="ph ph-eye"></i></button>${m.type === 'INGRESO_PROVEEDOR' ? `<button type="button" class="btn btn-icon btn-edit-mov admin-only" data-id="${window.escapeHTML(m.id || '')}" title="Editar ingreso" aria-label="Editar ingreso"><i class="ph ph-pencil-simple"></i></button>` : ''}${m.editado ? '<div class="item-category" title="Este ingreso fue corregido">editado</div>' : ''}</td>
             `;
+                // v21.281: el detalle se arma como texto (showAlertCenter usa textContent); nada del movimiento entra a un atributo onclick.
+                const btnVer = tr.querySelector('.btn-ver-mov');
+                if (btnVer) btnVer.addEventListener('click', () => window.showAlertCenter('Mensaje del Sistema',
+                    'Detalle:\nProducto: ' + String(m.insumoName || m.articleName || 'Insumo') + '\nFecha: ' + dateFmt + ' ' + timeFmt + '\nUsuario: ' + String(m.user || m.operatorUid || m.usuario || 'S/I')));
                 tbody.appendChild(tr);
             });
         }
@@ -5438,14 +5449,15 @@ document.addEventListener('DOMContentLoaded', () => {
             btnExportExcel.addEventListener('click', () => {
                 if (globalHistoryData.length === 0) return showToast('Error', 'No hay datos para exportar.', 'warning');
 
+                const cs = window.SAR_celdaSegura;
                 const rows = globalHistoryData.map(m => ({
                     "Fecha": (m.date && typeof m.date.toDate === 'function') ? m.date.toDate().toLocaleString('es-CL') : (m.date ? new Date(m.date).toLocaleString('es-CL') : "N/A"),
-                    "Tipo": (m.type || 'S/T').toUpperCase(),
-                    "Insumo": m.insumoName,
-                    "Cantidad": m.quantity,
-                    "Lote": m.batch,
-                    "Operador": m.user,
-                    "Referencia": m.document
+                    "Tipo": cs(String(m.type || 'S/T').toUpperCase()),
+                    "Insumo": cs(m.insumoName),
+                    "Cantidad": Number(m.quantity) || 0,
+                    "Lote": cs(m.batch),
+                    "Operador": cs(m.user),
+                    "Referencia": cs(m.document)
                 }));
 
                 const ws = XLSX.utils.json_to_sheet(rows);
@@ -6311,11 +6323,11 @@ document.addEventListener('DOMContentLoaded', () => {
                     const tr = document.createElement('tr');
                     const dateStr = m.date?.toDate?.() ? m.date.toDate().toLocaleString('es-CL') : new Date(m.date).toLocaleString('es-CL');
                     const badgeColor = m.type === 'entrada' || m.type === 'ingreso' || m.type === 'recepcion' ? 'green-badge' : 'orange-badge';
-                    const qtyFormatted = m.quantity > 0 ? `+${m.quantity}` : m.quantity;
+                    const qn = Number(m.quantity) || 0, qtyFormatted = qn > 0 ? `+${qn}` : qn;
                     tr.innerHTML = `
-                        <td class="text-xs">${dateStr}</td>
+                        <td class="text-xs">${window.escapeHTML(dateStr)}</td>
                         <td class="font-bold">${window.escapeHTML(m.insumoName || m.item || 'S/N')}</td>
-                        <td><span class="action-badge ${badgeColor}">${(m.type || 'mov').toUpperCase()}</span></td>
+                        <td><span class="action-badge ${badgeColor}">${window.escapeHTML(String(m.type || 'mov').toUpperCase())}</span></td>
                         <td class="font-bold">${qtyFormatted}</td>
                         <td>${window.escapeHTML(m.user || 'Sistema')}</td>
                         <td class="text-muted">${window.escapeHTML(m.document || m.origin || 'S/N')}</td>
@@ -9386,7 +9398,7 @@ document.addEventListener('DOMContentLoaded', () => {
                     const dateFmt = m.parsedDate.toLocaleDateString('es-CL');
                     const timeFmt = m.parsedDate.toLocaleTimeString('es-CL', { hour: '2-digit', minute: '2-digit' });
 
-                    let baseType = (m.type || m.tipo || 'S/T').toLowerCase();
+                    let baseType = String(m.type || m.tipo || 'S/T').toLowerCase();
                     if (baseType === 'carga_masiva_excel') baseType = 'carga masiva';
 
                     const isSalida = baseType === 'salida';
@@ -9410,7 +9422,7 @@ document.addEventListener('DOMContentLoaded', () => {
                     const tr = document.createElement('tr');
                     tr.innerHTML = `
                         <td><div class="font-bold">${dateFmt}</div><div class="item-category">${timeFmt}</div></td>
-                        <td><span class="action-badge ${typeClass}">${baseType.toUpperCase()}</span></td>
+                        <td><span class="action-badge ${typeClass}">${window.escapeHTML(baseType.toUpperCase())}</span></td>
                         <td><div class="${qtyClass} font-bold">${qtySign} ${qty}</div></td>
                         <td><div class="item-category" style="max-width:120px;overflow:hidden;text-overflow:ellipsis;" title="${window.escapeHTML(m.batch || m.lote || 'S/L')}">L: ${window.escapeHTML(m.batch || m.lote || 'S/L')}</div></td>
                         <td><div class="item-name" style="font-size:12px">${window.escapeHTML(m.user || m.operatorUid || m.usuario || 'S/I')}</div></td>

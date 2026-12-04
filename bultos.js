@@ -131,7 +131,7 @@
         : [b.estructuraTexto ? `= ${b.estructuraTexto}` : (b.subcajas ? `= ${num(b.subcajas)} cajas interiores × ${num(b.porSubcaja)} u.` : `${num(b.porCaja)} u. por caja · ${num(b.de)} caja${num(b.de) === 1 ? '' : 's'}`), `Total en cajas: ${num(b.totalGrupo)} u.${b.bodega ? ' · ' + b.bodega : ''}`];
       det.filter(Boolean).forEach((t, i) => d.text(ajusta(t, 97 - finCant), 97, y + 4.2 + i * 3.4, { align: 'right' }));
       y += 12;
-      if (!interior) { const inf = [b.proveedor, b.oc ? 'OC ' + b.oc : '', b.rec, b.fechaRecepcion ? 'Recibido ' + fechaCL(b.fechaRecepcion) : ''].filter(Boolean).join(' · '); if (inf) { d.setFontSize(7); d.text(ajusta(inf, 94), 3, y); } }
+      { const inf = [b.proveedor, b.oc ? 'OC ' + b.oc : '', b.rec, b.fechaRecepcion ? 'Recibido ' + fechaCL(b.fechaRecepcion) : ''].filter(Boolean).join(' · '); if (inf) { d.setFontSize(7); d.text(ajusta(inf, 94), 3, y); } }   /* 4.324: la caja interior también lleva proveedor y OC, en la misma posición que la caja grande */
       // código de barras (pistola) + QR chico (teléfono)
       const cx = barras(b, 44, 10.5) || 40; qr(b, 81.5, 41.5, 15.5);
       d.setFont('helvetica', 'bold'); d.setFontSize(7.5); d.text(b.folio, cx, 57.6, { align: 'center' });

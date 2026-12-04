@@ -1,6 +1,8 @@
 import { db, auth } from './script.js';
 import { collection, doc, addDoc, updateDoc, deleteDoc, onSnapshot, serverTimestamp, getDocs, query, orderBy } from "https://www.gstatic.com/firebasejs/10.9.0/firebase-firestore.js";
 import { onAuthStateChanged } from "https://www.gstatic.com/firebasejs/10.9.0/firebase-auth.js";
+// v21.281 (Decker): todo dato de Firestore que va a innerHTML o a un atributo pasa por esc()
+const esc = (s) => String(s ?? '').replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
 
 // Global state
 let plantillasActuales = [];
@@ -168,12 +170,12 @@ function renderizarListaPlantillas() {
                      (p.fechaCreacion ? p.fechaCreacion.toDate().toLocaleString() : 'N/A');
         
         tr.innerHTML = `
-            <td class="fw-bold">${p.nombre}</td>
-            <td>${p.medicamentos ? p.medicamentos.length : 0} ítems</td>
-            <td><small class="text-muted">${fecha}</small></td>
+            <td class="fw-bold">${esc(p.nombre)}</td>
+            <td>${Array.isArray(p.medicamentos) ? p.medicamentos.length : 0} ítems</td>
+            <td><small class="text-muted">${esc(fecha)}</small></td>
             <td>
-                <button class="btn btn-sm btn-outline-primary btn-editar-p" data-id="${p.id}" title="Editar"><i class="ph ph-pencil-simple"></i></button>
-                <button class="btn btn-sm btn-outline-danger btn-eliminar-p" data-id="${p.id}" title="Eliminar"><i class="ph ph-trash"></i></button>
+                <button class="btn btn-sm btn-outline-primary btn-editar-p" data-id="${esc(p.id)}" title="Editar"><i class="ph ph-pencil-simple"></i></button>
+                <button class="btn btn-sm btn-outline-danger btn-eliminar-p" data-id="${esc(p.id)}" title="Eliminar"><i class="ph ph-trash"></i></button>
             </td>
         `;
         tbodyLista.appendChild(tr);
@@ -254,9 +256,9 @@ function renderizarInsumosEditando() {
     insumosEditando.forEach((med, index) => {
         const tr = document.createElement('tr');
         tr.innerHTML = `
-            <td class="fw-bold">${med.nombre}</td>
+            <td class="fw-bold">${esc(med.nombre)}</td>
             <td>
-                <input type="number" class="form-control form-control-sm cantidad-edit" data-idx="${index}" value="${med.cantidad}" min="1" style="width: 70px;">
+                <input type="number" class="form-control form-control-sm cantidad-edit" data-idx="${index}" value="${Number(med.cantidad) || 0}" min="1" style="width: 70px;">
             </td>
             <td class="text-center">
                 <button class="btn btn-sm btn-danger btn-quitar-ins" data-idx="${index}"><i class="ph ph-trash"></i></button>
@@ -400,9 +402,9 @@ function cargarDetallePlantillaSeleccionada(plantillaId) {
     plantilla.medicamentos.forEach(med => {
         filasHTML += `
         <tr>
-            <td><span class="insumo-nombre fw-bold" style="font-weight: bold;">${med.nombre}</span></td>
-            <td><input type="number" class="form-control insumo-cantidad" value="${med.cantidad}" min="1" style="max-width:80px"></td>
-            <td><input type="text" class="form-control insumo-obs" value="${med.observacion || ''}" placeholder="Ej: Faltante, Vence pronto..."></td>
+            <td><span class="insumo-nombre fw-bold" style="font-weight: bold;">${esc(med.nombre)}</span></td>
+            <td><input type="number" class="form-control insumo-cantidad" value="${Number(med.cantidad) || 0}" min="1" style="max-width:80px"></td>
+            <td><input type="text" class="form-control insumo-obs" value="${esc(med.observacion || '')}" placeholder="Ej: Faltante, Vence pronto..."></td>
             <td class="text-center"><button type="button" class="btn btn-sm btn-danger btn-eliminar-fila"><i class="ph ph-trash"></i></button></td>
         </tr>`;
     });

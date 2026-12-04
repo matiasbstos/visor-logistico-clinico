@@ -5918,7 +5918,7 @@ document.addEventListener('DOMContentLoaded', () => {
                             user: auth.currentUser?.email || 'Admin',
                             date: serverTimestamp(),
                             document: docName,
-                            batch: lotesMovidos.length === 1 ? lotesMovidos[0].batch : 'MULTI-LOTE',
+                            batch: lotesMovidos.length === 1 ? String(lotesMovidos[0].batch ?? 'S/L') : 'MULTI-LOTE',
                             origin: fromName || dataActual.location || '',
                             dest: transferType === 'BODEGA' ? toName : 'Paciente',
                             lotes: lotesMovidos,
@@ -8145,7 +8145,7 @@ document.addEventListener('DOMContentLoaded', () => {
                             <div class="bandeja-accordion-header" style="background: #f8f9fa; padding: 15px 20px; display: flex; justify-content: space-between; align-items: center; cursor: pointer; transition: background 0.2s;" onclick="this.nextElementSibling.style.display = this.nextElementSibling.style.display === 'none' ? 'block' : 'none';">
                                 <div style="display: flex; flex-direction: column; gap: 4px;">
                                     <strong style="font-size: 1.1em; color: #212529;">${trackingDisplay}</strong>
-                                    <span class="text-muted" style="font-size: 0.85em;"><i class="ph ph-package"></i> ID Físico: ${data.identificador || docSnap.id.substring(0, 8)}</span>
+                                    <span class="text-muted" style="font-size: 0.85em;"><i class="ph ph-package"></i> ID Físico: ${window.escapeHTML(data.identificador || docSnap.id.substring(0, 8))}</span>
                                 </div>
                                 <div style="display: flex; flex-direction: column; align-items: flex-end; gap: 4px;">
                                     <span class="badge" style="background: ${badgeBg}; color: #000; font-weight: bold; padding: 6px 12px; border-radius: 20px;">${data.estado}</span>
@@ -9161,13 +9161,13 @@ document.addEventListener('DOMContentLoaded', () => {
                     cruceHtml += `
                         <tr style="background: ${res.color}15;">
                             <td style="font-size: 0.85em;">
-                                <strong>V:</strong> ${res.visorName}<br>
-                                <strong>R:</strong> ${res.rayenName}
+                                <strong>V:</strong> ${window.escapeHTML(res.visorName)}<br>
+                                <strong>R:</strong> ${window.escapeHTML(res.rayenName)}
                             </td>
-                            <td style="font-weight: bold; text-align: center;">${res.consumidoVisor}</td>
-                            <td style="font-weight: bold; text-align: center;">${res.solicitadoRayen}</td>
-                            <td><span class="badge" style="background: ${res.color}; color: #fff;">${res.estado}</span></td>
-                            <td style="font-size: 0.9em; font-style: italic; color: #555;">${res.observacionCierre || 'N/A'}</td>
+                            <td style="font-weight: bold; text-align: center;">${window.escapeHTML(res.consumidoVisor)}</td>
+                            <td style="font-weight: bold; text-align: center;">${window.escapeHTML(res.solicitadoRayen)}</td>
+                            <td><span class="badge" style="background: ${res.color}; color: #fff;">${window.escapeHTML(res.estado)}</span></td>
+                            <td style="font-size: 0.9em; font-style: italic; color: #555;">${window.escapeHTML(res.observacionCierre || 'N/A')}</td>
                         </tr>
                     `;
                 });
@@ -10370,8 +10370,8 @@ document.addEventListener('DOMContentLoaded', () => {
 
             let cruceHtml = `
                 <div class="info-card info" style="margin-bottom: 15px;">
-                    <strong>Bandeja:</strong> ${data.identificador || docId.substring(0, 8)}<br>
-                    <strong>Enfermero:</strong> ${data.enfermeroAsignado}
+                    <strong>Bandeja:</strong> ${window.escapeHTML(data.identificador || docId.substring(0, 8))}<br>
+                    <strong>Enfermero:</strong> ${window.escapeHTML(data.enfermeroAsignado)}
                 </div>
                 <div class="table-responsive">
                     <table class="table table-hover">
@@ -10393,11 +10393,11 @@ document.addEventListener('DOMContentLoaded', () => {
                 cruceData.forEach(res => {
                     cruceHtml += `
                         <tr style="background: ${res.color}15;">
-                            <td><strong>V:</strong> ${res.visorName}<br><strong>R:</strong> ${res.rayenName}</td>
-                            <td style="text-align: center;">${res.consumidoVisor}</td>
-                            <td style="text-align: center;">${res.solicitadoRayen}</td>
-                            <td><span class="badge" style="background: ${res.color}; color: #fff;">${res.estado}</span></td>
-                            <td>${res.observacionCierre || 'N/A'}</td>
+                            <td><strong>V:</strong> ${window.escapeHTML(res.visorName)}<br><strong>R:</strong> ${window.escapeHTML(res.rayenName)}</td>
+                            <td style="text-align: center;">${window.escapeHTML(res.consumidoVisor)}</td>
+                            <td style="text-align: center;">${window.escapeHTML(res.solicitadoRayen)}</td>
+                            <td><span class="badge" style="background: ${res.color}; color: #fff;">${window.escapeHTML(res.estado)}</span></td>
+                            <td>${window.escapeHTML(res.observacionCierre || 'N/A')}</td>
                         </tr>
                     `;
                 });
@@ -10568,7 +10568,7 @@ window.abrirRecepcionOperador = async function (docId) {
 
             html += `
                     <tr>
-                        <td><strong>${med.nombreInsumo || med.nombre}</strong></td>
+                        <td><strong>${window.escapeHTML(med.nombreInsumo || med.nombre)}</strong></td>
                         <td style="text-align: center; vertical-align: middle; font-size: 1.1em;">${reportado}</td>
                         <td style="width: 150px;">
                             <input type="number" id="op-recibido-${idx}" class="form-control text-center" value="${reportado}" min="0">
@@ -14304,21 +14304,20 @@ function doGet(e) {
                         const snap = await getDocs(collection(db, 'Insumos'));
                         if (!snap.empty) {
                             const docs = snap.docs;
-                            for (let i = 0; i < docs.length; i += 400) {
-                                const chunk = docs.slice(i, i + 400);
+                            // v21.281 (Decker): cada producto borrado deja su movimiento inverso (delta = −stock) en el MISMO lote de escritura
+                            // (igual que el reinicio total): el historial no se borra y el libro sigue cuadrando. 200 productos = 400 escrituras.
+                            for (let i = 0; i < docs.length; i += 200) {
+                                const chunk = docs.slice(i, i + 200);
                                 const batch = writeBatch(db);
-                                chunk.forEach(docSnap => batch.delete(docSnap.ref));
+                                chunk.forEach(docSnap => {
+                                    const x = docSnap.data() || {}, q = Number(x.quantity) || 0;
+                                    batch.delete(docSnap.ref);
+                                    batch.set(doc(collection(db, 'Historial_Movimientos')), { type: 'REINICIO_TOTAL', insumoName: String(x.name || ''), insumoId: docSnap.id, quantity: q, delta: -q, origin: String(x.location || ''), document: 'REINICIO-TOMA', user: auth.currentUser.email, date: serverTimestamp(),
+                                        observations: '[REINICIO TOTAL DE INVENTARIO desde Toma] El operador vació las existencias para comenzar desde cero.' });
+                                });
                                 await batch.commit();
                             }
                         }
-
-                        // Registrar purga en Historial
-                        await addDoc(collection(db, 'Historial_Movimientos'), {
-                            date: serverTimestamp(),
-                            type: 'reinicio_total',
-                            user: (auth && auth.currentUser) ? auth.currentUser.email : 'SuperAdmin',
-                            observations: `[REINICIO TOTAL DE INVENTARIO] El operador vació todas las existencias para comenzar desde cero.`
-                        });
                     } catch (fsErr) {
                         console.error("Error vaciando Firestore:", fsErr);
                     }

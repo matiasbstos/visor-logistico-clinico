@@ -8,6 +8,8 @@
  */
 
 (function (window, document) {
+    // v21.281 (Decker): escape de datos de Firestore antes de innerHTML
+    const __esc = (s) => String(s ?? '').replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
   'use strict';
 
   // --- 1. ESTADO LOCAL EN MEMORIA (Tránsito temporal de la sesión) ---
@@ -401,7 +403,7 @@
       <tr style="border-bottom: 1px solid #f1f5f9;">
         <td style="padding: 8px 10px; font-weight: 600;">${item.insumo}</td>
         <td style="padding: 8px 10px;"><strong>${item.cantidad}</strong></td>
-        <td style="padding: 8px 10px;"><span style="font-family:monospace; background:#f1f5f9; padding:2px 6px; border-radius:4px;">${item.lote}</span></td>
+        <td style="padding: 8px 10px;"><span style="font-family:monospace; background:#f1f5f9; padding:2px 6px; border-radius:4px;">${__esc(item.lote)}</span></td>
         <td style="padding: 8px 10px;">${item.vencimiento}</td>
         <td style="padding: 8px 10px;">
           ${item.cajaAbierta 

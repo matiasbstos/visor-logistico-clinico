@@ -258,7 +258,7 @@ const sinTick = () => new Promise(r => setImmediate(r));
   // ================= Regla y escritores =================
   await t('firestore.rules: historial sin delete, create con movOk, sin edición de INGRESO_PROVEEDOR', async () => {
     const r = fs.readFileSync(R + 'firestore.rules', 'utf8'), b = r.slice(r.indexOf('match /Historial_Movimientos/{movId}'), r.indexOf('match /informes/'));
-    assert.ok(/allow delete: if false;/.test(b)); assert.ok(/allow create: if isOperadorOrAdmin\(\) && movOk\(request\.resource\.data\)/.test(b)); assert.ok(!/INGRESO_PROVEEDOR/.test(b)); assert.ok(/request\.time/.test(b));
+    assert.ok(/allow delete: if false;/.test(b)); assert.ok(/allow create: if movOk\(request\.resource\.data\)/.test(b)); assert.ok(/isEnfermero\(\) && tipoEnfermero/.test(b)); assert.ok(/'date' in d && d\.date == request\.time/.test(b)); assert.ok(!/1e10/.test(b)); assert.ok(!/INGRESO_PROVEEDOR/.test(b)); assert.ok(/request\.time/.test(b));
   });
   await t('reinicio total ya no borra Historial_Movimientos', async () => {
     const w = S.slice(S.indexOf('const collectionsToWipe'), S.indexOf('const collectionsToWipe') + 200); assert.ok(!/Historial_Movimientos/.test(w.split('\n')[0]));

@@ -6590,6 +6590,9 @@ body:not([data-user-role="solicitante"]) .menu-item[data-target="view-solicitud-
 .bu-oc--foto .prod-img{width:48px;height:48px;margin-right:0}
 .bu-falta2 li{grid-template-columns:auto 1fr auto auto}.bu-falta2 li .prod-img{width:36px;height:36px;margin-right:0}
 .bu-grp-h{align-items:center}.bu-grp-h .prod-img{width:44px;height:44px;margin-right:0}.bu-grp-t{flex:1;min-width:0}
+/* 4.324: acciones del grupo (seleccionar las de este producto, agregar etiquetas, editar datos) */
+.bu-grp-acc{display:flex;flex-wrap:wrap;gap:6px;justify-content:flex-end;flex:0 1 auto}.bu-grp-acc .btn[aria-pressed="true"]{border-color:var(--brand-green,#8CC63F);background:rgba(140,198,63,.12)}
+@media(max-width:640px){.bu-grp-acc{width:100%;justify-content:stretch}}
 @media(max-width:640px){.bu-falta2 li{grid-template-columns:auto 1fr auto}.bu-falta2 li .prod-img{grid-row:1/3}.bu-f-m{grid-column:2}.bu-f-q{grid-column:3}.bu-grp-h{flex-direction:row;flex-wrap:wrap}.bu-grp-h .btn{width:100%}}
 
 /* v21.233: lotes en Editar insumo con cajas × unidades por caja */

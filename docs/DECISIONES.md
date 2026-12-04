@@ -1976,3 +1976,34 @@ Decisiones del usuario (04-12): sacar unidades e imprimir su etiqueta **no mueve
   - configuración de la pistola Spectra RGW700.
 
 **Revisión B.A. y Amy (antes de publicar):** sacar de una caja interior suma `unidadesEmitidas` también en la caja grande (para que «volver a cerrada» no invente unidades); no se saca de una caja grande con interiores (se pistolea la interior), ni de una caja en tránsito, ni sin internet (no gasta folios); al volver a CERRADA se borran `abiertaEn`/`abiertaPor` y al reabrir se escriben de nuevo; en «¿Cuántas sacas?» una lectura de pistola se reconoce tras 300 ms y solo si es un folio. Pendiente menor: «Reimprimir» de la caja reescribe el historial fuera de transacción.
+
+### 4.324 Etiquetas: proveedor y OC en la caja interior, agregar etiquetas a una OC, seleccionar por producto y cambio de lote que llega a Existencias (rama feat/etiquetas-mejoras, v21.282)
+Regla del usuario: **el diseño de las etiquetas no cambia**.
+- **C1 · Caja interior:** lleva la línea «proveedor · OC · REC · Recibido» de la caja grande, en la misma posición y con el mismo tamaño. «Va dentro de BUL-…» se mantiene. Las UNI ya la llevaban.
+- **C2 · «Agregar etiquetas»** en Impresión de etiquetas → OC → cada grupo de producto. Abre «Crear etiquetas» con `prefAgregar(etiqueta)`: OC (fija, de solo lectura), proveedor, REC, fecha de recepción, producto (`insumoId`) y bodega. Lote y vencimiento quedan en blanco para escribirlos. Las nuevas forman su propio grupo dentro de la misma OC. No mueve stock.
+- **C3 · «Seleccionar las N de este producto»** en el encabezado de cada grupo (además de «Seleccionar todas»). Marca o quita solo esas etiquetas para reimprimirlas.
+- **C4 · Cambiar lote o vencimiento en «Editar datos» o en el lápiz → también en Existencias:**
+  - Se confirma antes con «Esto cambia el lote en Existencias», con vista previa: lote completo o «N de M u.».
+  - `reasignarLote(folios, {lote, vence}, {idMov})` hace todo en **una `runTransaction`**: relee las etiquetas y la ficha `Insumos/<insumoId>`, mueve en `batches` solo las unidades de esas cajas (`unidadesEtiquetas`: contenido actual, sin contar dos veces las interiores de una caja grande incluida, sin UNI, tags ni cajas vacías) con `moverLote`, y escribe `Historial_Movimientos/rlote-<idMov>` y las etiquetas (lote, vence, `loteOrig`, «Editada · reimprimir», fila EDITADO con `reasigna`).
+  - `moverLote` saca primero de la entrada con el mismo mes de vencimiento. Si se mueve el lote completo, la entrada se renombra en su lugar (y también `batch`/`expirationDate` de la ficha si eran ese lote). Si es una parte, el resto queda en el lote anterior. Si ya existe una entrada con el lote y vencimiento nuevos, se suma a ella. Nunca mueve más de lo que tiene el lote.
+  - **No toca `quantity`**: se comprueba que la suma de `batches` no cambie.
+  - Movimiento: `type:'REASIGNA_LOTE'`, `delta:0`, `quantity` = unidades movidas, `loteAntes`, `loteDespues`, `venceAntes`, `venceDespues`, `insumoId`, `bodega` (y `bodegaId` si la ficha lo tiene), `user` de la sesión, `etiquetas`, `parcial`, `unidadesLoteAntes` y `observacion`. Si el lote no tenía stock en la ficha, solo cambia la etiqueta y el movimiento queda con 0 u.
+  - Un `idMov` repetido no se aplica dos veces. Se rechazan etiquetas de lotes o productos distintos, UNI, tags y productos en CUARENTENA.
+  - Al editar una sola caja grande, sus cajas interiores cambian con ella.
+  - Etiquetas sin `insumoId`: se avisa «Solo cambia la etiqueta» y el sistema no se toca.
+  - Se ve en Existencias (lee `batches`), en la vida del producto («Lote reasignado (sin cambio de stock)», lote A → B, delta 0, sin cambiar el saldo), en la ficha y en el detalle del contable (etiquetas de los campos nuevos).
+- **Correcciones de la revisión (B.A. y Amy):**
+  - **Reservas de actas:** lo reservado por un acta por confirmar sigue en el estante, pero ya salió de `batches` con su lote. Si hay reserva en el lote de origen, se lee cada acta de `reservas` dentro de la transacción y se rechaza con «Tiene X u. reservadas por actas (…): confírmalas o elimínalas antes de cambiar el lote». Un acta sin detalle de lotes también bloquea. Reescribir `reserva.lotes` en la misma transacción no se hizo: `Actas_Entrega` solo admite update de un admin, así que un operador no podría.
+  - `moverLote` ya no filtra `quantity > 0`: conserva los lotes negativos y las entradas en 0 con sus datos, y solo quita las que el movimiento dejó en 0.
+  - El vencimiento se compara con la **fecha completa** (`fechaN`). Un cambio dentro del mismo mes actualiza esas unidades, y «no tenía stock» solo aparece si el lote no tenía.
+  - `loteN` pasa el lote a mayúsculas. `''`, `N/A` y `S/L` son equivalentes en el lote y en el vencimiento.
+  - Grupo mixto: solo las cajas con `insumoId` cambian el lote del sistema. Las demás solo cambian su etiqueta, y el aviso lo dice.
+  - Una UNI sola muestra «El lote de una unidad se cambia desde su caja» y no se guarda nada.
+  - Si el vencimiento guardado no es AAAA-MM-DD, el campo de fecha sale vacío: se conserva el valor guardado y no cuenta como cambio.
+  - Después de reasignar, se marca `editadoTrasImprimir` en las etiquetas editadas.
+  - `opc.antes`: si otro equipo cambió la etiqueta entretanto, la transacción se rechaza con «cambió en otro equipo».
+  - `batch`/`expirationDate` de la ficha pasan a ser los del lote FEFO, también en un cambio parcial a un vencimiento más próximo.
+  - `opc.contenidos`: si en la misma edición cambian las unidades, se mueve el contenido nuevo.
+  - `faltantesOC`: un 3.er paso cubre lo que falta de lotes con nombre con lo etiquetado de más del mismo producto en la OC, para evitar un faltante falso y etiquetas duplicadas.
+- **Reglas:** no se cambian (`Insumos` update ya exige operador o admin; `Historial_Movimientos` create, `hasRole()`).
+- **Pruebas:** `tests/etiquetas-mejoras.js`. El Firestore en memoria pasó a `tests/firestore-memoria.js`, compartido con `tests/bultos-sacar.js`.

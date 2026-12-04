@@ -1934,3 +1934,45 @@ B.A. probó `ingresarStockLevantamiento` (4.320) con el código real, en simulac
 - **Controles faltantes:** los controlados no piden doble conteo, se ignora la deuda y queda `origenOC: true`.
 
 El botón queda desactivado y la función rechaza la operación. Lo contado no se pierde: sigue en `Conteos_Cajas`. La reemplaza la bandeja «Levantamientos por aprobar» (decisión del usuario, 27-11).
+
+### 4.322 Sacar unidades de una caja con etiqueta UNI, sin mover stock, y eventos de caja en la vida del producto (v21.281)
+Decisiones del usuario (04-12): sacar unidades e imprimir su etiqueta **no mueve stock**; el stock cambia solo con transferencias, ajustes, solicitudes, actas e ingresos. Al sacar se crea **siempre** el registro UNI, aunque no se imprima. Los controlados no pueden quedar como unidades sueltas. La etiqueta UNI usa la **misma plantilla** 100×60 de la BUL; solo cambian los textos.
+- **«Escanear bulto» (`bultos.js`):**
+  - La ficha muestra «quedan N u.», «Abierta el dd-mm-aaaa por X» y cuántas unidades ya salieron con etiqueta.
+  - La acción principal es «¿Cuántas sacas?» [− N +] → «Sacar N» («Abrir y sacar N» si está cerrada), con la casilla «Imprimir etiquetas de unidad» marcada.
+  - Acciones secundarias: «Corregir lo que queda» (motivo obligatorio, evento QUEDAN), «Está vacía» y «Reimprimir».
+  - «Más acciones» solo para admin: «Volver a cerrada» con motivo. Si hay UNI emitidas, la caja no queda CERRADA: se restablece a `inicial − unidadesEmitidas`, ABIERTA.
+  - Si la pistola escribe un folio en el campo de cantidad, se toma como lectura nueva.
+- **FEFO:** siempre se listan las otras cajas del producto en todas las bodegas, por vencimiento; se compara por `insumoId` o por nombre, porque cada bodega tiene su propio insumo. Antes de abrir una caja cerrada, si hay una abierta o una que vence antes, aparece «Conviene sacar de BUL-x». No bloquea: abrir igual pide un motivo, que queda en la fila SACA («FEFO: …»).
+- **`sacarUnidades(folio, n, {idSaca, imprimir, motivo})`:** todo ocurre en una `runTransaction`:
+  - relee la caja y el insumo;
+  - rechaza n > contenido, VACIA, vencida, controlado (en la caja o en el insumo), CUARENTENA, más de 300 a la vez, tags y UNI;
+  - baja `contenido`, deja la caja ABIERTA o VACIA, anota `abiertaEn`/`abiertaPor` y suma `unidadesEmitidas`;
+  - si es una caja interior, también baja su caja grande;
+  - crea n documentos `Contadores/bulto-UNI-AAAA-NNNNNN` (`nivel:'unidad'`, `padre`, `n` = correlativo de la unidad en la caja, `de` = inicial, `estado:'ETIQUETADA'`, `impresa:false`);
+  - escribe la marca `Contadores/saca-<idSaca>`, que la hace idempotente.
+  - Los folios salen del mismo contador `correlativo-bultos-AAAA` (`reservarFolios`), reservados antes de la transacción. Si la transacción se rechaza, queda un hueco justificado, igual que con BUL.
+  - **No escribe en `Insumos` ni en `Historial_Movimientos`.**
+- **Eventos de caja (pedido del usuario: «todo tiene que verse en la vida del producto»):**
+  - Cada evento (ABIERTA, SACA, QUEDAN, VACIA, CERRADA) queda en el historial de la caja con `accion`, `qty`, `quedan`, `por`, `en`, `insumoId`, `lote`, `bodega`, `unis` y `motivo`.
+  - En la misma transacción se escribe `Contadores/evbulto-<id>` con `tipo:'evento-bulto'`, `evInsumo`, `evNombre`, `insumoId`, `nombre`, `lote`, `vence`, `bodega`, `folio`, `accion`, `qty`, `quedan`, `unis`, `por`, `en` y `delta:0`.
+  - `vida-producto.js` los consulta con `where('evInsumo','in',ids)` y `where('evNombre','in',nombres)`. Son campos que solo llevan los eventos, así que la consulta usa índices de un solo campo y no lee todas las cajas. Se muestran en el recorrido con delta 0 y no cambian el saldo del kárdex.
+  - Al sacar de una caja interior, la caja grande recibe solo la fila de historial, sin evbulto propio, para no duplicar el evento.
+- **Las UNI no son cajas:**
+  - `esUnidad(b)` las excluye de `uds()`, `grandes()`, `listar()` (salvo `{unidades:true}`), `estadoOC`, `faltantesOC`, FEFO, el conteo por bultos («Es una unidad: no suma») y la toma (`toma-pantalla.js`); `sacar()` las rechaza.
+  - En `leerCajasTx`, una UNI sale de a 1 y queda ENTREGADA, o viaja en traslado, sin tocar su caja madre.
+  - En `solicitudes-insumos.js`, su «familia» es solo ella misma: ya se restó de su caja.
+- **Lectura:**
+  - `folioDe` acepta `UNI-AAAA-NNNNNN` y quita el prefijo AIM (`]C0`).
+  - `leerLeido` prueba con 10 dígitos primero `bulto-BUL-…` y después `bulto-UNI-…`; BUL y UNI comparten contador, así que un número es uno o el otro.
+  - Un número de 8 o 13-14 dígitos (EAN/GTIN) muestra «Parece el código del proveedor: pistolea la etiqueta BUL».
+- **Reglas:** no se cambian. `Contadores` permite `create, update` a `isStaff()`, lo que cubre `bulto-UNI-*`, `saca-*` y `evbulto-*`. **Propuesta (no aplicada):**
+  - Si el rol `contador` debe pistolear unidades en el levantamiento, ampliar su `get` a `id.matches('bulto-(BUL|UNI)-[0-9]{4}-[0-9]{6}')`.
+  - Más adelante, conviene que `evbulto-*` sea solo de creación (sin update ni delete) para que sea un registro inmutable como `Historial_Movimientos`. Por ejemplo, `allow update: if isStaff() && !id.matches('evbulto-.*')`.
+- **Pendiente (fase siguiente):**
+  - cola de impresión teléfono → PC con la Zebra (`Contadores/cola-imp-<id>`);
+  - asociar el código del proveedor (GS1) al producto;
+  - historial e informe contable con detalle por movimiento y por bodega;
+  - configuración de la pistola Spectra RGW700.
+
+**Revisión B.A. y Amy (antes de publicar):** sacar de una caja interior suma `unidadesEmitidas` también en la caja grande (para que «volver a cerrada» no invente unidades); no se saca de una caja grande con interiores (se pistolea la interior), ni de una caja en tránsito, ni sin internet (no gasta folios); al volver a CERRADA se borran `abiertaEn`/`abiertaPor` y al reabrir se escriben de nuevo; en «¿Cuántas sacas?» una lectura de pistola se reconoce tras 300 ms y solo si es un folio. Pendiente menor: «Reimprimir» de la caja reescribe el historial fuera de transacción.

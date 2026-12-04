@@ -927,7 +927,12 @@ document.addEventListener('DOMContentLoaded', () => {
                         if (opts && opts.idMov) { const ms = await transaction.get(movRef); if (ms.exists()) { const e = new Error('Este ajuste ya estaba aplicado.'); e.ya = true; throw e; } }
 
                         const dataActual = insumoSnap.data();
-                        const stockReal = dataActual.quantity || 0;
+                        const stockReal = Number(dataActual.quantity) || 0;   /* v21.281 (B.A. #9): «"10"» o null no rompen la suma */
+                        /* v21.281 (B.A. #4): opts.conteo = cantidad contada; el delta se calcula AQUÍ contra el stock real (no contra un catálogo en memoria) */
+                        if (opts && opts.conteo != null) {
+                            cantidadParsed = Math.max(0, Math.floor(Number(opts.conteo) || 0)) - stockReal;
+                            accionDetallada = `Conteo físico: ${stockReal} -> ${stockReal + cantidadParsed} (${cantidadParsed >= 0 ? '+' : ''}${cantidadParsed})`;
+                        }
                         const nuevoStockTransaccion = stockReal + cantidadParsed;
 
                         if (nuevoStockTransaccion < 0) {
@@ -1002,7 +1007,7 @@ document.addEventListener('DOMContentLoaded', () => {
                             }
                         }
                         transaction.update(insumoRef, {
-                            quantity: increment(cantidadParsed),
+                            quantity: nuevoStockTransaccion,   /* v21.281: valor absoluto calculado en la transacción */
                             batches: currentBatches,
                             ...(sd ? { sobregiro: sd.sobregiro, sobregiroDetalle: sd.sobregiroDetalle } : {}),
                             lastUpdated: serverTimestamp()
@@ -1034,7 +1039,7 @@ document.addEventListener('DOMContentLoaded', () => {
                         });
                     });
 
-                    return { codigoAjuste, accionDetallada };
+                    return { codigoAjuste, accionDetallada, delta: cantidadParsed };
                 };
 
                 if (btnEjecutarAjuste) {
@@ -13360,44 +13365,37 @@ function doGet(e) {
                         console.log("[TomaInventario] Eliminación en Google Sheets:", res);
                     });
 
-                    // 2. Descontar o Eliminar en Firestore Insumos
+                    // 2. Descontar en Firestore Insumos
+                    // v21.281 (B.A. #5): el registro se ubica por nombre + bodega (tomaRegistro), no «el último con ese nombre en toda la
+                    // colección»; el descuento, los lotes (SAR_lotesAjuste) y el movimiento (con delta real) van en UNA transacción con id fijo.
                     try {
-                        const snap = await getDocs(collection(db, 'Insumos'));
-                        let targetDoc = null;
-                        snap.forEach(d => {
-                            const dData = d.data();
-                            if ((dData.name && dData.name.toLowerCase().trim() === target.name.toLowerCase().trim()) ||
-                                (dData.name_lowercase && dData.name_lowercase === target.name.toLowerCase().trim()) ||
-                                (target.code && dData.code === target.code)) {
-                                targetDoc = d;
-                            }
-                        });
-
-                        if (targetDoc) {
-                            const currentQty = Number(targetDoc.data().quantity) || 0;
-                            const newQty = Math.max(0, currentQty - (Number(target.quantity) || 0));
-                            if (newQty === 0 && !(Number(targetDoc.data().reservado) > 0)) {   /* v21.235: con stock reservado por actas no se borra el registro */
-                                await deleteDoc(targetDoc.ref);
-                            } else {
-                                await updateDoc(targetDoc.ref, {
-                                    quantity: newQty,
-                                    isCritical: newQty <= (Number(target.criticalLimit) || 50),
-                                    updatedAt: serverTimestamp()
+                        const pend = tomaPend(), enCola = pend.some(x => x && x.id === target.id);
+                        if (enCola) {
+                            tomaPendGuardar(pend.filter(x => !(x && x.id === target.id)));   // nunca llegó al inventario: no hay nada que descontar
+                        } else {
+                            const reg = (await tomaRegistro(target.name, target.location)).docs[0] || null;
+                            const idLimpio = String(target.id || '').replace(/[^A-Za-z0-9_-]/g, '');
+                            const refDel = idLimpio ? doc(db, 'Historial_Movimientos', 'toma-del-' + idLimpio) : doc(collection(db, 'Historial_Movimientos'));
+                            const refSuma = idLimpio ? doc(db, 'Historial_Movimientos', 'toma-' + idLimpio) : null;
+                            if (reg) await runTransaction(db, async (tx) => {
+                                const ya = await tx.get(refDel); if (ya.exists()) return;
+                                const suma = refSuma ? await tx.get(refSuma) : null;
+                                const sx = await tx.get(reg.ref); if (!sx.exists()) return;
+                                const d = sx.data(), q0 = Number(d.quantity) || 0;
+                                // lo que ese conteo sumó (si quedó registrado con id fijo) o lo que dice la sesión
+                                const sumado = suma && suma.exists() ? (Number(suma.data().delta ?? suma.data().quantity) || 0) : (Number(target.quantity) || 0);
+                                const quitar = Math.min(q0, Math.max(0, sumado));
+                                const lt = window.SAR_lotesAjuste(d, -quitar);
+                                if (lt.quantity === 0 && !(Number(d.reservado) > 0)) tx.delete(reg.ref);   /* v21.235: con reservado no se borra */
+                                else tx.update(reg.ref, { quantity: lt.quantity, batches: lt.batches, isCritical: lt.quantity <= (Number(target.criticalLimit) || 50), updatedAt: serverTimestamp() });
+                                tx.set(refDel, {
+                                    date: serverTimestamp(), type: 'eliminacion_inventario', insumoName: target.name, insumoId: reg.id, idInsumoOrigen: reg.id,
+                                    user: (auth && auth.currentUser) ? auth.currentUser.email : '', quantity: quitar, delta: -quitar,
+                                    origin: String(d.location || target.location || ''), category: target.category || 'General', batch: target.batch || 'N/A',
+                                    observations: `[Eliminación de Registro de Toma] ${target.name} (-${quitar} un.)`
                                 });
-                            }
+                            });
                         }
-
-                        // Registrar en Historial_Movimientos
-                        await addDoc(collection(db, 'Historial_Movimientos'), {
-                            date: serverTimestamp(),
-                            type: 'eliminacion_inventario',
-                            insumoName: target.name,
-                            user: (auth && auth.currentUser) ? auth.currentUser.email : 'Auditor',
-                            quantity: -(Number(target.quantity) || 0),
-                            category: target.category || 'General',
-                            batch: target.batch || 'N/A',
-                            observations: `[Eliminación de Registro de Toma] ${target.name} (-${target.quantity} un.)`
-                        });
                     } catch (err) {
                         console.error("Error descontando insumo en Firestore:", err);
                     }
@@ -16032,46 +16030,18 @@ function doGet(e) {
             const dbInstance = window.firebaseFirestore.db || window.db || db;
 
             // 1. Aplicar variaciones a Insumos en Firestore
+            // v21.281 (B.A. #4): cada conteo pasa por ejecutarAjusteDirecto con opts.conteo → una transacción que lee el stock REAL,
+            // calcula delta = conteo − real, ajusta los lotes (FEFO) y deja el AJUSTE_CRITICO con insumoId, bodega, código AJU y delta.
+            if (typeof window.ejecutarAjusteDirecto !== 'function') throw new Error('El módulo de ajustes no está cargado (solo administradores u operador pueden cerrar).');
             for (const insumoId of countedKeys) {
                 const itemRecord = activeWeekData.items[insumoId];
                 const insumo = state.insumosCatalog.find(i => i.id === insumoId);
                 if (!insumo || !itemRecord) continue;
-
-                const previousStock = Number(insumo.quantity || 0);
                 const physicalCount = Number(itemRecord.count);
-                const delta = physicalCount - previousStock;
-
-                if (delta !== 0) {
-                    const insumoRef = window.firebaseFirestore.doc(
-                        window.firebaseFirestore.collection(dbInstance, 'Insumos'),
-                        insumoId
-                    );
-
-                    await window.firebaseFirestore.updateDoc(insumoRef, {
-                        quantity: physicalCount,
-                        cantidad: physicalCount,
-                        batch: itemRecord.batch || insumo.batch || 'S/L',
-                        lote: itemRecord.batch || insumo.batch || 'S/L',
-                        expirationDate: itemRecord.vto || insumo.expirationDate || '',
-                        vencimiento: itemRecord.vto || insumo.expirationDate || '',
-                        lastModified: window.firebaseFirestore.serverTimestamp()
-                    });
-
-                    // Auditoría en Historial_Movimientos
-                    const histRef = window.firebaseFirestore.doc(
-                        window.firebaseFirestore.collection(dbInstance, 'Historial_Movimientos')
-                    );
-                    await window.firebaseFirestore.setDoc(histRef, {
-                        date: window.firebaseFirestore.serverTimestamp(),
-                        type: 'ajuste',
-                        insumoName: insumo.name,
-                        user: userEmail,
-                        batch: itemRecord.batch || insumo.batch || 'S/L',
-                        quantity: delta,
-                        document: `CIERRE-SEMANAL-${weekKey}`,
-                        observacion: `Ajuste por cierre de inventario semanal ${weekKey}. Stock previo: ${previousStock} -> Conteo: ${physicalCount}`
-                    });
-                }
+                if (!isFinite(physicalCount) || physicalCount < 0) continue;
+                await window.ejecutarAjusteDirecto(insumoId, Number(insumo.quantity) || 0, insumo.name, 0,
+                    `Cierre de inventario semanal ${weekKey}: conteo ${physicalCount}.`, null,
+                    { conteo: physicalCount, motivo: 'Conteo físico (cierre semanal)', observacion: `CIERRE-SEMANAL-${weekKey}` });
             }
 
             // 2. Marcar semana como cerrada
@@ -16563,33 +16533,10 @@ function doGet(e) {
             if (activeWeekData.status === 'cerrado') {
                 const weekKey = getWeekKey(state.year, state.month, state.week);
                 try {
-                    const dbInstance = window.firebaseFirestore.db || window.db || db;
-                    const insumoRef = window.firebaseFirestore.doc(
-                        window.firebaseFirestore.collection(dbInstance, 'Insumos'),
-                        id
-                    );
-                    await window.firebaseFirestore.updateDoc(insumoRef, {
-                        quantity: nuevoConteo,
-                        cantidad: nuevoConteo,
-                        batch: lote || insumo.batch || 'S/L',
-                        expirationDate: vto || insumo.expirationDate || '',
-                        lastModified: window.firebaseFirestore.serverTimestamp()
-                    });
-
-                    // Log auditoría
-                    const histRef = window.firebaseFirestore.doc(
-                        window.firebaseFirestore.collection(dbInstance, 'Historial_Movimientos')
-                    );
-                    await window.firebaseFirestore.setDoc(histRef, {
-                        date: window.firebaseFirestore.serverTimestamp(),
-                        type: 'ajuste',
-                        insumoName: insumo.name,
-                        user: auth.currentUser ? auth.currentUser.email : 'Admin',
-                        batch: lote || insumo.batch || 'S/L',
-                        quantity: nuevoConteo - systemStock,
-                        document: `AJUSTE-POST-${weekKey}`,
-                        observacion: `Ajuste posterior a cierre: ${motivo}`
-                    });
+                    // v21.281 (B.A. #4): misma vía que el cierre: transacción con delta = conteo − stock real, lotes FEFO, insumoId y código AJU
+                    if (typeof window.ejecutarAjusteDirecto !== 'function') throw new Error('El módulo de ajustes no está cargado.');
+                    await window.ejecutarAjusteDirecto(id, systemStock, insumo.name, 0, `Ajuste posterior al cierre ${weekKey}: ${motivo}`, null,
+                        { conteo: nuevoConteo, motivo: 'Conteo físico (posterior al cierre semanal)', observacion: `AJUSTE-POST-${weekKey}: ${motivo}` });
 
                     await loadInsumosCatalog();
                 } catch (err) {

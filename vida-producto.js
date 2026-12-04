@@ -39,7 +39,8 @@
     INGRESO_OC: ['Ingreso por orden de compra', 'ing'], UNIFICACION_STOCK: ['Unificación de stock', 'mov'], CAMBIO_CONTROLADO: ['Cambio con código de seguimiento', 'aju'],
     SALIDA_SOLICITUD: ['Salida por solicitud de insumos', 'sal'], DESPACHO_BANDEJA: ['Despacho a bandeja de turno', 'sal'], RETORNO_BANDEJA: ['Retorno de bandeja', 'ing'], ANULACION_BANDEJA: ['Bandeja anulada (stock devuelto)', 'ing'], DEVOLUCION_ANULACION_BANDEJA: ['Devolución de bandeja anulada', 'ing'], DEVOLUCION_EDICION_BANDEJA: ['Devolución por edición de bandeja', 'ing'],
     ANULACION_RECEPCION: ['Recepción anulada (stock retirado)', 'baj'], REVERSA_CUADRE: ['Vuelve a adeudado (recepción anulada)', 'mov'], DEVOLUCION_PRESTAMO: ['Devolución de préstamo a otro centro', 'sal'], REGULARIZA_SOBREGIRO: ['Adeudado regularizado (sin cambio de stock)', 'mov'],
-    EDICION_ACTA: ['Acta modificada', 'mov'], RESERVA_ACTA: ['Reservado para acta por confirmar', 'mov'], LIBERA_RESERVA: ['Reserva liberada (acta eliminada)', 'mov'], CIERRE_BODEGA: ['Cierre de bodega (traslado)', 'mov'], TRASPASO: ['Traspaso entre bodegas', 'mov'], ASIGNACION_BODEGA: ['Bodega asignada', 'mov'], RENOMBRE_BODEGA: ['Bodega renombrada', 'mov']
+    EDICION_ACTA: ['Acta modificada', 'mov'], RESERVA_ACTA: ['Reservado para acta por confirmar', 'mov'], LIBERA_RESERVA: ['Reserva liberada (acta eliminada)', 'mov'], CIERRE_BODEGA: ['Cierre de bodega (traslado)', 'mov'], TRASPASO: ['Traspaso entre bodegas', 'mov'], ASIGNACION_BODEGA: ['Bodega asignada', 'mov'], RENOMBRE_BODEGA: ['Bodega renombrada', 'mov'],
+    REASIGNA_LOTE: ['Lote reasignado (sin cambio de stock)', 'mov']   /* 4.324: lote o vencimiento corregido en la etiqueta */
   };
   /* v21.231: efecto REAL de cada movimiento sobre el stock total del producto (todas sus bodegas). Si el movimiento trae `delta` (desde
      v21.231 los principales lo guardan) se usa ese; si no, se deduce por tipo. Traspasos, cierres, unificaciones y renombres no cambian el total.
@@ -78,6 +79,10 @@
     (datos.historial || []).forEach(h => {
       const t = TIPOS[h.type] || [String(h.type || 'Movimiento'), 'mov'], cant = num(h.quantity);
       if (t[1] === 'ing') res.ingresado += cant; if (t[1] === 'baj') res.merma += cant; if (h.type === 'ENTREGA_ACTA') res.entregado += cant;
+      if (h.type === 'REASIGNA_LOTE') {   /* 4.324: lote antes → después; no mueve el saldo */
+        ev.push({ raw: h, f: iso(h.date), clase: t[1], titulo: t[0], detalle: [`${cant} u.`, `lote ${h.loteAntes || 'S/L'} → ${h.loteDespues || h.batch || 'S/L'}`, (h.venceAntes || '') !== (h.venceDespues || '') ? `vence ${h.venceAntes || '—'} → ${h.venceDespues || '—'}` : '', h.bodega || h.origin || '', h.document ? 'etiqueta ' + h.document : '', h.user ? 'por ' + h.user : '', 'no mueve stock'].filter(Boolean).join(' · '), cant, delta: 0, tipo: h.type, bodega: h.bodega || h.origin || '', lote: h.loteDespues || h.batch || '', user: h.user || '', codigo: h.document || '', motivo: h.observacion || '' });
+        return;
+      }
       ev.push({ raw: h, f: iso(h.date) || iso(h.fechaDocumento), clase: t[1], titulo: t[0], detalle: [`${cant} u.`, h.origin && h.dest ? `${h.origin} → ${h.dest}` : (h.origin || h.dest || ''), h.batch && h.batch !== 'N/A' ? 'lote ' + h.batch : '', h.document ? 'doc. ' + h.document : '', h.historica ? 'acta histórica' : '', h.user ? 'por ' + h.user : ''].filter(Boolean).join(' · '), cant, delta: deltaDe(h), tipo: h.type || '', bodega: h.destination && h.destination !== 'Principal' ? h.destination : (h.dest || h.origin || h.location || ''), lote: h.batch && h.batch !== 'N/A' ? h.batch : '', user: h.user || '', codigo: h.codigoSeguimiento || h.codigoIngreso || h.actaId || (/^(AJU|ADJ)-/.test(String(h.document || '')) ? h.document : ''), motivo: [h.motivo, h.nota, h.observacion || h.observations].filter(Boolean).join(' · ') });
     });
     (datos.actas || []).forEach(a => {

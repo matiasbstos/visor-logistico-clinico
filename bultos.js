@@ -259,7 +259,7 @@
       const plan = planCajas({ total: enCajas, porCaja: sel.porCaja, subPor: sel.tieneSub ? sel.subPor : 0 });
       const nG = plan.length, nI = plan.reduce((t, x) => t + x.hijos.length, 0);
       const dif = conteo && sel.sistema != null && sel.insumoId ? num(sel.total) - num(sel.sistema) - num(sel.reservado) : null;
-      pane.innerHTML = `${conteo ? '<p class="si-v">Para productos que <b>ya están en el sistema</b> y no tienen etiqueta: cuenta lo que hay, compara con el sistema y crea las etiquetas. No es un ingreso nuevo.</p>' : ''}
+      pane.innerHTML = `${p.agregar ? `<p class="si-v">Etiquetas nuevas para la ${sel.oc ? 'OC <b>' + esc(sel.oc) + '</b>' : 'misma recepción'}${sel.rec ? ' (' + esc(sel.rec) + ')' : ''}: escribe el <b>lote y vencimiento</b> de estas cajas.</p>` : ''}${conteo ? '<p class="si-v">Para productos que <b>ya están en el sistema</b> y no tienen etiqueta: cuenta lo que hay, compara con el sistema y crea las etiquetas. No es un ingreso nuevo.</p>' : ''}
         ${lineas ? `<label class="bu-l">Producto de esta recepción<select id="bu-lin" class="si-in">${lineas.map((l, i) => `<option value="${i}"${i === sel.idx ? ' selected' : ''}>${esc(l.nombre)} · ${num(l.total)} u.${l.lote ? ' · lote ' + esc(l.lote) : ''}${l.hecho ? ' ✔' : ''}</option>`).join('')}</select></label>`
           : `<label class="bu-l">Producto${conteo ? ' (elige el lote que estás contando)' : ''}<input id="bu-q" class="si-in" placeholder="Busca por nombre…" value="${esc(sel.nombre || '')}" autocomplete="off"></label><div id="bu-sug" class="bu-sug"></div>`}
         <div class="bu-g3"><label class="bu-l">Lote<input id="bu-lote" class="si-in" value="${esc(sel.lote || '')}"${conteo ? ' placeholder="S/L si no trae"' : ''}></label><label class="bu-l">Vence<input id="bu-vence" type="date" class="si-in" value="${esc(sel.vence || '')}"></label><label class="bu-l">Bodega<input id="bu-bod" class="si-in" value="${esc(sel.bodega || '')}"${conteo && sel.insumoId ? ' readonly title="Bodega del producto en el sistema"' : ''}></label></div>
@@ -275,7 +275,7 @@
         ${conteo ? `<div class="bu-g3"><label class="bu-l">Total contado (u.)<input id="bu-total" type="number" min="0" class="si-in" value="${num(sel.total) || ''}" inputmode="numeric"><small>${totalManual ? 'Escrito a mano. <button type="button" class="bu-lnk" id="bu-recalc">Volver a calcular</button>' : 'Se calcula solo: cajas × unidades + sueltas. Corrígelo si una caja no está completa.'}</small></label>
           <div class="bu-l"><span>En el sistema (este lote)</span><b class="bu-cifra" id="bu-sis">${sel.sistema == null ? '—' : num(sel.sistema) + num(sel.reservado)}</b>${sel.reservado ? `<small>Incluye ${num(sel.reservado)} reservadas para actas (siguen en el estante).</small>` : ''}${sel.deuda ? `<small>Deuda del producto: ${num(sel.deuda)} u. (si sobra, se salda y el stock queda igual a lo contado).</small>` : ''}${sel.etiquetadas && sel.etiquetadas.n ? `<small class="bu-av">Este lote ya tiene ${sel.etiquetadas.n} caja(s) etiquetada(s) con ${sel.etiquetadas.u} u.: cuéntalas igual, pero no les crees etiqueta otra vez.</small>` : ''}</div>
           <div class="bu-l"><span>Diferencia</span><b id="bu-dif" class="bu-cifra ${dif > 0 ? 'bu-mas' : dif < 0 ? 'bu-menos' : ''}">${dif == null ? '—' : (dif > 0 ? '+' : '') + dif}</b><small id="bu-difm">${textoDif(dif, esSuper)}</small></div></div>` : ''}
-        ${conteo ? '<details class="bu-opc"><summary>Datos opcionales para la etiqueta (proveedor, OC, fecha)</summary>' : ''}<div class="bu-g3"><label class="bu-l">Proveedor<input id="bu-prov" class="si-in" value="${esc(sel.proveedor || '')}"></label><label class="bu-l">Orden de compra<input id="bu-oc" class="si-in" value="${esc(sel.oc || '')}"></label><label class="bu-l">Fecha de recepción<input id="bu-fr" type="date" class="si-in" value="${esc(sel.fechaRecepcion || hoyISO())}"></label></div>${conteo ? '</details>' : ''}
+        ${conteo ? '<details class="bu-opc"><summary>Datos opcionales para la etiqueta (proveedor, OC, fecha)</summary>' : ''}<div class="bu-g3"><label class="bu-l">Proveedor<input id="bu-prov" class="si-in" value="${esc(sel.proveedor || '')}"></label><label class="bu-l">Orden de compra<input id="bu-oc" class="si-in" value="${esc(sel.oc || '')}"${p.ocFija ? ' readonly title="Las etiquetas nuevas quedan en esta orden"' : ''}></label><label class="bu-l">Fecha de recepción<input id="bu-fr" type="date" class="si-in" value="${esc(sel.fechaRecepcion || hoyISO())}"></label></div>${conteo ? '</details>' : ''}
         ${sel.rec ? `<p class="si-v">Recepción ${esc(sel.rec)}</p>` : ''}
         <div class="bu-prev" id="bu-prevt">${nG ? `<b>${nG + nI} etiqueta${nG + nI === 1 ? '' : 's'}</b>: ${nG} caja${nG === 1 ? '' : 's'} grande${nG === 1 ? '' : 's'}${nG > 1 && plan[nG - 1].q !== plan[0].q ? ` (${nG - 1} de ${plan[0].q} u. y la última de ${plan[nG - 1].q} u.)` : ` de ${plan[0].q} u.`}${nI ? ` + ${nI} cajas interiores de ${num(sel.subPor)} u.` : ''} · ${enCajas} u. en cajas${conteo && num(sel.sueltas) ? ` + ${num(sel.sueltas)} sueltas` : ''}` : (conteo ? 'Indica las cajas y las unidades por caja (o el total contado).' : 'Indica el total y las unidades por caja.')}</div>
         <div class="fp-facc"><button type="button" class="btn btn-primary" id="bu-gen"${(nG || (conteo && num(sel.total) > 0)) ? '' : ' disabled'}><i class="ph-bold ph-${conteo ? 'check-circle' : 'tag'}"></i> ${conteo ? (nG ? 'Registrar conteo y crear etiquetas' : 'Registrar conteo') : 'Crear etiquetas'}</button></div>`;
@@ -849,6 +849,12 @@
   /** v21.232: foto del producto (catálogo / Mercado Público), igual que en Existencias */
   const foto = (nombre, codigo) => window.SAR_Imagenes && window.SAR_Imagenes.thumb ? window.SAR_Imagenes.thumb(nombre || '', { codigo: codigo || '' }) : '';
   const rellenarFotos = (el) => { const I = window.SAR_Imagenes; if (!I || !I.cargar) return; I.cargar().then(() => I.rellenar(el)).catch(() => {}); };
+  /** 4.324 (C2): datos para «Agregar etiquetas» a una OC ya etiquetada: OC, proveedor, REC, fecha, producto y bodega de una etiqueta del grupo.
+   *  Lote y vencimiento quedan en blanco (son de las cajas nuevas) y la OC queda fija, para que las nuevas queden dentro de esa orden. Puro. */
+  function prefAgregar(a) {
+    const x = a || {};
+    return { nombre: x.nombre || '', insumoId: x.insumoId || '', codigoMP: x.codigoMP || '', bodega: x.bodega || '', proveedor: x.proveedor || '', oc: x.oc || '', rec: x.rec || '', fechaRecepcion: x.fechaRecepcion || hoyISO(), lote: '', vence: '', porCaja: num(x.porCaja) || 0, ocFija: true, agregar: true };
+  }
   async function porOC(opc) {
     /* opc.en: se dibuja en una página (menú «Impresión de etiquetas») en vez de una ventana */
     const en = opc && opc.en;
@@ -927,7 +933,7 @@
           ${ft ? `<section class="bu-falta2"><header><div><h5><i class="ph-bold ph-tag"></i> Falta etiquetar ${ft} u.</h5><small>Productos recibidos que aún no tienen etiqueta de bulto.</small></div><button type="button" class="btn btn-primary btn-sm" id="bu-crea"><i class="ph-bold ph-plus"></i> Crear las que faltan</button></header>
             <ul>${x.faltan.map(f => `<li title="${esc(f.nombre)}">${foto(f.nombre, f.codigoMP)}<span class="bu-f-n">${esc(corto(f.nombre))}</span><span class="bu-f-m">${f.lote && f.lote !== 'S/L' ? 'lote ' + esc(f.lote) : 'sin lote'}${f.vence ? ' · vence ' + esc(fechaCL(f.vence)) : ''}</span><span class="bu-f-q">${f.total} u.</span></li>`).join('')}</ul></section>` : ''}
           <div class="fp-facc bu-ocacc"${bs.length ? '' : ' style="display:none"'}><button type="button" class="btn btn-primary" id="bu-pend"${pend.length ? '' : ' disabled'}><i class="ph-bold ph-printer"></i> Imprimir pendientes${pend.length ? ' (' + pend.length + ')' : ''}</button><button type="button" class="btn btn-secondary" id="bu-sel"${marcados.size ? '' : ' disabled'}><i class="ph-bold ph-arrows-clockwise"></i> Reimprimir seleccionadas${marcados.size ? ' (' + marcados.size + ')' : ''}</button><button type="button" class="btn btn-secondary btn-sm" id="bu-todas">${marcados.size === bs.length && bs.length ? 'Quitar selección' : 'Seleccionar todas'}</button></div>
-          ${[...grupos.values()].map(g => { const a = g[0]; return `<div class="bu-grp${foco && (a.grupo || a.folio) === foco ? ' bu-grp--foco' : ''}" data-grp="${esc(a.grupo || a.folio)}"><div class="bu-grp-h">${foto(a.nombre, a.codigoMP)}<span class="bu-grp-t"><b>${esc(a.nombre)}</b><small>lote ${esc(a.lote || 'S/L')}${a.vence ? ' · vence ' + esc(fechaCL(a.vence)) : ''} · ${grandes(g).length} caja${grandes(g).length === 1 ? '' : 's'}${g.length > grandes(g).length ? ' + ' + (g.length - grandes(g).length) + ' interiores' : ''} · ${g.reduce((t, b) => t + uds(b), 0)} u.${a.rec ? ' · ' + esc(a.rec) : ''}</small></span><button type="button" class="btn btn-secondary btn-sm" data-eg="${esc(a.grupo || a.folio)}"><i class="ph-bold ph-pencil-simple"></i> Editar datos</button></div>
+          ${[...grupos.values()].map(g => { const a = g[0]; return `<div class="bu-grp${foco && (a.grupo || a.folio) === foco ? ' bu-grp--foco' : ''}" data-grp="${esc(a.grupo || a.folio)}"><div class="bu-grp-h">${foto(a.nombre, a.codigoMP)}<span class="bu-grp-t"><b>${esc(a.nombre)}</b><small>lote ${esc(a.lote || 'S/L')}${a.vence ? ' · vence ' + esc(fechaCL(a.vence)) : ''} · ${grandes(g).length} caja${grandes(g).length === 1 ? '' : 's'}${g.length > grandes(g).length ? ' + ' + (g.length - grandes(g).length) + ' interiores' : ''} · ${g.reduce((t, b) => t + uds(b), 0)} u.${a.rec ? ' · ' + esc(a.rec) : ''}</small></span><span class="bu-grp-acc"><button type="button" class="btn btn-secondary btn-sm" data-sg="${esc(a.grupo || a.folio)}" aria-pressed="${g.every(b => marcados.has(b.folio)) ? 'true' : 'false'}"><i class="ph-bold ph-check-square"></i> ${g.every(b => marcados.has(b.folio)) ? `Quitar las ${g.length}` : `Seleccionar las ${g.length} de este producto`}</button><button type="button" class="btn btn-secondary btn-sm" data-ag="${esc(a.grupo || a.folio)}"><i class="ph-bold ph-plus"></i> Agregar etiquetas</button><button type="button" class="btn btn-secondary btn-sm" data-eg="${esc(a.grupo || a.folio)}"><i class="ph-bold ph-pencil-simple"></i> Editar datos</button></span></div>
             ${g.map(b => `<label class="bu-fila bu-et"><input type="checkbox" data-f="${esc(b.folio)}"${marcados.has(b.folio) ? ' checked' : ''}><span><b>${esc(b.folio)}</b> · ${b.nivel === 'interior' ? `↳ interior ${num(b.n)}/${num(b.de)} de la caja ${num(b.padreN)}` : `bulto ${num(b.n)}/${num(b.de)}${b.subcajas ? ` (${num(b.subcajas)} interiores)` : ''}`} · ${num(b.contenido)} u.<small>${b.ultimaImpresion ? 'Última impresión ' + esc(fechaCL(b.ultimaImpresion.slice(0, 10))) + ' ' + esc(new Date(b.ultimaImpresion).toLocaleTimeString('es-CL', { hour: '2-digit', minute: '2-digit' })) : ''}</small></span><span class="bu-imp bu-imp-${estadoImp(b)}">${esc(textoImp(b))}</span><button type="button" class="bu-ed" data-eb="${esc(b.folio)}" aria-label="Editar etiqueta ${esc(b.folio)}"><i class="ph-bold ph-pencil-simple"></i></button></label>`).join('')}</div>`; }).join('') || `<div class="bu-vacio"><i class="ph-bold ph-tag-simple"></i><b>Esta orden aún no tiene etiquetas</b><small>${ft ? 'Usa «Crear las que faltan»: indicas cuántas cajas son y se imprimen.' : 'No hay productos recibidos por etiquetar.'}</small></div>`}`;
         caja.querySelector('#bu-vol').onclick = lista;
         rellenarFotos(caja);
@@ -939,6 +945,13 @@
         caja.querySelector('#bu-pend').onclick = (e) => correr(e.currentTarget, pend, 'Imprimiendo etiquetas pendientes…');
         caja.querySelector('#bu-sel').onclick = (e) => correr(e.currentTarget, bs.filter(b => marcados.has(b.folio)), 'Reimprimiendo etiquetas…');
         caja.querySelectorAll('[data-eg]').forEach(b => b.onclick = () => editar(bs.filter(y => (y.grupo || y.folio) === b.dataset.eg), false, pinta));
+        /* 4.324 (C3): seleccionar solo las etiquetas de este producto y lote, para imprimir solo esas */
+        caja.querySelectorAll('[data-sg]').forEach(b => b.onclick = () => { const g = bs.filter(y => (y.grupo || y.folio) === b.dataset.sg), todas = g.every(y => marcados.has(y.folio)); g.forEach(y => { if (todas) marcados.delete(y.folio); else marcados.add(y.folio); }); pinta(); });
+        /* 4.324 (C2): más etiquetas en esta misma OC (p. ej. otro lote que venía en otra caja): «Crear etiquetas» con la OC, proveedor, REC, producto y bodega cargados */
+        caja.querySelectorAll('[data-ag]').forEach(b => b.onclick = async () => {
+          const g = bs.filter(y => (y.grupo || y.folio) === b.dataset.ag), ve = await etiquetar({ ...prefAgregar(g[0]), encima: true });
+          if (ve) ve._fin = async () => { try { bultos = await listar(5000); } catch (e) { /* queda lo que había */ } pinta(); };
+        });
         caja.querySelectorAll('[data-eb]').forEach(b => b.onclick = (e) => { e.preventDefault(); e.stopPropagation(); const un = bs.find(y => y.folio === b.dataset.eb); editar(bs.filter(y => (y.grupo || y.folio) === (un.grupo || un.folio)), un, pinta); });
         const cr = caja.querySelector('#bu-crea'); if (cr) cr.onclick = async () => {   /* abre «Nuevas etiquetas» con lo que falta: ahí se indican las cajas de cada producto */
           const ve = await etiquetar({ lineas: x.faltan.map(f => ({ ...f })), encima: true });
@@ -968,11 +981,79 @@
   }
   /** Página del menú «Impresión de etiquetas». */
   function abrirEtiquetas() { const r = document.getElementById('etq-root'); if (r) return porOC({ en: r }); }
+  // ---------------- 4.324 (C4): cambiar lote o vencimiento en la etiqueta → también en Existencias ----------------
+  const loteN = (x) => String(x == null ? '' : x).trim() || 'S/L';
+  /** Mes de un vencimiento en cualquiera de los formatos guardados (AAAA-MM-DD, AAAA-MM, DD/MM/AAAA, MM/AAAA) → AAAA-MM. */
+  const mesV = (v) => { const t = String(v || '').trim(); let m = /^(\d{4})-(\d{2})/.exec(t); if (m) return m[1] + '-' + m[2]; m = /^\d{1,2}[/-](\d{1,2})[/-](\d{4})/.exec(t); if (m) return m[2] + '-' + m[1].padStart(2, '0'); m = /^(\d{1,2})[/-](\d{4})$/.exec(t); if (m) return m[2] + '-' + m[1].padStart(2, '0'); return t; };
+  /** Unidades que hay físicamente en estas etiquetas: el contenido de cada caja, sin contar dos veces una interior cuya caja grande
+   *  también está en la lista; las UNI, los tags y las cajas vacías o entregadas no suman. Puro. */
+  function unidadesEtiquetas(l) {
+    const en = new Set((l || []).map(b => b && b.folio));
+    return (l || []).filter(b => b && !esUnidad(b) && !esTag(b) && !['VACIA', 'ENTREGADA'].includes(b.estado) && !(b.nivel === 'interior' && b.padre && en.has(b.padre))).reduce((t, b) => t + Math.max(0, num(b.contenido)), 0);
+  }
+  /** Mueve n unidades del lote `antes` ({lote, vence}) al lote `despues` dentro de `batches` (copia; no toca la cantidad total).
+   *  Primero saca de la entrada con el mismo mes de vencimiento; si el lote completo cabe en n, se renombra (total).
+   *  Si la entrada destino (mismo lote y vencimiento) ya existe, suma ahí. Puro. → {batches, movidas, hay, total} */
+  function moverLote(lotes, antes, despues, n) {
+    const L = (lotes || []).map(b => ({ ...b, quantity: num(b.quantity) })), de = loteN(antes && antes.lote), a = loteN(despues && despues.lote), va = String((despues && despues.vence) || '');
+    const esDestino = (b) => loteN(b.batch) === a && mesV(b.expirationDate) === mesV(va);
+    const mesA = mesV(antes && antes.vence);
+    const idx = L.map((b, i) => i).filter(i => loteN(L[i].batch) === de && L[i].quantity > 0 && !esDestino(L[i]))
+      .sort((i, j) => ((mesV(L[j].expirationDate) === mesA) - (mesV(L[i].expirationDate) === mesA)) || i - j);
+    const hay = idx.reduce((t, i) => t + L[i].quantity, 0), movidas = Math.min(Math.max(0, Math.floor(num(n))), hay);
+    if (!movidas) return { batches: L.filter(b => b.quantity > 0), movidas: 0, hay, total: false };
+    let falta = movidas, dest = L.findIndex(esDestino), sobra = 0, molde = null;
+    for (const i of idx) {
+      if (!falta) break; const t = Math.min(L[i].quantity, falta); falta -= t; molde = molde || L[i];
+      if (t === L[i].quantity && dest < 0) { L[i] = { ...L[i], batch: a, expirationDate: va }; dest = i; }   /* la entrada entera pasa al lote nuevo: se renombra en su lugar */
+      else { L[i].quantity -= t; sobra += t; }
+    }
+    if (sobra) { if (dest >= 0) L[dest].quantity += sobra; else L.push({ ...molde, batch: a, expirationDate: va, quantity: sobra }); }
+    return { batches: L.filter(b => b.quantity > 0), movidas, hay, total: movidas === hay };
+  }
+  /** Lotes de la ficha (si no tiene lista de lotes, su stock queda como su lote o S/L). */
+  const lotesFicha = (d) => Array.isArray(d.batches) && d.batches.length ? d.batches : (num(d.quantity) > 0 ? [{ batch: d.batch || 'S/L', quantity: num(d.quantity), expirationDate: d.expirationDate || '' }] : []);
+  /** Cambia el lote y/o vencimiento de estas etiquetas y, en la MISMA transacción, mueve sus unidades al lote nuevo en la ficha de Insumos
+   *  (solo esas: si el lote tiene más, el resto queda en el lote anterior) y registra REASIGNA_LOTE (delta 0) en Historial_Movimientos.
+   *  No toca `quantity`. opc.idMov: id del movimiento (repetir el mismo no lo aplica dos veces). */
+  async function reasignarLote(folios, nuevo, opc) {
+    const f = fs(), o = opc || {}, lista = [...new Set((folios || []).filter(Boolean))]; if (!lista.length) throw new Error('No hay etiquetas que cambiar.');
+    const nl = loteN(nuevo && nuevo.lote), nv = String((nuevo && nuevo.vence) || ''), idMov = o.idMov || (Date.now().toString(36) + Math.random().toString(36).slice(2, 7));
+    const movRef = f.doc(f.collection(db(), 'Historial_Movimientos'), 'rlote-' + idMov), ahora = new Date().toISOString(), por = usuario();
+    return f.runTransaction(db(), async (tx) => {
+      const cajas = [];
+      for (const fo of lista) { const sn = await tx.get(ref(fo)); if (!sn.exists()) throw new Error(`La etiqueta ${fo} ya no existe.`); cajas.push({ ...sn.data(), folio: fo }); }
+      const antes = { lote: loteN(cajas[0].lote), vence: String(cajas[0].vence || '') };
+      if (cajas.some(b => loteN(b.lote) !== antes.lote || String(b.vence || '') !== antes.vence)) throw new Error('Las etiquetas elegidas tienen distinto lote o vencimiento: edítalas por separado.');
+      if (cajas.some(b => esUnidad(b) || esTag(b))) throw new Error('Una etiqueta de unidad o un tag no cambia de lote por separado.');
+      const ids = [...new Set(cajas.map(b => b.insumoId).filter(Boolean))];
+      if (ids.length !== 1) throw new Error(ids.length ? 'Las etiquetas son de productos distintos: edítalas por separado.' : 'Estas etiquetas no están ligadas a un producto de Existencias.');
+      if (antes.lote === nl && antes.vence === nv) return { sinCambio: true, movidas: 0 };
+      const iref = f.doc(f.collection(db(), 'Insumos'), ids[0]), is = await tx.get(iref); if (!is.exists()) throw new Error('El producto ya no existe en Existencias.');
+      const ms = await tx.get(movRef); if (ms.exists()) { const e = new Error('Este cambio de lote ya estaba aplicado.'); e.ya = true; throw e; }
+      const d = is.data(); if (d.status === 'CUARENTENA') throw new Error('El producto está en CUARENTENA: resuélvelo antes de cambiar el lote.');
+      const enCajas = unidadesEtiquetas(cajas), r = moverLote(lotesFicha(d), antes, { lote: nl, vence: nv }, enCajas);
+      const suma = (l) => l.reduce((t, b) => t + num(b.quantity), 0);
+      if (suma(r.batches) !== suma(lotesFicha(d))) throw new Error('El cambio de lote alteraría la cantidad: no se aplicó.');
+      if (r.movidas > 0) tx.update(iref, { batches: r.batches, ...(r.total && loteN(d.batch) === antes.lote ? { batch: nl, expirationDate: nv } : {}), lastUpdated: f.serverTimestamp() });
+      const bodega = d.location || d.bodegaNombre || '', parcial = r.movidas > 0 && !r.total;
+      const obs = r.movidas ? `${parcial ? `${r.movidas} de ${r.hay} u.` : `Lote completo (${r.movidas} u.)`} del lote ${antes.lote}${antes.vence ? ' (vence ' + fechaCL(antes.vence) + ')' : ''} pasan al lote ${nl}${nv ? ' (vence ' + fechaCL(nv) + ')' : ''} al corregir ${lista.length === 1 ? 'la etiqueta ' + lista[0] : lista.length + ' etiquetas'}. La cantidad total no cambia.`
+        : `Etiqueta corregida: el lote ${antes.lote} no tenía stock en la ficha de ${bodega || 'esta bodega'}; no se movieron unidades.`;
+      tx.set(movRef, { type: 'REASIGNA_LOTE', delta: 0, quantity: r.movidas, insumoName: d.name || cajas[0].nombre || '', item: d.name || cajas[0].nombre || '', insumoId: ids[0], idInsumoOrigen: ids[0], bodega, origin: bodega, dest: bodega, ...(d.bodegaId ? { bodegaId: d.bodegaId } : {}),
+        batch: nl, expirationDate: nv, loteAntes: antes.lote, loteDespues: nl, venceAntes: antes.vence, venceDespues: nv, unidadesCajas: enCajas, unidadesLoteAntes: r.hay, parcial,
+        etiquetas: lista, document: lista.length === 1 ? lista[0] : `${lista[0]} (+${lista.length - 1})`, user: por, date: f.serverTimestamp(), observacion: obs });
+      const det = { loteAntes: antes.lote, loteDespues: nl, venceAntes: antes.vence, venceDespues: nv, movidas: r.movidas, mov: 'rlote-' + idMov };
+      const campos = [...(antes.lote !== nl ? ['lote'] : []), ...(antes.vence !== nv ? ['vence'] : [])];
+      cajas.forEach(b => tx.set(ref(b.folio), { lote: nl, vence: nv, ...(b.loteOrig == null && antes.lote !== nl ? { loteOrig: b.lote || 'S/L' } : {}), editadoTrasImprimir: estadoImp(b) !== 'sin', historial: (b.historial || []).concat([{ accion: 'EDITADO', por, en: ahora, campos, reasigna: det }]).slice(-40), actualizado: ahora }, { merge: true }));
+      return { ...det, hay: r.hay, total: r.total, parcial, cajas: enCajas, insumoId: ids[0], bodega };
+    });
+  }
+
   /** Corrige los datos impresos de una etiqueta o de todo su grupo (mismo producto y lote). No cambia el stock. */
   function editar(grupo, uno, alGuardar) {
     const a = uno || grupo[0], unaSola = !!uno, puedeCant = unaSola && a.estado === 'CERRADA' && a.nivel !== 'interior' && !a.subcajas;   /* v21.238: con cajas interiores la cantidad sale de ellas */
     const ov = ventana(unaSola ? `Editar etiqueta ${a.folio}` : `Editar ${grupo.length} etiqueta${grupo.length === 1 ? '' : 's'}`, `
-      <p class="si-v">Cambia solo lo que dice la etiqueta, no el stock. ${unaSola ? '' : 'Se aplica a todas las cajas de este producto y lote. '}Después queda marcada «Editada · reimprimir».</p>
+      <p class="si-v">Cambia lo que dice la etiqueta, no la cantidad. Si cambias el lote o el vencimiento, también cambia en Existencias (se confirma antes). ${unaSola ? '' : 'Se aplica a todas las cajas de este producto y lote. '}Después queda marcada «Editada · reimprimir».</p>
       <label class="bu-l">Producto (como sale en la etiqueta)<input id="be-nom" class="si-in" value="${esc(a.nombre || '')}"></label>
       <div class="bu-g3"><label class="bu-l">Lote<input id="be-lote" class="si-in" value="${esc(a.lote || '')}"></label><label class="bu-l">Vence<input id="be-vence" type="date" class="si-in" value="${esc(a.vence || '')}"></label><label class="bu-l">Bodega<input id="be-bod" class="si-in" value="${esc(a.bodega || '')}"></label></div>
       <div class="bu-g3"><label class="bu-l">Proveedor<input id="be-prov" class="si-in" value="${esc(a.proveedor || '')}"></label><label class="bu-l">Fecha de recepción<input id="be-fr" type="date" class="si-in" value="${esc(a.fechaRecepcion || '')}"></label>${puedeCant ? `<label class="bu-l">Unidades en esta caja<input id="be-cant" type="number" min="1" class="si-in" inputmode="numeric" value="${num(a.contenido)}"></label>` : ''}</div>
@@ -985,8 +1066,27 @@
       if (!nuevo.nombre) { toast('Etiqueta', 'El producto no puede quedar vacío.', 'warning'); return; }
       const cant = puedeCant ? Math.floor(num(v('be-cant'))) : null; if (puedeCant && cant < 1) { toast('Etiqueta', 'Indica las unidades de la caja (1 o más).', 'warning'); return; }
       const objetivo = unaSola ? [a] : grupo, cambiosDe = (b) => { const c = {}; Object.keys(nuevo).forEach(k => { if (String(b[k] || '') !== String(nuevo[k] || '')) c[k] = nuevo[k]; }); if (cant != null && b === a && cant !== num(b.contenido)) { c.contenido = cant; c.inicial = cant; } return c; };
-      const conCambios = objetivo.map(b => [b, cambiosDe(b)]).filter(([, c]) => Object.keys(c).length);
+      let conCambios = objetivo.map(b => [b, cambiosDe(b)]).filter(([, c]) => Object.keys(c).length);
       if (!conCambios.length) { ov.cerrar(); return; }
+      /* 4.324 (C4): si cambia el lote o el vencimiento, también cambia en Existencias (una transacción, con REASIGNA_LOTE). Una caja grande arrastra sus interiores. */
+      if (conCambios.some(([, c]) => c.lote != null || c.vence != null)) {
+        const hijos = new Set(objetivo.flatMap(b => Array.isArray(b.hijos) ? b.hijos : [])), cajasL = objetivo.concat(grupo.filter(b => hijos.has(b.folio) && !objetivo.includes(b))).filter(b => !esUnidad(b) && !esTag(b));
+        const P = window.SAR_Progreso, pregunta = (o) => P && P.confirmar ? P.confirmar(o) : Promise.resolve(window.confirm([o.titulo, o.texto, ...(o.lineas || [])].join('\n').replace(/<[^>]+>/g, '')));
+        if (cajasL.length && cajasL.every(b => b.insumoId)) {
+          let pv = null; try { const sn = await fs().getDoc(fs().doc(fs().collection(db(), 'Insumos'), cajasL[0].insumoId)); if (sn.exists()) pv = { d: sn.data(), r: moverLote(lotesFicha(sn.data()), { lote: a.lote, vence: a.vence }, nuevo, unidadesEtiquetas(cajasL)) }; } catch (er) { /* sin vista previa: la transacción calcula igual */ }
+          const ok = await pregunta({ titulo: '¿Cambiar el lote en Existencias?', texto: '<b>Esto cambia el lote en Existencias</b>, no solo la etiqueta.', lineas: [
+            `Lote <b>${esc(loteN(a.lote))}</b> → <b>${esc(nuevo.lote)}</b>${String(a.vence || '') !== nuevo.vence ? ` · vence ${esc(a.vence ? fechaCL(a.vence) : '—')} → <b>${esc(nuevo.vence ? fechaCL(nuevo.vence) : '—')}</b>` : ''}`,
+            pv ? (pv.r.movidas ? (pv.r.total ? `Se renombra el lote completo: ${pv.r.movidas} u. en ${esc(pv.d.location || 'la bodega')}.` : `Se mueven <b>${pv.r.movidas} de ${pv.r.hay} u.</b> (las de ${cajasL.length === 1 ? 'esta caja' : 'estas cajas'}); quedan ${pv.r.hay - pv.r.movidas} u. en el lote ${esc(loteN(a.lote))}.`) : `El lote ${esc(loteN(a.lote))} no tiene stock en la ficha: solo cambia la etiqueta.`) : `Se mueven las unidades de ${cajasL.length === 1 ? 'esta caja' : 'estas cajas'} (${unidadesEtiquetas(cajasL)} u.).`,
+            'La cantidad total no cambia. Queda en el historial como «Lote reasignado» (REASIGNA_LOTE).'], si: 'Cambiar lote', no: 'Cancelar' });
+          if (!ok) return;
+          e.target.disabled = true;
+          try { await reasignarLote(cajasL.map(b => b.folio), { lote: nuevo.lote, vence: nuevo.vence }); }
+          catch (er) { toast('No se cambió el lote', er.message || String(er), 'error'); e.target.disabled = false; return; }
+          cajasL.forEach(b => { if (b.loteOrig == null && loteN(b.lote) !== nuevo.lote) b.loteOrig = b.lote; b.lote = nuevo.lote; b.vence = nuevo.vence; });
+          conCambios = objetivo.map(b => [b, cambiosDe(b)]).filter(([, c]) => Object.keys(c).length);
+          if (!conCambios.length) { if (window.SAR_Progreso && window.SAR_Progreso.exito) window.SAR_Progreso.exito({ titulo: 'Lote cambiado', texto: 'Etiqueta y Existencias actualizadas · queda para reimprimir.' }); else toast('Lote cambiado', 'Etiqueta y Existencias actualizadas.', 'success'); ov.cerrar(); if (alGuardar) alGuardar(); return; }
+        } else if (!(await pregunta({ titulo: 'Solo cambia la etiqueta', texto: 'Esta etiqueta no está ligada a un producto de Existencias: el lote del sistema no se cambia.', si: 'Cambiar la etiqueta', no: 'Cancelar' }))) return;
+      }
       e.target.disabled = true; const prog = window.SAR_Progreso ? window.SAR_Progreso.iniciar('Guardando los cambios de la etiqueta…', ['Actualizando ' + conCambios.length + ' etiqueta(s)…']) : null;
       try {
         const orig = (b, c) => ({ ...(c.nombre != null && b.nombreOrig == null ? { nombreOrig: b.nombre } : {}), ...(c.lote != null && b.loteOrig == null ? { loteOrig: b.lote } : {}) });
@@ -1089,6 +1189,6 @@
     inp.addEventListener('input', () => { clearTimeout(tm); tm = setTimeout(() => registrar('nada'), 250); });
     pintar(''); setTimeout(() => inp.focus(), 50); return ov;
   }
-  window.SAR_Bultos = { esTag, avisoTag, esUnidad, uds, foliosPosibles, leerLeido, sacarUnidades, eventoCaja, corregirQueda, marcarVacia, volverACerrada, topeCaja, rechazoSacar, fefo, vencida, armarUnidad, filaEvento, docEvento, abiertaInfo, reservarFolios, reservarTramo, quedanReservados, leerCajasTx, leerConCamara, leer, sacar, probarPistola, hojaPrueba, code39, i2de5, planCajas, registrarConteo, diferencias, enLote, porOC, abrirEtiquetas, editar, imprimir, marcarImpresas, estadoImp, estadoOC, faltantesOC, desdeRecepcion, repartirEnCajas, cargarQR, matrizQR, abrir, etiquetar, escanear, ofrecerRecepcion, pdf, crear, listar, sugerirPorCaja, repartirCajas, folioDe, digitos, resumirConteo };
+  window.SAR_Bultos = { prefAgregar, reasignarLote, moverLote, unidadesEtiquetas, esTag, avisoTag, esUnidad, uds, foliosPosibles, leerLeido, sacarUnidades, eventoCaja, corregirQueda, marcarVacia, volverACerrada, topeCaja, rechazoSacar, fefo, vencida, armarUnidad, filaEvento, docEvento, abiertaInfo, reservarFolios, reservarTramo, quedanReservados, leerCajasTx, leerConCamara, leer, sacar, probarPistola, hojaPrueba, code39, i2de5, planCajas, registrarConteo, diferencias, enLote, porOC, abrirEtiquetas, editar, imprimir, marcarImpresas, estadoImp, estadoOC, faltantesOC, desdeRecepcion, repartirEnCajas, cargarQR, matrizQR, abrir, etiquetar, escanear, ofrecerRecepcion, pdf, crear, listar, sugerirPorCaja, repartirCajas, folioDe, digitos, resumirConteo };
   if (typeof module !== 'undefined' && module.exports) module.exports = window.SAR_Bultos;
 })(typeof window !== 'undefined' ? window : globalThis, typeof document !== 'undefined' ? document : { body: null, addEventListener() {} });

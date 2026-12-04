@@ -7374,7 +7374,9 @@ document.addEventListener('DOMContentLoaded', () => {
             showToast('Ejecutando...', 'Vaciando colecciones...', 'warning');
 
             // Flujo de borrado (Operación Tierra Arrasada)
-            const collectionsToWipe = ['Insumos', 'Historial_Movimientos', 'Bodegas', 'Auditoria', 'Logs_Sistema', 'Solicitudes_Criticas'];
+            // v21.281 (Decker / decisión del usuario 04-12): el historial NO se borra nunca. Cada producto que se borra deja su
+            // movimiento inverso REINICIO_TOTAL (delta = −stock) en el mismo lote, para que el libro siga cuadrando con el stock.
+            const collectionsToWipe = ['Insumos', 'Bodegas', 'Auditoria', 'Logs_Sistema', 'Solicitudes_Criticas'];
             for (const collName of collectionsToWipe) {
                 const collRef = collection(db, collName);
                 const querySnapshot = await getDocs(collRef);
@@ -7385,8 +7387,13 @@ document.addEventListener('DOMContentLoaded', () => {
 
                     querySnapshot.forEach(itemSnap => {
                         currentBatch.delete(itemSnap.ref);
+                        if (collName === 'Insumos') {
+                            const x = itemSnap.data() || {}, q = Number(x.quantity) || 0;
+                            currentBatch.set(doc(collection(db, 'Historial_Movimientos')), { type: 'REINICIO_TOTAL', insumoName: String(x.name || ''), insumoId: itemSnap.id, quantity: q, delta: -q, origin: String(x.location || ''), document: 'REINICIO-TOTAL', user: auth.currentUser.email, date: serverTimestamp() });
+                            count++;
+                        }
                         count++;
-                        if (count === 400) {
+                        if (count >= 400) {
                             batchArr.push(currentBatch.commit());
                             currentBatch = writeBatch(db);
                             count = 0;
@@ -13013,8 +13020,13 @@ function doGet(e) {
             const addedQty = Number(item.quantity) || 0;
             const limitVal = Number(item.criticalLimit) || 50;
             const lote = String(item.batch || 'S/L').trim().toUpperCase() || 'S/L', vence = item.expirationDate || 'N/A';
-            let finalQty = addedQty, autoCode = '';
+            let finalQty = addedQty, autoCode = '', yaAplicado = false;
+            // v21.281 (B.A. #6): id de movimiento fijo por registro de toma → un reintento tras un corte no vuelve a sumar.
+            const refH = item.id ? doc(db, 'Historial_Movimientos', 'toma-' + String(item.id).replace(/[^A-Za-z0-9_-]/g, '')) : doc(collection(db, 'Historial_Movimientos'));
             await runTransaction(db, async (tx) => {
+                yaAplicado = false;
+                const previo = await tx.get(refH);
+                if (previo.exists()) { yaAplicado = true; return; }
                 const ref = existente ? existente.ref : doc(insumosRef);
                 const ds = existente ? await tx.get(ref) : null, d = ds && ds.exists() ? ds.data() : null;
                 const q0 = d ? Number(d.quantity) || 0 : 0;
@@ -13030,12 +13042,14 @@ function doGet(e) {
                     tx.set(ref, { code: autoCode, name: cleanName, name_lowercase: cleanName.toLowerCase(), quantity: addedQty, batches: lotes, isCritical: addedQty <= limitVal,
                         batch: lote, expirationDate: vence, category: item.category || 'General', location: ubic, bodegaNombre: ubic, unitPrice: Number(item.unitPrice) || 0, criticalLimit: limitVal, updatedAt: serverTimestamp() });
                 }
-                tx.set(doc(collection(db, 'Historial_Movimientos')), {
+                // v21.281: `user` = sesión actual (lo exige la regla); quien contó queda en `contadoPor`. delta = lo sumado.
+                tx.set(refH, {
                     date: serverTimestamp(), type: 'toma_inventario', fase: item.fase || '1ra Toma (Inicial)', insumoName: cleanName, insumoId: ref.id,
-                    user: item.user || (auth.currentUser ? auth.currentUser.email : 'Operador'), batch: lote, quantity: addedQty, destination: ubic, dest: ubic,
+                    user: auth.currentUser ? auth.currentUser.email : '', contadoPor: item.user || '', batch: lote, quantity: addedQty, delta: addedQty, destination: ubic, dest: ubic,
                     category: item.category || 'General', expirationDate: vence, observations: `[${item.fase || 'Toma Inventario'}] ${item.observations ? item.observations : 'Conteo físico'}`
                 });
             });
+            if (yaAplicado) { console.log('[TomaInventario] Este conteo ya estaba aplicado; no se vuelve a sumar.'); return true; }
             const cached = tomaCatalogCache.find(it => it.name.toLowerCase() === cleanName.toLowerCase());
             if (cached) cached.quantity = finalQty;
             else tomaCatalogCache.push({ name: cleanName, code: autoCode, category: item.category, quantity: addedQty, unitPrice: item.unitPrice, criticalLimit: limitVal, location: item.location });
@@ -14541,22 +14555,26 @@ function doGet(e) {
                         if (matchCatalog && matchCatalog.id) {
                             try {
                                 const insumoRef = doc(db, 'Insumos', matchCatalog.id);
-                                await updateDoc(insumoRef, {
+                                // v21.281: datos de Sheets y su registro en un solo lote; el movimiento usa el formato estándar del historial.
+                                // No toca `quantity` (solo stock_total de Sheets), por eso delta = 0.
+                                const lote = writeBatch(db);
+                                lote.update(insumoRef, {
                                     stock_total: Number(r.quantity) || 0,
                                     lote: r.batch || matchCatalog.lote || 'N/A',
                                     fecha_vencimiento: r.expirationDate || matchCatalog.fecha_vencimiento || 'N/A',
                                     ultima_actualizacion_sheets: serverTimestamp()
                                 });
-
-                                await addDoc(collection(db, 'Historial_Movimientos'), {
-                                    insumo_id: matchCatalog.id,
-                                    insumo_nombre: matchCatalog.nombre || matchCatalog.name,
-                                    tipo: 'AJUSTE_BIDIRECCIONAL_SHEETS',
-                                    cantidad: Number(r.quantity) || 0,
-                                    usuario: auth.currentUser ? auth.currentUser.email : 'Google Sheets Sync',
-                                    fecha: serverTimestamp(),
-                                    observaciones: `[Sincronización Bidireccional] Modificado remotamente en Google Sheets (Lote: ${r.batch || 'N/A'}, Vto: ${r.expirationDate || 'N/A'})`
+                                lote.set(doc(collection(db, 'Historial_Movimientos')), {
+                                    type: 'AJUSTE_BIDIRECCIONAL_SHEETS',
+                                    insumoId: matchCatalog.id,
+                                    insumoName: matchCatalog.nombre || matchCatalog.name || '',
+                                    quantity: Number(r.quantity) || 0,
+                                    delta: 0,
+                                    user: auth.currentUser ? auth.currentUser.email : '',
+                                    date: serverTimestamp(),
+                                    observations: `[Sincronización Bidireccional] Modificado remotamente en Google Sheets (Lote: ${r.batch || 'N/A'}, Vto: ${r.expirationDate || 'N/A'})`
                                 });
+                                await lote.commit();
                             } catch (eDoc) {
                                 console.warn("No se pudo actualizar insumo en Firestore:", eDoc);
                             }

@@ -203,7 +203,7 @@ function renderizarListaPlantillas() {
                         action: 'ELIMINACION_PACK',
                         module: 'Plantillas_Bandejas',
                         itemName: plantilla.nombre,
-                        date: new Date().toISOString(),
+                        date: serverTimestamp(),   // v21.281: la regla exige request.time
                         user: email,
                         details: `Pack ${plantilla.nombre} eliminado. Contenía ${plantilla.medicamentos ? plantilla.medicamentos.length : 0} ítems.`
                     });
@@ -342,7 +342,7 @@ async function guardarPlantilla() {
                 action: 'EDICION_PACK',
                 module: 'Plantillas_Bandejas',
                 itemName: nombre,
-                date: new Date().toISOString(),
+                date: serverTimestamp(),   // v21.281: la regla exige request.time
                 user: email,
                 details: `Pack ${nombre} actualizado. Contiene ${insumosEditando.length} ítems.`
             });
@@ -355,7 +355,7 @@ async function guardarPlantilla() {
                 action: 'CREACION_PACK',
                 module: 'Plantillas_Bandejas',
                 itemName: nombre,
-                date: new Date().toISOString(),
+                date: serverTimestamp(),   // v21.281: la regla exige request.time
                 user: email,
                 details: `Pack ${nombre} creado con ${insumosEditando.length} ítems.`
             });

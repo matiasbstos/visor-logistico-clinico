@@ -139,15 +139,37 @@ service cloud.firestore {
     // HISTORIAL GLOBAL (Bitácora de todos los movimientos)
     // -----------------------------------------------------
     match /Historial_Movimientos/{movId} {
-      allow read: if hasRole(); // Solo usuarios con rol asignado (el historial antiguo puede contener RUT de pacientes)
-      allow create: if hasRole();
-      // Solo el superadministrador, y solo para quitar datos de pacientes antiguos (anonimizar-pacientes.js)
+      // v21.281 (Decker, docs/DECISIONES.md 4.323): libro inmutable. Solo se agrega; nunca se edita ni se borra.
+      // Las correcciones son movimientos nuevos (CORRECCION_INGRESO, inversos, REINICIO_TOTAL).
+      function t(d, k, n) { return !(k in d) || d[k] == null || (d[k] is string && d[k].size() <= n); }
+      function movOk(d) {
+        return d.keys().size() <= 45
+          && (!('type' in d) || (d.type is string && d.type.matches('[A-Za-z_ ]{1,40}')))
+          && (!('delta' in d) || ((d.delta is int || (d.delta is float && d.delta == math.floor(d.delta))) && d.delta >= -1000000 && d.delta <= 1000000))
+          && (!('quantity' in d) || (d.quantity is number && d.quantity >= -1e10 && d.quantity <= 1e10))
+          && t(d, 'insumoName', 300) && t(d, 'item', 300) && t(d, 'batch', 80) && t(d, 'document', 300) && t(d, 'origin', 200) && t(d, 'dest', 200)
+          && t(d, 'observacion', 3000) && t(d, 'observations', 3000) && t(d, 'motivo', 1000) && t(d, 'actaId', 60)
+          && t(d, 'insumoId', 128) && t(d, 'idInsumoOrigen', 128) && t(d, 'idInsumoDestino', 128)
+          && (!('lotes' in d) || (d.lotes is list && d.lotes.size() <= 200))
+          // fecha del servidor (serverTimestamp) o sin fecha
+          && d.get('date', request.time) == request.time
+          // el responsable es la sesión: `user` (o `usuario` si no hay `user`) debe ser el correo de quien escribe
+          && d.get('user', d.get('usuario', request.auth.token.get('email', ''))) == request.auth.token.get('email', '-');
+      }
+      // Escriben y leen: operador, administradores y enfermero (bandejas). Transitoria, solicitante y contador no usan el historial.
+      allow read: if isOperadorOrAdmin();
+      allow create: if isOperadorOrAdmin() && movOk(request.resource.data);
+      // Única edición: el superadministrador quita datos de pacientes antiguos (anonimizar-pacientes.js), dejándolos vacíos,
+      // y solo cambia el documento «RECETA-…» por «SALIDA-CONSUMO».
       allow update: if isSuperAdmin()
-        && request.resource.data.diff(resource.data).affectedKeys().hasOnly(['rutPaciente', 'nombrePaciente', 'camaPaciente', 'document']);
-      // Corrección de un ingreso de proveedor por un administrador (v21.121): solo estos campos y solo ese tipo
-      allow update: if isAdmin() && resource.data.type == 'INGRESO_PROVEEDOR'
-        && request.resource.data.diff(resource.data).affectedKeys().hasOnly(['quantity', 'batch', 'expirationDate', 'provider', 'purchaseType', 'document', 'observations', 'tipoInsumo', 'date', 'insumoId', 'editado', 'editadoPor', 'editadoEn', 'ediciones']);
-      allow delete: if isSuperAdmin();
+        && request.resource.data.diff(resource.data).affectedKeys().hasOnly(['rutPaciente', 'nombrePaciente', 'camaPaciente', 'document'])
+        && request.resource.data.get('rutPaciente', '') == ''
+        && request.resource.data.get('nombrePaciente', '') == ''
+        && request.resource.data.get('camaPaciente', '') == ''
+        && (!request.resource.data.diff(resource.data).affectedKeys().hasAny(['document'])
+            || (resource.data.document is string && resource.data.document.matches('[Rr][Ee][Cc][Ee][Tt][Aa]-.*')
+                && request.resource.data.document == 'SALIDA-CONSUMO'));
+      allow delete: if false;
     }
 
     // -----------------------------------------------------

@@ -27,6 +27,7 @@ window.fefoCompare = (a, b) => { const t = x => { const d = window.SAR_Utils.par
 let pend = []; const almacen = {}; globalThis.localStorage = { getItem: (k) => almacen[k] ?? null, setItem: (k, v) => { almacen[k] = String(v); } };
 Object.defineProperty(globalThis, 'navigator', { value: { onLine: true }, configurable: true });
 
+require(R + 'movimientos.js');   /* 4.325: window.SAR_Mov (registro único de movimiento) */
 const S = fs.readFileSync(R + 'script.js', 'utf8');
 const V = require(R + 'vida-producto.js');
 const { doc, collection, runTransaction, writeBatch, serverTimestamp, increment, getDoc, getDocs, setDoc, updateDoc, addDoc, deleteDoc, query, where, limit, orderBy } = F;

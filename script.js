@@ -1040,18 +1040,17 @@ document.addEventListener('DOMContentLoaded', () => {
                         });
 
                         if (solRef) transaction.update(solRef, { status: 'aprobado', dateActioned: serverTimestamp(), actioner: auth.currentUser.email });
-                        transaction.set(movRef, {
-                            type: 'AJUSTE_CRITICO',
-                            insumoName: insumoNombre, insumoId: docId, idInsumoOrigen: docId, document: codigoAjuste, bodega: dataActual.location || '',
-                            item: insumoNombre,
-                            quantity: cantidadParsed,
-                            user: auth.currentUser.email,
-                            date: serverTimestamp(),
-                            origin: 'Ajuste Manual Crítico',
-                            dest: 'N/A',
+                        /* 4.325: registro único. Bodega real (nunca 'N/A'); la otra punta es la bodega ficticia AJUSTE. quantity = |delta|. */
+                        const bodegaAju = String(dataActual.location || dataActual.bodegaNombre || dataActual.ubicacion || '').trim() || 'Bodega Central';
+                        window.SAR_Mov.registrar(transaction, {
+                            ref: movRef, type: 'AJUSTE_CRITICO', efecto: 'STOCK',
+                            insumoName: insumoNombre, insumoId: docId, idInsumoOrigen: docId, document: codigoAjuste, documento: codigoAjuste, codigoAJU: codigoAjuste, bodega: bodegaAju,
+                            delta: cantidadParsed, quantity: Math.abs(cantidadParsed), ...window.SAR_Mov.extremos(cantidadParsed, bodegaAju, 'AJUSTE'),
+                            saldoAntes: stockReal, saldoDespues: nuevoStockTransaccion, ...(dataActual.codigoSAR ? { codigoSAR: dataActual.codigoSAR } : {}),
                             /* v21.233: código AJU y motivo visibles en el kárdex y el informe contable */
-                            codigoSeguimiento: codigoAjuste, delta: cantidadParsed, ...(opts && opts.lote ? { batch: opts.lote } : {}),
-                            ...(opts && opts.motivo ? { motivo: opts.motivo } : {}), ...(opts && opts.observacion ? { observacion: opts.observacion } : {})
+                            codigoSeguimiento: codigoAjuste, ...(opts && opts.lote ? { batch: opts.lote, lotes: [{ lote: String(opts.lote), vence: opts.vence || '', q: Math.abs(cantidadParsed) }] } : {}),
+                            ...(justificacion ? { justificacion: String(justificacion).slice(0, 3000) } : {}),
+                            ...(opts && opts.motivo ? { motivo: opts.motivo } : {}), ...(opts && opts.observacion ? { observacion: opts.observacion } : {}), ...(opts && opts.idMov ? { idMov: opts.idMov } : {})
                         });
 
                         const newAuditRef = doc(collection(db, 'Auditoria'));
@@ -5467,7 +5466,9 @@ document.addEventListener('DOMContentLoaded', () => {
                 const qtyClass = baseType === 'entrada' ? 'text-green' :
                     baseType === 'salida' ? 'text-red' :
                         baseType === 'ajuste' || baseType === 'traspaso' || baseType === 'carga masiva' ? 'text-blue' : 'text-red';
-                const qtySign = baseType === 'entrada' ? '+' : baseType === 'salida' ? '-' : '';
+                /* 4.325: el signo sale del efecto real (delta o tipo); los ajustes guardan la cantidad sin signo */
+                const dlH = window.SAR_Mov ? window.SAR_Mov.deltaDe(m) : 0;
+                const qtySign = dlH > 0 ? '+' : dlH < 0 ? '-' : baseType === 'entrada' ? '+' : baseType === 'salida' ? '-' : '';
 
                 const patientInfo = ''; // sin datos de pacientes (docs/DECISIONES.md §2)
 

@@ -1977,7 +1977,7 @@ Decisiones del usuario (04-12): sacar unidades e imprimir su etiqueta **no mueve
 
 **Revisión B.A. y Amy (antes de publicar):** sacar de una caja interior suma `unidadesEmitidas` también en la caja grande (para que «volver a cerrada» no invente unidades); no se saca de una caja grande con interiores (se pistolea la interior), ni de una caja en tránsito, ni sin internet (no gasta folios); al volver a CERRADA se borran `abiertaEn`/`abiertaPor` y al reabrir se escriben de nuevo; en «¿Cuántas sacas?» una lectura de pistola se reconoce tras 300 ms y solo si es un folio. Pendiente menor: «Reimprimir» de la caja reescribe el historial fuera de transacción.
 
-### 4.323 Seguridad del historial y errores de stock (PR feat/seguridad-stock, sin subir versión)
+### 4.323 Seguridad del historial y errores de stock (v21.283)
 Decisiones del usuario (04-12): físico = stock (`quantity`) + reservado (el modelo no cambia); los movimientos antiguos quedan intactos y se muestran con «—»; **el historial no se borra nunca** y las anulaciones o correcciones son movimientos nuevos.
 
 - **XSS en el Historial (Decker):** `escapeHTML` devuelve siempre texto (`String(x ?? '')`); se escapan el tipo y la cantidad en el Historial, el kárdex, el informe de movimientos y los ingresos de hoy (`Number(...) || 0`); el `type` que no es texto ya no rompe la tabla; el botón «ver detalle» deja el `onclick` con comillas y pasa a `data-id` más listener (el detalle va como texto). CSV y Excel (`saldos-contables.js`, solicitudes, oxígeno, Excel del historial) anteponen `'` a las celdas que empiezan con `= + - @` (`window.SAR_celdaSegura`).

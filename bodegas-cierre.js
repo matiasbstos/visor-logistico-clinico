@@ -119,11 +119,14 @@
                 tx.set(it.destRef, { ...oSin, ...sgD, status: o.status === 'CUARENTENA' ? 'CUARENTENA' : (o.status || 'ACTIVO'), bodegaNombre: destino.name, location: destino.name, quantity: dQty, isCritical: dQty <= dLimite, criticalLimit: dLimite, batches: dLotes,
                     batch: prox ? prox.batch : (o.batch || ''), expirationDate: prox && prox.expirationDate ? prox.expirationDate : (o.expirationDate || ''), updatedAt: f.serverTimestamp() });
             }
-            tx.set(histRef, {
-                insumoName: o.name, quantity: qty, type: 'CIERRE_BODEGA', user: ctx.usuario, date: f.serverTimestamp(),
-                document: ctx.documento, batch: movidos.length === 1 ? movidos[0].batch : 'MULTI-LOTE', origin: origen.name, dest: destino.name,
-                lotes: movidos.map(m => ({ batch: m.batch, used: m.quantity, expirationDate: m.expirationDate })),
-                idInsumoOrigen: it.id, idInsumoDestino: it.destRef.id, observacion: ctx.motivo, cierreId: ctx.cierreId
+            /* 4.325: registro único. Traspaso de cierre: delta 0, −q en la bodega que se cierra y +q en la de destino. */
+            window.SAR_Mov.registrar(tx, {
+                ref: histRef, type: 'CIERRE_BODEGA', efecto: 'STOCK', insumoId: it.id, insumoName: o.name || 'S/N', quantity: qty, delta: 0, deltaOrigen: -qty, deltaDestino: qty,
+                bodegaOrigen: origen.name, bodegaDestino: destino.name, user: ctx.usuario, document: ctx.documento, documento: ctx.documento,
+                batch: String(movidos.length === 1 ? movidos[0].batch : 'MULTI-LOTE'),
+                lotes: movidos.map(m => ({ batch: m.batch, used: m.quantity, expirationDate: m.expirationDate, lote: String(m.batch || 'S/L'), vence: m.expirationDate || '', q: m.quantity })),
+                idInsumoOrigen: it.id, idInsumoDestino: it.destRef.id, observacion: ctx.motivo, motivo: ctx.motivo, cierreId: ctx.cierreId,
+                saldoAntes: qty, saldoDespues: 0, ...(o.codigoSAR ? { codigoSAR: o.codigoSAR } : {})
             });
             return qty;
         });

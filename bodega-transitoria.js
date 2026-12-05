@@ -121,7 +121,10 @@
       const folioInv = ctrInv ? window.SAR_Folio.escribir(tx, ctrInv) : '';
       cambios.forEach(c => {
         tx.update(doc('Insumos', c.id), { quantity: c.pl.quantity, batches: c.pl.batches, updatedAt: f.serverTimestamp() });
-        tx.set(f.doc(f.collection(db(), 'Historial_Movimientos')), { insumoName: c.d.name, quantity: c.cant, type: 'TRANSITORIA_FALTANTE', user: usuario(), contadoPor: por, date: f.serverTimestamp(), document: folioInv || `CONTEO-${b.name}-${fecha}`, batch: c.pl.usados.length === 1 ? c.pl.usados[0].batch : 'MULTI-LOTE', origin: b.name, lotes: c.pl.usados, idInsumoOrigen: c.id, observacion: `Faltante en el conteo diario de ${b.name} (${fecha}): sale del stock total${remoto ? ' · inventario ' + remoto.numero : ''}` });
+        /* 4.325: registro único. Bodega transitoria → MERMA (faltante del conteo), con delta y saldo. */
+        window.SAR_Mov.registrar(tx, { type: 'TRANSITORIA_FALTANTE', efecto: 'STOCK', insumoId: c.id, insumoName: c.d.name || c.nombre || 'S/N', quantity: num(c.cant), delta: -num(c.cant), bodegaOrigen: String(c.d.location || b.name || '').trim() || b.name, bodegaDestino: 'MERMA',
+          user: usuario(), contadoPor: por, document: folioInv || `CONTEO-${b.name}-${fecha}`, documento: folioInv || `CONTEO-${b.name}-${fecha}`, batch: String(c.pl.usados.length === 1 ? c.pl.usados[0].batch : 'MULTI-LOTE'), lotes: c.pl.usados.map(u => ({ ...u, lote: String(u.batch || 'S/L'), vence: u.expirationDate || '', q: u.used })), idInsumoOrigen: c.id,
+          saldoAntes: num(c.d.quantity), saldoDespues: num(c.pl.quantity), ...(c.d.codigoSAR ? { codigoSAR: c.d.codigoSAR } : {}), observacion: `Faltante en el conteo diario de ${b.name} (${fecha}): sale del stock total${remoto ? ' · inventario ' + remoto.numero : ''}` });
       });
       if (sref) { const x = sd.data(), ahora = new Date().toISOString(), est = x.estado === 'NUEVA' ? 'PREPARACION' : x.estado;
         tx.update(sref, { 'conteo.estado': 'aplicado', 'conteo.aplicadoEn': ahora, 'conteo.aplicadoPor': usuario(), 'conteo.descontado': conF.map(r => ({ k: r.k, nombre: r.o.nombre, sistema: (remoto.sisAl || {})[r.k] !== undefined ? remoto.sisAl[r.k] : r.sistema, contado: r.calc.contado, usado: uso(r) })), 'conteo.sobrantes': lista.filter(r => r.calc.sobrante > 0).map(r => ({ nombre: r.o.nombre, sobrante: r.calc.sobrante })),
@@ -157,15 +160,20 @@
       trabajos.forEach(({ r, movidos, total }) => {
         const usados = movidos.flatMap(m => m.pl.usados).map(u => ({ batch: u.batch, quantity: u.used, expirationDate: u.expirationDate || '', ...(num(u.porCaja) > 0 ? { porCaja: num(u.porCaja) } : {}) }));
         movidos.forEach(m => tx.update(doc('Insumos', m.p.id), { quantity: m.pl.quantity, batches: m.pl.batches, updatedAt: f.serverTimestamp() }));
-        const destino = r.dB[0], base = movidos[0].d;
+        const destino = r.dB[0], base = movidos[0].d; let destId = destino ? destino.id : '';
         if (destino) {
           const dd = leidos.get(destino.id).data(), lotes = sumarLotes(SA.lotesDeDoc(dd), usados);
           tx.update(doc('Insumos', destino.id), { quantity: num(dd.quantity) + total, batches: lotes, updatedAt: f.serverTimestamp() });
         } else {
-          const nuevo = f.doc(f.collection(db(), 'Insumos')), lotes = sumarLotes([], usados);
+          const nuevo = f.doc(f.collection(db(), 'Insumos')), lotes = sumarLotes([], usados); destId = nuevo.id;
           tx.set(nuevo, Object.assign({}, base, { quantity: total, batches: lotes, location: b.name, bodegaId: b.id, sobregiro: 0, createdAt: f.serverTimestamp(), updatedAt: f.serverTimestamp(), createdBy: usuario() }));
         }
-        tx.set(f.doc(f.collection(db(), 'Historial_Movimientos')), { insumoName: base.name, quantity: total, type: 'traspaso', user: usuario(), date: f.serverTimestamp(), document: docTxt, batch: usados.length === 1 ? usados[0].batch : 'MULTI-LOTE', origin: CENTRAL, dest: b.name, lotes: usados.map(u => ({ batch: u.batch, used: u.quantity, expirationDate: u.expirationDate })), observacion: `Reposición diaria a ${b.name} (objetivo ${num(r.o.objetivo)}, contado ${r.calc.contado})` });
+        /* 4.325: registro único. Un traspaso por cada ficha de origen (Central → transitoria): delta 0, −q en el origen y +q en el destino. */
+        movidos.forEach(m => { const q = num(m.p.quitar), us = m.pl.usados || [];
+          window.SAR_Mov.registrar(tx, { type: 'traspaso', efecto: 'STOCK', insumoId: m.p.id, insumoName: m.d.name || base.name || 'S/N', delta: 0, deltaOrigen: -q, deltaDestino: q, quantity: q,
+            bodegaOrigen: String(m.d.location || CENTRAL).trim() || CENTRAL, bodegaDestino: b.name, idInsumoOrigen: m.p.id, idInsumoDestino: destId, user: usuario(), document: docTxt, documento: docTxt,
+            batch: String(us.length === 1 ? us[0].batch : 'MULTI-LOTE'), lotes: us.map(u => ({ batch: u.batch, used: u.used, expirationDate: u.expirationDate || '', lote: String(u.batch || 'S/L'), vence: u.expirationDate || '', q: u.used })),
+            saldoAntes: num(m.d.quantity), saldoDespues: num(m.pl.quantity), ...(m.d.codigoSAR ? { codigoSAR: m.d.codigoSAR } : {}), observacion: `Reposición diaria a ${b.name} (objetivo ${num(r.o.objetivo)}, contado ${r.calc.contado})` }); });
       });
     });
     return repuesto;

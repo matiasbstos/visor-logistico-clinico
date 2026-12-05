@@ -91,6 +91,7 @@ const urlsToCache = [
   './home-compras.js?v=21.283',
   './home-ingresos.js?v=21.283',
   './login-animado.js?v=21.283',
+  './movimientos.js?v=21.283',
   './nomenclaturas.js?v=21.283',
   './errores.js?v=21.283',
   './saldos-contables.js?v=21.283',

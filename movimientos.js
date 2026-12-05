@@ -10,7 +10,7 @@
      Compatibilidad: también escribe origin/dest (= bodegaOrigen/bodegaDestino) e item (= insumoName) para las vistas viejas.
      Id del documento: m.ref (referencia ya armada, p. ej. para revisar idempotencia con tx.get), m.id o automático.
    - Bodegas ficticias para entradas y salidas: PROVEEDOR, AJUSTE, MERMA, CONSUMO, PRESTAMO, LEVANTAMIENTO, SERVICIO:<nombre> y
-     CENTRO:<nombre> (otro centro). El libro por bodega cuenta solo las bodegas reales.
+     CENTRO:<nombre> (otro centro) y BANDEJA:<identificador> (bandeja de turno: su stock no está en Insumos). El libro por bodega cuenta solo las bodegas reales.
    - Traspaso: un solo movimiento con delta 0 (el total no cambia), deltaOrigen −q y deltaDestino +q.
    - Físico = stock (quantity) + reservado. Disponible = quantity. Adeudado = sobregiro. efecto RESERVA = pasa de disponible a
      reservado (o vuelve): cambia quantity pero no el físico.
@@ -87,11 +87,12 @@
 
   /* Bodegas ficticias (entradas y salidas del sistema). SERVICIO: y CENTRO: llevan el nombre después de los dos puntos. */
   const FICTICIAS = ['PROVEEDOR', 'AJUSTE', 'MERMA', 'CONSUMO', 'PRESTAMO', 'LEVANTAMIENTO'];
-  const PREFIJOS = ['SERVICIO:', 'CENTRO:'];
+  const PREFIJOS = ['SERVICIO:', 'CENTRO:', 'BANDEJA:'];
   const limpio = (s) => String(s == null ? '' : s).trim().replace(/\s+/g, ' ');
   function esFicticia(b) { const t = limpio(b); return FICTICIAS.includes(t) || PREFIJOS.some(p => t.startsWith(p)); }
   const servicio = (n) => 'SERVICIO:' + (limpio(n).slice(0, 180) || 'SIN SERVICIO');
   const centro = (n) => 'CENTRO:' + (limpio(n).slice(0, 180) || 'SIN CENTRO');
+  const bandeja = (n) => 'BANDEJA:' + (limpio(n).slice(0, 180) || 'SIN IDENTIFICADOR');
   /** Origen y destino de un movimiento de una sola bodega real: si suma, viene de la ficticia; si resta, va a la ficticia. */
   function extremos(delta, real, ficticia) {
     const r = limpio(real) || 'Bodega Central';
@@ -151,6 +152,19 @@
     return out;
   }
 
+  /** Para escritores que solo tienen el nombre (bandejas): ficha de Insumos por nombre, la de la Bodega Central (o la de más stock).
+   *  Primero la lista en memoria; si no está, una consulta por nombre. Se llama ANTES de la transacción. → Map(nombre → {id, bodega}) */
+  async function fichasPorNombre(nombres) {
+    const out = new Map(), F = window.firebaseFirestore, D = window.firebaseDb, cache = window.insumosDataCache || [];
+    const mejor = (l) => l.filter(x => x && x.status !== 'CUARENTENA').sort((a, b) => (/central/i.test(String(b.location || '')) - /central/i.test(String(a.location || ''))) || (num(b.quantity) - num(a.quantity)))[0];
+    for (const n of [...new Set((nombres || []).map(limpio).filter(Boolean))]) {
+      let x = mejor(cache.filter(i => limpio(i.name).toUpperCase() === n.toUpperCase()));
+      if (!x && F && D && F.getDocs) { try { const s = await F.getDocs(F.query(F.collection(D, 'Insumos'), F.where('name', '==', n), F.limit(10))); const l = []; s.forEach(d => l.push({ id: d.id, ...d.data() })); x = mejor(l); } catch (e) { /* sin conexión: queda sin ficha */ } }
+      if (x) out.set(n, { id: x.id, bodega: limpio(x.location || x.bodegaNombre) || 'Bodega Central', codigoSAR: x.codigoSAR || '' });
+    }
+    return out;
+  }
+
   const sesion = () => { const a = window.firebaseAuth || window.auth; return (a && a.currentUser && a.currentUser.email) || ''; };
   function error(msg, m) { const e = new Error('Movimiento incompleto: ' + msg + (m && m.type ? ' (' + m.type + ')' : '')); e.code = 'sar/movimiento-incompleto'; return e; }
   const txt = (v) => typeof v === 'string' && v.trim() !== '';
@@ -201,7 +215,7 @@
     return ref;
   }
 
-  const api = { registrar, armar, tipos, deltaDe, esConsumo, consumoDe, clase, nombre, porBodega, extremos, esFicticia, servicio, centro, FICTICIAS, PREFIJOS, EFECTOS, MAX_CAMPOS };
+  const api = { registrar, armar, tipos, deltaDe, esConsumo, consumoDe, clase, nombre, porBodega, extremos, esFicticia, servicio, centro, bandeja, fichasPorNombre, FICTICIAS, PREFIJOS, EFECTOS, MAX_CAMPOS };
   window.SAR_Mov = api;
   if (typeof module !== 'undefined') module.exports = api;
 })(typeof window !== 'undefined' ? window : globalThis);

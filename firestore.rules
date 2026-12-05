@@ -164,6 +164,8 @@ service cloud.firestore {
           && (!('efecto' in d) || d.efecto in ['STOCK', 'RESERVA', 'INFO'])
           && (!('deltaOrigen' in d) || (d.deltaOrigen is number && d.deltaOrigen >= -1000000 && d.deltaOrigen <= 1000000))
           && (!('deltaDestino' in d) || (d.deltaDestino is number && d.deltaDestino >= -1000000 && d.deltaDestino <= 1000000))
+          // Decker: los deltas por bodega vienen de a dos y suman el delta total
+          && (!('deltaOrigen' in d) || ('deltaDestino' in d && d.deltaOrigen + d.deltaDestino == d.get('delta', 0)))
           && (!('saldoAntes' in d) || d.saldoAntes is number) && (!('saldoDespues' in d) || d.saldoDespues is number)
           // fecha obligatoria y del servidor (serverTimestamp)
           && 'date' in d && d.date == request.time
@@ -180,7 +182,8 @@ service cloud.firestore {
       // Escriben y leen: operador, administradores y enfermero (bandejas). Transitoria, solicitante y contador no usan el historial.
       allow read: if isOperadorOrAdmin();
       allow create: if movOk(request.resource.data)
-        && (isStaff() || (isEnfermero() && tipoEnfermero(request.resource.data) && !idReservado()));
+        && (isStaff() || (isEnfermero() && tipoEnfermero(request.resource.data) && !idReservado()
+            && !request.resource.data.keys().hasAny(['deltaOrigen', 'deltaDestino', 'revierteA'])));
       // Única edición: el superadministrador quita datos de pacientes antiguos (anonimizar-pacientes.js), dejándolos vacíos,
       // y solo cambia el documento «RECETA-…» por «SALIDA-CONSUMO».
       allow update: if isSuperAdmin()

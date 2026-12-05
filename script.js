@@ -1028,7 +1028,8 @@ document.addEventListener('DOMContentLoaded', () => {
                             const c = window.SAR_ActasEntrega.cuadrar({ ...dataActual, quantity: 1e9, batches: [{ batch: '_', quantity: 1e9, expirationDate: '' }] }, Number(dataActual.sobregiro));
                             if (c && c.cuadrado > 0) {
                                 sd = c;
-                                (c.cubiertas || []).forEach(cu => transaction.set(doc(collection(db, 'Historial_Movimientos')), { insumoName: insumoNombre, item: insumoNombre, quantity: cu.qty, type: 'CUADRE_SOBREGIRO', delta: 0, user: auth.currentUser.email, date: serverTimestamp(), document: codigoAjuste, batch: opts.lote || '', origin: dataActual.location || '', idInsumoOrigen: docId, actaId: cu.acta, automatico: true,
+                                /* 4.325: registro único (delta 0: el conteo ya no incluía esas unidades). */
+                                (c.cubiertas || []).forEach(cu => window.SAR_Mov.registrar(transaction, { efecto: 'STOCK', insumoId: docId, bodegaOrigen: String(dataActual.location || '').trim() || 'Bodega Central', bodegaDestino: 'CONSUMO', insumoName: insumoNombre || dataActual.name || dataActual.code || 'S/N', quantity: Number(cu.qty) || 0, type: 'CUADRE_SOBREGIRO', delta: 0, user: auth.currentUser.email, document: codigoAjuste, batch: String(opts.lote || ''), idInsumoOrigen: docId, actaId: cu.acta, automatico: true,
                                     observacion: `Deuda del acta ${cu.acta} (${cu.qty} u. entregadas sin stock en el sistema) saldada por el conteo físico ${codigoAjuste}: el estante ya no tenía esas unidades.` }));
                             }
                         }
@@ -1044,7 +1045,7 @@ document.addEventListener('DOMContentLoaded', () => {
                         const bodegaAju = String(dataActual.location || dataActual.bodegaNombre || dataActual.ubicacion || '').trim() || 'Bodega Central';
                         window.SAR_Mov.registrar(transaction, {
                             ref: movRef, type: 'AJUSTE_CRITICO', efecto: 'STOCK',
-                            insumoName: insumoNombre, insumoId: docId, idInsumoOrigen: docId, document: codigoAjuste, documento: codigoAjuste, codigoAJU: codigoAjuste, bodega: bodegaAju,
+                            insumoName: insumoNombre || dataActual.name || dataActual.code || 'S/N', insumoId: docId, idInsumoOrigen: docId, document: codigoAjuste, documento: codigoAjuste, codigoAJU: codigoAjuste, bodega: bodegaAju,
                             delta: cantidadParsed, quantity: Math.abs(cantidadParsed), ...window.SAR_Mov.extremos(cantidadParsed, bodegaAju, 'AJUSTE'),
                             saldoAntes: stockReal, saldoDespues: nuevoStockTransaccion, ...(dataActual.codigoSAR ? { codigoSAR: dataActual.codigoSAR } : {}),
                             /* v21.233: código AJU y motivo visibles en el kárdex y el informe contable */
@@ -4917,6 +4918,7 @@ document.addEventListener('DOMContentLoaded', () => {
         await runTransaction(db, async (transaction) => {
             const insumoRef = doc(db, 'Insumos', insumoId);
             const yaHecho = await transaction.get(auditRef); if (yaHecho.exists()) { repetido = true; return; }
+            let cuadradoIng = 0;   /* 4.325: lo adeudado que se cuadró con este ingreso (baja el saldo después) */
             const insumoSnap = await transaction.get(insumoRef);
 
             if (!insumoSnap.exists()) {
@@ -4984,6 +4986,7 @@ document.addEventListener('DOMContentLoaded', () => {
                 currentBatches.sort(window.fefoCompare);
                 /* v21.228: lo adeudado (entregado antes con acta sin stock en el sistema) se descuenta primero de lo que ingresa */
                 const cq = window.SAR_CuadreIngreso ? window.SAR_CuadreIngreso.aplicar({ doc, collection, serverTimestamp }, db, transaction, { ref: insumoRef, antes: dataAnterior, quantity: (Number(dataAnterior.quantity) || 0) + quantity, batches: currentBatches, documento: codigoIngreso || 'Ingreso', bodega: dataAnterior.location || destinoNombre, nombre: dataAnterior.name, usuario: (auth.currentUser && auth.currentUser.email) || '' }) : null;
+                cuadradoIng = cq ? Number(cq.cuadrado) || 0 : 0;
 
                 transaction.update(insumoRef, {
                     ...(cq ? { quantity: cq.quantity, batches: cq.batches, sobregiro: cq.sobregiro, sobregiroDetalle: cq.sobregiroDetalle } : { quantity: (Number(dataAnterior.quantity) || 0) + quantity, batches: currentBatches }),   /* v21.281: valor absoluto calculado en la transacción */
@@ -5005,12 +5008,12 @@ document.addEventListener('DOMContentLoaded', () => {
             const docIng = (String(data.ordenDocumento || '').trim().toUpperCase() || p.docNombre || 'S/N') + (p.folioProvisional ? ` (hecho sin conexión: ${p.folioProvisional})` : '');
             window.SAR_Mov.registrar(transaction, {
                 ref: auditRef, type: 'INGRESO_PROVEEDOR', efecto: 'STOCK',
-                insumoName: insumoSnap.exists() ? insumoSnap.data().name : nombreInput.trim(),
+                insumoName: (insumoSnap.exists() && insumoSnap.data().name) || nombreInput.trim() || (insumoSnap.exists() && insumoSnap.data().code) || 'S/N',
                 insumoId: insumoId, idInsumoDestino: insumoId,
                 quantity: quantity,
                 delta: quantity,   /* v21.281: lo adeudado que se cuadra va en su propio CUADRE_SOBREGIRO con delta negativo */
                 bodegaOrigen: esPrestamoIng ? 'PRESTAMO' : 'PROVEEDOR', bodegaDestino: destinoNombre || 'Bodega Central',
-                saldoAntes: antesIng, saldoDespues: antesIng + quantity,
+                saldoAntes: antesIng, saldoDespues: antesIng + quantity - cuadradoIng,
                 ...(codigoIngreso ? { codigoIngreso } : {}),
                 ...(codigoLote ? { codigoLote } : {}),
                 ...((insumoSnap.exists() && insumoSnap.data().codigoSAR) || codigoSAR ? { codigoSAR: (insumoSnap.exists() && insumoSnap.data().codigoSAR) || codigoSAR } : {}),
@@ -7914,7 +7917,7 @@ document.addEventListener('DOMContentLoaded', () => {
                         /* 4.325: registro único. Bodega real del insumo ↔ BANDEJA:<identificador> (bodega ficticia), con insumoId y delta. */
                         const dlB = update.lotes.quantity - update.antes;
                         window.SAR_Mov.registrar(transaction, {
-                            ref: historyRef, type: movType, efecto: 'STOCK', insumoId: update.ref.id, insumoName: update.name,
+                            ref: historyRef, type: movType, efecto: 'STOCK', insumoId: update.ref.id, insumoName: update.name || 'S/N',
                             item: update.name,
                             quantity: Math.abs(dlB), delta: dlB, ...window.SAR_Mov.extremos(dlB, update.bodega, window.SAR_Mov.bandeja(valorSelect)),
                             saldoAntes: update.antes, saldoDespues: update.lotes.quantity, ...(update.codigoSAR ? { codigoSAR: update.codigoSAR } : {}), bandeja: String(valorSelect || ''),
@@ -13112,7 +13115,8 @@ function doGet(e) {
             const huella = (cleanName.toLowerCase() + '|' + ubic.toLowerCase() + '|' + addedQty + '|' + lote).split('').reduce((h, c) => (Math.imul(h, 31) + c.charCodeAt(0)) | 0, 7) >>> 0;
             const refH1 = idT ? doc(db, 'Historial_Movimientos', 'toma-' + idT) : doc(collection(db, 'Historial_Movimientos'));
             const refH2 = idT ? doc(db, 'Historial_Movimientos', 'toma-' + idT + '-' + huella.toString(36)) : null;
-            const esMismo = (x) => x && String(x.insumoName || '').toLowerCase() === cleanName.toLowerCase() && String(x.dest || x.destination || '') === ubic && Number(x.quantity) === addedQty;
+            /* 4.325 (B.A.): `destination` guarda la bodega tal cual (sin limpiar) y `delta` lleva el signo; dest y quantity ya no sirven para reconocerse */
+            const esMismo = (x) => x && String(x.insumoName || '').toLowerCase() === cleanName.toLowerCase() && String(x.destination || x.dest || '') === ubic && Number(x.delta ?? x.quantity) === addedQty;
             let refH = refH1;
             await runTransaction(db, async (tx) => {
                 yaAplicado = false; refH = refH1;
@@ -13465,7 +13469,7 @@ function doGet(e) {
                                 else tx.update(reg.ref, { quantity: lt.quantity, batches: lt.batches, isCritical: lt.quantity <= (Number(target.criticalLimit) || 50), updatedAt: serverTimestamp() });
                                 /* 4.325: registro único. Movimiento inverso del conteo (revierteA = movimiento original), bodega → AJUSTE. */
                                 window.SAR_Mov.registrar(tx, {
-                                    ref: refDel, type: 'eliminacion_inventario', efecto: 'STOCK', insumoName: target.name, insumoId: reg.id, idInsumoOrigen: reg.id,
+                                    ref: refDel, type: 'eliminacion_inventario', efecto: 'STOCK', insumoName: target.name || d.name || d.code || 'S/N', insumoId: reg.id, idInsumoOrigen: reg.id,
                                     user: (auth && auth.currentUser) ? auth.currentUser.email : '', quantity: quitar, delta: -quitar,
                                     bodegaOrigen: String(d.location || target.location || '').trim() || 'Bodega Central', bodegaDestino: 'AJUSTE',
                                     ...(suma && suma.exists() ? { revierteA: suma.id } : {}), saldoAntes: q0, saldoDespues: lt.quantity,
@@ -14065,7 +14069,7 @@ function doGet(e) {
                     const regCorr = movCorr ? (m) => window.SAR_Mov.registrar(tx, { ...m, ...movCorr, efecto: 'STOCK', quantity: Math.abs(diffQty) }) : (m) => tx.set(doc(collection(db, 'Historial_Movimientos')), { ...m, date: serverTimestamp() });
                     regCorr({
                         type: 'auditoria_modificacion_inventario',
-                        insumoName: newMed,
+                        insumoName: newMed || 'S/N',
                         ...(insIdCorr ? { insumoId: insIdCorr } : {}),
                         user: currentUserEmail,
                         quantity: diffQty,
@@ -14202,7 +14206,7 @@ function doGet(e) {
                     /* 4.325: registro único. Bodega → MERMA, quantity = |delta|. */
                     window.SAR_Mov.registrar(tx, {
                         type: 'merma_inventario', efecto: 'STOCK', ...movMerma, bodegaDestino: 'MERMA',
-                        insumoName: medName,
+                        insumoName: medName || 'S/N',
                         insumoId: insIdMerma, idInsumoOrigen: insIdMerma,
                         user: currentUserEmail,
                         quantity: mermadaQty,

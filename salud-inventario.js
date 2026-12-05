@@ -91,7 +91,8 @@
         const c = A.cuadrar(d); if (!(c.cuadrado > 0)) throw new Error('No hay stock para descontar.');
         const limite = num(d.criticalLimit || d.stock_minimo || 50);
         tx.update(ref, { quantity: c.quantity, batches: c.batches, sobregiro: c.sobregiro, sobregiroDetalle: c.sobregiroDetalle, isCritical: c.quantity <= limite, updatedAt: f.serverTimestamp() });
-        c.cubiertas.forEach(cu => hist(tx, { type: 'CUADRE_SOBREGIRO', delta: -num(cu.qty), insumoName: d.name, item: d.name, quantity: cu.qty, batch: 'MULTI-LOTE', origin: d.location || '', idInsumoOrigen: id, document: cu.acta, actaId: cu.acta, observacion: `Salud del inventario: ${cu.qty} u. entregadas con el acta ${cu.acta} sin stock en el sistema se descuentan del stock.` }));
+        /* 4.325: registro único. Bodega real → CONSUMO. */
+        c.cubiertas.forEach(cu => window.SAR_Mov.registrar(tx, { efecto: 'STOCK', insumoId: id, bodegaOrigen: String(d.location || '').trim() || 'Bodega Central', bodegaDestino: 'CONSUMO', user: usuario(), documento: cu.acta, type: 'CUADRE_SOBREGIRO', delta: -num(cu.qty), insumoName: d.name || d.code || 'S/N', quantity: num(cu.qty), batch: 'MULTI-LOTE', idInsumoOrigen: id, document: cu.acta, actaId: cu.acta, observacion: `Salud del inventario: ${cu.qty} u. entregadas con el acta ${cu.acta} sin stock en el sistema se descuentan del stock.` }));
         return { modo, unidades: c.cuadrado };
       }
       tx.update(ref, { sobregiro: 0, sobregiroDetalle: [], sobregiroRegularizado: (Array.isArray(d.sobregiroRegularizado) ? d.sobregiroRegularizado : []).concat([{ qty: sg, actas: det.map(s => ({ acta: s.acta, qty: num(s.qty) })), por: usuario(), en: new Date().toISOString(), stock: num(d.quantity) }]).slice(-20), updatedAt: f.serverTimestamp() });

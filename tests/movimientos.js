@@ -49,7 +49,7 @@ t('registrar: traspaso = delta 0 con deltaOrigen −q y deltaDestino +q (que sum
 });
 t('registrar: undefined se quita (Firestore no los acepta) y el lote numérico pasa a texto; tope de campos', () => {
   const x = tx(); M.registrar(x, { ...base(), oc: undefined, batch: 123 }); const d = x.ops[0][1]; assert.ok(!('oc' in d)); assert.strictEqual(d.batch, '123');
-  const muchos = {}; for (let i = 0; i < 60; i++) muchos['c' + i] = i; assert.throws(() => M.registrar(tx(), { ...base(), ...muchos }), /campos/);
+  const muchos = {}; for (let i = 0; i < 45; i++) muchos['c' + i] = i; assert.throws(() => M.registrar(tx(), { ...base(), ...muchos }), /campos/);
 });
 t('catálogo: tipos con signo, clase y nombre; incluye los nuevos', () => {
   ['REASIGNA_LOTE', 'APERTURA_CAJA', 'ETIQUETA_UNI', 'CORRECCION_INGRESO', 'REINICIO_TOTAL', 'DESCARTE_VENCIDO', 'INGRESO_LEVANTAMIENTO'].forEach(k => assert.ok(M.tipos[k], k));
@@ -90,7 +90,9 @@ t('porBodega: traspaso −q/+q; entrada a la real; salida desde la real; antiguo
 });
 t('firestore.rules: movOk acepta lo que escribe registrar (60 campos, bodegas, efecto, deltas por bodega, saldos)', () => {
   const r = require('fs').readFileSync(path.join(__dirname, '..', 'firestore.rules'), 'utf8'), b = r.slice(r.indexOf('function movOk'), r.indexOf('function tipoEnfermero'));
-  assert.ok(b.includes('d.keys().size() <= ' + M.MAX_CAMPOS)); ['bodegaOrigen', 'bodegaDestino', 'deltaOrigen', 'deltaDestino', 'saldoAntes', 'saldoDespues', 'revierteA', "d.efecto in ['STOCK', 'RESERVA', 'INFO']"].forEach(k => assert.ok(b.includes(k), k));
+  assert.strictEqual(M.MAX_CAMPOS, 45, 'tope de las reglas publicadas hoy'); assert.ok(/d\.keys\(\)\.size\(\) <= (\d+)/.test(b) && Number(RegExp.$1) >= M.MAX_CAMPOS);
+  assert.ok(b.includes("d.deltaOrigen + d.deltaDestino == d.get('delta', 0)"));
+  assert.ok(r.includes("!request.resource.data.keys().hasAny(['deltaOrigen', 'deltaDestino', 'revierteA'])")); ['bodegaOrigen', 'bodegaDestino', 'deltaOrigen', 'deltaDestino', 'saldoAntes', 'saldoDespues', 'revierteA', "d.efecto in ['STOCK', 'RESERVA', 'INFO']"].forEach(k => assert.ok(b.includes(k), k));
   assert.ok(/allow delete: if false;/.test(r.slice(r.indexOf('match /Historial_Movimientos/'))));
 });
 

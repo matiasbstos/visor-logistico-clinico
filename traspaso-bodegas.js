@@ -106,7 +106,7 @@
       }
       /* 4.325: registro único. Un solo movimiento: delta 0 en el total, −q en el origen y +q en el destino (libro por bodega). */
       const bodO = String(d.location || desde || '').trim() || 'Bodega Central', docTra = (marca && marca.folio) || (ctr ? window.SAR_Folio.escribir(tx, ctr) : `TRASP-${String(desde).substring(0, 3)}-${String(hasta).substring(0, 3)}`);
-      window.SAR_Mov.registrar(tx, { ref: refH, type: 'traspaso', efecto: 'STOCK', insumoId: id, insumoName: d.name, delta: 0, deltaOrigen: -qty, deltaDestino: qty, quantity: qty, bodegaOrigen: bodO, bodegaDestino: hasta,
+      window.SAR_Mov.registrar(tx, { ref: refH, type: 'traspaso', efecto: 'STOCK', insumoId: id, insumoName: d.name || d.code || 'S/N', delta: 0, deltaOrigen: -qty, deltaDestino: qty, quantity: qty, bodegaOrigen: bodO, bodegaDestino: hasta,
         document: docTra, documento: docTra, batch: movidos.length === 1 ? String(movidos[0].batch ?? 'S/L') : 'MULTI-LOTE', lotes: movidos.map(x => ({ ...x, lote: String(x.batch ?? 'S/L'), vence: x.expirationDate || '', q: x.used })), idInsumoOrigen: id, idInsumoDestino: refD.id,
         saldoAntes: num(d.quantity), saldoDespues: num(d.quantity) - qty, ...(d.codigoSAR ? { codigoSAR: d.codigoSAR } : {}), ...(nota ? { nota } : {}), ...(marca && marca.numero ? { solicitud: marca.numero } : {}), ...(marca && marca.idMov ? { idMov: marca.idMov } : {}) });
       escribirMarca(tx, F, m, marca, { transitoId: marca && marca.transito ? refD.id : '' }); if (cajasW) cajasW();
@@ -132,7 +132,7 @@
       tx.update(refO, { quantity: num(d.quantity) - qty, batches: lotes, updatedAt: F.serverTimestamp() });
       /* 4.325: registro único. El destino es el servicio que pidió (bodega ficticia SERVICIO:<nombre>). */
       const sol = (m && m.sol) || {}, docSal = marca ? marca.numero : 'SALIDA';
-      window.SAR_Mov.registrar(tx, { ref: refH, type: 'SALIDA_SOLICITUD', efecto: 'STOCK', insumoId: id, insumoName: d.name, delta: -qty, quantity: qty, bodegaOrigen: String(d.location || desde || '').trim() || 'Bodega Central', bodegaDestino: window.SAR_Mov.servicio(sol.servicio || sol.solicitante || sol.requester || ''),
+      window.SAR_Mov.registrar(tx, { ref: refH, type: 'SALIDA_SOLICITUD', efecto: 'STOCK', insumoId: id, insumoName: d.name || d.code || 'S/N', delta: -qty, quantity: qty, bodegaOrigen: String(d.location || desde || '').trim() || 'Bodega Central', bodegaDestino: window.SAR_Mov.servicio(sol.servicio || sol.solicitante || sol.requester || ''),
         document: docSal, documento: docSal, batch: movidos.length === 1 ? String(movidos[0].batch ?? 'S/L') : 'MULTI-LOTE', lotes: movidos.map(x => ({ ...x, lote: String(x.batch ?? 'S/L'), vence: x.expirationDate || '', q: x.used })), idInsumoOrigen: id,
         saldoAntes: num(d.quantity), saldoDespues: num(d.quantity) - qty, ...(d.codigoSAR ? { codigoSAR: d.codigoSAR } : {}), ...(nota ? { nota, observacion: nota } : {}), ...(marca ? { solicitud: marca.numero } : {}) });
       escribirMarca(tx, F, m, marca); if (cajasW) cajasW();

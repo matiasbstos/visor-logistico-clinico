@@ -98,6 +98,7 @@
             const sD = await tx.get(it.destRef);
             const qty = num(o.quantity);
             if (num(o.reservado) > 0) throw new Error(`«${o.name}» tiene ${num(o.reservado)} u. reservadas por actas por confirmar (${Object.keys(o.reservas || {}).join(', ')}): confírmalas o elimínalas antes de cerrar la bodega.`);   /* v21.235 */
+            if (qty < 0) throw new Error(`«${o.name || o.code || 'S/N'}» tiene stock negativo: corrígelo con un ajuste antes de cerrar la bodega.`);   /* 4.325 (B.A.) */
             if (qty <= 0 && !(num(o.sobregiro) > 0)) return 0;                       // ya se había movido: no hace nada
             if (o.status === 'CUARENTENA') throw new Error('Producto en CUARENTENA: resuélvelo antes de cerrar.');
             const movidos = lotesAMover(o);

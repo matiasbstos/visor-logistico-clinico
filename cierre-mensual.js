@@ -37,7 +37,9 @@
         const ocsAb = (datos.ocs || []).filter(o => !o.cerrada);
         const ins = datos.insumos || [], valor = ins.reduce((s, i) => s + num(i.quantity) * num(i.unitPrice), 0), unidades = ins.reduce((s, i) => s + num(i.quantity), 0);
         const rs = datos.resumenStock || { vencidos: [], urgentes: [], criticos: [] };
-        const suma = (c) => (porCat[c] || []).reduce((s, x) => s + num(x.quantity), 0);
+        /* 4.325: «Ajustes y mermas» suma el neto con signo (delta; los antiguos por tipo), no la cantidad sin signo */
+        const dlt = (x) => { const M = (typeof window !== 'undefined' && window.SAR_Mov) || null; if (M) return M.deltaDe(x); return x.delta != null && isFinite(Number(x.delta)) ? Number(x.delta) : num(x.quantity); };
+        const suma = (c) => (porCat[c] || []).reduce((s, x) => s + (c === 'Ajustes y mermas' ? dlt(x) : num(x.quantity)), 0);
         const H = [];
         H.push(['Resumen', [[`Informe de cierre mensual · ${titulo}`], ['SAR Elsa Romo Aravena · Visor Logístico'], ['Generado', fechaTxt(Date.now())], [],
             ['Concepto', 'Movimientos', 'Unidades'],

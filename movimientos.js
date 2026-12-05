@@ -21,7 +21,8 @@
   'use strict';
   const num = (v) => Number(v) || 0;
   const EFECTOS = ['STOCK', 'RESERVA', 'INFO'];
-  const MAX_CAMPOS = 60;   /* igual que movOk en firestore.rules */
+  /* Decker: 45 = el tope de movOk en las reglas publicadas hoy. La regla del repo ya admite 60; se sube aquí al publicarla. */
+  const MAX_CAMPOS = 45;
 
   /* Catálogo: signo (+1 entra, −1 sale, 'firmado' = el signo lo trae la cantidad, 'traspaso' = mueve entre bodegas sin cambiar
      el total, 0 = no mueve stock), clase (ingreso, consumo, traspaso, ajuste, merma, prestamo, info), efecto por defecto y nombre. */
@@ -120,15 +121,20 @@
     return 0;   /* traspaso e informativos */
   }
 
-  /** Consumo según Raj: ENTREGA_ACTA, SALIDA_SOLICITUD y DESPACHO_BANDEJA suman; RETORNO_BANDEJA y ANULACION_ACTA restan.
-   *  Mermas y préstamos van aparte. esConsumo dice si el movimiento entra en la cuenta; consumoDe da las unidades con signo. */
-  const CONSUMO_MAS = ['ENTREGA_ACTA', 'SALIDA_SOLICITUD', 'DESPACHO_BANDEJA'], CONSUMO_MENOS = ['RETORNO_BANDEJA', 'ANULACION_ACTA'];
+  /** Consumo según Raj: ENTREGA_ACTA, SALIDA_SOLICITUD y DESPACHO_BANDEJA suman; restan RETORNO_BANDEJA, ANULACION_ACTA, la anulación y
+   *  la edición de bandeja (DEVOLUCION_ANULACION_BANDEJA, DEVOLUCION_EDICION_BANDEJA) y la `entrada` que vuelve de una BANDEJA: (recepción
+   *  física). EDICION_ACTA cuenta −delta (más entregado = baja el stock). Mermas y préstamos van aparte.
+   *  esConsumo dice si el movimiento entra en la cuenta; consumoDe da las unidades con signo. */
+  const CONSUMO_MAS = ['ENTREGA_ACTA', 'SALIDA_SOLICITUD', 'DESPACHO_BANDEJA'], CONSUMO_MENOS = ['RETORNO_BANDEJA', 'ANULACION_ACTA', 'DEVOLUCION_ANULACION_BANDEJA', 'DEVOLUCION_EDICION_BANDEJA'];
+  const deBandeja = (m) => m && m.type === 'entrada' && String(m.bodegaOrigen || m.origin || '').startsWith('BANDEJA:');
   function esConsumo(m) {
     const t = m && m.type; if (['MERMA_DESPACHO', 'ARQUEO_PARCIAL'].includes(m && m.tipoAccion)) return false;
-    return CONSUMO_MAS.includes(t) || CONSUMO_MENOS.includes(t);
+    return CONSUMO_MAS.includes(t) || CONSUMO_MENOS.includes(t) || t === 'EDICION_ACTA' || deBandeja(m);
   }
   function consumoDe(m) {
-    if (!esConsumo(m)) return 0; const q = Math.abs(num(m.quantity));
+    if (!esConsumo(m)) return 0;
+    if (m.type === 'EDICION_ACTA') return m.delta != null && isFinite(Number(m.delta)) ? -Number(m.delta) : 0;
+    const q = Math.abs(num(m.quantity));
     return CONSUMO_MAS.includes(m.type) ? q : -q;
   }
   /** Clase del movimiento (ingreso, consumo, traspaso, ajuste, merma, prestamo, info); 'otro' si el tipo no está en el catálogo. */
@@ -199,15 +205,17 @@
     d.origin = d.bodegaOrigen; d.dest = d.bodegaDestino;
     if (!txt(d.item)) d.item = m.insumoName;
     if (d.batch != null && typeof d.batch !== 'string') d.batch = String(d.batch);
+    if (d.motivo != null) d.motivo = String(d.motivo).slice(0, 1000);   /* la regla acepta hasta 1000 (Decker, B.A.) */
     d.user = user;
     if (Object.keys(d).length + 1 > MAX_CAMPOS) throw error('más de ' + MAX_CAMPOS + ' campos', m);
     return d;
   }
 
-  /** Escribe el movimiento con tx.set (transacción o writeBatch). Devuelve la referencia. Si falta algo, lanza sin escribir. */
-  function registrar(tx, m) {
+  /** Escribe el movimiento con tx.set (transacción o writeBatch). Devuelve la referencia. Si falta algo, lanza sin escribir.
+   *  ctx = {f, db} opcional: las funciones de Firestore que use el módulo que llama (si no, las globales). */
+  function registrar(tx, m, ctx) {
     if (!tx || typeof tx.set !== 'function') throw error('falta la transacción', m);
-    const d = armar(m), F = window.firebaseFirestore, D = window.firebaseDb;
+    const d = armar(m), F = (ctx && ctx.f) || window.firebaseFirestore, D = (ctx && ctx.db) || window.firebaseDb;
     if (!F || !D) throw new Error('Firestore no está listo.');
     const ref = m.ref || (txt(m.id) ? F.doc(D, 'Historial_Movimientos', m.id) : F.doc(F.collection(D, 'Historial_Movimientos')));
     d.date = F.serverTimestamp();

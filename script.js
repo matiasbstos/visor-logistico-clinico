@@ -13130,9 +13130,11 @@ function doGet(e) {
                         batch: lote, expirationDate: vence, category: item.category || 'General', location: ubic, bodegaNombre: ubic, unitPrice: Number(item.unitPrice) || 0, criticalLimit: limitVal, updatedAt: serverTimestamp() });
                 }
                 // v21.281: `user` = sesión actual (lo exige la regla); quien contó queda en `contadoPor`. delta = lo sumado.
-                tx.set(refH, {
-                    date: serverTimestamp(), type: 'toma_inventario', fase: item.fase || '1ra Toma (Inicial)', insumoName: cleanName, insumoId: ref.id,
-                    user: auth.currentUser ? auth.currentUser.email : '', contadoPor: item.user || '', batch: lote, quantity: addedQty, delta: addedQty, destination: ubic, dest: ubic,
+                /* 4.325: registro único. AJUSTE → bodega contada (dest = bodega: lo usa esMismo para reconocer un reintento). */
+                window.SAR_Mov.registrar(tx, {
+                    ref: refH, type: 'toma_inventario', efecto: 'STOCK', fase: item.fase || '1ra Toma (Inicial)', insumoName: cleanName, insumoId: ref.id,
+                    user: auth.currentUser ? auth.currentUser.email : '', contadoPor: item.user || '', batch: lote, quantity: Math.abs(addedQty), delta: addedQty, destination: ubic, ...window.SAR_Mov.extremos(addedQty, ubic, 'AJUSTE'),
+                    lotes: [{ lote, vence: vence === 'N/A' ? '' : vence, q: Math.abs(addedQty) }], saldoAntes: q0, saldoDespues: finalQty, ...(d && d.codigoSAR ? { codigoSAR: d.codigoSAR } : {}), ...(idT ? { idMov: idT } : {}),
                     category: item.category || 'General', expirationDate: vence, observations: `[${item.fase || 'Toma Inventario'}] ${item.observations ? item.observations : 'Conteo físico'}`
                 });
             });
@@ -13452,10 +13454,13 @@ function doGet(e) {
                                 const lt = window.SAR_lotesAjuste(d, -quitar);
                                 if (lt.quantity === 0 && !(Number(d.reservado) > 0)) tx.delete(reg.ref);   /* v21.235: con reservado no se borra */
                                 else tx.update(reg.ref, { quantity: lt.quantity, batches: lt.batches, isCritical: lt.quantity <= (Number(target.criticalLimit) || 50), updatedAt: serverTimestamp() });
-                                tx.set(refDel, {
-                                    date: serverTimestamp(), type: 'eliminacion_inventario', insumoName: target.name, insumoId: reg.id, idInsumoOrigen: reg.id,
+                                /* 4.325: registro único. Movimiento inverso del conteo (revierteA = movimiento original), bodega → AJUSTE. */
+                                window.SAR_Mov.registrar(tx, {
+                                    ref: refDel, type: 'eliminacion_inventario', efecto: 'STOCK', insumoName: target.name, insumoId: reg.id, idInsumoOrigen: reg.id,
                                     user: (auth && auth.currentUser) ? auth.currentUser.email : '', quantity: quitar, delta: -quitar,
-                                    origin: String(d.location || target.location || ''), category: target.category || 'General', batch: target.batch || 'N/A',
+                                    bodegaOrigen: String(d.location || target.location || '').trim() || 'Bodega Central', bodegaDestino: 'AJUSTE',
+                                    ...(suma && suma.exists() ? { revierteA: suma.id } : {}), saldoAntes: q0, saldoDespues: lt.quantity,
+                                    category: target.category || 'General', batch: String(target.batch || 'N/A'),
                                     observations: `[Eliminación de Registro de Toma] ${target.name} (-${quitar} un.)`
                                 });
                             });
@@ -14031,7 +14036,7 @@ function doGet(e) {
                     const snap = await tomaRegistro(newMed, target.location || newUbic);
                     /* v21.230: stock (con sus lotes) e historial en una sola transacción; ya no se pisa la bodega ni el lote del producto entero */
                     /* v21.281 (B.A. #7): sin producto no se escribe historial; si la corrección deja el stock bajo 0 se rechaza (antes se truncaba y el libro no cuadraba) */
-                    let insIdCorr = '';
+                    let insIdCorr = '', movCorr = null;
                     corrEnNube = false;
                     await runTransaction(db, async (tx) => {
                     if (snap.empty) { if (diffQty !== 0) { const e = new Error(`No encontré «${newMed}» en ${target.location || newUbic}: la corrección no se aplicó al stock.`); e.code = 'sar/sin-producto'; throw e; } }
@@ -14042,17 +14047,21 @@ function doGet(e) {
                         if (q0 + diffQty < 0) { const e = new Error(`«${newMed}» tiene ${q0} u.: no se pueden restar ${-diffQty}. Revisa el conteo.`); e.code = 'sar/supera-stock'; throw e; }
                         const lt = window.SAR_lotesAjuste(ds.data(), diffQty); insIdCorr = existingDoc.id;
                         tx.update(existingDoc.ref, { quantity: lt.quantity, batches: lt.batches, category: newCat, updatedAt: serverTimestamp() });
+                        movCorr = { ...window.SAR_Mov.extremos(diffQty, ds.data().location || target.location || newUbic, 'AJUSTE'), saldoAntes: q0, saldoDespues: lt.quantity, ...(ds.data().codigoSAR ? { codigoSAR: ds.data().codigoSAR } : {}) };
                     }
 
                     // Registrar Auditoría Completa en Historial_Movimientos
-                    tx.set(doc(collection(db, 'Historial_Movimientos')), {
-                        date: serverTimestamp(),
+                    /* 4.325: con producto, registro único (bodega ↔ AJUSTE, quantity = |delta|); sin producto y sin cambio de cantidad
+                       queda solo la nota de auditoría (delta 0), sin ficha a la que apuntar. */
+                    const regCorr = movCorr ? (m) => window.SAR_Mov.registrar(tx, { ...m, ...movCorr, efecto: 'STOCK', quantity: Math.abs(diffQty) }) : (m) => tx.set(doc(collection(db, 'Historial_Movimientos')), { ...m, date: serverTimestamp() });
+                    regCorr({
                         type: 'auditoria_modificacion_inventario',
                         insumoName: newMed,
                         ...(insIdCorr ? { insumoId: insIdCorr } : {}),
                         user: currentUserEmail,
                         quantity: diffQty,
                         delta: insIdCorr ? diffQty : 0,
+                        motivo: motivo,
                         oldQuantity: oldCant,
                         newQuantity: newCant,
                         oldCategory: oldCat,
@@ -14152,7 +14161,7 @@ function doGet(e) {
                     const snap = await tomaRegistro(medName, target.location || ubic);
                     /* v21.230: descuento (con lotes), incidencia e historial en una sola transacción */
                     /* v21.281 (B.A. #7): la merma no puede superar el stock; sin producto no hay descuento ni historial */
-                    let insIdMerma = '';
+                    let insIdMerma = '', movMerma = null;
                     await runTransaction(db, async (tx) => {
                     if (snap.empty) { const e = new Error(`No encontré «${medName}» en ${target.location || ubic}: la merma no se registró.`); e.code = 'sar/sin-producto'; throw e; }
                     {
@@ -14162,6 +14171,7 @@ function doGet(e) {
                         if (mermadaQty > q0) { const e = new Error(`«${medName}» tiene ${q0} u. en el sistema: no se pueden mermar ${mermadaQty}.`); e.code = 'sar/supera-stock'; throw e; }
                         const lt = window.SAR_lotesAjuste(ds.data(), -mermadaQty); insIdMerma = existingDoc.id;
                         tx.update(existingDoc.ref, { quantity: lt.quantity, batches: lt.batches, updatedAt: serverTimestamp() });
+                        movMerma = { bodegaOrigen: String(ds.data().location || target.location || ubic || '').trim() || 'Bodega Central', saldoAntes: q0, saldoDespues: lt.quantity, ...(ds.data().codigoSAR ? { codigoSAR: ds.data().codigoSAR } : {}) };
                     }
 
                     // Registrar en Colección Incidencias
@@ -14180,14 +14190,15 @@ function doGet(e) {
                     });
 
                     // Registrar en Historial_Movimientos
-                    tx.set(doc(collection(db, 'Historial_Movimientos')), {
-                        date: serverTimestamp(),
-                        type: 'merma_inventario',
+                    /* 4.325: registro único. Bodega → MERMA, quantity = |delta|. */
+                    window.SAR_Mov.registrar(tx, {
+                        type: 'merma_inventario', efecto: 'STOCK', ...movMerma, bodegaDestino: 'MERMA',
                         insumoName: medName,
                         insumoId: insIdMerma, idInsumoOrigen: insIdMerma,
                         user: currentUserEmail,
-                        quantity: -mermadaQty,
+                        quantity: mermadaQty,
                         delta: -mermadaQty,
+                        motivo: tipoInc, justificacion: String(detalle || ''), lotes: [{ lote: String(lote || 'S/L'), vence: '', q: mermadaQty }],
                         batch: lote,
                         destination: ubic,
                         category: cat,

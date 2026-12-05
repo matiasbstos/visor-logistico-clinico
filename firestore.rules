@@ -33,12 +33,16 @@ service cloud.firestore {
 
     function isOperadorOrAdmin() {
       return getUserRole() in [
-        'admin', 'superadmin', 'administrador', 'global', 'operador', 'enfermero',
-        'ADMIN', 'SUPERADMIN', 'ADMINISTRADOR', 'GLOBAL', 'OPERADOR', 'ENFERMERO'
+        'admin', 'superadmin', 'administrador', 'global', 'operador', 'enfermero', 'enfermera',
+        'ADMIN', 'SUPERADMIN', 'ADMINISTRADOR', 'GLOBAL', 'OPERADOR', 'ENFERMERO', 'ENFERMERA'
       ];
     }
 
     // Personal que gestiona compras y bodega (excluye al enfermero)
+    function isEnfermero() {
+      return getUserRole() in ['enfermero', 'ENFERMERO', 'enfermera', 'ENFERMERA'];   /* v21.283: el cliente acepta «enfermera» */
+    }
+
     function isStaff() {
       return getUserRole() in [
         'admin', 'superadmin', 'administrador', 'global', 'operador',
@@ -139,15 +143,48 @@ service cloud.firestore {
     // HISTORIAL GLOBAL (Bitácora de todos los movimientos)
     // -----------------------------------------------------
     match /Historial_Movimientos/{movId} {
-      allow read: if hasRole(); // Solo usuarios con rol asignado (el historial antiguo puede contener RUT de pacientes)
-      allow create: if hasRole();
-      // Solo el superadministrador, y solo para quitar datos de pacientes antiguos (anonimizar-pacientes.js)
+      // v21.281 (Decker, docs/DECISIONES.md 4.323): libro inmutable. Solo se agrega; nunca se edita ni se borra.
+      // Las correcciones son movimientos nuevos (CORRECCION_INGRESO, inversos, REINICIO_TOTAL).
+      function t(d, k, n) { return !(k in d) || d[k] == null || (d[k] is string && d[k].size() <= n); }
+      function movOk(d) {
+        return d.keys().size() <= 45
+          && (!('type' in d) || (d.type is string && d.type.matches('[A-Za-z_ ]{1,40}')))
+          // delta numérico (puede ser decimal: bandejas con 0,5 y stock decimal antiguo)
+          && (!('delta' in d) || (d.delta is number && d.delta >= -1000000 && d.delta <= 1000000))
+          && (!('quantity' in d) || (d.quantity is number && d.quantity >= -10000000000.0 && d.quantity <= 10000000000.0))
+          // lote: texto, o número en lotes antiguos guardados como número
+          && (t(d, 'batch', 80) || d.batch is number)
+          && t(d, 'insumoName', 300) && t(d, 'item', 300) && t(d, 'document', 300) && t(d, 'origin', 200) && t(d, 'dest', 200)
+          && t(d, 'observacion', 3000) && t(d, 'observations', 3000) && t(d, 'motivo', 1000) && t(d, 'actaId', 60)
+          && t(d, 'insumoId', 128) && t(d, 'idInsumoOrigen', 128) && t(d, 'idInsumoDestino', 128)
+          && (!('lotes' in d) || (d.lotes is list && d.lotes.size() <= 200))
+          // fecha obligatoria y del servidor (serverTimestamp)
+          && 'date' in d && d.date == request.time
+          // el responsable es la sesión: `user` (o `usuario` si no hay `user`) debe ser el correo de quien escribe
+          && d.get('user', d.get('usuario', request.auth.token.get('email', ''))) == request.auth.token.get('email', '-');
+      }
+      // El enfermero solo registra movimientos de bandeja (los que hoy escribe script.js en sus flujos de bandeja)
+      function tipoEnfermero(d) {
+        return 'type' in d && (d.type in ['DESPACHO_BANDEJA', 'DEVOLUCION_EDICION_BANDEJA', 'merma_despacho', 'RETORNO_BANDEJA', 'ANULACION_BANDEJA', 'DEVOLUCION_ANULACION_BANDEJA']
+          || (d.type == 'salida' && d.get('tipoAccion', '') == 'ARQUEO_PARCIAL'));
+      }
+      // Ids fijos de operaciones de bodega (correcciones, ingresos, ajustes, toma): solo el staff
+      function idReservado() { return movId.matches('(corr|ing|aju|toma)-.*'); }
+      // Escriben y leen: operador, administradores y enfermero (bandejas). Transitoria, solicitante y contador no usan el historial.
+      allow read: if isOperadorOrAdmin();
+      allow create: if movOk(request.resource.data)
+        && (isStaff() || (isEnfermero() && tipoEnfermero(request.resource.data) && !idReservado()));
+      // Única edición: el superadministrador quita datos de pacientes antiguos (anonimizar-pacientes.js), dejándolos vacíos,
+      // y solo cambia el documento «RECETA-…» por «SALIDA-CONSUMO».
       allow update: if isSuperAdmin()
-        && request.resource.data.diff(resource.data).affectedKeys().hasOnly(['rutPaciente', 'nombrePaciente', 'camaPaciente', 'document']);
-      // Corrección de un ingreso de proveedor por un administrador (v21.121): solo estos campos y solo ese tipo
-      allow update: if isAdmin() && resource.data.type == 'INGRESO_PROVEEDOR'
-        && request.resource.data.diff(resource.data).affectedKeys().hasOnly(['quantity', 'batch', 'expirationDate', 'provider', 'purchaseType', 'document', 'observations', 'tipoInsumo', 'date', 'insumoId', 'editado', 'editadoPor', 'editadoEn', 'ediciones']);
-      allow delete: if isSuperAdmin();
+        && request.resource.data.diff(resource.data).affectedKeys().hasOnly(['rutPaciente', 'nombrePaciente', 'camaPaciente', 'document'])
+        && request.resource.data.get('rutPaciente', '') == ''
+        && request.resource.data.get('nombrePaciente', '') == ''
+        && request.resource.data.get('camaPaciente', '') == ''
+        && (!request.resource.data.diff(resource.data).affectedKeys().hasAny(['document'])
+            || (resource.data.document is string && resource.data.document.matches('[Rr][Ee][Cc][Ee][Tt][Aa]-.*')
+                && request.resource.data.document == 'SALIDA-CONSUMO'));
+      allow delete: if false;
     }
 
     // -----------------------------------------------------
@@ -443,19 +480,23 @@ service cloud.firestore {
     // -----------------------------------------------------
     match /Bandejas_Turno/{bandejaId} {
       allow read: if hasRole(); // las bandejas antiguas pueden contener RUT de pacientes
-      allow create, update: if hasRole();
+      // v21.281 (Decker): escriben bodega y enfermero (cuadra, consume, merma, arqueo y envía a bodega). Transitoria y solicitante no.
+      allow create, update: if isOperadorOrAdmin();
       allow delete: if isAdmin() || getUserRole() == 'operador';
     }
 
     match /Bandejas_Turno/{bandejaId}/Auditoria_Turno/{auditId} {
-      allow read, write: if hasRole();
+      allow read: if hasRole();
+      allow write: if isOperadorOrAdmin();
     }
 
     // -----------------------------------------------------
     // GESTIÓN DE PLANTILLAS (PACKS)
     // -----------------------------------------------------
     match /Plantillas_Bandejas/{plantillaId} {
-      allow read, write: if hasRole();
+      allow read: if hasRole();
+      // v21.281 (Decker): los packs los administra bodega; el enfermero no ve «Crear bandeja» ni «Packs» (style.css)
+      allow write: if isStaff();
     }
 
     // -----------------------------------------------------

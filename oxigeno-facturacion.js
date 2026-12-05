@@ -3364,7 +3364,7 @@
 
     /** Genera CSV contable (Excel) con Presupuestos OC, Actas RC (correlativo RCO) y Bitácora de cambios. */
     function csvContableOxigeno(datos) {
-        const celda = (v) => { const t = String(v == null ? '' : v); return /[;"\n]/.test(t) ? '"' + t.replace(/"/g, '""') + '"' : t; };
+        const celda = (v) => { let t = String(v == null ? '' : v); if (typeof v !== 'number' && /^[=+\-@\t\r]/.test(t)) t = "'" + t; return /[;"\n]/.test(t) ? '"' + t.replace(/"/g, '""') + '"' : t; };   /* v21.281: neutraliza fórmulas */
         const provs = (datos && datos.proveedores) || [];
         const press = (datos && datos.presupuestos) || [];
         const facts = (datos && datos.facturas) || [];

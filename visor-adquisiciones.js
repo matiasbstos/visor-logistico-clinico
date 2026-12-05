@@ -26,6 +26,8 @@
  */
 
 (function (window, document) {
+    // v21.281 (Decker): escape de datos de Firestore antes de innerHTML
+    const __esc = (s) => String(s ?? '').replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
     'use strict';
 
     // =========================================================================
@@ -1601,8 +1603,8 @@
                             <div style="background:#FFFFFF; border:1px solid #FCA5A5; border-radius:var(--shape-card); padding:10px 12px; display:flex; justify-content:space-between; align-items:center; gap:8px;">
                                 <div>
                                     <div style="font-family:monospace; font-size:11.5px; font-weight:800; color:var(--sar-red-dark, #7F1D1D);">${oc ? oc.id : sdc.id}</div>
-                                    <div style="font-size:12px; font-weight:700; color:#1E293B;">${itemCancel.nombre || 'Insumo'}</div>
-                                    <div style="font-size:10.5px; color:#64748B;">${oc ? oc.proveedor : sdc.creador} • Quiebre Proveedor</div>
+                                    <div style="font-size:12px; font-weight:700; color:#1E293B;">${__esc(itemCancel.nombre || 'Insumo')}</div>
+                                    <div style="font-size:10.5px; color:#64748B;">${__esc(oc ? oc.proveedor : sdc.creador)} • Quiebre Proveedor</div>
                                 </div>
                                 <span class="badge badge-sar-cancelled">CANCELLED</span>
                             </div>
@@ -1823,14 +1825,14 @@
                                 </div>
                             </td>
                             <td>
-                                <div style="font-weight:800; color:#0F172A;">${oc.proveedor}</div>
-                                <div style="font-size:11px; color:#475569; font-family:monospace;">RUT: ${oc.rutProveedor || '77.337.544-5'}</div>
-                                <div style="font-size:11px; color:#64748B;">Destino: ${item.centroDestino}</div>
+                                <div style="font-weight:800; color:#0F172A;">${__esc(oc.proveedor)}</div>
+                                <div style="font-size:11px; color:#475569; font-family:monospace;">RUT: ${__esc(oc.rutProveedor || '77.337.544-5')}</div>
+                                <div style="font-size:11px; color:#64748B;">Destino: ${__esc(item.centroDestino)}</div>
                             </td>
                             <td>
-                                <div style="font-weight:800; color:#0F172A;">${item.nombre}</div>
+                                <div style="font-weight:800; color:#0F172A;">${__esc(item.nombre)}</div>
                                 <div style="font-size:11px; color:#64748B; font-family:monospace;">
-                                    SKU: ${item.codigo} • Lote: <strong>${item.lote || 'S/L'}</strong> • Vto: ${item.vencimiento || 'S/V'}
+                                    SKU: ${__esc(item.codigo)} • Lote: <strong>${__esc(item.lote || 'S/L')}</strong> • Vto: ${__esc(item.vencimiento || 'S/V')}
                                 </div>
                             </td>
                             <td style="text-align:right; font-weight:800; font-family:monospace;">
@@ -2356,7 +2358,7 @@
             const ulItems = document.getElementById('acta-doc-items-list');
             if (ulItems) {
                 ulItems.innerHTML = itemsRecibidosPartida
-                    .map(it => `<li style="margin-bottom: 6px;">[${it.codigo}] ${it.nombre} (${it.cantidad} ${it.unidad} )</li>`)
+                    .map(it => `<li style="margin-bottom: 6px;">[${__esc(it.codigo)}] ${__esc(it.nombre)} (${__esc(it.cantidad)} ${__esc(it.unidad)} )</li>`)
                     .join('');
             }
 
@@ -2369,9 +2371,9 @@
                     partialTbody.innerHTML = itemsRecibidosPartida
                         .map(it => `
                             <tr>
-                                <td style="border: 1px solid #000000; padding: 5px 8px; font-family: monospace; font-weight: 700;">${it.codigo}</td>
-                                <td style="border: 1px solid #000000; padding: 5px 8px; font-weight: 600;">${it.nombre}</td>
-                                <td style="border: 1px solid #000000; padding: 5px 8px; text-align: center; font-family: monospace;">${it.lote} • ${it.vencimiento}</td>
+                                <td style="border: 1px solid #000000; padding: 5px 8px; font-family: monospace; font-weight: 700;">${__esc(it.codigo)}</td>
+                                <td style="border: 1px solid #000000; padding: 5px 8px; font-weight: 600;">${__esc(it.nombre)}</td>
+                                <td style="border: 1px solid #000000; padding: 5px 8px; text-align: center; font-family: monospace;">${__esc(it.lote)} • ${__esc(it.vencimiento)}</td>
                                 <td style="border: 1px solid #000000; padding: 5px 8px; text-align: right; font-weight: 800; font-family: monospace;">${it.cantidad.toLocaleString('es-CL')} ${it.unidad}</td>
                             </tr>
                         `)
@@ -2694,7 +2696,7 @@
                             </div>
 
                             <div style="display:flex; justify-content:space-between; font-size:11px; color:#64748B;">
-                                <span>Lote: <strong style="font-family:monospace; color:#334155;">${prod.lote}</strong></span>
+                                <span>Lote: <strong style="font-family:monospace; color:#334155;">${__esc(prod.lote)}</strong></span>
                                 <span>Vence: <strong style="color:#334155;">${prod.vencimiento}</strong></span>
                             </div>
                         </div>
@@ -2743,8 +2745,8 @@
                                 <div style="font-size:11px; color:#64748B;">SDC: ${oc.sdc_id}</div>
                             </td>
                             <td>
-                                <div style="font-weight:700; color:#0F172A;">${item.nombre}</div>
-                                <div style="font-size:11px; color:#64748B; font-family:monospace;">${item.codigo}</div>
+                                <div style="font-weight:700; color:#0F172A;">${__esc(item.nombre)}</div>
+                                <div style="font-size:11px; color:#64748B; font-family:monospace;">${__esc(item.codigo)}</div>
                             </td>
                             <td>
                                 <span style="font-weight:700; color:var(--sar-blue);">
@@ -2894,7 +2896,7 @@
                     <div style="display:grid; grid-template-columns: 1fr 1fr; gap: 10px; font-size: 12.5px;">
                         <div><strong>SDC Origen:</strong> ${sdc ? sdc.id : 'N/A'}</div>
                         <div><strong>Orden de Compra:</strong> ${oc ? oc.id : 'Pendiente Emisión'}</div>
-                        <div><strong>Proveedor:</strong> ${oc ? oc.proveedor : 'En Licitación'}</div>
+                        <div><strong>Proveedor:</strong> ${__esc(oc ? oc.proveedor : 'En Licitación')}</div>
                         <div><strong>Avance Recepción:</strong> ${oc ? `${oc.getPorcentajeRecepcion()}% (${oc.getEstadoRecepcion()})` : '0%'}</div>
                     </div>
                 </div>
@@ -2919,8 +2921,8 @@
                                     return `
                                         <tr>
                                             <td>
-                                                <div style="font-weight:700; color:#0f172a;">${item.nombre}</div>
-                                                <div style="font-size:11px; color:#64748b;">${item.codigo} • Destino: <strong>${item.centroDestino || 'SAR Central'}</strong></div>
+                                                <div style="font-weight:700; color:#0f172a;">${__esc(item.nombre)}</div>
+                                                <div style="font-size:11px; color:#64748b;">${__esc(item.codigo)} • Destino: <strong>${__esc(item.centroDestino || 'SAR Central')}</strong></div>
                                             </td>
                                             <td style="font-weight:700;">${item.cantidadPedida.toLocaleString('es-CL')}</td>
                                             <td style="font-weight:700; color:var(--sar-blue);">${item.cantidadRecepcionada.toLocaleString('es-CL')}</td>
@@ -3282,8 +3284,8 @@
                     <span class="kanban-card__oc-id"><i class="ph-bold ph-receipt"></i> ${ocAsociada.id}</span>
                     <span class="kanban-card__oc-status">${estadoRecepcion} (${recepcionPct}%)</span>
                 </div>
-                <div class="kanban-card__provider" title="${ocAsociada.proveedor}">
-                    <i class="ph ph-buildings"></i> ${ocAsociada.proveedor}
+                <div class="kanban-card__provider" title="${__esc(ocAsociada.proveedor)}">
+                    <i class="ph ph-buildings"></i> ${__esc(ocAsociada.proveedor)}
                 </div>
                 ${sdc.estado === ESTADOS_KANBAN.RECEPCIONADA || recepcionPct > 0 ? `
                 <div class="kanban-card__progress-track">
@@ -4367,10 +4369,10 @@
                     return `
                         <article class="erp-flow-node-card ${cardClass}" data-inspect-tray-id="${b.id}">
                             <div class="erp-flow-node-card__top">
-                                <span class="erp-flow-node-card__code">${b.tracking || b.identificador || b.id}</span>
+                                <span class="erp-flow-node-card__code">${__esc(b.tracking || b.identificador || b.id)}</span>
                                 <span style="font-size:10px; font-weight:800; color:var(--sar-blue);">${b.numeroBandeja || 'Bandeja'}</span>
                             </div>
-                            <div class="erp-flow-node-card__title">${b.identificador || b.plantillaBase || 'Kit Clínico'}</div>
+                            <div class="erp-flow-node-card__title">${__esc(b.identificador || b.plantillaBase || 'Kit Clínico')}</div>
                             <div style="font-size:11px; color:#334155; font-weight:700;">
                                 <i class="ph-fill ph-user-circle" style="color:var(--sar-blue);"></i> ${enfText}
                             </div>
@@ -4452,13 +4454,13 @@
                     </div>
                     <div style="display:flex; flex-direction:column; gap:6px; font-size:12px; color:#1E293B;">
                         ${info.recortesEntrega.map(r => `
-                            <div>• <strong>✂️ Recorte en Entrega (${r.nombre}):</strong> Se descontaron <strong>-${r.diferencia} u.</strong> respecto a la carga original (${r.motivo}).</div>
+                            <div>• <strong>✂️ Recorte en Entrega (${__esc(r.nombre)}):</strong> Se descontaron <strong>-${__esc(r.diferencia)} u.</strong> respecto a la carga original (${__esc(r.motivo)}).</div>
                         `).join('')}
                         ${info.mermasYDesmedros.map(m => `
-                            <div>• <strong>⚠️ Desmedro / Incidencia en Turno (${m.nombre}):</strong> ${m.detalle}.</div>
+                            <div>• <strong>⚠️ Desmedro / Incidencia en Turno (${__esc(m.nombre)}):</strong> ${__esc(m.detalle)}.</div>
                         `).join('')}
                         ${info.diferenciasRayen.map(d => `
-                            <div>• <strong>📊 Diferencia Cruce RAYEN (${d.nombre}):</strong> Uso Visor: ${d.usoVisor} vs RAYEN: ${d.usoRayen} — Justificación: <em>${d.justificacion}</em>.</div>
+                            <div>• <strong>📊 Diferencia Cruce RAYEN (${__esc(d.nombre)}):</strong> Uso Visor: ${__esc(d.usoVisor)} vs RAYEN: ${__esc(d.usoRayen)} — Justificación: <em>${__esc(d.justificacion)}</em>.</div>
                         `).join('')}
                     </div>
                 </div>

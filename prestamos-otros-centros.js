@@ -26,16 +26,19 @@
   }
 
   async function devolver(p, qty) {
-    const f = fs(), r = aplicarDevolucion(p, qty); if (r.error) { toast('Devolución', r.error, 'error'); return false; }
+    const f = fs(), r0 = aplicarDevolucion(p, qty); if (r0.error) { toast('Devolución', r0.error, 'error'); return false; }
     const ref = f.doc(f.collection(db(), 'Contadores'), p.id), insRef = f.doc(f.collection(db(), 'Insumos'), p.insumoId), hist = f.doc(f.collection(db(), 'Historial_Movimientos'));
     try {
       await f.runTransaction(db(), async (tx) => {
+        /* v21.281 (B.A. #3): el préstamo se lee DENTRO de la transacción; con dos clics o dos sesiones el segundo ve lo ya devuelto. */
+        const sp = await tx.get(ref); if (!sp.exists()) throw new Error('El préstamo ya no existe.');
+        const r = aplicarDevolucion({ ...p, ...sp.data() }, qty); if (r.error) throw new Error(r.error);
         const s = await tx.get(insRef); if (!s.exists()) throw new Error('El producto ya no existe en inventario.');
-        const d = s.data(), stock = Number(d.quantity) || 0; if (stock < Number(qty)) throw new Error('Stock insuficiente (' + stock + ') para devolver ' + qty + '.');
-        const dl = descontarLotes(d.batches, p.batch, Number(qty));
-        tx.update(insRef, { quantity: stock - Number(qty), batches: dl.batches, updatedAt: f.serverTimestamp() });
+        const d = s.data(), stock = Number(d.quantity) || 0, q = Number(qty); if (stock < q) throw new Error('Stock insuficiente (' + stock + ') para devolver ' + qty + '.');
+        const dl = descontarLotes(d.batches, p.batch, q);
+        tx.update(insRef, { quantity: stock - q, batches: dl.batches, updatedAt: f.serverTimestamp() });
         tx.update(ref, { devuelto: r.devuelto, estado: r.estado, updatedAt: f.serverTimestamp() });
-        tx.set(hist, { insumoName: p.insumoName, item: p.insumoName, quantity: Number(qty), type: 'DEVOLUCION_PRESTAMO', batch: p.batch || '', origenCentro: p.centro, destination: p.centro, user: usuario(), date: f.serverTimestamp(), document: 'S/N' });
+        tx.set(hist, { insumoName: p.insumoName, item: p.insumoName, quantity: q, delta: -q, insumoId: p.insumoId, idInsumoOrigen: p.insumoId, type: 'DEVOLUCION_PRESTAMO', batch: p.batch || '', origin: d.location || '', origenCentro: p.centro, destination: p.centro, user: usuario(), date: f.serverTimestamp(), document: 'S/N' });
       });
       toast('Devolución registrada', qty + ' un. de ' + p.insumoName + ' devueltas a ' + p.centro + '.', 'success'); return true;
     } catch (e) { console.error('[Préstamos]', e); toast('No se pudo devolver', e.message || 'Error (código PR-01).', 'error'); return false; }
@@ -66,7 +69,7 @@
   }
   function iniciar() { let n = 0; const t = setInterval(() => { n++; if (escuchar() || n > 40) clearInterval(t); }, 1500); }
   if (typeof document !== 'undefined' && document.addEventListener) document.addEventListener('DOMContentLoaded', iniciar);
-  const api = { pendientesLista: () => lista.slice(), aplicarDevolucion, descontarLotes, pendiente };
+  const api = { pendientesLista: () => lista.slice(), aplicarDevolucion, descontarLotes, pendiente, devolver };
   if (typeof window !== 'undefined') window.SAR_Prestamos = api;
   if (typeof module !== 'undefined') module.exports = api;
 })(typeof window !== 'undefined' ? window : {}, typeof document !== 'undefined' ? document : {});

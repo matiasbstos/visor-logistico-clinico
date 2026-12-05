@@ -58,7 +58,7 @@
         const cab = tipo === 'contable'
             ? ['Insumo', 'ID producto', 'Bodega', 'En sistema', 'Sobregiro', 'Saldo contable', 'Precio unitario', 'Valor contable', 'Estado', 'Actas con sobregiro (unidades)']
             : ['Insumo', 'ID producto', 'Bodega', 'En sistema', 'Sobregiro', 'Disponible', 'Precio unitario', 'Valor disponible', 'Estado', 'Actas con sobregiro (unidades)'];
-        const celda = (v) => { const t = String(v == null ? '' : v); return /[;"\n]/.test(t) ? '"' + t.replace(/"/g, '""') + '"' : t; };
+        const celda = (v) => { let t = String(v == null ? '' : v); if (typeof v !== 'number' && /^[=+\-@\t\r]/.test(t)) t = "'" + t; return /[;"\n]/.test(t) ? '"' + t.replace(/"/g, '""') + '"' : t; };   /* v21.281: neutraliza fórmulas */
         const l = filasX.map(r => tipo === 'contable'
             ? [r.nombre, r.codigo, r.bodega, r.q, r.sg, r.contable, r.pu, r.valContable, ETIQ[r.estado], actasTxt(r)]
             : [r.nombre, r.codigo, r.bodega, r.q, r.sg, r.disp, r.pu, r.valDisp, ETIQ[r.estado], actasTxt(r)]);
@@ -143,7 +143,7 @@
     }
     function descargarSeg() {
         if (!seg || !seg.acta) return;
-        const celda = (v) => { const t = String(v == null ? '' : v); return /[;"\n]/.test(t) ? '"' + t.replace(/"/g, '""') + '"' : t; };
+        const celda = (v) => { let t = String(v == null ? '' : v); if (typeof v !== 'number' && /^[=+\-@\t\r]/.test(t)) t = "'" + t; return /[;"\n]/.test(t) ? '"' + t.replace(/"/g, '""') + '"' : t; };   /* v21.281: neutraliza fórmulas */
         const its = itemsSeg();
         const filasCsv = [[`Seguimiento del acta ${seg.acta.numero}`, seg.acta.centro, seg.acta.fecha, seg.acta.bodegaOrigen, seg.acta.estado], [], ['Insumo', 'Entregado', 'Con respaldo', 'Sin respaldo', 'Cuadrado', 'Pendiente (sobregiro)', 'En sistema hoy'], ...its.map(x => [x.nombre, x.entregado, x.conRespaldo, x.sin, x.cubierto, x.pend, x.enSistema]), [], ['Fecha', 'Movimiento', 'Insumo', 'Cantidad', 'Usuario', 'Referencia', 'Detalle'], ...seg.movs.map(m => [fh(m), TIPOS[m.type] || m.type, m.insumoName || '', num(m.quantity), m.user || '', m.type === 'CUADRE_SOBREGIRO' ? (m.document || '') : '', m.observacion || ''])];
         const a = document.createElement('a'); a.href = URL.createObjectURL(new Blob(['\ufeff' + filasCsv.map(x => x.map(celda).join(';')).join('\r\n')], { type: 'text/csv;charset=utf-8' }));
@@ -197,7 +197,7 @@
         contCargando = false; pintar();
     }
     function csvLibro() {
-        if (!cont) return; const celda = (v) => { const t = String(v == null ? '' : v); return /[;"\n]/.test(t) ? '"' + t.replace(/"/g, '""') + '"' : t; };
+        if (!cont) return; const celda = (v) => { let t = String(v == null ? '' : v); if (typeof v !== 'number' && /^[=+\-@\t\r]/.test(t)) t = "'" + t; return /[;"\n]/.test(t) ? '"' + t.replace(/"/g, '""') + '"' : t; };   /* v21.281: neutraliza fórmulas */
         const V = window.SAR_VidaProducto, tipo = (e) => (V.TIPOS[e.tipo] ? V.TIPOS[e.tipo][0] : e.titulo);
         const l = [[`Informe contable · ${cont.sel.nombre}`, cont.sel.codigo ? 'ID ' + cont.sel.codigo : ''], [], ['Fecha', 'Evento', 'Detalle', 'Motivo', 'Bodega', 'Lote', 'Entra', 'Sale', 'Saldo', 'Código', 'Responsable'], ...cont.lib.map(e => [fCL(e.f), tipo(e), e.detalle, e.motivo || '', e.bodega || '', e.lote || '', e.entra || '', e.sale || '', e.mueve ? e.saldo : '', e.codigo || '', e.user || '']), [], ['Stock actual', cont.stock], ['Saldo según movimientos', cont.porMov], ['Sobregiro', cont.sg]];
         const a = document.createElement('a'); a.href = URL.createObjectURL(new Blob(['﻿' + l.map(x => x.map(celda).join(';')).join('\r\n')], { type: 'text/csv;charset=utf-8' }));

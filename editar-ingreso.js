@@ -3,7 +3,7 @@
    Un ingreso (INGRESO_PROVEEDOR) se puede corregir: cantidad, lote, vencimiento, proveedor, tipo de compra,
    documento, tipo de insumo, observaciones y fecha. En UNA transacción:
      · se deshace el efecto anterior sobre el lote del insumo y se aplica el nuevo (stock, contable y disponible salen de ahí),
-     · el movimiento queda con los valores nuevos y con la lista de ediciones (quién, cuándo, qué había antes),
+     · v21.281: el movimiento original NO se toca; se agrega un CORRECCION_INGRESO (corrige: <movId>) con el delta y los valores nuevos,
      · queda un registro en la auditoría del insumo.
    No se permite dejar un lote con menos de lo que ya se entregó. Si el producto no existe en Existencias, se recrea.
    ========================================================================== */
@@ -66,32 +66,58 @@
     return l.find(x => norm(x.data.location || x.data.ubicacion || 'Bodega Central') === dest) || l[0];
   }
 
-  async function guardar(m, ins, v) {
-    const f = fs(), ahora = new Date().toISOString(), quien = usuario();
-    const ant = { quantity: num(m.quantity), batch: m.batch || 'S/L', expirationDate: m.expirationDate || '' };
+  /* v21.281: el historial no se reescribe nunca. Cada corrección es un movimiento NUEVO `CORRECCION_INGRESO` con id fijo
+     `corr-<movId>-<n>` (n = 1, 2, …), con `corrige: <movId>`, el `delta` real sobre el stock y los valores vigentes en `despues`.
+     El valor vigente de un ingreso = el `despues` de su última corrección (o el ingreso original si no tiene). */
+  const MAX_CORR = 60;
+  const refCorr = (movId, n) => fs().doc(db(), 'Historial_Movimientos', 'corr-' + movId + '-' + n);
+  function vigenteDe(mOrig, ultima) {
+    const d = ultima && ultima.despues ? ultima.despues : null;
+    return d ? { ...mOrig, ...d, quantity: num(d.quantity), _corregido: true } : { ...mOrig, quantity: num(mOrig.quantity) };
+  }
+  /** Lee la cadena de correcciones: con `tx` (dentro de la transacción) o suelta. Devuelve { ultima, siguiente }. */
+  async function cadena(movId, tx) {
+    const f = fs(); let ultima = null, n = 1;
+    for (; n <= MAX_CORR; n++) {
+      const s = tx ? await tx.get(refCorr(movId, n)) : await f.getDoc(refCorr(movId, n));
+      if (!s.exists()) break; ultima = s.data();
+    }
+    if (n > MAX_CORR) throw new Error('Este ingreso ya tiene demasiadas correcciones. Usa Ajustes / Desajustes.');
+    return { ultima, siguiente: n };
+  }
+
+  async function guardar(m, ins, v, gob) {
+    const f = fs(), quien = usuario();
     const nuevo = { quantity: Math.floor(num(v.quantity)), batch: up(v.batch) || 'S/L', expirationDate: v.expirationDate || '' };
     await f.runTransaction(db(), async (tx) => {
       const mRef = f.doc(db(), 'Historial_Movimientos', m.id), mSnap = await tx.get(mRef);
       if (!mSnap.exists()) throw new Error('El movimiento ya no existe.');
-      const mAct = mSnap.data(); if (mAct.type !== 'INGRESO_PROVEEDOR') throw new Error('Solo se pueden editar ingresos de proveedor.');
+      const mOrig = mSnap.data(); if (mOrig.type !== 'INGRESO_PROVEEDOR') throw new Error('Solo se pueden editar ingresos de proveedor.');
+      const { ultima, siguiente } = await cadena(m.id, tx);
+      const mAct = vigenteDe(mOrig, ultima);
       const antReal = { quantity: num(mAct.quantity), batch: mAct.batch || 'S/L' };
-      let insId = ins ? ins.id : null, res, base;
+      let insId = ins ? ins.id : null, res, q0 = 0;
       if (ins) {
         const iRef = f.doc(db(), 'Insumos', ins.id), iSnap = await tx.get(iRef);
         if (!iSnap.exists()) throw new Error('El producto ya no existe en Existencias. Cierra y vuelve a abrir.');
-        base = iSnap.data(); res = aplicarEdicion(base, antReal, nuevo);
+        const base = iSnap.data(); q0 = num(base.quantity); res = aplicarEdicion(base, antReal, nuevo);
         tx.update(iRef, { quantity: res.quantity, cantidad: res.quantity, batches: res.batches, batch: res.batch, lote: res.batch, expirationDate: res.expirationDate, vencimiento: res.expirationDate, tipoInsumo: v.tipoInsumo || base.tipoInsumo || 'medico', updatedAt: f.serverTimestamp() });
       } else {
         const nRef = f.doc(f.collection(db(), 'Insumos')); insId = nRef.id;
-        const dest = (mAct.destination && mAct.destination !== 'Principal') ? mAct.destination : 'Bodega Central';
+        const dest = (mOrig.destination && mOrig.destination !== 'Principal') ? mOrig.destination : 'Bodega Central';
         res = { quantity: nuevo.quantity, batches: nuevo.quantity > 0 ? [{ batch: nuevo.batch, quantity: nuevo.quantity, expirationDate: nuevo.expirationDate }] : [] };
-        tx.set(nRef, { name: mAct.insumoName || mAct.item, name_lowercase: String(mAct.insumoName || mAct.item || '').toLowerCase(), category: 'General', quantity: res.quantity, batches: res.batches, batch: nuevo.batch, expirationDate: nuevo.expirationDate, provider: v.provider || 'S/I', purchaseType: v.purchaseType || 'S/I', tipoInsumo: v.tipoInsumo || 'medico', origenOC: true, location: dest, bodegaNombre: dest, createdAt: f.serverTimestamp(), updatedAt: f.serverTimestamp() });
+        tx.set(nRef, { name: mOrig.insumoName || mOrig.item, name_lowercase: String(mOrig.insumoName || mOrig.item || '').toLowerCase(), category: 'General', quantity: res.quantity, batches: res.batches, batch: nuevo.batch, expirationDate: nuevo.expirationDate, provider: v.provider || 'S/I', purchaseType: v.purchaseType || 'S/I', tipoInsumo: v.tipoInsumo || 'medico', origenOC: true, location: dest, bodegaNombre: dest, createdAt: f.serverTimestamp(), updatedAt: f.serverTimestamp() });
       }
-      const ediciones = (Array.isArray(mAct.ediciones) ? mAct.ediciones : []).concat([{ por: quien, en: ahora, antes: { quantity: antReal.quantity, batch: antReal.batch, expirationDate: mAct.expirationDate || '', provider: mAct.provider || '', purchaseType: mAct.purchaseType || '', document: mAct.document || '', tipoInsumo: mAct.tipoInsumo || '', observations: mAct.observations || '' } }]);
-      const cambios = { quantity: nuevo.quantity, batch: nuevo.batch, expirationDate: nuevo.expirationDate, provider: v.provider || 'S/I', purchaseType: v.purchaseType || 'S/I', document: v.document || 'S/N', observations: v.observations || '', tipoInsumo: v.tipoInsumo || 'medico', insumoId: insId, editado: true, editadoPor: quien, editadoEn: ahora, ediciones };
-      if (v.fecha) { const d = new Date(v.fecha + 'T12:00:00'); if (!isNaN(d)) cambios.date = d; }
-      tx.update(mRef, cambios);
-      tx.set(f.doc(f.collection(db(), 'Insumos', insId, 'audit_logs')), { action: 'ACTUALIZACION', origen: 'EDICION_INGRESO', movimiento: m.id, por: quien, en: ahora, antes: { quantity: antReal.quantity, batch: antReal.batch }, despues: { quantity: nuevo.quantity, batch: nuevo.batch, expirationDate: nuevo.expirationDate }, stockResultante: res.quantity });
+      const delta = num(res.quantity) - q0;
+      const despues = { quantity: nuevo.quantity, batch: nuevo.batch, expirationDate: nuevo.expirationDate, provider: v.provider || 'S/I', purchaseType: v.purchaseType || 'S/I', document: v.document || 'S/N', observations: v.observations || '', tipoInsumo: v.tipoInsumo || 'medico', insumoId: insId, ...(v.fecha ? { fechaIngreso: v.fecha } : {}) };
+      tx.set(refCorr(m.id, siguiente), {
+        type: 'CORRECCION_INGRESO', corrige: m.id, correccionN: siguiente, insumoName: mOrig.insumoName || mOrig.item || '', item: mOrig.insumoName || mOrig.item || '', insumoId: insId,
+        quantity: delta, delta, batch: nuevo.batch, dest: mOrig.destination || mOrig.dest || '', document: (gob && gob.codigo) || v.document || 'S/N',
+        ...(gob ? { codigoSeguimiento: gob.codigo, motivo: gob.motivo || '', observacion: gob.nota || '' } : {}),
+        antes: { quantity: antReal.quantity, batch: antReal.batch, expirationDate: mAct.expirationDate || '', provider: mAct.provider || '', purchaseType: mAct.purchaseType || '', document: mAct.document || '', tipoInsumo: mAct.tipoInsumo || '', observations: mAct.observations || '' },
+        despues, user: quien, date: f.serverTimestamp()
+      });
+      tx.set(f.doc(f.collection(db(), 'Insumos', insId, 'audit_logs')), { action: 'ACTUALIZACION', origen: 'EDICION_INGRESO', movimiento: m.id, correccion: 'corr-' + m.id + '-' + siguiente, por: quien, en: new Date().toISOString(), antes: { quantity: antReal.quantity, batch: antReal.batch }, despues: { quantity: nuevo.quantity, batch: nuevo.batch, expirationDate: nuevo.expirationDate }, stockResultante: res.quantity });
     });
   }
 
@@ -101,11 +127,14 @@
     const f = fs();
     try {
       const s = await f.getDoc(f.doc(db(), 'Historial_Movimientos', id)); if (!s.exists()) return toast('Historial', 'El movimiento ya no existe.', 'error');
-      const m = { id, ...s.data() };
+      const m0 = { id, ...s.data() };
+      if (m0.type !== 'INGRESO_PROVEEDOR') return toast('Historial', 'Por ahora solo se editan los ingresos de proveedor. Las entregas, traspasos y ajustes afectan actas y otras bodegas.', 'info');
+      const corr = await cadena(id);   // v21.281: se edita sobre el valor vigente (última corrección)
+      const m = { ...vigenteDe(m0, corr.ultima), id, ediciones: Array.from({ length: corr.siguiente - 1 }), editadoPor: corr.ultima ? corr.ultima.user : '' };
       if (m.type !== 'INGRESO_PROVEEDOR') return toast('Historial', 'Por ahora solo se editan los ingresos de proveedor. Las entregas, traspasos y ajustes afectan actas y otras bodegas.', 'info');
       const ins = await resolverInsumo(m);
       const stock = ins ? num(ins.data.quantity) : null;
-      const fechaMov = iso(m.date) || iso(new Date());
+      const fechaMov = m.fechaIngreso || iso(m.date) || iso(new Date());
       const campo = (id, etq, val, tipo, extra) => `<label class="form-label" for="${id}" style="margin-top:10px;">${etq}</label><input class="form-control" id="${id}" type="${tipo || 'text'}" value="${esc(val)}" ${extra || ''}>`;
       const ov = document.createElement('div'); ov.id = 'ei-overlay';
       ov.style.cssText = 'position:fixed;inset:0;background:rgba(15,23,42,.55);z-index:99990;display:flex;align-items:center;justify-content:center;padding:16px;';
@@ -150,9 +179,9 @@
         }
         b.disabled = true; err.textContent = '';
         try {
-          await guardar(m, ins, { quantity: q, batch: g('ei-lote'), expirationDate: g('ei-vence'), fecha: g('ei-fecha'), provider: g('ei-prov').trim(), purchaseType: g('ei-compra').trim(), document: g('ei-doc').trim(), tipoInsumo: g('ei-tipo'), observations: g('ei-obs').trim() });
+          await guardar(m, ins, { quantity: q, batch: g('ei-lote'), expirationDate: g('ei-vence'), fecha: g('ei-fecha'), provider: g('ei-prov').trim(), purchaseType: g('ei-compra').trim(), document: g('ei-doc').trim(), tipoInsumo: g('ei-tipo'), observations: g('ei-obs').trim() }, gob);
           if (gob) await G.registrar({ nombre: m.insumoName || m.item, lote: up(g('ei-lote')), delta: Math.floor(Number(q)) - num(m.quantity), codigo: gob.codigo, motivo: gob.motivo, nota: gob.nota, origen: 'EDITAR_INGRESO', antes: { cantidad: num(m.quantity), lote: m.batch || '', vence: soloFecha(m.expirationDate) }, despues: { cantidad: Math.floor(Number(q)), lote: up(g('ei-lote')), vence: g('ei-vence') || '' }, insumoId: ins ? ins.id : '' });
-          cerrar(); toast('Ingreso actualizado', gob ? 'Código de seguimiento: ' + gob.codigo : 'Se corrigió el movimiento y el stock quedó ajustado.', 'success');
+          cerrar(); toast('Ingreso actualizado', gob ? 'Código de seguimiento: ' + gob.codigo : 'Se registró la corrección (el ingreso original no se modifica) y el stock quedó ajustado.', 'success');
           // El Historial se actualiza solo (escucha en tiempo real); Existencias se recarga aquí
           if (typeof window.loadFirstPage === 'function') window.loadFirstPage();
           document.dispatchEvent(new CustomEvent('sar:ingreso-editado', { detail: { id } }));
@@ -166,7 +195,7 @@
     if (b) { e.preventDefault(); abrir(b.dataset.id); }
   });
 
-  const api = { abrir, aplicarEdicion, lotesDe };
+  const api = { abrir, aplicarEdicion, lotesDe, guardar, cadena, vigenteDe };
   if (typeof window !== 'undefined') window.SAR_EditarIngreso = api;
   if (typeof module !== 'undefined') module.exports = api;
 })(typeof window !== 'undefined' ? window : globalThis, typeof document !== 'undefined' ? document : {});

@@ -154,6 +154,30 @@ window.SAR_buscarInsumoCentral = async function (nombre) {
 };
 /** v21.230: aplica un cambio de stock a los LOTES (no solo a la cantidad). delta < 0 saca por FEFO; delta > 0 devuelve al lote
  *  que vence primero (o S/L). Devuelve { quantity, batches } coherentes. Usado por bandejas de turno y carro. */
+/** v21.281: neutraliza fórmulas al exportar a CSV/Excel (= + - @ al comienzo de la celda se anteponen con '). */
+/* v21.281 (B.A.): el cierre semanal mueve stock con ejecutarAjusteDirecto (AJUSTE_CRITICO, Auditoria, folio AJU). Esa función solo existe
+   para bodega y administradores, y las reglas no le permiten esas escrituras al enfermero: se bloquea con aviso antes de tocar nada. */
+/** v21.281 (B.A.): id de registro de toma con 12+ caracteres aleatorios (antes 4: con 800 registros en un día chocaban con 17 % de probabilidad). */
+window.SAR_idToma = function (fecha) {
+    const d = (fecha || new Date()).toISOString().slice(0, 10).replace(/-/g, '');
+    let r = '';
+    try { r = (window.crypto && typeof window.crypto.randomUUID === 'function') ? window.crypto.randomUUID().replace(/-/g, '').slice(0, 16) : ''; } catch (e) { r = ''; }
+    while (r.length < 16) r += Math.random().toString(36).slice(2);
+    return 'INV-' + d + '-' + r.slice(0, 16).toUpperCase();
+};
+window.SAR_puedeAjustarStock = function () {
+    const rol = String((document.body && document.body.getAttribute('data-user-role')) || '').toLowerCase();
+    return typeof window.ejecutarAjusteDirecto === 'function' && ['admin', 'administrador', 'global', 'superadmin', 'operador'].includes(rol);
+};
+window.SAR_avisoSinAjuste = function () {
+    window.showAlertCenter('Cierre semanal', 'El cierre y los ajustes posteriores al cierre cambian el stock, por eso los hace bodega (operador o administrador). Tu conteo queda guardado: pide a bodega que cierre la semana.', true);
+};
+window.SAR_celdaSegura = function (v) {
+    if (v == null) return '';
+    if (typeof v === 'number' || typeof v === 'boolean') return v;
+    const t = String(v);
+    return /^[=+\-@\t\r]/.test(t) ? "'" + t : t;
+};
 window.SAR_lotesAjuste = function (data, delta) {
     const d = data || {}, q0 = Number(d.quantity) || 0, cmp = typeof window.fefoCompare === 'function' ? window.fefoCompare : () => 0;
     let lotes = (Array.isArray(d.batches) && d.batches.length ? d.batches : (q0 > 0 ? [{ batch: d.batch || 'S/L', quantity: q0, expirationDate: d.expirationDate || '' }] : [])).map(b => ({ ...b, quantity: Number(b.quantity) || 0 })).sort(cmp);
@@ -174,8 +198,8 @@ window.fefoCompare = function(a, b) {
    1a. UTILERÍA ROBUSTA DE TIPOS (T-GUARD)
    ---------------------------------------------------- */
 window.escapeHTML = function (str) {
-    if (!str || typeof str !== 'string') return str;
-    return str.replace(/[&<>'"]/g, tag => ({
+    // v21.281 (seguridad): SIEMPRE devuelve texto. Antes un número, objeto o arreglo volvía crudo e iba sin escapar a innerHTML.
+    return String(str ?? '').replace(/[&<>'"]/g, tag => ({
         '&': '&amp;', '<': '&lt;', '>': '&gt;', "'": '&#39;', '"': '&quot;'
     }[tag] || tag));
 };
@@ -362,7 +386,10 @@ window.onunhandledrejection = function (event) {
  * @param {Object} newData Datos nuevos a setear
  * @param {Object} currentUser Objeto del usuario (ej: auth.currentUser)
  */
-export async function updateInventoryWithAudit(itemId, newData, currentUser) {
+export async function updateInventoryWithAudit(itemId, newData, currentUser, opts) {
+    /* v21.281 (B.A. #2): opts = { esperado, mov }. esperado = stock que veía el formulario al abrirse: si cambió, se aborta.
+       Si cambia la cantidad, el CAMBIO_CONTROLADO (con delta) va DENTRO de esta transacción. No se cambia la bodega con stock. */
+    const o = opts || {};
     if (!itemId || !newData || !currentUser?.uid) {
         throw new Error("Parámetros incompletos. Se requiere ID de insumo, datos y usuario autenticado.");
     }
@@ -381,6 +408,14 @@ export async function updateInventoryWithAudit(itemId, newData, currentUser) {
 
             const previousData = insumoDoc.data();
             const oldQty = Number(previousData.quantity) || 0;
+            if (o.esperado !== undefined && o.esperado !== null && oldQty !== (Number(o.esperado) || 0)) {
+                const e = new Error(`El stock cambió mientras editabas (ahora hay ${oldQty}, al abrir había ${Number(o.esperado) || 0}). Cierra y vuelve a abrir el producto.`); e.code = 'sar/stock-cambio'; throw e;
+            }
+            /* v21.281 (B.A.): se compara normalizado (minúsculas, sin espacios) y sin location vale ubicacion o «Bodega Central» */
+            const _nBod = (t) => String(t || '').toLowerCase().replace(/\s+/g, '');
+            if (newData.location !== undefined && _nBod(previousData.location || previousData.ubicacion || 'Bodega Central') !== _nBod(newData.location) && (oldQty > 0 || Number(previousData.reservado) > 0)) {
+                const e = new Error(`«${previousData.name || ''}» tiene stock en ${previousData.location || 'su bodega'}: para cambiarlo de bodega usa Transferencias.`); e.code = 'sar/usa-transferencias'; throw e;
+            }
 
             let newQty = oldQty;
             if (newData.quantityDiff !== undefined) {
@@ -439,6 +474,17 @@ export async function updateInventoryWithAudit(itemId, newData, currentUser) {
                 lastModified: serverTimestamp(),
                 lastModifierId: currentUser.uid
             });
+
+            // v21.281: el movimiento del cambio va en la misma transacción que el stock (delta = lo que cambió de verdad)
+            if (o.mov) {
+                const delta = newQty - oldQty, m = o.mov;
+                transaction.set(doc(collection(db, 'Historial_Movimientos')), {
+                    ...m.base,
+                    ...(delta !== 0 || m.base.codigoSeguimiento ? { type: 'CAMBIO_CONTROLADO', origen: 'EDITAR_INSUMO', antes: { ...(m.antes || {}), cantidad: oldQty }, despues: { ...(m.despues || {}), cantidad: newQty } } : { type: 'ajuste' }),
+                    insumoId: itemId, idInsumo: itemId, quantity: delta, delta,
+                    user: m.user || '', date: serverTimestamp()
+                });
+            }
 
             // Trail de Auditoría
             const auditLogRef = doc(collection(insumoRef, 'audit_logs'));
@@ -887,7 +933,9 @@ document.addEventListener('DOMContentLoaded', () => {
                         accionDetallada = `Resta de stock: ${stockActual} -> ${nuevoStock} (-${cantidadAbs})`;
                     }
 
+                    let sinCambio = false;
                     await runTransaction(db, async (transaction) => {
+                        sinCambio = false;
                         const insumoRef = doc(db, 'Insumos', docId);
                         const insumoSnap = await transaction.get(insumoRef);
                         if (!insumoSnap.exists()) {
@@ -900,7 +948,17 @@ document.addEventListener('DOMContentLoaded', () => {
                         if (opts && opts.idMov) { const ms = await transaction.get(movRef); if (ms.exists()) { const e = new Error('Este ajuste ya estaba aplicado.'); e.ya = true; throw e; } }
 
                         const dataActual = insumoSnap.data();
-                        const stockReal = dataActual.quantity || 0;
+                        const stockReal = Number(dataActual.quantity) || 0;   /* v21.281 (B.A. #9): «"10"» o null no rompen la suma */
+                        /* v21.281 (B.A. #4): opts.conteo = cantidad contada; el delta se calcula AQUÍ contra el stock real (no contra un catálogo en memoria) */
+                        /* v21.281 (B.A.): físico = stock + reservado (lo reservado por actas por confirmar sigue en el estante) → delta = conteo − reservado − stock */
+                        if (opts && opts.conteo != null) {
+                            const contado = Math.max(0, Math.floor(Number(opts.conteo) || 0)), reservadoAct = Number(dataActual.reservado) || 0;
+                            if (contado < reservadoAct) { const e = new Error(`${insumoNombre}: se contaron ${contado} y hay ${reservadoAct} u. reservadas por actas por confirmar (${Object.keys(dataActual.reservas || {}).join(', ') || 'sin detalle'}). Revisa si esas actas ya se entregaron antes de cerrar este conteo.`); e.code = 'sar/conteo-bajo-reservado'; throw e; }
+                            cantidadParsed = contado - reservadoAct - stockReal;
+                            accionDetallada = `Conteo físico: ${contado} (reservado ${reservadoAct}) · stock ${stockReal} -> ${stockReal + cantidadParsed} (${cantidadParsed >= 0 ? '+' : ''}${cantidadParsed})`;
+                            /* sin diferencia y sin deuda que saldar: no se escribe nada (ni historial ni Auditoria) */
+                            if (cantidadParsed === 0 && !(opts.saldarDeuda && (Number(dataActual.sobregiro) || 0) > 0)) { sinCambio = true; return; }
+                        }
                         const nuevoStockTransaccion = stockReal + cantidadParsed;
 
                         if (nuevoStockTransaccion < 0) {
@@ -975,7 +1033,7 @@ document.addEventListener('DOMContentLoaded', () => {
                             }
                         }
                         transaction.update(insumoRef, {
-                            quantity: increment(cantidadParsed),
+                            quantity: nuevoStockTransaccion,   /* v21.281: valor absoluto calculado en la transacción */
                             batches: currentBatches,
                             ...(sd ? { sobregiro: sd.sobregiro, sobregiroDetalle: sd.sobregiroDetalle } : {}),
                             lastUpdated: serverTimestamp()
@@ -1007,7 +1065,7 @@ document.addEventListener('DOMContentLoaded', () => {
                         });
                     });
 
-                    return { codigoAjuste, accionDetallada };
+                    return { codigoAjuste, accionDetallada, delta: cantidadParsed, sinCambio };
                 };
 
                 if (btnEjecutarAjuste) {
@@ -1201,10 +1259,10 @@ document.addEventListener('DOMContentLoaded', () => {
                         if (data.status === 'aprobado') { badgeColor = 'var(--success)'; textColor = '#fff'; }
                         else if (data.status === 'rechazado') { badgeColor = 'var(--danger)'; textColor = '#fff'; }
 
-                        const statusBadge = `<span class="action-badge" style="background:${badgeColor}; color:${textColor}; font-weight:700;">${data.status.toUpperCase()}</span>`;
-                        const variation = `<span style="font-weight:700; color:${data.cantidad > 0 ? 'var(--success)' : 'var(--danger)'}">${data.cantidad > 0 ? '+' : ''}${data.cantidad}</span>`;
+                        const statusBadge = `<span class="action-badge" style="background:${badgeColor}; color:${textColor}; font-weight:700;">${window.escapeHTML(String(data.status || '').toUpperCase())}</span>`;
+                        const variation = `<span style="font-weight:700; color:${Number(data.cantidad) > 0 ? 'var(--success)' : 'var(--danger)'}">${Number(data.cantidad) > 0 ? '+' : ''}${Number(data.cantidad) || 0}</span>`;
 
-                        let detalles = `Prev: ${data.previousStock} -> Proy: ${data.projectedStock}`;
+                        let detalles = `Prev: ${Number(data.previousStock) || 0} -> Proy: ${Number(data.projectedStock) || 0}`;
                         if (data.lote) detalles += ` | Lote: <strong>${window.escapeHTML(data.lote)}</strong>${data.vence ? ' (vence ' + window.escapeHTML(data.vence) + ')' : ''}`;   /* v21.239 */
                         if (data.status === 'rechazado' && data.rejectionReason) {
                             detalles += ` | Motivo Rechazo: <strong>${window.escapeHTML(data.rejectionReason)}</strong>`;
@@ -1260,7 +1318,7 @@ document.addEventListener('DOMContentLoaded', () => {
                             const row = document.createElement('tr');
                             const dateStr = data.date?.toDate?.() ? data.date.toDate().toLocaleString() : 'Reciente';
                             
-                            const variation = `<span style="font-weight:700; color:${data.cantidad > 0 ? 'var(--success)' : 'var(--danger)'}">${data.cantidad > 0 ? '+' : ''}${data.cantidad}</span>`;
+                            const variation = `<span style="font-weight:700; color:${Number(data.cantidad) > 0 ? 'var(--success)' : 'var(--danger)'}">${Number(data.cantidad) > 0 ? '+' : ''}${Number(data.cantidad) || 0}</span>`;
 
                             const actions = `
                                 <div style="display:flex; gap:8px;">
@@ -4258,25 +4316,27 @@ document.addEventListener('DOMContentLoaded', () => {
                     // Confirmación de Seguridad solicitada
                     if (await window.SAR_Progreso.confirmar({ titulo: '¿Eliminar este registro?', texto: `<b>${window.escapeHTML(itemName)}</b>. Esta acción no se puede deshacer.`, si: 'Eliminar', no: 'Cancelar', peligro: true })) {
                         try {
-                            { const sx = await getDoc(doc(db, 'Insumos', docId)); if (sx.exists() && Number(sx.data().reservado) > 0) { showToast('No se puede eliminar', `Tiene ${Number(sx.data().reservado)} u. reservadas por actas por confirmar (${Object.keys(sx.data().reservas || {}).join(', ')}). Confirma o elimina esas actas primero.`, 'warning'); return; } }   /* v21.235 */
                             showToast('Borrando...', 'Comunicando con Firestore...', 'info');
-                            await deleteDoc(doc(db, 'Insumos', docId));
-
-                            // Log de auditoría
-                            await addDoc(collection(db, 'Historial_Movimientos'), {
-                                date: serverTimestamp(),
-                                type: 'salida',
-                                insumoName: itemName,
-                                user: auth.currentUser?.email || 'Admin',
-                                batch: 'S/L',
-                                quantity: 0,
-                                document: 'ELIMINACION-REGISTRO'
+                            // v21.281 (B.A. #8): nunca se borra con stock. Transacción que exige stock 0 y sin reservas; el movimiento (delta 0) va en ella.
+                            await runTransaction(db, async (tx) => {
+                                const ref = doc(db, 'Insumos', docId), sx = await tx.get(ref);
+                                if (!sx.exists()) { const e = new Error('El producto ya no existe.'); e.code = 'sar/sin-producto'; throw e; }
+                                const d = sx.data(), q = Number(d.quantity) || 0, rv = Number(d.reservado) || 0;
+                                if (rv > 0) { const e = new Error(`Tiene ${rv} u. reservadas por actas por confirmar. Confírmalas o elimínalas antes.`); e.code = 'sar/con-stock'; throw e; }
+                                if (q !== 0) { const e = new Error(`«${d.name || itemName}» tiene ${q} u. en ${d.location || 'su bodega'}. Antes de eliminarlo déjalo en 0 con un Ajuste (con motivo) o muévelo con Transferencias.`); e.code = 'sar/con-stock'; throw e; }
+                                tx.delete(ref);
+                                tx.set(doc(collection(db, 'Historial_Movimientos')), {
+                                    date: serverTimestamp(), type: 'salida', insumoName: d.name || itemName, insumoId: docId, idInsumoOrigen: docId,
+                                    user: auth.currentUser ? auth.currentUser.email : '', batch: 'S/L', quantity: 0, delta: 0, origin: String(d.location || ''),
+                                    document: 'ELIMINACION-REGISTRO'
+                                });
                             });
                             showToast('Registro Eliminado', 'El producto ha sido removido del sistema.', 'success');
                             tr.remove(); // Eliminación instantánea del DOM para UX premium
                         } catch (err) {
                             console.error("Delete Error:", err);
-                            showToast('Error', 'No se pudo eliminar el registro. Revisa reglas de seguridad.', 'error');
+                            if (err && /^sar\//.test(err.code || '')) window.showAlertCenter('No se puede eliminar', err.message, true);
+                            else showToast('Error', 'No se pudo eliminar el registro. Revisa reglas de seguridad.', 'error');
                         }
                     }
                 }
@@ -4476,6 +4536,7 @@ document.addEventListener('DOMContentLoaded', () => {
                     status: rawData.status || "ACTIVO"
                 };
                 { const so = document.getElementById('edit-location'), op = so && so.selectedOptions[0]; if (op && op.dataset.id) updatedData.bodegaId = op.dataset.id; }
+                { const o0 = window.__editOriginal || {}, _nB = (t) => String(t || '').toLowerCase().replace(/\s+/g, ''); if ((Number(o0.quantity) || 0) > 0 && Number(o0.reservado || 0) <= 0 && _nB(o0.location || o0.ubicacion || 'Bodega Central') !== _nB(updatedData.location)) { window.showAlertCenter('Usa Transferencias', `«${o0.name || ''}» tiene ${Number(o0.quantity) || 0} u. en ${o0.location || 'su bodega'}. Para cambiarlo de bodega usa Transferencias (mueve el stock con su movimiento).`); return; } }   /* v21.281 */
                 { const o0 = window.__editOriginal || {}; if (Number(o0.reservado) > 0 && String(o0.location || '').trim() !== updatedData.location) { window.showAlertCenter('No se puede cambiar la bodega', `Este producto tiene ${Number(o0.reservado)} u. reservadas por actas por confirmar (${Object.keys(o0.reservas || {}).join(', ')}) en ${o0.location}. Confírmalas o elimínalas antes de cambiarlo de bodega (o usa Transferencias para mover lo disponible).`); return; } }   /* v21.235 */
                 if (window.SAR_CodigoSAR && Array.isArray(updatedData.batches)) await window.SAR_CodigoSAR.codificarLotes(updatedData.name, updatedData.batches);
                 // Si cambia el nombre, el anterior queda como alias: así los ingresos, ajustes y sugerencias siguen apuntando al mismo producto y no se crea un duplicado
@@ -4508,19 +4569,16 @@ document.addEventListener('DOMContentLoaded', () => {
 
                 try {
                     // Usamos la función de auditoría inmutable definida al inicio de script.js
-                    await updateInventoryWithAudit(docId, updatedData, auth.currentUser || { uid: 'admin_local' });
-
-                    // Log de auditoría
-                    await addDoc(collection(db, 'Historial_Movimientos'), {
-                        date: serverTimestamp(),
-                        type: 'ajuste',
-                        insumoName: updatedData.name,
-                        user: auth.currentUser?.email || 'Admin',
-                        batch: updatedData.batch || 'S/L',
-                        quantity: 0,
-                        document: gob ? gob.codigo : 'EDICION-MANUAL'
+                    // v21.281: un solo movimiento, dentro de la transacción (antes: 'ajuste' 0 + CAMBIO_CONTROLADO sueltos y con el delta del formulario)
+                    const o0 = window.__editOriginal || {};
+                    await updateInventoryWithAudit(docId, updatedData, auth.currentUser || { uid: 'admin_local' }, {
+                        esperado: o0.quantity !== undefined ? (Number(o0.quantity) || 0) : undefined,
+                        mov: {
+                            base: { insumoName: updatedData.name, item: updatedData.name, batch: updatedData.batch || 'S/L', document: gob ? gob.codigo : 'EDICION-MANUAL', ...(gob ? { codigoSeguimiento: gob.codigo, motivo: gob.motivo || '', nota: gob.nota || '' } : {}) },
+                            antes: gob ? gob.antes : { bodega: o0.location || '' }, despues: gob ? gob.despues : { bodega: updatedData.location },
+                            user: auth.currentUser ? auth.currentUser.email : ''
+                        }
                     });
-                    if (gob) await window.SAR_Gobernanza.registrar({ nombre: updatedData.name, lote: updatedData.batch, delta: gob.despues.cantidad - gob.antes.cantidad, codigo: gob.codigo, motivo: gob.motivo, nota: gob.nota, origen: 'EDITAR_INSUMO', antes: gob.antes, despues: gob.despues, insumoId: docId });
 
                     // Foto cargada a mano: queda en el catálogo y tiene prioridad sobre la automática
                     try {
@@ -4542,7 +4600,8 @@ document.addEventListener('DOMContentLoaded', () => {
                     window.loadFirstPage(); // Refrescar tabla
                 } catch (err) {
                     console.error("Update Error:", err);
-                    showToast('Error Crítico', 'Fallo al sincronizar cambios con el núcleo.', 'error');
+                    if (err && /^sar\//.test(err.code || '')) window.showAlertCenter('No se guardó', err.message, true);
+                    else showToast('Error Crítico', 'Fallo al sincronizar cambios con el núcleo.', 'error');
                 } finally {
                     btn.innerHTML = originalText;
                     btn.disabled = false;
@@ -4822,7 +4881,8 @@ document.addEventListener('DOMContentLoaded', () => {
     /* v21.245: núcleo del ingreso de proveedor, separado del formulario para poder aplicarlo desde la cola sin internet.
        p = {data, nombreInput, insumoNormalizado, quantity, cleanBatch, formattedDate, porCajaIng, destinoNombre, destinoId, categoriaSel, codigoMP, docNombre, sinConexion?, en?} */
     async function aplicarIngresoProveedor(p, opId, alCodigo) {
-        const { data, nombreInput, insumoNormalizado, quantity, cleanBatch, formattedDate, porCajaIng } = p;
+        const { data, nombreInput, insumoNormalizado, cleanBatch, formattedDate, porCajaIng } = p;
+        const quantity = Number(p.quantity) || 0;   /* v21.281 (B.A. #9): siempre número */
         const auditRef = doc(db, 'Historial_Movimientos', 'ing-' + opId);   /* id fijo por operación: un reintento no suma dos veces */
         let repetido = false;
         let insumoId = null;
@@ -4891,13 +4951,13 @@ document.addEventListener('DOMContentLoaded', () => {
                 });
             } else {
                 const dataAnterior = insumoSnap.data();
-                let currentBatches = dataAnterior.batches || [];
+                let currentBatches = (dataAnterior.batches || []).map(b => ({ ...b, quantity: Number(b.quantity) || 0 }));
 
                 // Migración On-The-Fly si no tiene array batches
                 if (currentBatches.length === 0 && dataAnterior.batch) {
                     currentBatches.push({
                         batch: dataAnterior.batch,
-                        quantity: dataAnterior.quantity || 0,
+                        quantity: Number(dataAnterior.quantity) || 0,
                         expirationDate: dataAnterior.expirationDate || ''
                     });
                 }
@@ -4927,7 +4987,7 @@ document.addEventListener('DOMContentLoaded', () => {
                 const cq = window.SAR_CuadreIngreso ? window.SAR_CuadreIngreso.aplicar({ doc, collection, serverTimestamp }, db, transaction, { ref: insumoRef, antes: dataAnterior, quantity: (Number(dataAnterior.quantity) || 0) + quantity, batches: currentBatches, documento: codigoIngreso || 'Ingreso', bodega: dataAnterior.location || destinoNombre, nombre: dataAnterior.name, usuario: (auth.currentUser && auth.currentUser.email) || '' }) : null;
 
                 transaction.update(insumoRef, {
-                    ...(cq ? { quantity: cq.quantity, batches: cq.batches, sobregiro: cq.sobregiro, sobregiroDetalle: cq.sobregiroDetalle } : { quantity: increment(quantity), batches: currentBatches }),
+                    ...(cq ? { quantity: cq.quantity, batches: cq.batches, sobregiro: cq.sobregiro, sobregiroDetalle: cq.sobregiroDetalle } : { quantity: (Number(dataAnterior.quantity) || 0) + quantity, batches: currentBatches }),   /* v21.281: valor absoluto calculado en la transacción */
                     provider: String(data.providerId || dataAnterior.provider || 'S/I').trim(),
                     purchaseType: String(data.purchaseType || dataAnterior.purchaseType || 'S/I').trim(),
                     ...(!dataAnterior.codigoSAR && codigoSAR ? { codigoSAR } : {}),
@@ -4945,6 +5005,7 @@ document.addEventListener('DOMContentLoaded', () => {
                 insumoName: insumoSnap.exists() ? insumoSnap.data().name : nombreInput.trim(),
                 item: insumoSnap.exists() ? insumoSnap.data().name : nombreInput.trim(),
                 quantity: quantity,
+                delta: quantity,   /* v21.281: lo adeudado que se cuadra va en su propio CUADRE_SOBREGIRO con delta negativo */
                 type: 'INGRESO_PROVEEDOR',
                 ...(codigoIngreso ? { codigoIngreso } : {}),
                 ...(codigoLote ? { codigoLote } : {}),
@@ -5168,7 +5229,7 @@ document.addEventListener('DOMContentLoaded', () => {
                                 </div>
                             </div>
                             <div style="text-align:right;">
-                                <div class="font-bold text-green">+${data.quantity}</div>
+                                <div class="font-bold text-green">+${Number(data.quantity) || 0}</div>
                                 <div class="text-muted" style="font-size:10px;">${timeStr}</div>
                             </div>
                         </div>`;
@@ -5396,7 +5457,7 @@ document.addEventListener('DOMContentLoaded', () => {
                 const dateFmt = date.toLocaleDateString('es-CL');
                 const timeFmt = date.toLocaleTimeString('es-CL', { hour: '2-digit', minute: '2-digit' });
 
-                let baseType = (m.type || m.tipo || 'S/T').toLowerCase();
+                let baseType = String(m.type || m.tipo || 'S/T').toLowerCase();
                 if (baseType === 'carga_masiva_excel') baseType = 'carga masiva';
 
                 const typeClass = baseType === 'entrada' ? 'green-badge' :
@@ -5412,7 +5473,7 @@ document.addEventListener('DOMContentLoaded', () => {
 
                 tr.innerHTML = `
                 <td><div class="item-name">${dateFmt}</div><div class="item-category">${timeFmt}</div></td>
-                <td><span class="action-badge ${typeClass}">${typeText}</span></td>
+                <td><span class="action-badge ${typeClass}">${window.escapeHTML(typeText)}</span></td>
                 <td>
                     <div class="flex-item-icon">
                         <i class="ph ph-package"></i>
@@ -5423,11 +5484,15 @@ document.addEventListener('DOMContentLoaded', () => {
                         </div>
                     </div>
                 </td>
-                <td><div class="item-name">L: ${window.escapeHTML(m.batch || m.lote || 'S/L')}</div><div class="${qtyClass} font-bold">${qtySign} ${m.quantity || 0} uds</div></td>
+                <td><div class="item-name">L: ${window.escapeHTML(m.batch || m.lote || 'S/L')}</div><div class="${qtyClass} font-bold">${qtySign} ${Number(m.quantity) || 0} uds</div></td>
                 <td><div class="item-category">Doc: ${window.escapeHTML(m.document || m.supportDocument || 'S/N')}</div>${m.codigoIngreso ? `<div class="item-category"><b>${window.escapeHTML(m.codigoIngreso)}</b></div>` : ''}</td>
                 <td><span class="doc-badge">${window.escapeHTML(m.document || m.supportDocument || 'FACT-000')}</span></td>
-                <td><button class="btn btn-icon" onclick="window.showAlertCenter('Mensaje del Sistema', 'Detalle:\\nProducto: ${window.escapeHTML(m.insumoName || m.articleName || 'Insumo').replace(/'/g, "\\'")}\\nFecha: ${dateFmt} ${timeFmt}\\nUsuario: ${window.escapeHTML(m.user || m.operatorUid || m.usuario || 'S/I').replace(/'/g, "\\'")}')"><i class="ph ph-eye"></i></button>${m.type === 'INGRESO_PROVEEDOR' ? `<button type="button" class="btn btn-icon btn-edit-mov admin-only" data-id="${window.escapeHTML(m.id || '')}" title="Editar ingreso" aria-label="Editar ingreso"><i class="ph ph-pencil-simple"></i></button>` : ''}${m.editado ? '<div class="item-category" title="Este ingreso fue corregido">editado</div>' : ''}</td>
+                <td><button type="button" class="btn btn-icon btn-ver-mov" data-id="${window.escapeHTML(m.id || '')}" title="Ver detalle" aria-label="Ver detalle"><i class="ph ph-eye"></i></button>${m.type === 'INGRESO_PROVEEDOR' ? `<button type="button" class="btn btn-icon btn-edit-mov admin-only" data-id="${window.escapeHTML(m.id || '')}" title="Editar ingreso" aria-label="Editar ingreso"><i class="ph ph-pencil-simple"></i></button>` : ''}${m.editado ? '<div class="item-category" title="Este ingreso fue corregido">editado</div>' : ''}</td>
             `;
+                // v21.281: el detalle se arma como texto (showAlertCenter usa textContent); nada del movimiento entra a un atributo onclick.
+                const btnVer = tr.querySelector('.btn-ver-mov');
+                if (btnVer) btnVer.addEventListener('click', () => window.showAlertCenter('Mensaje del Sistema',
+                    'Detalle:\nProducto: ' + String(m.insumoName || m.articleName || 'Insumo') + '\nFecha: ' + dateFmt + ' ' + timeFmt + '\nUsuario: ' + String(m.user || m.operatorUid || m.usuario || 'S/I')));
                 tbody.appendChild(tr);
             });
         }
@@ -5438,14 +5503,15 @@ document.addEventListener('DOMContentLoaded', () => {
             btnExportExcel.addEventListener('click', () => {
                 if (globalHistoryData.length === 0) return showToast('Error', 'No hay datos para exportar.', 'warning');
 
+                const cs = window.SAR_celdaSegura;
                 const rows = globalHistoryData.map(m => ({
                     "Fecha": (m.date && typeof m.date.toDate === 'function') ? m.date.toDate().toLocaleString('es-CL') : (m.date ? new Date(m.date).toLocaleString('es-CL') : "N/A"),
-                    "Tipo": (m.type || 'S/T').toUpperCase(),
-                    "Insumo": m.insumoName,
-                    "Cantidad": m.quantity,
-                    "Lote": m.batch,
-                    "Operador": m.user,
-                    "Referencia": m.document
+                    "Tipo": cs(String(m.type || 'S/T').toUpperCase()),
+                    "Insumo": cs(m.insumoName),
+                    "Cantidad": Number(m.quantity) || 0,
+                    "Lote": cs(m.batch),
+                    "Operador": cs(m.user),
+                    "Referencia": cs(m.document)
                 }));
 
                 const ws = XLSX.utils.json_to_sheet(rows);
@@ -5878,7 +5944,7 @@ document.addEventListener('DOMContentLoaded', () => {
                             user: auth.currentUser?.email || 'Admin',
                             date: serverTimestamp(),
                             document: docName,
-                            batch: lotesMovidos.length === 1 ? lotesMovidos[0].batch : 'MULTI-LOTE',
+                            batch: lotesMovidos.length === 1 ? String(lotesMovidos[0].batch ?? 'S/L') : 'MULTI-LOTE',
                             origin: fromName || dataActual.location || '',
                             dest: transferType === 'BODEGA' ? toName : 'Paciente',
                             lotes: lotesMovidos,
@@ -6311,11 +6377,11 @@ document.addEventListener('DOMContentLoaded', () => {
                     const tr = document.createElement('tr');
                     const dateStr = m.date?.toDate?.() ? m.date.toDate().toLocaleString('es-CL') : new Date(m.date).toLocaleString('es-CL');
                     const badgeColor = m.type === 'entrada' || m.type === 'ingreso' || m.type === 'recepcion' ? 'green-badge' : 'orange-badge';
-                    const qtyFormatted = m.quantity > 0 ? `+${m.quantity}` : m.quantity;
+                    const qn = Number(m.quantity) || 0, qtyFormatted = qn > 0 ? `+${qn}` : qn;
                     tr.innerHTML = `
-                        <td class="text-xs">${dateStr}</td>
+                        <td class="text-xs">${window.escapeHTML(dateStr)}</td>
                         <td class="font-bold">${window.escapeHTML(m.insumoName || m.item || 'S/N')}</td>
-                        <td><span class="action-badge ${badgeColor}">${(m.type || 'mov').toUpperCase()}</span></td>
+                        <td><span class="action-badge ${badgeColor}">${window.escapeHTML(String(m.type || 'mov').toUpperCase())}</span></td>
                         <td class="font-bold">${qtyFormatted}</td>
                         <td>${window.escapeHTML(m.user || 'Sistema')}</td>
                         <td class="text-muted">${window.escapeHTML(m.document || m.origin || 'S/N')}</td>
@@ -7362,7 +7428,9 @@ document.addEventListener('DOMContentLoaded', () => {
             showToast('Ejecutando...', 'Vaciando colecciones...', 'warning');
 
             // Flujo de borrado (Operación Tierra Arrasada)
-            const collectionsToWipe = ['Insumos', 'Historial_Movimientos', 'Bodegas', 'Auditoria', 'Logs_Sistema', 'Solicitudes_Criticas'];
+            // v21.281 (Decker / decisión del usuario 04-12): el historial NO se borra nunca. Cada producto que se borra deja su
+            // movimiento inverso REINICIO_TOTAL (delta = −stock) en el mismo lote, para que el libro siga cuadrando con el stock.
+            const collectionsToWipe = ['Insumos', 'Bodegas', 'Auditoria', 'Logs_Sistema', 'Solicitudes_Criticas'];
             for (const collName of collectionsToWipe) {
                 const collRef = collection(db, collName);
                 const querySnapshot = await getDocs(collRef);
@@ -7373,8 +7441,13 @@ document.addEventListener('DOMContentLoaded', () => {
 
                     querySnapshot.forEach(itemSnap => {
                         currentBatch.delete(itemSnap.ref);
+                        if (collName === 'Insumos') {
+                            const x = itemSnap.data() || {}, q = Number(x.quantity) || 0;
+                            currentBatch.set(doc(collection(db, 'Historial_Movimientos')), { type: 'REINICIO_TOTAL', insumoName: String(x.name || ''), insumoId: itemSnap.id, quantity: q, delta: q ? -q : 0, origin: String(x.location || ''), document: 'REINICIO-TOTAL', user: auth.currentUser.email, date: serverTimestamp() });
+                            count++;
+                        }
                         count++;
-                        if (count === 400) {
+                        if (count >= 400) {
                             batchArr.push(currentBatch.commit());
                             currentBatch = writeBatch(db);
                             count = 0;
@@ -8081,7 +8154,7 @@ document.addEventListener('DOMContentLoaded', () => {
                     div.style.borderRadius = '8px';
                     div.style.overflow = 'hidden';
 
-                    const trackingDisplay = data.tracking || data.identificador || docSnap.id.substring(0, 8);
+                    const trackingDisplay = String(data.tracking || data.identificador || docSnap.id.substring(0, 8));   /* v21.283 (Decker): todo lo de la bandeja se escapa */
                     const creatorDisplay = data.creador || data.creadoPor || 'Desconocido';
                     const badgeBg = data.estado === 'CREADA' ? 'var(--warning)' : 'var(--success)';
 
@@ -8097,12 +8170,12 @@ document.addEventListener('DOMContentLoaded', () => {
                             <!-- HEADER DEL ACORDION -->
                             <div class="bandeja-accordion-header" style="background: #f8f9fa; padding: 15px 20px; display: flex; justify-content: space-between; align-items: center; cursor: pointer; transition: background 0.2s;" onclick="this.nextElementSibling.style.display = this.nextElementSibling.style.display === 'none' ? 'block' : 'none';">
                                 <div style="display: flex; flex-direction: column; gap: 4px;">
-                                    <strong style="font-size: 1.1em; color: #212529;">${trackingDisplay}</strong>
-                                    <span class="text-muted" style="font-size: 0.85em;"><i class="ph ph-package"></i> ID Físico: ${data.identificador || docSnap.id.substring(0, 8)}</span>
+                                    <strong style="font-size: 1.1em; color: #212529;">${window.escapeHTML(trackingDisplay)}</strong>
+                                    <span class="text-muted" style="font-size: 0.85em;"><i class="ph ph-package"></i> ID Físico: ${window.escapeHTML(data.identificador || docSnap.id.substring(0, 8))}</span>
                                 </div>
                                 <div style="display: flex; flex-direction: column; align-items: flex-end; gap: 4px;">
-                                    <span class="badge" style="background: ${badgeBg}; color: #000; font-weight: bold; padding: 6px 12px; border-radius: 20px;">${data.estado}</span>
-                                    <small style="color: #6c757d;">Asignada a: <span style="color:#0d6efd; font-weight:500;">${data.enfermeroAsignado || 'Sin Asignar'}</span> | Creada por: ${creatorDisplay}</small>
+                                    <span class="badge" style="background: ${badgeBg}; color: #000; font-weight: bold; padding: 6px 12px; border-radius: 20px;">${window.escapeHTML(data.estado || '')}</span>
+                                    <small style="color: #6c757d;">Asignada a: <span style="color:#0d6efd; font-weight:500;">${window.escapeHTML(data.enfermeroAsignado || 'Sin Asignar')}</span> | Creada por: ${window.escapeHTML(creatorDisplay)}</small>
                                     <small style="color: #888; font-size: 0.8em;"><i class="ph ph-clock"></i> ${dateStr}</small>
                                 </div>
                             </div>
@@ -8113,12 +8186,12 @@ document.addEventListener('DOMContentLoaded', () => {
 
                     if (data.estado === 'CREADA' && currentRole !== 'enfermero') {
                         html += `<div style="margin-bottom: 15px; display:flex; justify-content:flex-end;">
-                            <button type="button" class="btn btn-outline-primary btn-sm" onclick="window.abrirGestionBandeja('${docSnap.id}', '${data.enfermeroAsignado}')"><i class="ph ph-gear"></i> Gestionar Bandeja</button>
+                            <button type="button" class="btn btn-outline-primary btn-sm" onclick="window.abrirGestionBandeja(${window.escapeHTML(JSON.stringify(String(docSnap.id)))}, ${window.escapeHTML(JSON.stringify(String(data.enfermeroAsignado || '')))})"><i class="ph ph-gear"></i> Gestionar Bandeja</button>
                         </div>`;
                     }
 
                     if (data.estado === 'ANULADA') {
-                        html += `<div style="color:red; margin-bottom:10px;"><strong>Bandeja Anulada</strong> (${data.justificacionAnulacion || 'Sin justificar'})</div>`;
+                        html += `<div style="color:red; margin-bottom:10px;"><strong>Bandeja Anulada</strong> (${window.escapeHTML(data.justificacionAnulacion || 'Sin justificar')})</div>`;
                     }
 
                     if (data.medicamentos && data.medicamentos.length > 0) {
@@ -8147,15 +8220,15 @@ document.addEventListener('DOMContentLoaded', () => {
                             html += `
                                 <tr>
                                     <td>
-                                        ${med.nombreInsumo || med.nombre}
-                                        ${med.observacionAdicional ? `<br><small class="text-muted">${med.observacionAdicional}</small>` : ''}
+                                        ${window.escapeHTML(med.nombreInsumo || med.nombre || '')}
+                                        ${med.observacionAdicional ? `<br><small class="text-muted">${window.escapeHTML(med.observacionAdicional)}</small>` : ''}
                                     </td>
-                                    <td style="text-align: center; font-weight: bold;">${maxVal}</td>
-                                    <td style="text-align: center; color: #dc3545; font-weight: bold;">${consumidoVal > 0 ? '-' + consumidoVal : '0'}</td>
-                                    <td style="text-align: center; color: #198754; font-weight: bold;">${restante}</td>
+                                    <td style="text-align: center; font-weight: bold;">${Number(maxVal) || 0}</td>
+                                    <td style="text-align: center; color: #dc3545; font-weight: bold;">${Number(consumidoVal) > 0 ? '-' + Number(consumidoVal) : '0'}</td>
+                                    <td style="text-align: center; color: #198754; font-weight: bold;">${Number(restante) || 0}</td>
                                     ${canArqueo ? `
                                     <td style="text-align: center;">
-                                        <button type="button" class="btn btn-sm btn-outline-primary" style="padding: 2px 8px; font-size: 0.85em;" onclick="window.abrirModalArqueoParcial('${docSnap.id}', ${idx}, '${med.nombreInsumo || med.nombre}', ${maxVal})">
+                                        <button type="button" class="btn btn-sm btn-outline-primary" style="padding: 2px 8px; font-size: 0.85em;" onclick="window.abrirModalArqueoParcial(${window.escapeHTML(JSON.stringify(String(docSnap.id)))}, ${Number(idx) || 0}, ${window.escapeHTML(JSON.stringify(String(med.nombreInsumo || med.nombre || '')))}, ${Number(maxVal) || 0})">
                                             <i class="ph ph-plus-circle"></i> Arqueo
                                         </button>
                                     </td>
@@ -8172,7 +8245,7 @@ document.addEventListener('DOMContentLoaded', () => {
                         if (data.estado === 'CREADA') {
                             html += `
                                 <div style="display: flex; gap: 10px; justify-content: flex-end;">
-                                    <button type="button" class="btn btn-primary" onclick="window.confirmarRecepcionBandeja('${docSnap.id}')">
+                                    <button type="button" class="btn btn-primary" onclick="window.confirmarRecepcionBandeja(${window.escapeHTML(JSON.stringify(String(docSnap.id)))})">
                                         <i class="ph ph-check-circle"></i> Aceptar y Poner en Uso
                                     </button>
                                 </div>
@@ -8180,7 +8253,7 @@ document.addEventListener('DOMContentLoaded', () => {
                         } else if (data.estado === 'EN_USO') {
                             html += `
                                 <div style="display: flex; gap: 10px; justify-content: flex-end; flex-wrap: wrap;">
-                                    <button type="button" class="btn btn-warning" onclick="window.abrirModalCuadratura('${docSnap.id}', '${trackingDisplay}')">
+                                    <button type="button" class="btn btn-warning" onclick="window.abrirModalCuadratura(${window.escapeHTML(JSON.stringify(String(docSnap.id)))}, ${window.escapeHTML(JSON.stringify(String(trackingDisplay)))})">
                                         <i class="ph ph-scales"></i> Terminar Turno y Cuadrar
                                     </button>
                                 </div>
@@ -9035,6 +9108,7 @@ document.addEventListener('DOMContentLoaded', () => {
                                 type: 'RETORNO_BANDEJA',
                                 item: med.nombreInsumo,
                                 quantity: sobrante,
+                                delta: sobrante, insumoId: insumosRefsMap[med.nombreInsumo].id,   /* v21.281 */
                                 user: auth.currentUser.email,
                                 date: window.firebaseFirestore.serverTimestamp(),
                                 origin: 'Bandeja: ' + (data.identificador || docId),
@@ -9113,13 +9187,13 @@ document.addEventListener('DOMContentLoaded', () => {
                     cruceHtml += `
                         <tr style="background: ${res.color}15;">
                             <td style="font-size: 0.85em;">
-                                <strong>V:</strong> ${res.visorName}<br>
-                                <strong>R:</strong> ${res.rayenName}
+                                <strong>V:</strong> ${window.escapeHTML(res.visorName)}<br>
+                                <strong>R:</strong> ${window.escapeHTML(res.rayenName)}
                             </td>
-                            <td style="font-weight: bold; text-align: center;">${res.consumidoVisor}</td>
-                            <td style="font-weight: bold; text-align: center;">${res.solicitadoRayen}</td>
-                            <td><span class="badge" style="background: ${res.color}; color: #fff;">${res.estado}</span></td>
-                            <td style="font-size: 0.9em; font-style: italic; color: #555;">${res.observacionCierre || 'N/A'}</td>
+                            <td style="font-weight: bold; text-align: center;">${window.escapeHTML(res.consumidoVisor)}</td>
+                            <td style="font-weight: bold; text-align: center;">${window.escapeHTML(res.solicitadoRayen)}</td>
+                            <td><span class="badge" style="background: ${res.color}; color: #fff;">${window.escapeHTML(res.estado)}</span></td>
+                            <td style="font-size: 0.9em; font-style: italic; color: #555;">${window.escapeHTML(res.observacionCierre || 'N/A')}</td>
                         </tr>
                     `;
                 });
@@ -9237,6 +9311,8 @@ document.addEventListener('DOMContentLoaded', () => {
                 await runTransaction(db, async (transaction) => {
                     const snap = await transaction.get(docRef);
                     if (!snap.exists()) throw new Error("La bandeja no existe.");
+                    // v21.281 (B.A. #1): con dos pestañas o un doble clic la segunda confirmación volvía a sumar. Solo se recibe una vez.
+                    if (['CERRADA_FINAL', 'CERRADA_BODEGA', 'ANULADA'].includes(snap.data().estado)) throw new Error("Esta bandeja ya fue recibida o anulada (estado " + snap.data().estado + "). Actualiza la lista.");
                     const insData = {}; for (const [k, id] of Object.entries(docIdsMap)) { const s0 = await transaction.get(doc(db, 'Insumos', id)); if (s0.exists()) insData[k] = s0.data(); }   /* v21.230 */
 
                     // 2. Sumar stock a retornar al Insumos
@@ -9251,7 +9327,8 @@ document.addEventListener('DOMContentLoaded', () => {
                             const newItemRef = doc(collection(db, 'Insumos'));
                             transaction.set(newItemRef, {
                                 name: item.nombre,
-                                quantity: item.cantidad,
+                                quantity: Number(item.cantidad) || 0,
+                                batches: (Number(item.cantidad) || 0) > 0 ? [{ batch: 'RETORNO', quantity: Number(item.cantidad) || 0, expirationDate: 'N/A' }] : [],
                                 lpn: 'N/A',
                                 lote: 'RETORNO',
                                 expirationDate: 'N/A',
@@ -9269,8 +9346,10 @@ document.addEventListener('DOMContentLoaded', () => {
                             date: serverTimestamp(),
                             insumoName: item.nombre,
                             detalle: 'Devolución de Bandeja de Turno (Recepción Física Bodega)',
-                            cantidad: item.cantidad,
-                            quantity: item.cantidad,
+                            cantidad: Number(item.cantidad) || 0,
+                            quantity: Number(item.cantidad) || 0,
+                            delta: Number(item.cantidad) || 0,
+                            insumoId: docIdsMap[key],
                             nombreInsumo: item.nombre,
                             documentoRespaldo: 'Bandeja ID: ' + docId.substring(0, 8),
                             usuario: auth.currentUser.email,
@@ -9386,7 +9465,7 @@ document.addEventListener('DOMContentLoaded', () => {
                     const dateFmt = m.parsedDate.toLocaleDateString('es-CL');
                     const timeFmt = m.parsedDate.toLocaleTimeString('es-CL', { hour: '2-digit', minute: '2-digit' });
 
-                    let baseType = (m.type || m.tipo || 'S/T').toLowerCase();
+                    let baseType = String(m.type || m.tipo || 'S/T').toLowerCase();
                     if (baseType === 'carga_masiva_excel') baseType = 'carga masiva';
 
                     const isSalida = baseType === 'salida';
@@ -9410,7 +9489,7 @@ document.addEventListener('DOMContentLoaded', () => {
                     const tr = document.createElement('tr');
                     tr.innerHTML = `
                         <td><div class="font-bold">${dateFmt}</div><div class="item-category">${timeFmt}</div></td>
-                        <td><span class="action-badge ${typeClass}">${baseType.toUpperCase()}</span></td>
+                        <td><span class="action-badge ${typeClass}">${window.escapeHTML(baseType.toUpperCase())}</span></td>
                         <td><div class="${qtyClass} font-bold">${qtySign} ${qty}</div></td>
                         <td><div class="item-category" style="max-width:120px;overflow:hidden;text-overflow:ellipsis;" title="${window.escapeHTML(m.batch || m.lote || 'S/L')}">L: ${window.escapeHTML(m.batch || m.lote || 'S/L')}</div></td>
                         <td><div class="item-name" style="font-size:12px">${window.escapeHTML(m.user || m.operatorUid || m.usuario || 'S/I')}</div></td>
@@ -10317,8 +10396,8 @@ document.addEventListener('DOMContentLoaded', () => {
 
             let cruceHtml = `
                 <div class="info-card info" style="margin-bottom: 15px;">
-                    <strong>Bandeja:</strong> ${data.identificador || docId.substring(0, 8)}<br>
-                    <strong>Enfermero:</strong> ${data.enfermeroAsignado}
+                    <strong>Bandeja:</strong> ${window.escapeHTML(data.identificador || docId.substring(0, 8))}<br>
+                    <strong>Enfermero:</strong> ${window.escapeHTML(data.enfermeroAsignado)}
                 </div>
                 <div class="table-responsive">
                     <table class="table table-hover">
@@ -10340,11 +10419,11 @@ document.addEventListener('DOMContentLoaded', () => {
                 cruceData.forEach(res => {
                     cruceHtml += `
                         <tr style="background: ${res.color}15;">
-                            <td><strong>V:</strong> ${res.visorName}<br><strong>R:</strong> ${res.rayenName}</td>
-                            <td style="text-align: center;">${res.consumidoVisor}</td>
-                            <td style="text-align: center;">${res.solicitadoRayen}</td>
-                            <td><span class="badge" style="background: ${res.color}; color: #fff;">${res.estado}</span></td>
-                            <td>${res.observacionCierre || 'N/A'}</td>
+                            <td><strong>V:</strong> ${window.escapeHTML(res.visorName)}<br><strong>R:</strong> ${window.escapeHTML(res.rayenName)}</td>
+                            <td style="text-align: center;">${window.escapeHTML(res.consumidoVisor)}</td>
+                            <td style="text-align: center;">${window.escapeHTML(res.solicitadoRayen)}</td>
+                            <td><span class="badge" style="background: ${res.color}; color: #fff;">${window.escapeHTML(res.estado)}</span></td>
+                            <td>${window.escapeHTML(res.observacionCierre || 'N/A')}</td>
                         </tr>
                     `;
                 });
@@ -10515,7 +10594,7 @@ window.abrirRecepcionOperador = async function (docId) {
 
             html += `
                     <tr>
-                        <td><strong>${med.nombreInsumo || med.nombre}</strong></td>
+                        <td><strong>${window.escapeHTML(med.nombreInsumo || med.nombre)}</strong></td>
                         <td style="text-align: center; vertical-align: middle; font-size: 1.1em;">${reportado}</td>
                         <td style="width: 150px;">
                             <input type="number" id="op-recibido-${idx}" class="form-control text-center" value="${reportado}" min="0">
@@ -10614,13 +10693,16 @@ document.addEventListener('click', async (e) => {
                     if (!ref) throw new Error('INSUMO_NO_ENCONTRADO:' + nombre);
                     const iSnap = await transaction.get(ref);
                     if (!iSnap.exists()) throw new Error('INSUMO_NO_ENCONTRADO:' + nombre);
-                    reintegros.push({ ref, nombre, qty, stock: Number(iSnap.data().quantity) || 0 });
+                    reintegros.push({ ref, nombre, qty, stock: Number(iSnap.data().quantity) || 0, d: iSnap.data() });
                 }
 
                 // Escrituras
                 for (const r of reintegros) {
+                    /* v21.281 (B.A. #10): el retorno también vuelve a los LOTES (antes solo subía quantity y los lotes no cuadraban) */
+                    const lt = window.SAR_lotesAjuste(r.d, r.qty);
                     transaction.update(r.ref, {
-                        quantity: r.stock + r.qty,
+                        quantity: lt.quantity,
+                        batches: lt.batches,
                         lastUpdated: FS.serverTimestamp()
                     });
                     transaction.set(FS.doc(FS.collection(safeDb, 'Historial_Movimientos')), {
@@ -10629,8 +10711,10 @@ document.addEventListener('click', async (e) => {
                         item: r.nombre,
                         nombreInsumo: r.nombre,
                         quantity: r.qty,
+                        delta: lt.quantity - r.stock,
+                        insumoId: r.ref.id, idInsumoDestino: r.ref.id,
                         cantidadAnterior: r.stock,
-                        cantidadNueva: r.stock + r.qty,
+                        cantidadNueva: lt.quantity,
                         cantidadDiferencia: r.qty,
                         user: auth.currentUser.email,
                         usuario: auth.currentUser.email,
@@ -12362,7 +12446,7 @@ function doGet(e) {
         const rawVto = String(it.expirationDate || it.fechaVencimiento || 'N/A').trim();
 
         return {
-            id: String(it.id || ('INV-' + new Date().toISOString().slice(0,10).replace(/-/g,'') + '-' + Math.random().toString(36).substring(2, 6).toUpperCase())),
+            id: String(it.id || window.SAR_idToma()),
             fase: String(it.fase || '1ra Toma (Inicial)'),
             hora: String(it.hora || new Date().toLocaleTimeString('es-CL', { hour: '2-digit', minute: '2-digit' })),
             timestamp: String(it.timestamp || new Date().toLocaleString('es-CL')),
@@ -12379,7 +12463,10 @@ function doGet(e) {
             observations: String(it.observations || '').trim(),
             user: String(it.user || (auth.currentUser ? auth.currentUser.email : 'Operador')),
             syncStatus: String(it.syncStatus || 'pending'),
-            syncError: it.syncError || null
+            syncError: it.syncError || null,
+            /* v21.283 (B.A.): se conservan el movimiento y lo sumado por el registro (los usa «borrar registro») */
+            ...(it.movId ? { movId: String(it.movId) } : {}),
+            ...(it.sumado != null ? { sumado: Number(it.sumado) || 0 } : {})
         };
     }
 
@@ -13001,8 +13088,25 @@ function doGet(e) {
             const addedQty = Number(item.quantity) || 0;
             const limitVal = Number(item.criticalLimit) || 50;
             const lote = String(item.batch || 'S/L').trim().toUpperCase() || 'S/L', vence = item.expirationDate || 'N/A';
-            let finalQty = addedQty, autoCode = '';
+            let finalQty = addedQty, autoCode = '', yaAplicado = false;
+            // v21.281 (B.A. #6): id de movimiento fijo por registro de toma → un reintento tras un corte no vuelve a sumar.
+            const idT = String(item.id || '').replace(/[^A-Za-z0-9_-]/g, '');
+            // v21.281 (B.A.): si el movimiento toma-<id> ya existe pero es de OTRO producto, bodega o cantidad, es un choque de ids
+            // (ids antiguos de 4 caracteres), no un reintento: se usa un id alternativo fijo derivado del contenido del conteo.
+            const huella = (cleanName.toLowerCase() + '|' + ubic.toLowerCase() + '|' + addedQty + '|' + lote).split('').reduce((h, c) => (Math.imul(h, 31) + c.charCodeAt(0)) | 0, 7) >>> 0;
+            const refH1 = idT ? doc(db, 'Historial_Movimientos', 'toma-' + idT) : doc(collection(db, 'Historial_Movimientos'));
+            const refH2 = idT ? doc(db, 'Historial_Movimientos', 'toma-' + idT + '-' + huella.toString(36)) : null;
+            const esMismo = (x) => x && String(x.insumoName || '').toLowerCase() === cleanName.toLowerCase() && String(x.dest || x.destination || '') === ubic && Number(x.quantity) === addedQty;
+            let refH = refH1;
             await runTransaction(db, async (tx) => {
+                yaAplicado = false; refH = refH1;
+                const previo = await tx.get(refH1);
+                if (previo.exists()) {
+                    if (esMismo(previo.data())) { yaAplicado = true; return; }
+                    refH = refH2;
+                    const previo2 = await tx.get(refH2);
+                    if (previo2.exists()) { yaAplicado = true; return; }
+                }
                 const ref = existente ? existente.ref : doc(insumosRef);
                 const ds = existente ? await tx.get(ref) : null, d = ds && ds.exists() ? ds.data() : null;
                 const q0 = d ? Number(d.quantity) || 0 : 0;
@@ -13018,12 +13122,16 @@ function doGet(e) {
                     tx.set(ref, { code: autoCode, name: cleanName, name_lowercase: cleanName.toLowerCase(), quantity: addedQty, batches: lotes, isCritical: addedQty <= limitVal,
                         batch: lote, expirationDate: vence, category: item.category || 'General', location: ubic, bodegaNombre: ubic, unitPrice: Number(item.unitPrice) || 0, criticalLimit: limitVal, updatedAt: serverTimestamp() });
                 }
-                tx.set(doc(collection(db, 'Historial_Movimientos')), {
+                // v21.281: `user` = sesión actual (lo exige la regla); quien contó queda en `contadoPor`. delta = lo sumado.
+                tx.set(refH, {
                     date: serverTimestamp(), type: 'toma_inventario', fase: item.fase || '1ra Toma (Inicial)', insumoName: cleanName, insumoId: ref.id,
-                    user: item.user || (auth.currentUser ? auth.currentUser.email : 'Operador'), batch: lote, quantity: addedQty, destination: ubic, dest: ubic,
+                    user: auth.currentUser ? auth.currentUser.email : '', contadoPor: item.user || '', batch: lote, quantity: addedQty, delta: addedQty, destination: ubic, dest: ubic,
                     category: item.category || 'General', expirationDate: vence, observations: `[${item.fase || 'Toma Inventario'}] ${item.observations ? item.observations : 'Conteo físico'}`
                 });
             });
+            item.movId = refH.id; item.sumado = addedQty;   /* v21.281: lo que este registro sumó (lo usa «borrar registro»); también en un reintento ya aplicado */
+            try { if (typeof getSessionItems === 'function') { const ls = getSessionItems(), x = ls.find(i => i && i.id === item.id); if (x) { x.movId = item.movId; x.sumado = item.sumado; saveSessionItems(ls); } } } catch (e) { /* solo memoria */ }
+            if (yaAplicado) { console.log('[TomaInventario] Este conteo ya estaba aplicado; no se vuelve a sumar.'); return true; }
             const cached = tomaCatalogCache.find(it => it.name.toLowerCase() === cleanName.toLowerCase());
             if (cached) cached.quantity = finalQty;
             else tomaCatalogCache.push({ name: cleanName, code: autoCode, category: item.category, quantity: addedQty, unitPrice: item.unitPrice, criticalLimit: limitVal, location: item.location });
@@ -13310,44 +13418,41 @@ function doGet(e) {
                         console.log("[TomaInventario] Eliminación en Google Sheets:", res);
                     });
 
-                    // 2. Descontar o Eliminar en Firestore Insumos
+                    // 2. Descontar en Firestore Insumos
+                    // v21.281 (B.A. #5): el registro se ubica por nombre + bodega (tomaRegistro), no «el último con ese nombre en toda la
+                    // colección»; el descuento, los lotes (SAR_lotesAjuste) y el movimiento (con delta real) van en UNA transacción con id fijo.
                     try {
-                        const snap = await getDocs(collection(db, 'Insumos'));
-                        let targetDoc = null;
-                        snap.forEach(d => {
-                            const dData = d.data();
-                            if ((dData.name && dData.name.toLowerCase().trim() === target.name.toLowerCase().trim()) ||
-                                (dData.name_lowercase && dData.name_lowercase === target.name.toLowerCase().trim()) ||
-                                (target.code && dData.code === target.code)) {
-                                targetDoc = d;
-                            }
-                        });
-
-                        if (targetDoc) {
-                            const currentQty = Number(targetDoc.data().quantity) || 0;
-                            const newQty = Math.max(0, currentQty - (Number(target.quantity) || 0));
-                            if (newQty === 0 && !(Number(targetDoc.data().reservado) > 0)) {   /* v21.235: con stock reservado por actas no se borra el registro */
-                                await deleteDoc(targetDoc.ref);
-                            } else {
-                                await updateDoc(targetDoc.ref, {
-                                    quantity: newQty,
-                                    isCritical: newQty <= (Number(target.criticalLimit) || 50),
-                                    updatedAt: serverTimestamp()
+                        const pend = tomaPend(), enCola = pend.some(x => x && x.id === target.id);
+                        if (enCola) {
+                            tomaPendGuardar(pend.filter(x => !(x && x.id === target.id)));   // nunca llegó al inventario: no hay nada que descontar
+                        } else {
+                            const reg = (await tomaRegistro(target.name, target.location)).docs[0] || null;
+                            const idLimpio = String(target.id || '').replace(/[^A-Za-z0-9_-]/g, '');
+                            /* v21.283 (B.A.): el borrado se marca con el movimiento real del registro (ids antiguos podían chocar) */
+                            const idDel = target.movId ? String(target.movId).replace(/^toma-/, '').replace(/[^A-Za-z0-9_-]/g, '') : idLimpio;
+                            const refDel = idDel ? doc(db, 'Historial_Movimientos', 'toma-del-' + idDel) : doc(collection(db, 'Historial_Movimientos'));
+                            const refSuma = target.movId ? doc(db, 'Historial_Movimientos', String(target.movId)) : (idLimpio ? doc(db, 'Historial_Movimientos', 'toma-' + idLimpio) : null);
+                            if (reg) await runTransaction(db, async (tx) => {
+                                const ya = await tx.get(refDel); if (ya.exists()) return;
+                                const suma = refSuma ? await tx.get(refSuma) : null;
+                                const sx = await tx.get(reg.ref); if (!sx.exists()) return;
+                                const d = sx.data(), q0 = Number(d.quantity) || 0;
+                                // v21.281 (B.A.): lo que ESTE registro suma hoy en el stock: lo sumado por el conteo más sus correcciones
+                                // (target.sumado; registros antiguos: la cantidad de la sesión, que ya trae las correcciones). Una merma
+                                // posterior es una pérdida real y no se deshace al borrar el registro.
+                                const sumado = suma && suma.exists() ? (Number(target.sumado ?? target.quantity) || 0) : (Number(target.quantity) || 0);
+                                const quitar = Math.min(q0, Math.max(0, sumado));
+                                const lt = window.SAR_lotesAjuste(d, -quitar);
+                                if (lt.quantity === 0 && !(Number(d.reservado) > 0)) tx.delete(reg.ref);   /* v21.235: con reservado no se borra */
+                                else tx.update(reg.ref, { quantity: lt.quantity, batches: lt.batches, isCritical: lt.quantity <= (Number(target.criticalLimit) || 50), updatedAt: serverTimestamp() });
+                                tx.set(refDel, {
+                                    date: serverTimestamp(), type: 'eliminacion_inventario', insumoName: target.name, insumoId: reg.id, idInsumoOrigen: reg.id,
+                                    user: (auth && auth.currentUser) ? auth.currentUser.email : '', quantity: quitar, delta: -quitar,
+                                    origin: String(d.location || target.location || ''), category: target.category || 'General', batch: target.batch || 'N/A',
+                                    observations: `[Eliminación de Registro de Toma] ${target.name} (-${quitar} un.)`
                                 });
-                            }
+                            });
                         }
-
-                        // Registrar en Historial_Movimientos
-                        await addDoc(collection(db, 'Historial_Movimientos'), {
-                            date: serverTimestamp(),
-                            type: 'eliminacion_inventario',
-                            insumoName: target.name,
-                            user: (auth && auth.currentUser) ? auth.currentUser.email : 'Auditor',
-                            quantity: -(Number(target.quantity) || 0),
-                            category: target.category || 'General',
-                            batch: target.batch || 'N/A',
-                            observations: `[Eliminación de Registro de Toma] ${target.name} (-${target.quantity} un.)`
-                        });
                     } catch (err) {
                         console.error("Error descontando insumo en Firestore:", err);
                     }
@@ -13778,7 +13883,7 @@ function doGet(e) {
                 const prevStock = existingMatch ? (Number(existingMatch.quantity) || 0) : 0;
                 const totalAcumulado = prevStock + cant;
                 const formattedVto = isQuiebre && vto === 'N/A' ? 'N/A' : formatearMesAno(vto);
-                const recordId = 'INV-' + now.toISOString().slice(0,10).replace(/-/g,'') + '-' + Math.random().toString(36).substring(2, 6).toUpperCase();
+                const recordId = window.SAR_idToma(now);
 
                 const newRecord = {
                     id: recordId,
@@ -13912,15 +14017,24 @@ function doGet(e) {
                 const auditDetail = changes.length > 0 ? changes.join(' | ') : 'Actualización de datos';
 
                 // 1. Actualizar en Firestore
+                var corrEnNube = false;
                 try {
                     const insumosRef = collection(db, 'Insumos');
                     if (navigator.onLine === false) throw new Error('Sin conexión: la corrección necesita internet.');
                     const snap = await tomaRegistro(newMed, target.location || newUbic);
                     /* v21.230: stock (con sus lotes) e historial en una sola transacción; ya no se pisa la bodega ni el lote del producto entero */
+                    /* v21.281 (B.A. #7): sin producto no se escribe historial; si la corrección deja el stock bajo 0 se rechaza (antes se truncaba y el libro no cuadraba) */
+                    let insIdCorr = '';
+                    corrEnNube = false;
                     await runTransaction(db, async (tx) => {
-                    if (!snap.empty) {
+                    if (snap.empty) { if (diffQty !== 0) { const e = new Error(`No encontré «${newMed}» en ${target.location || newUbic}: la corrección no se aplicó al stock.`); e.code = 'sar/sin-producto'; throw e; } }
+                    else {
                         const existingDoc = snap.docs[0], ds = await tx.get(existingDoc.ref);
-                        if (ds.exists()) { const lt = window.SAR_lotesAjuste(ds.data(), diffQty); tx.update(existingDoc.ref, { quantity: lt.quantity, batches: lt.batches, category: newCat, updatedAt: serverTimestamp() }); }
+                        if (!ds.exists()) { const e = new Error(`«${newMed}» ya no existe en ${target.location || newUbic}.`); e.code = 'sar/sin-producto'; throw e; }
+                        const q0 = Number(ds.data().quantity) || 0;
+                        if (q0 + diffQty < 0) { const e = new Error(`«${newMed}» tiene ${q0} u.: no se pueden restar ${-diffQty}. Revisa el conteo.`); e.code = 'sar/supera-stock'; throw e; }
+                        const lt = window.SAR_lotesAjuste(ds.data(), diffQty); insIdCorr = existingDoc.id;
+                        tx.update(existingDoc.ref, { quantity: lt.quantity, batches: lt.batches, category: newCat, updatedAt: serverTimestamp() });
                     }
 
                     // Registrar Auditoría Completa en Historial_Movimientos
@@ -13928,8 +14042,10 @@ function doGet(e) {
                         date: serverTimestamp(),
                         type: 'auditoria_modificacion_inventario',
                         insumoName: newMed,
+                        ...(insIdCorr ? { insumoId: insIdCorr } : {}),
                         user: currentUserEmail,
                         quantity: diffQty,
+                        delta: insIdCorr ? diffQty : 0,
                         oldQuantity: oldCant,
                         newQuantity: newCant,
                         oldCategory: oldCat,
@@ -13940,8 +14056,10 @@ function doGet(e) {
                         observations: `[Auditoría Toma Inventario] ${motivo} (${auditDetail})`
                     });
                     });
+                    corrEnNube = true;
                 } catch (err) {
                     console.error("Error aplicando edición en Firestore:", err);
+                    if (err && /^sar\//.test(err.code || '')) { window.showAlertCenter('Corrección no aplicada', err.message, true); return; }
                     if (typeof window.showToast === 'function') window.showToast('No se guardó en la nube', 'La corrección quedó en este equipo pero no en el inventario: ' + ((err && err.message) || err), 'error');
                 }
 
@@ -13955,6 +14073,7 @@ function doGet(e) {
                 target.fase = newFase;
                 target.category = newCat;
                 target.quantity = newCant;
+                if (corrEnNube && insIdCorr && target.sumado != null) target.sumado = (Number(target.sumado) || 0) + diffQty;   /* v21.281: lo que este registro suma en el stock */
                 target.totalAcumulado = (target.totalAcumulado || oldCant) + diffQty;
                 target.batch = newLote;
                 target.expirationDate = newVto;
@@ -14025,10 +14144,17 @@ function doGet(e) {
                     if (navigator.onLine === false) throw new Error('Sin conexión: la merma necesita internet.');
                     const snap = await tomaRegistro(medName, target.location || ubic);
                     /* v21.230: descuento (con lotes), incidencia e historial en una sola transacción */
+                    /* v21.281 (B.A. #7): la merma no puede superar el stock; sin producto no hay descuento ni historial */
+                    let insIdMerma = '';
                     await runTransaction(db, async (tx) => {
-                    if (!snap.empty) {
+                    if (snap.empty) { const e = new Error(`No encontré «${medName}» en ${target.location || ubic}: la merma no se registró.`); e.code = 'sar/sin-producto'; throw e; }
+                    {
                         const existingDoc = snap.docs[0], ds = await tx.get(existingDoc.ref);
-                        if (ds.exists()) { const lt = window.SAR_lotesAjuste(ds.data(), -mermadaQty); tx.update(existingDoc.ref, { quantity: lt.quantity, batches: lt.batches, updatedAt: serverTimestamp() }); }
+                        if (!ds.exists()) { const e = new Error(`«${medName}» ya no existe en ${target.location || ubic}.`); e.code = 'sar/sin-producto'; throw e; }
+                        const q0 = Number(ds.data().quantity) || 0;
+                        if (mermadaQty > q0) { const e = new Error(`«${medName}» tiene ${q0} u. en el sistema: no se pueden mermar ${mermadaQty}.`); e.code = 'sar/supera-stock'; throw e; }
+                        const lt = window.SAR_lotesAjuste(ds.data(), -mermadaQty); insIdMerma = existingDoc.id;
+                        tx.update(existingDoc.ref, { quantity: lt.quantity, batches: lt.batches, updatedAt: serverTimestamp() });
                     }
 
                     // Registrar en Colección Incidencias
@@ -14051,8 +14177,10 @@ function doGet(e) {
                         date: serverTimestamp(),
                         type: 'merma_inventario',
                         insumoName: medName,
+                        insumoId: insIdMerma, idInsumoOrigen: insIdMerma,
                         user: currentUserEmail,
                         quantity: -mermadaQty,
+                        delta: -mermadaQty,
                         batch: lote,
                         destination: ubic,
                         category: cat,
@@ -14061,6 +14189,7 @@ function doGet(e) {
                     });
                 } catch (err) {
                     console.error("Error registrando incidencia en Firestore:", err);
+                    if (err && /^sar\//.test(err.code || '')) { window.showAlertCenter('Merma no registrada', err.message, true); return; }
                     if (typeof window.showToast === 'function') window.showToast('No se guardó en la nube', 'La merma quedó en este equipo pero no en el inventario: ' + ((err && err.message) || err), 'error');
                 }
 
@@ -14226,21 +14355,20 @@ function doGet(e) {
                         const snap = await getDocs(collection(db, 'Insumos'));
                         if (!snap.empty) {
                             const docs = snap.docs;
-                            for (let i = 0; i < docs.length; i += 400) {
-                                const chunk = docs.slice(i, i + 400);
+                            // v21.281 (Decker): cada producto borrado deja su movimiento inverso (delta = −stock) en el MISMO lote de escritura
+                            // (igual que el reinicio total): el historial no se borra y el libro sigue cuadrando. 200 productos = 400 escrituras.
+                            for (let i = 0; i < docs.length; i += 200) {
+                                const chunk = docs.slice(i, i + 200);
                                 const batch = writeBatch(db);
-                                chunk.forEach(docSnap => batch.delete(docSnap.ref));
+                                chunk.forEach(docSnap => {
+                                    const x = docSnap.data() || {}, q = Number(x.quantity) || 0;
+                                    batch.delete(docSnap.ref);
+                                    batch.set(doc(collection(db, 'Historial_Movimientos')), { type: 'REINICIO_TOTAL', insumoName: String(x.name || ''), insumoId: docSnap.id, quantity: q, delta: q ? -q : 0, origin: String(x.location || ''), document: 'REINICIO-TOMA', user: auth.currentUser.email, date: serverTimestamp(),
+                                        observations: '[REINICIO TOTAL DE INVENTARIO desde Toma] El operador vació las existencias para comenzar desde cero.' });
+                                });
                                 await batch.commit();
                             }
                         }
-
-                        // Registrar purga en Historial
-                        await addDoc(collection(db, 'Historial_Movimientos'), {
-                            date: serverTimestamp(),
-                            type: 'reinicio_total',
-                            user: (auth && auth.currentUser) ? auth.currentUser.email : 'SuperAdmin',
-                            observations: `[REINICIO TOTAL DE INVENTARIO] El operador vació todas las existencias para comenzar desde cero.`
-                        });
                     } catch (fsErr) {
                         console.error("Error vaciando Firestore:", fsErr);
                     }
@@ -14529,22 +14657,26 @@ function doGet(e) {
                         if (matchCatalog && matchCatalog.id) {
                             try {
                                 const insumoRef = doc(db, 'Insumos', matchCatalog.id);
-                                await updateDoc(insumoRef, {
+                                // v21.281: datos de Sheets y su registro en un solo lote; el movimiento usa el formato estándar del historial.
+                                // No toca `quantity` (solo stock_total de Sheets), por eso delta = 0.
+                                const lote = writeBatch(db);
+                                lote.update(insumoRef, {
                                     stock_total: Number(r.quantity) || 0,
                                     lote: r.batch || matchCatalog.lote || 'N/A',
                                     fecha_vencimiento: r.expirationDate || matchCatalog.fecha_vencimiento || 'N/A',
                                     ultima_actualizacion_sheets: serverTimestamp()
                                 });
-
-                                await addDoc(collection(db, 'Historial_Movimientos'), {
-                                    insumo_id: matchCatalog.id,
-                                    insumo_nombre: matchCatalog.nombre || matchCatalog.name,
-                                    tipo: 'AJUSTE_BIDIRECCIONAL_SHEETS',
-                                    cantidad: Number(r.quantity) || 0,
-                                    usuario: auth.currentUser ? auth.currentUser.email : 'Google Sheets Sync',
-                                    fecha: serverTimestamp(),
-                                    observaciones: `[Sincronización Bidireccional] Modificado remotamente en Google Sheets (Lote: ${r.batch || 'N/A'}, Vto: ${r.expirationDate || 'N/A'})`
+                                lote.set(doc(collection(db, 'Historial_Movimientos')), {
+                                    type: 'AJUSTE_BIDIRECCIONAL_SHEETS',
+                                    insumoId: matchCatalog.id,
+                                    insumoName: matchCatalog.nombre || matchCatalog.name || '',
+                                    quantity: Number(r.quantity) || 0,
+                                    delta: 0,
+                                    user: auth.currentUser ? auth.currentUser.email : '',
+                                    date: serverTimestamp(),
+                                    observations: `[Sincronización Bidireccional] Modificado remotamente en Google Sheets (Lote: ${r.batch || 'N/A'}, Vto: ${r.expirationDate || 'N/A'})`
                                 });
+                                await lote.commit();
                             } catch (eDoc) {
                                 console.warn("No se pudo actualizar insumo en Firestore:", eDoc);
                             }
@@ -15966,6 +16098,7 @@ function doGet(e) {
             window.showAlertCenter("Notificación", "No puede cerrar una semana sin haber realizado al menos un conteo físico.");
             return;
         }
+        if (!window.SAR_puedeAjustarStock()) { window.SAR_avisoSinAjuste(); return; }
 
         const confirmMsg = `¿Confirma el CIERRE FORMAL del Inventario Semanal para ${MESES_NOMBRES[state.month]} ${state.year} - Semana ${state.week}?\n\n• Se actualizará el stock global del sistema con las ${countedKeys.length} existencias contadas.\n• Se registrará la auditoría de variaciones en el historial.\n• Se enviará el consolidado al archivo de Google Sheets Semanal.`;
 
@@ -15978,46 +16111,18 @@ function doGet(e) {
             const dbInstance = window.firebaseFirestore.db || window.db || db;
 
             // 1. Aplicar variaciones a Insumos en Firestore
+            // v21.281 (B.A. #4): cada conteo pasa por ejecutarAjusteDirecto con opts.conteo → una transacción que lee el stock REAL,
+            // calcula delta = conteo − real, ajusta los lotes (FEFO) y deja el AJUSTE_CRITICO con insumoId, bodega, código AJU y delta.
+            if (typeof window.ejecutarAjusteDirecto !== 'function') throw new Error('El módulo de ajustes no está cargado (solo administradores u operador pueden cerrar).');
             for (const insumoId of countedKeys) {
                 const itemRecord = activeWeekData.items[insumoId];
                 const insumo = state.insumosCatalog.find(i => i.id === insumoId);
                 if (!insumo || !itemRecord) continue;
-
-                const previousStock = Number(insumo.quantity || 0);
                 const physicalCount = Number(itemRecord.count);
-                const delta = physicalCount - previousStock;
-
-                if (delta !== 0) {
-                    const insumoRef = window.firebaseFirestore.doc(
-                        window.firebaseFirestore.collection(dbInstance, 'Insumos'),
-                        insumoId
-                    );
-
-                    await window.firebaseFirestore.updateDoc(insumoRef, {
-                        quantity: physicalCount,
-                        cantidad: physicalCount,
-                        batch: itemRecord.batch || insumo.batch || 'S/L',
-                        lote: itemRecord.batch || insumo.batch || 'S/L',
-                        expirationDate: itemRecord.vto || insumo.expirationDate || '',
-                        vencimiento: itemRecord.vto || insumo.expirationDate || '',
-                        lastModified: window.firebaseFirestore.serverTimestamp()
-                    });
-
-                    // Auditoría en Historial_Movimientos
-                    const histRef = window.firebaseFirestore.doc(
-                        window.firebaseFirestore.collection(dbInstance, 'Historial_Movimientos')
-                    );
-                    await window.firebaseFirestore.setDoc(histRef, {
-                        date: window.firebaseFirestore.serverTimestamp(),
-                        type: 'ajuste',
-                        insumoName: insumo.name,
-                        user: userEmail,
-                        batch: itemRecord.batch || insumo.batch || 'S/L',
-                        quantity: delta,
-                        document: `CIERRE-SEMANAL-${weekKey}`,
-                        observacion: `Ajuste por cierre de inventario semanal ${weekKey}. Stock previo: ${previousStock} -> Conteo: ${physicalCount}`
-                    });
-                }
+                if (!isFinite(physicalCount) || physicalCount < 0) continue;
+                await window.ejecutarAjusteDirecto(insumoId, Number(insumo.quantity) || 0, insumo.name, 0,
+                    `Cierre de inventario semanal ${weekKey}: conteo ${physicalCount}.`, null,
+                    { conteo: physicalCount, motivo: 'Conteo físico (cierre semanal)', observacion: `CIERRE-SEMANAL-${weekKey}` });
             }
 
             // 2. Marcar semana como cerrada
@@ -16486,6 +16591,7 @@ function doGet(e) {
 
             const activeWeekData = getActiveWeekData();
             if (!activeWeekData.items) activeWeekData.items = {};
+            if (activeWeekData.status === 'cerrado' && !window.SAR_puedeAjustarStock()) { window.SAR_avisoSinAjuste(); return; }
 
             const insumo = state.insumosCatalog.find(i => i.id === id);
             if (!insumo) return;
@@ -16509,37 +16615,15 @@ function doGet(e) {
             if (activeWeekData.status === 'cerrado') {
                 const weekKey = getWeekKey(state.year, state.month, state.week);
                 try {
-                    const dbInstance = window.firebaseFirestore.db || window.db || db;
-                    const insumoRef = window.firebaseFirestore.doc(
-                        window.firebaseFirestore.collection(dbInstance, 'Insumos'),
-                        id
-                    );
-                    await window.firebaseFirestore.updateDoc(insumoRef, {
-                        quantity: nuevoConteo,
-                        cantidad: nuevoConteo,
-                        batch: lote || insumo.batch || 'S/L',
-                        expirationDate: vto || insumo.expirationDate || '',
-                        lastModified: window.firebaseFirestore.serverTimestamp()
-                    });
-
-                    // Log auditoría
-                    const histRef = window.firebaseFirestore.doc(
-                        window.firebaseFirestore.collection(dbInstance, 'Historial_Movimientos')
-                    );
-                    await window.firebaseFirestore.setDoc(histRef, {
-                        date: window.firebaseFirestore.serverTimestamp(),
-                        type: 'ajuste',
-                        insumoName: insumo.name,
-                        user: auth.currentUser ? auth.currentUser.email : 'Admin',
-                        batch: lote || insumo.batch || 'S/L',
-                        quantity: nuevoConteo - systemStock,
-                        document: `AJUSTE-POST-${weekKey}`,
-                        observacion: `Ajuste posterior a cierre: ${motivo}`
-                    });
+                    // v21.281 (B.A. #4): misma vía que el cierre: transacción con delta = conteo − stock real, lotes FEFO, insumoId y código AJU
+                    if (typeof window.ejecutarAjusteDirecto !== 'function') throw new Error('El módulo de ajustes no está cargado.');
+                    await window.ejecutarAjusteDirecto(id, systemStock, insumo.name, 0, `Ajuste posterior al cierre ${weekKey}: ${motivo}`, null,
+                        { conteo: nuevoConteo, motivo: 'Conteo físico (posterior al cierre semanal)', observacion: `AJUSTE-POST-${weekKey}: ${motivo}` });
 
                     await loadInsumosCatalog();
                 } catch (err) {
                     console.error("[Semanal] Error aplicando ajuste post-cierre:", err);
+                    window.showAlertCenter('Ajuste no aplicado al stock', 'El conteo quedó guardado en la semana, pero el stock no cambió: ' + ((err && err.message) || err), true);
                 }
             }
 

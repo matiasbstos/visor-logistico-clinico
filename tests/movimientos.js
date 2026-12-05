@@ -88,6 +88,11 @@ t('porBodega: traspaso −q/+q; entrada a la real; salida desde la real; antiguo
   assert.deepStrictEqual(M.porBodega({ type: 'AJUSTE_CRITICO', quantity: -3 }), [{ bodega: '—', delta: -3 }]);
   assert.deepStrictEqual(M.porBodega({ type: 'REASIGNA_LOTE', delta: 0, bodegaOrigen: 'Box', bodegaDestino: 'Box' }), []);
 });
+t('firestore.rules: movOk acepta lo que escribe registrar (60 campos, bodegas, efecto, deltas por bodega, saldos)', () => {
+  const r = require('fs').readFileSync(path.join(__dirname, '..', 'firestore.rules'), 'utf8'), b = r.slice(r.indexOf('function movOk'), r.indexOf('function tipoEnfermero'));
+  assert.ok(b.includes('d.keys().size() <= ' + M.MAX_CAMPOS)); ['bodegaOrigen', 'bodegaDestino', 'deltaOrigen', 'deltaDestino', 'saldoAntes', 'saldoDespues', 'revierteA', "d.efecto in ['STOCK', 'RESERVA', 'INFO']"].forEach(k => assert.ok(b.includes(k), k));
+  assert.ok(/allow delete: if false;/.test(r.slice(r.indexOf('match /Historial_Movimientos/'))));
+});
 
 console.log(`\n${n} ok, ${mal} con falla`);
 process.exit(mal ? 1 : 0);

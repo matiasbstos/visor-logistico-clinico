@@ -367,6 +367,70 @@ const sinTick = () => new Promise(r => setImmediate(r));
     } finally { document.createElement = crearAntes; document.body.appendChild = appAntes; }
   });
 
+  // ================= 4.325 Invariante 3 de B.A.: Σ delta por bodega = stock por bodega (registro único) =================
+  await t('4.325 libro por bodega: OC → traspaso → solicitud → acta → ajuste → toma → merma → bandeja → préstamo → LEV cuadra en cada paso', async () => {
+    const M = window.SAR_Mov, N = 'GASA LIBRO', BC = 'Bodega Central', BOX = 'Box Libro';
+    require(R + 'traspaso-bodegas.js'); const T = window.SAR_Traspaso;
+    globalThis.document.body.dataset = { userRole: 'superadmin' };
+    const SO = require(R + 'seguimiento-oc.js'), AE = require(R + 'actas-entrega.js');
+    const ids = () => F.todos('Insumos').filter(i => i.name === N).map(i => i.id);
+    const movs = () => F.todos('Historial_Movimientos').filter(h => ids().some(id => [h.insumoId, h.idInsumoOrigen, h.idInsumoDestino].includes(id)));
+    const cuadra = (et) => {
+      const libroB = {}, stockB = {};
+      movs().forEach(h => { assert.ok(h.bodegaOrigen && h.bodegaDestino, et + `: ${h.type} sin bodegas`); assert.ok(M.tipos[h.type], et + ': tipo fuera del catálogo ' + h.type); assert.ok(typeof h.delta === 'number', et + `: ${h.type} sin delta`);
+        M.porBodega(h).forEach(e => { assert.notStrictEqual(e.bodega, '—', et + ': ' + h.type + ' sin bodega real'); libroB[e.bodega] = (libroB[e.bodega] || 0) + e.delta; }); });
+      F.todos('Insumos').filter(i => i.name === N).forEach(i => { stockB[i.location] = (stockB[i.location] || 0) + (Number(i.quantity) || 0); assert.strictEqual(sumaLotes(i), Number(i.quantity), et + ': lotes ≠ stock en ' + i.location); });
+      const bs = [...new Set([...Object.keys(libroB), ...Object.keys(stockB)])];
+      bs.forEach(b => assert.strictEqual(libroB[b] || 0, stockB[b] || 0, `${et}: ${b} libro ${libroB[b] || 0} ≠ stock ${stockB[b] || 0}`));
+      const tot = (o) => Object.values(o).reduce((a, x) => a + x, 0); assert.strictEqual(tot(libroB), tot(stockB), et + ': total al pie');
+      assert.strictEqual(movs().reduce((a, h) => a + M.deltaDe(h), 0), tot(stockB), et + ': Σ deltaDe ≠ stock total');
+    };
+    // 1. OC: recepción con ingreso a stock (INGRESO_OC: PROVEEDOR → Bodega Central)
+    await setDoc(doc(db, 'Seguimiento_OC', 'oc-libro'), { numeroOC: '1298355-9-CM26', proveedor: 'PROV', lineas: [{ descripcion: N, dist: { SAR: 100 }, recibido: {}, ingresado: {}, entregado: {} }], recepciones: [] });
+    const oc = { id: 'oc-libro', ...(await getDoc(doc(db, 'Seguimiento_OC', 'oc-libro'))).data() };
+    await SO.recepcionConStock(oc, { key: 'SAR', det: [{ i: 0, cantidad: 100, insumoName: N, lote: 'L1', vence: '2027-06' }], incidencias: [], recId: 'REC-2026-00099', hora: '10:00', fecha: '2026-12-05', guia: 'G1', ingresaStock: true, central: BC, texto: 'x', titulo: 'x', notificar: false });
+    const C = ids()[0]; cuadra('OC'); assert.strictEqual((await ver(C)).quantity, 100);
+    const mOC = movs()[0]; assert.strictEqual(mOC.type, 'INGRESO_OC'); assert.strictEqual(mOC.bodegaOrigen, 'PROVEEDOR'); assert.strictEqual(mOC.oc, '1298355-9-CM26'); assert.strictEqual(mOC.recId, 'REC-2026-00099'); assert.deepStrictEqual(mOC.lotes, [{ lote: 'L1', vence: '2027-06', q: 100 }]);
+    // 2. traspaso Central → Box (un movimiento, delta 0, −20/+20)
+    const box = (await T.moverUno(C, BC, BOX, [{ clave: 'L1|2027-06', qty: 20 }], 'x')).destinoId; cuadra('traspaso');
+    const tr = movs().filter(h => h.type === 'traspaso'); assert.strictEqual(tr.length, 1); assert.strictEqual(tr[0].delta, 0); assert.strictEqual(tr[0].deltaOrigen, -20); assert.strictEqual(tr[0].origin, BC); assert.strictEqual(tr[0].dest, BOX);
+    // 3. solicitud: salida al servicio que pidió
+    await setDoc(doc(db, 'Solicitudes_Insumos', 'SOL-L1'), { servicio: 'Urgencia', lineas: [{ nombre: N }] });
+    await T.salidaUno(C, BC, [{ clave: 'L1|2027-06', qty: 10 }], '', { numero: 'SOL-L1', i: 0, grupo: 'g1', campo: 'movidos', nombre: N }); cuadra('solicitud');
+    assert.strictEqual(movs().find(h => h.type === 'SALIDA_SOLICITUD').bodegaDestino, 'SERVICIO:Urgencia');
+    // 4. acta: emitida con reserva (RESERVA_ACTA), anulada (LIBERA_RESERVA) y emitida directa (ENTREGA_ACTA → CENTRO:)
+    const bActa = { origen: BC, centro: 'CESFAM LIBRO', items: [{ id: C, nombre: N, cantidad: 7 }], pendientes: [], documentos: [] };
+    const ar = await AE.emitirDiferido(bActa, EMAIL); cuadra('acta con reserva');
+    const rv = movs().find(h => h.type === 'RESERVA_ACTA'); assert.strictEqual(rv.efecto, 'RESERVA'); assert.strictEqual(rv.delta, -7); assert.strictEqual((await ver(C)).reservado, 7);
+    await AE.anular(ar.numero, 'no retiró', EMAIL); cuadra('acta eliminada (libera reserva)'); assert.strictEqual((await ver(C)).reservado, 0);
+    await AE.emitir(bActa, EMAIL); cuadra('acta');
+    assert.strictEqual(movs().find(h => h.type === 'ENTREGA_ACTA').bodegaDestino, 'CENTRO:CESFAM LIBRO');
+    const num0 = movs().find(h => h.type === 'ENTREGA_ACTA').actaId; await AE.anular(num0, 'prueba', EMAIL); cuadra('anular acta');
+    // 5. ajuste −3 en Central (Central → AJUSTE)
+    await window.ejecutarAjusteDirecto(C, 0, N, -3, 'Justificación de prueba', null, { motivo: 'Merma o daño' }); cuadra('ajuste');
+    const aj = movs().find(h => h.type === 'AJUSTE_CRITICO'); assert.strictEqual(aj.bodegaDestino, 'AJUSTE'); assert.strictEqual(aj.quantity, 3); assert.strictEqual(aj.justificacion, 'Justificación de prueba'); assert.notStrictEqual(aj.dest, 'N/A');
+    // 6. toma en Box (+12) y 7. merma en Box (−4)
+    await syncToFirestore(tomaItem('INV-L1', N, 12, BOX)); cuadra('toma');
+    await runTransaction(db, merma(await vMerma(N, BOX, 4))); cuadra('merma');
+    assert.strictEqual(movs().find(h => h.type === 'merma_inventario').bodegaDestino, 'MERMA');
+    // 8. bandeja: retorno del operador a la Central (BANDEJA:B-L → Central)
+    await setDoc(doc(db, 'Bandejas_Turno', 'BTL'), { estado: 'EN_RECEPCION', identificador: 'B-L', medicamentos: [{ nombreInsumo: N, cantidadAsignada: 6, cantidadRecibida: 6, cantidadConsumida: 1, cantidadMerma: 0 }] });
+    inputs.real = [{ value: '5' }]; inputs.obs = [{ value: '' }];
+    await runTransaction(db, retorno({ docRef: doc(db, 'Bandejas_Turno', 'BTL'), insumoRefs: { [N]: ins(C) }, FS: F, safeDb: db, docId: 'BTL' })); cuadra('bandeja');
+    assert.strictEqual(movs().find(h => h.type === 'RETORNO_BANDEJA').bodegaOrigen, 'BANDEJA:B-L');
+    // 9. préstamo devuelto desde la Central (→ PRESTAMO)
+    await setDoc(doc(db, 'Contadores', 'pr-libro'), { cantidad: 10, devuelto: 0, estado: 'PENDIENTE' });
+    assert.ok(await P.devolver({ id: 'pr-libro', insumoId: C, insumoName: N, batch: 'L1', centro: 'CESFAM Z', cantidad: 10, devuelto: 0 }, 2)); cuadra('préstamo');
+    // 10. LEV (el escritor real está desactivado, 4.321): el mismo registro único que usa tags-conteo.js
+    await runTransaction(db, async (tx) => { const s0 = await tx.get(ins(box)), d0 = s0.data(), b0 = (d0.batches || []).map(b => ({ ...b })); b0.push({ batch: 'L9', quantity: 8, expirationDate: '2028-01' });
+      tx.update(ins(box), { quantity: d0.quantity + 8, batches: b0 });
+      M.registrar(tx, { id: 'lev-LEV-T-0-0', type: 'INGRESO_LEVANTAMIENTO', efecto: 'STOCK', insumoId: box, insumoName: N, delta: 8, quantity: 8, bodegaOrigen: 'LEVANTAMIENTO', bodegaDestino: BOX, idInsumoDestino: box }); });
+    cuadra('LEV');
+    assert.strictEqual(movs().filter(h => h.type === 'INGRESO_LEVANTAMIENTO').length, 1);
+    // consumo según Raj en este recorrido: solicitud 10 + acta 7 − anulación 7 − retorno 5
+    assert.strictEqual(movs().reduce((a, h) => a + M.consumoDe(h), 0), 10 + 7 - 7 - 5);
+  });
+
   // ================= Regla y escritores =================
   await t('firestore.rules: historial sin delete, create con movOk, sin edición de INGRESO_PROVEEDOR', async () => {
     const r = fs.readFileSync(R + 'firestore.rules', 'utf8'), b = r.slice(r.indexOf('match /Historial_Movimientos/{movId}'), r.indexOf('match /informes/'));

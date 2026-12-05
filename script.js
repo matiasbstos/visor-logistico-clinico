@@ -5000,27 +5000,33 @@ document.addEventListener('DOMContentLoaded', () => {
             }
 
             // Log de Auditoría dentro de la misma transacción para consistencia
-            transaction.set(auditRef, {
+            /* 4.325: registro único. Origen ficticio PROVEEDOR (o PRESTAMO si viene de otro centro), destino = bodega real. */
+            const esPrestamoIng = /pr[eé]stamo|traspaso/i.test(data.purchaseType || ''), antesIng = insumoSnap.exists() ? (Number(insumoSnap.data().quantity) || 0) : 0;
+            const docIng = (String(data.ordenDocumento || '').trim().toUpperCase() || p.docNombre || 'S/N') + (p.folioProvisional ? ` (hecho sin conexión: ${p.folioProvisional})` : '');
+            window.SAR_Mov.registrar(transaction, {
+                ref: auditRef, type: 'INGRESO_PROVEEDOR', efecto: 'STOCK',
                 insumoName: insumoSnap.exists() ? insumoSnap.data().name : nombreInput.trim(),
-                item: insumoSnap.exists() ? insumoSnap.data().name : nombreInput.trim(),
+                insumoId: insumoId, idInsumoDestino: insumoId,
                 quantity: quantity,
                 delta: quantity,   /* v21.281: lo adeudado que se cuadra va en su propio CUADRE_SOBREGIRO con delta negativo */
-                type: 'INGRESO_PROVEEDOR',
+                bodegaOrigen: esPrestamoIng ? 'PRESTAMO' : 'PROVEEDOR', bodegaDestino: destinoNombre || 'Bodega Central',
+                saldoAntes: antesIng, saldoDespues: antesIng + quantity,
                 ...(codigoIngreso ? { codigoIngreso } : {}),
                 ...(codigoLote ? { codigoLote } : {}),
+                ...((insumoSnap.exists() && insumoSnap.data().codigoSAR) || codigoSAR ? { codigoSAR: (insumoSnap.exists() && insumoSnap.data().codigoSAR) || codigoSAR } : {}),
                 batch: cleanBatch,
+                lotes: [{ lote: String(cleanBatch ?? 'S/L'), vence: formattedDate === 'N/A' ? '' : formattedDate, q: quantity }],
                 destination: data.destinationId || "Principal",
                 provider: data.providerId || "S/I",
                 purchaseType: data.purchaseType || "S/I",
                 tipoInsumo: ['medico', 'aseo', 'oficina'].includes(data.tipoInsumo) ? data.tipoInsumo : 'medico',
-                insumoId: insumoId,
                 expirationDate: formattedDate === 'N/A' ? '' : formattedDate,
                 observations: (data.observations || '').trim(),
-                origenTipo: /pr[eé]stamo|traspaso/i.test(data.purchaseType || '') ? 'prestamo_otro_centro' : 'compra',
-                origenCentro: /pr[eé]stamo|traspaso/i.test(data.purchaseType || '') ? (data.providerId || '') : '',
-                user: auth.currentUser ? auth.currentUser.email : 'Admin Local',
-                date: serverTimestamp(),
-                document: (String(data.ordenDocumento || '').trim().toUpperCase() || p.docNombre || 'S/N') + (p.folioProvisional ? ` (hecho sin conexión: ${p.folioProvisional})` : ''), ...(p.sinConexion ? { sinConexion: true, hechoEn: p.en || '', ...(p.folioProvisional ? { folioProvisional: p.folioProvisional } : {}) } : {})
+                origenTipo: esPrestamoIng ? 'prestamo_otro_centro' : 'compra',
+                origenCentro: esPrestamoIng ? (data.providerId || '') : '',
+                user: auth.currentUser ? auth.currentUser.email : '',
+                document: docIng, documento: docIng, ...(String(data.ordenDocumento || '').trim() ? { oc: String(data.ordenDocumento).trim().toUpperCase() } : {}),
+                ...(p.sinConexion ? { sinConexion: true, hechoEn: p.en || '', ...(p.folioProvisional ? { folioProvisional: p.folioProvisional } : {}) } : {})
             });
             // Préstamo / traspaso desde otro centro: queda pendiente de devolver (v21.82)
             if (/pr[eé]stamo|traspaso/i.test(data.purchaseType || '')) {

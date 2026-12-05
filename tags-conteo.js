@@ -515,26 +515,25 @@
             ...base
           });
         }
+        /* 4.325: registro único. LEVANTAMIENTO → bodega contada, con delta (antes no lo tenía y el libro no lo contaba). */
+        let saldoLev = num(actual && actual.quantity);
         g.ingresos.forEach((ing, j) => {
-          tx.set(refsH[j], {
-            insumoName: g.nombre,
-            item: g.nombre,
-            quantity: ing.quantity,
-            type: 'INGRESO_LEVANTAMIENTO',
-            batch: ing.batch,
-            expirationDate: ing.expirationDate,
+          const q = num(ing.quantity), docLev = `${lev} · Levantamiento`;
+          window.SAR_Mov.registrar(tx, {
+            ref: refsH[j], type: 'INGRESO_LEVANTAMIENTO', efecto: 'STOCK', insumoId: ref.id, insumoName: g.nombre, delta: q, quantity: q,
+            bodegaOrigen: 'LEVANTAMIENTO', bodegaDestino: String(g.bodega || '').trim() || 'Bodega Central',
+            batch: ing.batch, expirationDate: ing.expirationDate, lotes: [{ lote: String(ing.batch || 'S/L'), vence: ing.expirationDate && ing.expirationDate !== 'N/A' ? ing.expirationDate : '', q }],
             ...(ing.elaboracion ? { elaboracion: ing.elaboracion } : {}),
             destination: g.bodega,
-            dest: g.bodega,
             ...(g.bodegaId ? { destinoId: g.bodegaId } : {}),
             destinoNombre: g.bodega,
-            origin: 'Levantamiento con teléfono',
             user: por,
             idInsumoDestino: ref.id,
+            saldoAntes: saldoLev, saldoDespues: saldoLev + q,
             observacion: `Ingreso desde levantamiento ${lev} (${g.folios.length} caja${g.folios.length === 1 ? '' : 's'}: ${g.folios.slice(0, 5).map(numero).join(', ')}${g.folios.length > 5 ? '…' : ''})`,
-            date: f.serverTimestamp(),
-            document: `${lev} · Levantamiento`
+            document: docLev, documento: docLev, levId: lev
           });
+          saldoLev += q;
         });
       });
 

@@ -8154,7 +8154,7 @@ document.addEventListener('DOMContentLoaded', () => {
                     div.style.borderRadius = '8px';
                     div.style.overflow = 'hidden';
 
-                    const trackingDisplay = data.tracking || data.identificador || docSnap.id.substring(0, 8);
+                    const trackingDisplay = String(data.tracking || data.identificador || docSnap.id.substring(0, 8));   /* v21.283 (Decker): todo lo de la bandeja se escapa */
                     const creatorDisplay = data.creador || data.creadoPor || 'Desconocido';
                     const badgeBg = data.estado === 'CREADA' ? 'var(--warning)' : 'var(--success)';
 
@@ -8170,12 +8170,12 @@ document.addEventListener('DOMContentLoaded', () => {
                             <!-- HEADER DEL ACORDION -->
                             <div class="bandeja-accordion-header" style="background: #f8f9fa; padding: 15px 20px; display: flex; justify-content: space-between; align-items: center; cursor: pointer; transition: background 0.2s;" onclick="this.nextElementSibling.style.display = this.nextElementSibling.style.display === 'none' ? 'block' : 'none';">
                                 <div style="display: flex; flex-direction: column; gap: 4px;">
-                                    <strong style="font-size: 1.1em; color: #212529;">${trackingDisplay}</strong>
+                                    <strong style="font-size: 1.1em; color: #212529;">${window.escapeHTML(trackingDisplay)}</strong>
                                     <span class="text-muted" style="font-size: 0.85em;"><i class="ph ph-package"></i> ID Físico: ${window.escapeHTML(data.identificador || docSnap.id.substring(0, 8))}</span>
                                 </div>
                                 <div style="display: flex; flex-direction: column; align-items: flex-end; gap: 4px;">
-                                    <span class="badge" style="background: ${badgeBg}; color: #000; font-weight: bold; padding: 6px 12px; border-radius: 20px;">${data.estado}</span>
-                                    <small style="color: #6c757d;">Asignada a: <span style="color:#0d6efd; font-weight:500;">${data.enfermeroAsignado || 'Sin Asignar'}</span> | Creada por: ${creatorDisplay}</small>
+                                    <span class="badge" style="background: ${badgeBg}; color: #000; font-weight: bold; padding: 6px 12px; border-radius: 20px;">${window.escapeHTML(data.estado || '')}</span>
+                                    <small style="color: #6c757d;">Asignada a: <span style="color:#0d6efd; font-weight:500;">${window.escapeHTML(data.enfermeroAsignado || 'Sin Asignar')}</span> | Creada por: ${window.escapeHTML(creatorDisplay)}</small>
                                     <small style="color: #888; font-size: 0.8em;"><i class="ph ph-clock"></i> ${dateStr}</small>
                                 </div>
                             </div>
@@ -8186,12 +8186,12 @@ document.addEventListener('DOMContentLoaded', () => {
 
                     if (data.estado === 'CREADA' && currentRole !== 'enfermero') {
                         html += `<div style="margin-bottom: 15px; display:flex; justify-content:flex-end;">
-                            <button type="button" class="btn btn-outline-primary btn-sm" onclick="window.abrirGestionBandeja('${docSnap.id}', '${data.enfermeroAsignado}')"><i class="ph ph-gear"></i> Gestionar Bandeja</button>
+                            <button type="button" class="btn btn-outline-primary btn-sm" onclick="window.abrirGestionBandeja(${window.escapeHTML(JSON.stringify(String(docSnap.id)))}, ${window.escapeHTML(JSON.stringify(String(data.enfermeroAsignado || '')))})"><i class="ph ph-gear"></i> Gestionar Bandeja</button>
                         </div>`;
                     }
 
                     if (data.estado === 'ANULADA') {
-                        html += `<div style="color:red; margin-bottom:10px;"><strong>Bandeja Anulada</strong> (${data.justificacionAnulacion || 'Sin justificar'})</div>`;
+                        html += `<div style="color:red; margin-bottom:10px;"><strong>Bandeja Anulada</strong> (${window.escapeHTML(data.justificacionAnulacion || 'Sin justificar')})</div>`;
                     }
 
                     if (data.medicamentos && data.medicamentos.length > 0) {
@@ -8220,15 +8220,15 @@ document.addEventListener('DOMContentLoaded', () => {
                             html += `
                                 <tr>
                                     <td>
-                                        ${med.nombreInsumo || med.nombre}
-                                        ${med.observacionAdicional ? `<br><small class="text-muted">${med.observacionAdicional}</small>` : ''}
+                                        ${window.escapeHTML(med.nombreInsumo || med.nombre || '')}
+                                        ${med.observacionAdicional ? `<br><small class="text-muted">${window.escapeHTML(med.observacionAdicional)}</small>` : ''}
                                     </td>
-                                    <td style="text-align: center; font-weight: bold;">${maxVal}</td>
-                                    <td style="text-align: center; color: #dc3545; font-weight: bold;">${consumidoVal > 0 ? '-' + consumidoVal : '0'}</td>
-                                    <td style="text-align: center; color: #198754; font-weight: bold;">${restante}</td>
+                                    <td style="text-align: center; font-weight: bold;">${Number(maxVal) || 0}</td>
+                                    <td style="text-align: center; color: #dc3545; font-weight: bold;">${Number(consumidoVal) > 0 ? '-' + Number(consumidoVal) : '0'}</td>
+                                    <td style="text-align: center; color: #198754; font-weight: bold;">${Number(restante) || 0}</td>
                                     ${canArqueo ? `
                                     <td style="text-align: center;">
-                                        <button type="button" class="btn btn-sm btn-outline-primary" style="padding: 2px 8px; font-size: 0.85em;" onclick="window.abrirModalArqueoParcial('${docSnap.id}', ${idx}, '${med.nombreInsumo || med.nombre}', ${maxVal})">
+                                        <button type="button" class="btn btn-sm btn-outline-primary" style="padding: 2px 8px; font-size: 0.85em;" onclick="window.abrirModalArqueoParcial(${window.escapeHTML(JSON.stringify(String(docSnap.id)))}, ${Number(idx) || 0}, ${window.escapeHTML(JSON.stringify(String(med.nombreInsumo || med.nombre || '')))}, ${Number(maxVal) || 0})">
                                             <i class="ph ph-plus-circle"></i> Arqueo
                                         </button>
                                     </td>
@@ -8245,7 +8245,7 @@ document.addEventListener('DOMContentLoaded', () => {
                         if (data.estado === 'CREADA') {
                             html += `
                                 <div style="display: flex; gap: 10px; justify-content: flex-end;">
-                                    <button type="button" class="btn btn-primary" onclick="window.confirmarRecepcionBandeja('${docSnap.id}')">
+                                    <button type="button" class="btn btn-primary" onclick="window.confirmarRecepcionBandeja(${window.escapeHTML(JSON.stringify(String(docSnap.id)))})">
                                         <i class="ph ph-check-circle"></i> Aceptar y Poner en Uso
                                     </button>
                                 </div>
@@ -8253,7 +8253,7 @@ document.addEventListener('DOMContentLoaded', () => {
                         } else if (data.estado === 'EN_USO') {
                             html += `
                                 <div style="display: flex; gap: 10px; justify-content: flex-end; flex-wrap: wrap;">
-                                    <button type="button" class="btn btn-warning" onclick="window.abrirModalCuadratura('${docSnap.id}', '${trackingDisplay}')">
+                                    <button type="button" class="btn btn-warning" onclick="window.abrirModalCuadratura(${window.escapeHTML(JSON.stringify(String(docSnap.id)))}, ${window.escapeHTML(JSON.stringify(String(trackingDisplay)))})">
                                         <i class="ph ph-scales"></i> Terminar Turno y Cuadrar
                                     </button>
                                 </div>
@@ -12463,7 +12463,10 @@ function doGet(e) {
             observations: String(it.observations || '').trim(),
             user: String(it.user || (auth.currentUser ? auth.currentUser.email : 'Operador')),
             syncStatus: String(it.syncStatus || 'pending'),
-            syncError: it.syncError || null
+            syncError: it.syncError || null,
+            /* v21.283 (B.A.): se conservan el movimiento y lo sumado por el registro (los usa «borrar registro») */
+            ...(it.movId ? { movId: String(it.movId) } : {}),
+            ...(it.sumado != null ? { sumado: Number(it.sumado) || 0 } : {})
         };
     }
 
@@ -13126,9 +13129,9 @@ function doGet(e) {
                     category: item.category || 'General', expirationDate: vence, observations: `[${item.fase || 'Toma Inventario'}] ${item.observations ? item.observations : 'Conteo físico'}`
                 });
             });
-            if (yaAplicado) { console.log('[TomaInventario] Este conteo ya estaba aplicado; no se vuelve a sumar.'); return true; }
-            item.movId = refH.id; item.sumado = addedQty;   /* v21.281: lo que este registro sumó (lo usa «borrar registro») */
+            item.movId = refH.id; item.sumado = addedQty;   /* v21.281: lo que este registro sumó (lo usa «borrar registro»); también en un reintento ya aplicado */
             try { if (typeof getSessionItems === 'function') { const ls = getSessionItems(), x = ls.find(i => i && i.id === item.id); if (x) { x.movId = item.movId; x.sumado = item.sumado; saveSessionItems(ls); } } } catch (e) { /* solo memoria */ }
+            if (yaAplicado) { console.log('[TomaInventario] Este conteo ya estaba aplicado; no se vuelve a sumar.'); return true; }
             const cached = tomaCatalogCache.find(it => it.name.toLowerCase() === cleanName.toLowerCase());
             if (cached) cached.quantity = finalQty;
             else tomaCatalogCache.push({ name: cleanName, code: autoCode, category: item.category, quantity: addedQty, unitPrice: item.unitPrice, criticalLimit: limitVal, location: item.location });
@@ -13425,7 +13428,9 @@ function doGet(e) {
                         } else {
                             const reg = (await tomaRegistro(target.name, target.location)).docs[0] || null;
                             const idLimpio = String(target.id || '').replace(/[^A-Za-z0-9_-]/g, '');
-                            const refDel = idLimpio ? doc(db, 'Historial_Movimientos', 'toma-del-' + idLimpio) : doc(collection(db, 'Historial_Movimientos'));
+                            /* v21.283 (B.A.): el borrado se marca con el movimiento real del registro (ids antiguos podían chocar) */
+                            const idDel = target.movId ? String(target.movId).replace(/^toma-/, '').replace(/[^A-Za-z0-9_-]/g, '') : idLimpio;
+                            const refDel = idDel ? doc(db, 'Historial_Movimientos', 'toma-del-' + idDel) : doc(collection(db, 'Historial_Movimientos'));
                             const refSuma = target.movId ? doc(db, 'Historial_Movimientos', String(target.movId)) : (idLimpio ? doc(db, 'Historial_Movimientos', 'toma-' + idLimpio) : null);
                             if (reg) await runTransaction(db, async (tx) => {
                                 const ya = await tx.get(refDel); if (ya.exists()) return;

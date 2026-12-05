@@ -2010,6 +2010,8 @@ Decisiones del usuario (04-12): físico = stock (`quantity`) + reservado (el mod
 - **Pruebas:** `tests/cuadre-stock.js` corre el código real (funciones y callbacks extraídos de `script.js`, más `prestamos-otros-centros.js` y `editar-ingreso.js`) sobre el Firestore en memoria de B.A. (`tests/apoyo/`). El auditor exige en cada confirmación que el cambio de stock sea igual a la suma de los `delta`. Cubre cada corrección, carreras de dos ejecuciones a la vez y un reintento tras un corte.
 - **Pendiente:** `registrarMovimiento` único; luego vida y contable (orden acordado). Los movimientos antiguos sin `delta` siguen calculándose por tipo (`deltaDe`).
 
+**Revisión final (B.A. y Decker, v21.283):** la sesión de toma conserva `movId` y `sumado` (también en un reintento ya aplicado) y el borrado se marca con el movimiento real; la lista de bandejas escapa estado, enfermero, creador, anulación, insumo y observación, y los `onclick` reciben los datos como cadena JSON escapada; adquisiciones escapa RUT, destino, SKU, lote y vencimiento; las reglas aceptan el rol «enfermera».
+
 ### 4.324 Etiquetas: proveedor y OC en la caja interior, agregar etiquetas a una OC, seleccionar por producto y cambio de lote que llega a Existencias (rama feat/etiquetas-mejoras, v21.282)
 Regla del usuario: **el diseño de las etiquetas no cambia**.
 - **C1 · Caja interior:** lleva la línea «proveedor · OC · REC · Recibido» de la caja grande, en la misma posición y con el mismo tamaño. «Va dentro de BUL-…» se mantiene. Las UNI ya la llevaban.

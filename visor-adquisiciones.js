@@ -1826,13 +1826,13 @@
                             </td>
                             <td>
                                 <div style="font-weight:800; color:#0F172A;">${__esc(oc.proveedor)}</div>
-                                <div style="font-size:11px; color:#475569; font-family:monospace;">RUT: ${oc.rutProveedor || '77.337.544-5'}</div>
-                                <div style="font-size:11px; color:#64748B;">Destino: ${item.centroDestino}</div>
+                                <div style="font-size:11px; color:#475569; font-family:monospace;">RUT: ${__esc(oc.rutProveedor || '77.337.544-5')}</div>
+                                <div style="font-size:11px; color:#64748B;">Destino: ${__esc(item.centroDestino)}</div>
                             </td>
                             <td>
                                 <div style="font-weight:800; color:#0F172A;">${__esc(item.nombre)}</div>
                                 <div style="font-size:11px; color:#64748B; font-family:monospace;">
-                                    SKU: ${item.codigo} • Lote: <strong>${item.lote || 'S/L'}</strong> • Vto: ${item.vencimiento || 'S/V'}
+                                    SKU: ${__esc(item.codigo)} • Lote: <strong>${__esc(item.lote || 'S/L')}</strong> • Vto: ${__esc(item.vencimiento || 'S/V')}
                                 </div>
                             </td>
                             <td style="text-align:right; font-weight:800; font-family:monospace;">

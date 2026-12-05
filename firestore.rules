@@ -33,14 +33,14 @@ service cloud.firestore {
 
     function isOperadorOrAdmin() {
       return getUserRole() in [
-        'admin', 'superadmin', 'administrador', 'global', 'operador', 'enfermero',
-        'ADMIN', 'SUPERADMIN', 'ADMINISTRADOR', 'GLOBAL', 'OPERADOR', 'ENFERMERO'
+        'admin', 'superadmin', 'administrador', 'global', 'operador', 'enfermero', 'enfermera',
+        'ADMIN', 'SUPERADMIN', 'ADMINISTRADOR', 'GLOBAL', 'OPERADOR', 'ENFERMERO', 'ENFERMERA'
       ];
     }
 
     // Personal que gestiona compras y bodega (excluye al enfermero)
     function isEnfermero() {
-      return getUserRole() in ['enfermero', 'ENFERMERO'];
+      return getUserRole() in ['enfermero', 'ENFERMERO', 'enfermera', 'ENFERMERA'];   /* v21.283: el cliente acepta «enfermera» */
     }
 
     function isStaff() {

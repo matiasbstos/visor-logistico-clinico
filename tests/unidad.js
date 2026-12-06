@@ -1473,3 +1473,54 @@ t('v21.280: cuadro en Excel 1298355-1045-AG26 con formato SDC°/CDP°/Centro (FI
   assert.strictEqual(d.emailContacto, 'ximena.paredes@cormumel.cl');
   assert.strictEqual(d.direccionDespacho, 'Eleuterio Ramírez #387 Villa Manuel Rodriguez');
 });
+
+t('OC por categorías (4.326): prioridad, orden por plazo, archivo, filtros e indicadores', () => {
+  const S = require('../seguimiento-oc.js'), hoy = '2026-12-07';
+  const col = [{ key: 'sar', centro: 'SAR', memo: '38' }, { key: 'ces', centro: 'CESFAM SAN MANUEL', memo: '76' }];
+  const L = (d, p, r, rc) => ({ descripcion: d, valorNeto: 1000, dist: { sar: p, ...(rc != null ? { ces: rc } : {}) }, recibido: r ? { sar: r, ...(rc != null ? { ces: rc } : {}) } : {} });
+  const ocs = [
+    { id: 'a1', numeroOC: 'A-1', proveedor: 'PETROVAR', aceptarLimite: '2026-11-30', columnas: col, lineas: [L('BENCINA', 1500, 0)] },                                     // aceptación vencida
+    { id: 'a2', numeroOC: 'A-2', proveedor: 'ISCS', aceptada: '2026-11-26', fechaLimite: '2026-12-03', columnas: col, lineas: [L('GUANTE', 641, 0)] },                      // atrasada
+    { id: 'a3', numeroOC: 'A-3', proveedor: 'FENIX', aceptada: '2026-12-02', fechaLimite: '2026-12-14', columnas: col, lineas: [L('JERINGA', 272, 100)], incidencias: [{ estado: 'ABIERTA', tipo: 'DANADO', producto: 'JERINGA' }] },
+    { id: 'a4', numeroOC: 'A-4', proveedor: 'MUNNICH', aceptada: '2026-11-11', fechaLimite: '2026-11-18', columnas: col, lineas: [L('SUERO', 151, 151)], incidencias: [{ estado: 'ABIERTA', tipo: 'OTRO', producto: 'SUERO' }] },   // completa con incidencia
+    { id: 'b1', numeroOC: 'B-1', proveedor: 'PROMEDAR', aceptarLimite: '2026-12-09', columnas: col, lineas: [L('TERMOMETRO', 1, 0)] },
+    { id: 'b2', numeroOC: 'B-2', proveedor: 'SIN PLAZO', columnas: col, lineas: [L('ALCOHOL', 24, 0)] },
+    { id: 'c2', numeroOC: 'C-2', proveedor: 'MUNNICH', aceptada: '2026-12-04', fechaLimite: '2026-12-28', columnas: col, lineas: [L('CATETER', 96, 0)] },
+    { id: 'c1', numeroOC: 'C-1', proveedor: 'REUTTER', aceptada: '2026-12-03', fechaLimite: '2026-12-10', columnas: col, lineas: [L('APOSITO', 420, 0)] },
+    { id: 'd1', numeroOC: 'D-1', proveedor: 'ISCS', aceptada: '2026-12-01', fechaLimite: '2026-12-09', columnas: col, lineas: [L('MASCARILLA', 110, 40, 30)] },
+    { id: 'e1', numeroOC: 'E-1', proveedor: 'REUTTER', aceptada: '2026-11-21', fechaLimite: '2026-11-28', ultimaRecepcion: '2026-12-01', columnas: col, lineas: [L('GASA', 315, 315)] },
+    { id: 'e2', numeroOC: 'E-2', proveedor: 'SCM', aceptada: '2026-11-02', fechaLimite: '2026-11-09', ultimaRecepcion: '2026-12-03', cerrada: true, columnas: col, lineas: [L('PARACETAMOL', 18, 16)] },
+    { id: 'e3', numeroOC: 'E-3', proveedor: 'VIVIRSALUD', aceptada: '2026-09-29', fechaLimite: '2026-09-29', historica: true, cerrada: true, recepcionHistorica: { fecha: '2026-09-29' }, columnas: col, lineas: [L('LANCETA', 115, 115)] }];
+  const cat = Object.fromEntries(ocs.map(o => [o.id, S.clasificarOC(o, hoy).cat]));
+  assert.deepStrictEqual(cat, { a1: 'atencion', a2: 'atencion', a3: 'atencion', a4: 'atencion', b1: 'por_aceptar', b2: 'por_aceptar', c2: 'en_camino', c1: 'en_camino', d1: 'parcial', e1: 'recibidas', e2: 'recibidas', e3: 'recibidas' });
+  const a1 = S.clasificarOC(ocs[0], hoy); assert.strictEqual(a1.estado, 'Aceptación vencida hace 7 días'); assert.strictEqual(a1.nDisc, 0);
+  assert.strictEqual(S.clasificarOC(ocs[1], hoy).estado, 'Atrasada 2 días hábiles');
+  assert.strictEqual(S.clasificarOC(ocs[3], hoy).estado, 'Incidencia abierta');
+  assert.strictEqual(S.clasificarOC(ocs[2], hoy).nDisc, 1, 'la incidencia cuenta; lo parcial en plazo no');
+  const g = S.agruparOC(ocs, hoy);
+  assert.deepStrictEqual(g.grupos.en_camino.map(x => x.oc.id), ['c1', 'c2'], 'por plazo ascendente');
+  assert.deepStrictEqual(g.grupos.por_aceptar.map(x => x.oc.id), ['b1', 'b2'], 'sin fecha al final');
+  assert.deepStrictEqual(g.grupos.recibidas.map(x => x.oc.id), ['e2', 'e1', 'e3'], 'archivo: la más reciente primero');
+  assert.deepStrictEqual(g.cuenta, { curso: 9, atencion: 4, por_aceptar: 2, en_camino: 2, parcial: 1, recibidas: 3 });
+  assert.strictEqual(g.kpi.atencion, 4); assert.strictEqual(g.kpi.semana, 3, 'B-1, C-1 y D-1 vencen dentro de 7 días');
+  assert.strictEqual(g.kpi.porRecibir, 1500 + 641 + 172 + 1 + 24 + 96 + 420 + 70);
+  const e2 = S.clasificarOC(ocs[10], hoy); assert.ok(e2.cerrada && e2.mio.pendiente === 2);
+  const b = S.agruparOC(ocs, hoy, { q: 'reutter' }); assert.deepStrictEqual(b.cuenta, { curso: 1, atencion: 0, por_aceptar: 0, en_camino: 1, parcial: 0, recibidas: 1 }, 'el buscador cuenta en todas las categorías');
+  assert.strictEqual(S.agruparOC(ocs, hoy, { q: 'lanceta' }).cuenta.recibidas, 1, 'busca también por producto');
+  assert.strictEqual(S.agruparOC(ocs, hoy, { q: 'zzz' }).total, 0);
+  assert.deepStrictEqual(S.agruparOC(ocs, hoy, { disc: true }).grupos.atencion.map(x => x.oc.id).sort(), ['a3', 'a4']);
+  assert.deepStrictEqual(S.agruparOC(ocs, hoy, { semana: true }).cuenta.curso, 3);
+});
+t('Abrir en el teléfono (4.326): accesos por rol desde una sola fuente', () => {
+  const antes = globalThis.location; globalThis.location = { href: 'https://sar.example/index.html', pathname: '/index.html' };
+  try {
+    const F = require('../fotos-telefono.js'), ids = (r) => F.accesos(r).map(x => x.id);
+    assert.deepStrictEqual(ids('superadmin'), ['visor', 'pedir', 'conteo', 'fotos']);
+    assert.deepStrictEqual(ids('operador'), ['visor', 'pedir', 'conteo']);
+    assert.deepStrictEqual(ids('admin'), ['visor', 'pedir', 'conteo']);
+    assert.deepStrictEqual(ids('contador'), ['visor', 'pedir', 'conteo']);
+    assert.deepStrictEqual(ids('enfermero'), ['visor', 'pedir']);
+    assert.strictEqual(F.ENLACES().length, 4, 'Fotos de productos sigue mostrando las 4');
+    assert.ok(F.accesos('operador').find(x => x.id === 'conteo').url.endsWith('solicitar.html?modo=contar'));
+  } finally { globalThis.location = antes; }
+});

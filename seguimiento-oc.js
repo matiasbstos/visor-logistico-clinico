@@ -121,6 +121,7 @@
             if (lim && hoy > lim) return { codigo: 'ACEPT_VENCIDA', limite: lim, texto: 'Aceptación vencida: el proveedor no ha aceptado', atraso: 0 };
             return { codigo: 'POR_ACEPTAR', limite: lim, texto: lim ? `Por aceptar hasta el ${fmtFecha(lim)}` : 'Por aceptar', atraso: 0 };
         }
+        if (!limite) return { codigo: 'EN_PLAZO', limite: '', restan: null, texto: 'Sin fecha de entrega' };   /* llegó mercadería sin fecha de emisión ni aceptación: no se puede calcular el plazo (antes salía «Atrasada» con días sin sentido) */
         if (hoy > limite) { const a = habilesEntre(limite, hoy); return { codigo: 'ATRASADA', limite, atraso: a, texto: `Atrasada ${a} día${a === 1 ? '' : 's'} hábil${a === 1 ? '' : 'es'}` }; }
         const r = habilesEntre(hoy, limite);
         return { codigo: 'EN_PLAZO', limite, restan: r, texto: r === 0 ? 'Vence hoy' : `Vence en ${r} día${r === 1 ? '' : 's'} hábil${r === 1 ? '' : 'es'}` };
@@ -166,9 +167,20 @@
     const EN_CURSO = ['atencion', 'por_aceptar', 'en_camino', 'parcial'];
     const diasCorridos = (desde, hasta) => Math.round((deISO(hasta) - deISO(desde)) / 864e5);
     const fechaCorta = (iso) => iso ? fmtFecha(iso).slice(0, 5) : '';
-    /** Categoría de una orden y los textos de su tarjeta. Pura (hoy = 'AAAA-MM-DD'). */
+    /* Memoria por orden: estadoPlazo, discrepancias y lo demás de la tarjeta no se recalculan con cada tecla del buscador.
+       Clave: el objeto de la OC (cada cambio en tiempo real trae uno nuevo) + su actualizadoEn/updatedAt + el día + los feriados. */
+    const memoOC = typeof WeakMap === 'function' ? new WeakMap() : null;
+    const sello = (v) => { try { return v && v.toMillis ? v.toMillis() : v && v.seconds != null ? v.seconds + '.' + (v.nanoseconds || 0) : v instanceof Date ? v.getTime() : String(v == null ? '' : v); } catch (e) { return ''; } };
+    /** Categoría de una orden y los textos de su tarjeta (con memoria por OC). Pura (hoy = 'AAAA-MM-DD'). */
     function clasificarOC(oc, hoy) {
         hoy = hoy || hoyISO();
+        const clave = `${sello(oc.actualizadoEn)}|${sello(oc.updatedAt)}|${hoy}|${feriados.size}`, m = memoOC && oc && typeof oc === 'object' ? memoOC.get(oc) : null;
+        if (m && m.clave === clave) return m.r;
+        const r = clasificarOCsinMemo(oc, hoy);
+        if (memoOC && oc && typeof oc === 'object') memoOC.set(oc, { clave, r });
+        return r;
+    }
+    function clasificarOCsinMemo(oc, hoy) {
         const pl = estadoPlazo(oc, hoy), disc = discrepancias(oc, hoy), tot = totalesPorCentro(oc);
         const mio = tot.find(t => t.centro === CENTRO_PROPIO) || tot[0] || null;
         const recibido = (oc.lineas || []).some(l => Object.values(l.recibido || {}).some(v => num(v) > 0));
@@ -181,18 +193,20 @@
         else if (pl.codigo === 'ACEPT_VENCIDA' || pl.codigo === 'ATRASADA' || alto) cat = 'atencion';
         else if (pl.codigo === 'POR_ACEPTAR') cat = 'por_aceptar';
         else cat = recibido ? 'parcial' : 'en_camino';
-        const motivo = incidencia ? 'Incidencia abierta' : 'Llegó de más';
+        const motivo = incidencia ? 'Incidencia abierta' : 'Llegó de más', masCierre = 'Llegó de más: cierra el seguimiento';
         let estado = '', plazo = '';
         if (pl.codigo === 'ACEPT_VENCIDA') { const d = Math.max(1, diasCorridos(pl.limite, hoy)); estado = `Aceptación vencida hace ${d} día${d === 1 ? '' : 's'}`; plazo = `Reclamar al proveedor · aceptaba hasta el ${fechaCorta(pl.limite)}`; }
         else if (pl.codigo === 'ATRASADA') { estado = pl.texto; plazo = `Debía llegar el ${fechaCorta(pl.limite)}`; }
-        else if (pl.codigo === 'POR_ACEPTAR') { estado = 'Por aceptar'; plazo = !pl.limite ? 'Sin fecha límite de aceptación' : pl.limite === hoy ? `Acepta hasta hoy ${fechaCorta(pl.limite)}` : `Acepta hasta el ${fechaCorta(pl.limite)}`; }
-        else if (pl.codigo === 'EN_PLAZO') { estado = cat === 'atencion' ? motivo : recibido ? 'Recepción parcial' : 'En camino'; plazo = pl.restan === 0 ? `Vence hoy · ${fechaCorta(pl.limite)}` : `${pl.texto} · ${fechaCorta(pl.limite)}`; }
-        else if (pl.codigo === 'COMPLETA') { estado = cat === 'atencion' ? motivo : 'Recibida completa'; plazo = cat === 'atencion' ? 'Recibida completa: falta resolver la discrepancia' : ''; }
+        else if (pl.codigo === 'POR_ACEPTAR') { estado = cat === 'atencion' ? motivo : 'Por aceptar'; plazo = !pl.limite ? 'Sin fecha límite de aceptación' : pl.limite === hoy ? `Acepta hasta hoy ${fechaCorta(pl.limite)}` : `Acepta hasta el ${fechaCorta(pl.limite)}`; }
+        else if (pl.codigo === 'EN_PLAZO') { estado = cat === 'atencion' ? motivo : recibido ? 'Recepción parcial' : 'En camino'; plazo = !pl.limite ? 'Sin fecha de entrega' : pl.restan === 0 ? `Vence hoy · ${fechaCorta(pl.limite)}` : `${pl.texto} · ${fechaCorta(pl.limite)}`; }
+        else if (pl.codigo === 'COMPLETA') { estado = cat !== 'atencion' ? 'Recibida completa' : incidencia ? motivo : masCierre; plazo = cat !== 'atencion' ? '' : incidencia ? 'Recibida completa: falta resolver la incidencia' : 'Recibida completa'; }
         else estado = 'Cerrada';
         const semana = (pl.codigo === 'POR_ACEPTAR' || pl.codigo === 'EN_PLAZO') && !!pl.limite && pl.limite >= hoy && pl.limite <= sumarDias(hoy, 6);   /* de hoy a 6 días más: 7 días corridos */
         const fechaArchivo = oc.ultimaRecepcion || (oc.recepcionHistorica && oc.recepcionHistorica.fecha) || pl.limite || oc.emitida || '';
         const busca = norm([oc.numeroOC, oc.proveedor, oc.descripcion, estado, ...(oc.lineas || []).map(l => `${l.descripcion || ''} ${l.codigoMP || ''}`)].join(' '));
-        return { oc, pl, cat, mio, recibido, nDisc, estado, plazo, semana, limite: pl.limite || '', fechaArchivo, busca, historica: !!oc.historica, cerrada: pl.codigo === 'CERRADA' };
+        /* aviso de la tarjeta: una COMPLETA que llegó de más queda en «Requiere atención» hasta cerrar el seguimiento, y el aviso lo dice */
+        const aviso = !nDisc ? '' : pl.codigo === 'COMPLETA' && cat === 'atencion' && !incidencia ? masCierre : `${nDisc} discrepancia${nDisc === 1 ? '' : 's'}`;
+        return { oc, pl, cat, mio, recibido, nDisc, aviso, estado, plazo, semana, limite: pl.limite || '', fechaArchivo, busca, historica: !!oc.historica, cerrada: pl.codigo === 'CERRADA' };
     }
     /** Clasifica, filtra (texto, solo con discrepancias, vencen esta semana) y ordena. Pura.
      *  Pendientes: por plazo ascendente (sin fecha al final). Recibidas: la más reciente primero. */
@@ -473,7 +487,7 @@
     }
 
     /* Estado de la lista (se conserva al volver de una orden y cuando llegan cambios en tiempo real) */
-    const vista = { tab: 'curso', q: '', disc: false, semana: false, topeArch: 60 };
+    const vista = { tab: 'curso', q: '', disc: false, semana: false, topeArch: 60, cerrados: new Set() };   /* cerrados: grupos que el usuario plegó */
     let menuOtrasListo = false;
     const fmtN = (n) => num(n).toLocaleString('es-CL');
     function tarjetaOC(x) {
@@ -484,7 +498,7 @@
             <span class="soc-ocard__prov">${esc(x.oc.proveedor || 'Proveedor sin indicar')}</span>
             ${x.plazo ? `<span class="soc-ocard__plazo">${esc(x.plazo)}</span>` : ''}
             ${m && m.recibido > 0 ? `<span class="soc-barra" aria-hidden="true"><span style="width:${pct}%"></span></span><small class="soc-ocard__rec">${esc(m.centro)}: ${fmtN(m.recibido)} de ${fmtN(m.pedido)} u.</small>` : ''}
-            ${x.nDisc ? `<small class="soc-ocard__disc"><i class="ph-bold ph-warning" aria-hidden="true"></i> ${x.nDisc} discrepancia${x.nDisc === 1 ? '' : 's'}</small>` : ''}
+            ${x.aviso ? `<small class="soc-ocard__disc"><i class="ph-bold ph-warning" aria-hidden="true"></i> ${esc(x.aviso)}</small>` : ''}
         </button>`;
     }
     function filaArchivo(x) {
@@ -517,7 +531,7 @@
         }
         const ks = vista.tab === 'curso' ? EN_CURSO : [vista.tab];
         const html = ks.map(k => { const xs = g.grupos[k]; if (!xs.length) return '';
-            return `<details class="soc-grupo" open><summary><span class="soc-dot soc-cat--${k}" aria-hidden="true"></span>${nombre(k)} <small>${xs.length}</small></summary><div class="soc-ocards">${xs.map(tarjetaOC).join('')}</div></details>`; }).join('');
+            return `<details class="soc-grupo" data-grupo="${k}"${vista.cerrados.has(k) ? '' : ' open'}><summary><span class="soc-dot soc-cat--${k}" aria-hidden="true"></span>${nombre(k)} <small>${xs.length}</small></summary><div class="soc-ocards">${xs.map(tarjetaOC).join('')}</div></details>`; }).join('');
         host.innerHTML = html || vacioTab(vista.tab, g, q);
     }
     /** Pestaña vacía: si lo buscado está en otra categoría, se ofrece ir ahí. */
@@ -529,6 +543,7 @@
     function pintarLista() {
         ocActual = null; if (unsubEventos) { try { unsubEventos(); } catch (e) { /* noop */ } unsubEventos = null; }
         const ae = document.activeElement, conFoco = ae && ae.id === 'soc-buscar', sel = conFoco ? [ae.selectionStart, ae.selectionEnd] : null;
+        const menuAbierto = !!(root() && root().querySelector('#soc-otras-menu:not([hidden])'));   /* un cambio en tiempo real no cierra «Otras formas» */
         root().innerHTML = `
             <div class="page-header mb-24"><div class="page-title"><h1>Seguimiento de órdenes de compra</h1>
                 <p>Lo pendiente arriba, ordenado por plazo. Lo recibido queda en «Recibidas».</p></div>
@@ -576,7 +591,12 @@
         });
         r.querySelector('#soc-kpis').addEventListener('click', (e) => { const b = e.target.closest('[data-kpi]'); if (!b) return;
             if (b.dataset.kpi === 'semana') { vista.semana = !vista.semana; fSem.checked = vista.semana; if (vista.tab === 'recibidas') vista.tab = 'curso'; pintarCuerpo(); return; }
+            vista.semana = false; vista.disc = false; fSem.checked = false; fDisc.checked = false;   /* «Requieren atención» y «Unidades por recibir» muestran todo lo de esa categoría */
             irTab(b.dataset.kpi); r.querySelector('#soc-cuerpo').scrollIntoView({ block: 'nearest', behavior: 'smooth' }); });
+        r.querySelector('#soc-cuerpo').addEventListener('toggle', (e) => {   /* «toggle» no burbujea: se escucha en captura */
+            const d = e.target; if (!d || !d.dataset || !d.dataset.grupo) return;
+            if (d.open) vista.cerrados.delete(d.dataset.grupo); else vista.cerrados.add(d.dataset.grupo);
+        }, true);
         r.querySelector('#soc-cuerpo').addEventListener('click', (e) => {
             const t = e.target.closest('[data-tab]'); if (t) { irTab(t.dataset.tab); return; }
             if (e.target.closest('[data-mas-arch]')) { vista.topeArch += 60; pintarCuerpo(); return; }
@@ -587,6 +607,7 @@
         if (fija) fija.style.setProperty('--soc-borde', (parseFloat(getComputedStyle(r).paddingLeft) || 0) + 'px');   /* el fondo fijo llega de borde a borde */
         pintarCuerpo();
         marcarMigas(false);
+        if (menuAbierto) { menu.hidden = false; btnOtras.setAttribute('aria-expanded', 'true'); }
         if (conFoco) { bus.focus(); try { bus.setSelectionRange(sel[0], sel[1]); } catch (e) { /* noop */ } }
     }
 

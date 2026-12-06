@@ -1524,3 +1524,18 @@ t('Abrir en el teléfono (4.326): accesos por rol desde una sola fuente', () => 
     assert.ok(F.accesos('operador').find(x => x.id === 'conteo').url.endsWith('solicitar.html?modo=contar'));
   } finally { globalThis.location = antes; }
 });
+t('OC por categorías (4.326, revisión): motivo en por aceptar, sin fecha de entrega, llegó de más y memoria', () => {
+  const S = require('../seguimiento-oc.js'), hoy = '2026-12-07', col = [{ key: 'sar', centro: 'SAR' }];
+  const pa = S.clasificarOC({ numeroOC: 'P', aceptarLimite: '2026-12-09', columnas: col, lineas: [{ descripcion: 'X', dist: { sar: 5 }, recibido: {} }], incidencias: [{ estado: 'ABIERTA', tipo: 'OTRO', producto: 'X' }] }, hoy);
+  assert.strictEqual(pa.cat, 'atencion'); assert.strictEqual(pa.estado, 'Incidencia abierta');
+  const sf = { numeroOC: 'S', columnas: col, lineas: [{ descripcion: 'X', dist: { sar: 5 }, recibido: { sar: 2 } }] };
+  const pl = S.estadoPlazo(sf, hoy); assert.strictEqual(pl.codigo, 'EN_PLAZO'); assert.strictEqual(pl.texto, 'Sin fecha de entrega');
+  const c = S.clasificarOC(sf, hoy); assert.strictEqual(c.cat, 'parcial'); assert.strictEqual(c.plazo, 'Sin fecha de entrega'); assert.ok(!S.discrepancias(sf, hoy).some(d => d.tipo === 'atraso'));
+  const ex = { numeroOC: 'E', aceptada: '2026-11-02', fechaLimite: '2026-11-09', columnas: col, lineas: [{ descripcion: 'X', dist: { sar: 5 }, recibido: { sar: 7 } }] };
+  const ce = S.clasificarOC(ex, hoy); assert.strictEqual(ce.cat, 'atencion'); assert.strictEqual(ce.estado, 'Llegó de más: cierra el seguimiento'); assert.strictEqual(ce.aviso, 'Llegó de más: cierra el seguimiento');
+  assert.strictEqual(S.clasificarOC({ ...ex, cerrada: true }, hoy).cat, 'recibidas', 'al cerrar el seguimiento pasa al archivo');
+  const o = { numeroOC: 'M', aceptada: '2026-12-01', fechaLimite: '2026-12-20', actualizadoEn: { seconds: 1 }, columnas: col, lineas: [{ descripcion: 'X', dist: { sar: 5 }, recibido: {} }] };
+  const m1 = S.clasificarOC(o, hoy); assert.strictEqual(S.clasificarOC(o, hoy), m1, 'misma OC y mismo sello: no recalcula');
+  o.lineas[0].recibido = { sar: 1 }; o.actualizadoEn = { seconds: 2 }; const m2 = S.clasificarOC(o, hoy); assert.notStrictEqual(m2, m1); assert.strictEqual(m2.cat, 'parcial');
+  assert.notStrictEqual(S.clasificarOC(o, '2026-12-08'), m2, 'otro día: recalcula');
+});

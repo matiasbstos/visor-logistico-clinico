@@ -2096,3 +2096,10 @@ Pedido del usuario (05-12): «al entrar veo órdenes completadas y en proceso, y
 - **Abrir en el teléfono:** en el menú «Accesos» reemplaza a «Fotos desde el teléfono» (antes solo superadmin) y va como mosaico en Inicio. Visible para el personal (operador, administrador y superadmin; clase `solo-personal`). Abre una ventana con una tarjeta por acceso: ícono, nombre, descripción, «Mostrar QR» y «Copiar»; desde un teléfono, «Abrir» y «Compartir» (`navigator.share`, o «Copiar» si el navegador no lo tiene). Por rol: «Fotos SAR» solo superadmin; «Conteo e ingreso» para el personal y el contador. Fuente única: `ENLACES` (con `id` y `roles`) en fotos-telefono.js, expuesta con `SAR_FotosTel.accesos()`, `ENLACES` y `qrSVG`. Las tarjetas de «Fotos de productos» se mantienen.
 - **Seguridad:** todo lo que viene de Firestore pasa por `esc()`; probado con una OC de proveedor, número, centro y producto maliciosos (no se ejecuta código).
 - **Pruebas:** `tests/unidad.js` (categorías y prioridad, orden, archivo, buscador, filtros, indicadores y accesos por rol). Capturas con Firebase simulado a 1280 y 390 px.
+- **Revisión (Amy):**
+  - Una OC por aceptar con incidencia abierta muestra el motivo («Incidencia abierta») y no «Por aceptar».
+  - OC con mercadería recibida pero sin fecha de emisión, aceptación ni límite: `estadoPlazo` devuelve `EN_PLAZO` con «Sin fecha de entrega» (antes salía ATRASADA con días hábiles sin sentido y una discrepancia de atraso).
+  - `clasificarOC` (que incluye `estadoPlazo` y `discrepancias`) se guarda en memoria por OC (`WeakMap`), con clave `actualizadoEn`/`updatedAt` + día + feriados: el buscador ya no recalcula todo con cada tecla.
+  - «Requieren atención» y «Unidades por recibir» apagan «Solo con discrepancias» y «Vencen esta semana».
+  - Los grupos que el usuario cierra (`vista.cerrados`) y el menú «Otras formas» abierto se respetan al redibujar por un cambio en tiempo real.
+  - Una OC COMPLETA que llegó de más sigue en «Requiere atención» hasta cerrar el seguimiento; el estado y el aviso dicen «Llegó de más: cierra el seguimiento».

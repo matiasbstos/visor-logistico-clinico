@@ -2076,7 +2076,7 @@ Decisiones del usuario (05-12): físico = stock (`quantity`) + reservado; dispon
   - Regla (próxima publicación): `deltaOrigen` exige `deltaDestino` y que sumen `delta`; el enfermero no puede escribir `deltaOrigen`, `deltaDestino` ni `revierteA`.
 - **Pendiente:** quedan escritores directos (sin bodegas completas) en `carga masiva`, `REINICIO_TOTAL`, eliminar producto, `CAMBIO_CONTROLADO`, `CORRECCION_INGRESO`, `UNIFICACION_STOCK`, `ANULACION_RECEPCION`/`REVERSA_CUADRE`, `EDICION_ACTA`, `REASIGNA_LOTE`, `AJUSTE_BIDIRECCIONAL_SHEETS`, `RENOMBRE_BODEGA`, plantillas de bandeja y oxígeno. Después: vista de vida del producto e informe contable por bodega con `porBodega` (orden acordado).
 
-### 4.326 Seguimiento de OC por categorías y «Abrir en el teléfono» (rama feat/oc-categorias)
+### 4.326 Seguimiento de OC por categorías y «Abrir en el teléfono» (v21.285)
 Pedido del usuario (05-12): «al entrar veo órdenes completadas y en proceso, y no por categoría; lo procesado debería estar en alguna parte y lo que está en proceso debe aparecer». Diseño aprobado con la maqueta del 06-12. Solo cambia la lista y los accesos: abrir una OC y recibirla sigue igual.
 - **Categorías excluyentes** (`clasificarOC`, pura), con esta prioridad:
   1. *Requiere atención:* `ACEPT_VENCIDA`, `ATRASADA` o cualquier discrepancia de nivel alto (incidencia abierta o llegó de más). Una OC `COMPLETA` con discrepancia alta también va aquí hasta resolverla o cerrar el seguimiento.

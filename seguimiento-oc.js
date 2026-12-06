@@ -121,6 +121,7 @@
             if (lim && hoy > lim) return { codigo: 'ACEPT_VENCIDA', limite: lim, texto: 'Aceptación vencida: el proveedor no ha aceptado', atraso: 0 };
             return { codigo: 'POR_ACEPTAR', limite: lim, texto: lim ? `Por aceptar hasta el ${fmtFecha(lim)}` : 'Por aceptar', atraso: 0 };
         }
+        if (!limite) return { codigo: 'EN_PLAZO', limite: '', restan: null, texto: 'Sin fecha de entrega' };   /* llegó mercadería sin fecha de emisión ni aceptación: no se puede calcular el plazo (antes salía «Atrasada» con días sin sentido) */
         if (hoy > limite) { const a = habilesEntre(limite, hoy); return { codigo: 'ATRASADA', limite, atraso: a, texto: `Atrasada ${a} día${a === 1 ? '' : 's'} hábil${a === 1 ? '' : 'es'}` }; }
         const r = habilesEntre(hoy, limite);
         return { codigo: 'EN_PLAZO', limite, restan: r, texto: r === 0 ? 'Vence hoy' : `Vence en ${r} día${r === 1 ? '' : 's'} hábil${r === 1 ? '' : 'es'}` };
@@ -128,25 +129,104 @@
     /** Lista de discrepancias a revisar (nivel: alto / medio / info). */
     function discrepancias(oc, hoy) {
         const out = [], pl = estadoPlazo(oc, hoy), tot = totalesPorCentro(oc);
-        if (pl.codigo === 'ACEPT_VENCIDA') out.push({ nivel: 'alto', texto: `El proveedor no aceptó la orden dentro del plazo (hasta el ${fmtFecha(pl.limite)}). Revisa en Mercado Público o contáctalo.` });
-        (oc.incidencias || []).filter(i => i.estado === 'ABIERTA').forEach(i => out.push({ nivel: 'alto', texto: `Incidencia abierta (${INCIDENCIAS[i.tipo] || i.tipo}) — ${i.producto}${i.detalle ? ': ' + i.detalle : ''}.` }));
+        if (pl.codigo === 'ACEPT_VENCIDA') out.push({ nivel: 'alto', tipo: 'aceptacion', texto: `El proveedor no aceptó la orden dentro del plazo (hasta el ${fmtFecha(pl.limite)}). Revisa en Mercado Público o contáctalo.` });
+        (oc.incidencias || []).filter(i => i.estado === 'ABIERTA').forEach(i => out.push({ nivel: 'alto', tipo: 'incidencia', texto: `Incidencia abierta (${INCIDENCIAS[i.tipo] || i.tipo}) — ${i.producto}${i.detalle ? ': ' + i.detalle : ''}.` }));
         if (pl.codigo === 'ATRASADA') {
             const pend = tot.filter(t => t.pendiente > 0);
-            out.push({ nivel: 'alto', texto: `Plazo vencido el ${fmtFecha(pl.limite)}: ${pl.texto}. Sin recibir completo: ${pend.map(t => `${t.centro} (${t.pendiente} un.)`).join(', ')}.` });
+            out.push({ nivel: 'alto', tipo: 'atraso', texto: `Plazo vencido el ${fmtFecha(pl.limite)}: ${pl.texto}. Sin recibir completo: ${pend.map(t => `${t.centro} (${t.pendiente} un.)`).join(', ')}.` });
         }
         (oc.lineas || []).forEach(l => (oc.columnas || []).forEach(c => {
             const p = num(l.dist && l.dist[c.key]), r = num(l.recibido && l.recibido[c.key]);
             const e = estadoLinea(p, r);
-            if (e === 'exceso') out.push({ nivel: 'alto', texto: `Llegó de más — ${c.centro}: ${l.descripcion} (pedido ${p}, recibido ${r}).` });
-            else if (e === 'parcial') out.push({ nivel: 'medio', texto: `Recepción parcial — ${c.centro}: ${l.descripcion} (${r} de ${p}).` });
+            if (e === 'exceso') out.push({ nivel: 'alto', tipo: 'exceso', texto: `Llegó de más — ${c.centro}: ${l.descripcion} (pedido ${p}, recibido ${r}).` });
+            else if (e === 'parcial') out.push({ nivel: 'medio', tipo: 'parcial', texto: `Recepción parcial — ${c.centro}: ${l.descripcion} (${r} de ${p}).` });
         }));
         (oc.lineas || []).forEach(l => {
             if (l.totalDeclarado != null) {
                 const s = (oc.columnas || []).reduce((t, c) => t + num(l.dist && l.dist[c.key]), 0);
-                if (s !== num(l.totalDeclarado)) out.push({ nivel: 'medio', texto: `El cuadro no cuadra — ${l.descripcion}: suma por centro ${s}, total declarado ${l.totalDeclarado}.` });
+                if (s !== num(l.totalDeclarado)) out.push({ nivel: 'medio', tipo: 'cuadro', texto: `El cuadro no cuadra — ${l.descripcion}: suma por centro ${s}, total declarado ${l.totalDeclarado}.` });
             }
         });
         return out;
+    }
+
+    // ---------------------------------------------------------------
+    // Lista por categorías (DECISIONES 4.326). Categorías excluyentes, asignadas en este orden:
+    //   1 atencion    ACEPT_VENCIDA, ATRASADA o discrepancia de nivel alto (incluye una COMPLETA con incidencia abierta o que llegó de más)
+    //   2 por_aceptar POR_ACEPTAR
+    //   3 en_camino   EN_PLAZO sin nada recibido
+    //   4 parcial     EN_PLAZO con algo recibido
+    //   5 recibidas   COMPLETA y CERRADA (incluidas las históricas): el archivo
+    // ---------------------------------------------------------------
+    const CATEGORIAS_OC = [
+        { k: 'atencion', t: 'Requiere atención', ico: 'ph-warning-circle' },
+        { k: 'por_aceptar', t: 'Por aceptar', ico: 'ph-hourglass-medium' },
+        { k: 'en_camino', t: 'En camino', ico: 'ph-truck' },
+        { k: 'parcial', t: 'Recepción parcial', ico: 'ph-package' },
+        { k: 'recibidas', t: 'Recibidas', ico: 'ph-archive' }];
+    const EN_CURSO = ['atencion', 'por_aceptar', 'en_camino', 'parcial'];
+    const diasCorridos = (desde, hasta) => Math.round((deISO(hasta) - deISO(desde)) / 864e5);
+    const fechaCorta = (iso) => iso ? fmtFecha(iso).slice(0, 5) : '';
+    /* Memoria por orden: estadoPlazo, discrepancias y lo demás de la tarjeta no se recalculan con cada tecla del buscador.
+       Clave: el objeto de la OC (cada cambio en tiempo real trae uno nuevo) + su actualizadoEn/updatedAt + el día + los feriados. */
+    const memoOC = typeof WeakMap === 'function' ? new WeakMap() : null;
+    const sello = (v) => { try { return v && v.toMillis ? v.toMillis() : v && v.seconds != null ? v.seconds + '.' + (v.nanoseconds || 0) : v instanceof Date ? v.getTime() : String(v == null ? '' : v); } catch (e) { return ''; } };
+    /** Categoría de una orden y los textos de su tarjeta (con memoria por OC). Pura (hoy = 'AAAA-MM-DD'). */
+    function clasificarOC(oc, hoy) {
+        hoy = hoy || hoyISO();
+        const clave = `${sello(oc.actualizadoEn)}|${sello(oc.updatedAt)}|${hoy}|${feriados.size}`, m = memoOC && oc && typeof oc === 'object' ? memoOC.get(oc) : null;
+        if (m && m.clave === clave) return m.r;
+        const r = clasificarOCsinMemo(oc, hoy);
+        if (memoOC && oc && typeof oc === 'object') memoOC.set(oc, { clave, r });
+        return r;
+    }
+    function clasificarOCsinMemo(oc, hoy) {
+        const pl = estadoPlazo(oc, hoy), disc = discrepancias(oc, hoy), tot = totalesPorCentro(oc);
+        const mio = tot.find(t => t.centro === CENTRO_PROPIO) || tot[0] || null;
+        const recibido = (oc.lineas || []).some(l => Object.values(l.recibido || {}).some(v => num(v) > 0));
+        const alto = disc.some(d => d.nivel === 'alto'), incidencia = disc.some(d => d.tipo === 'incidencia');
+        /* discrepancias de la mercadería (el atraso y la aceptación ya los dice el estado); lo parcial cuenta solo si el plazo venció */
+        const nDisc = disc.filter(d => d.tipo === 'incidencia' || d.tipo === 'exceso' || d.tipo === 'cuadro' || (d.tipo === 'parcial' && pl.codigo === 'ATRASADA')).length;
+        let cat;
+        if (pl.codigo === 'CERRADA') cat = 'recibidas';
+        else if (pl.codigo === 'COMPLETA') cat = alto ? 'atencion' : 'recibidas';
+        else if (pl.codigo === 'ACEPT_VENCIDA' || pl.codigo === 'ATRASADA' || alto) cat = 'atencion';
+        else if (pl.codigo === 'POR_ACEPTAR') cat = 'por_aceptar';
+        else cat = recibido ? 'parcial' : 'en_camino';
+        const motivo = incidencia ? 'Incidencia abierta' : 'Llegó de más', masCierre = 'Llegó de más: cierra el seguimiento';
+        let estado = '', plazo = '';
+        if (pl.codigo === 'ACEPT_VENCIDA') { const d = Math.max(1, diasCorridos(pl.limite, hoy)); estado = `Aceptación vencida hace ${d} día${d === 1 ? '' : 's'}`; plazo = `Reclamar al proveedor · aceptaba hasta el ${fechaCorta(pl.limite)}`; }
+        else if (pl.codigo === 'ATRASADA') { estado = pl.texto; plazo = `Debía llegar el ${fechaCorta(pl.limite)}`; }
+        else if (pl.codigo === 'POR_ACEPTAR') { estado = cat === 'atencion' ? motivo : 'Por aceptar'; plazo = !pl.limite ? 'Sin fecha límite de aceptación' : pl.limite === hoy ? `Acepta hasta hoy ${fechaCorta(pl.limite)}` : `Acepta hasta el ${fechaCorta(pl.limite)}`; }
+        else if (pl.codigo === 'EN_PLAZO') { estado = cat === 'atencion' ? motivo : recibido ? 'Recepción parcial' : 'En camino'; plazo = !pl.limite ? 'Sin fecha de entrega' : pl.restan === 0 ? `Vence hoy · ${fechaCorta(pl.limite)}` : `${pl.texto} · ${fechaCorta(pl.limite)}`; }
+        else if (pl.codigo === 'COMPLETA') { estado = cat !== 'atencion' ? 'Recibida completa' : incidencia ? motivo : masCierre; plazo = cat !== 'atencion' ? '' : incidencia ? 'Recibida completa: falta resolver la incidencia' : 'Recibida completa'; }
+        else estado = 'Cerrada';
+        const semana = (pl.codigo === 'POR_ACEPTAR' || pl.codigo === 'EN_PLAZO') && !!pl.limite && pl.limite >= hoy && pl.limite <= sumarDias(hoy, 6);   /* de hoy a 6 días más: 7 días corridos */
+        const fechaArchivo = oc.ultimaRecepcion || (oc.recepcionHistorica && oc.recepcionHistorica.fecha) || pl.limite || oc.emitida || '';
+        const busca = norm([oc.numeroOC, oc.proveedor, oc.descripcion, estado, ...(oc.lineas || []).map(l => `${l.descripcion || ''} ${l.codigoMP || ''}`)].join(' '));
+        /* aviso de la tarjeta: una COMPLETA que llegó de más queda en «Requiere atención» hasta cerrar el seguimiento, y el aviso lo dice */
+        const aviso = !nDisc ? '' : pl.codigo === 'COMPLETA' && cat === 'atencion' && !incidencia ? masCierre : `${nDisc} discrepancia${nDisc === 1 ? '' : 's'}`;
+        return { oc, pl, cat, mio, recibido, nDisc, aviso, estado, plazo, semana, limite: pl.limite || '', fechaArchivo, busca, historica: !!oc.historica, cerrada: pl.codigo === 'CERRADA' };
+    }
+    /** Clasifica, filtra (texto, solo con discrepancias, vencen esta semana) y ordena. Pura.
+     *  Pendientes: por plazo ascendente (sin fecha al final). Recibidas: la más reciente primero. */
+    function agruparOC(ordenes, hoy, filtro) {
+        filtro = filtro || {}; hoy = hoy || hoyISO();
+        const todas = (ordenes || []).map(oc => clasificarOC(oc, hoy));
+        const palabras = norm(filtro.q || '').split(' ').filter(Boolean);
+        const vis = todas.filter(x => palabras.every(w => x.busca.includes(w)) && (!filtro.disc || x.nDisc > 0) && (!filtro.semana || x.semana));
+        const porPlazo = (a, b) => (a.limite ? 0 : 1) - (b.limite ? 0 : 1) || a.limite.localeCompare(b.limite) || String(a.oc.numeroOC || '').localeCompare(String(b.oc.numeroOC || ''), 'es', { numeric: true });
+        const grupos = {}; CATEGORIAS_OC.forEach(c => { grupos[c.k] = []; });
+        vis.forEach(x => grupos[x.cat].push(x));
+        EN_CURSO.forEach(k => grupos[k].sort(porPlazo));
+        grupos.recibidas.sort((a, b) => String(b.fechaArchivo).localeCompare(String(a.fechaArchivo)) || String(b.oc.numeroOC || '').localeCompare(String(a.oc.numeroOC || ''), 'es', { numeric: true }));
+        const enCurso = todas.filter(x => x.cat !== 'recibidas');
+        return {
+            grupos, total: vis.length,
+            cuenta: Object.fromEntries([['curso', EN_CURSO.reduce((t, k) => t + grupos[k].length, 0)], ...CATEGORIAS_OC.map(c => [c.k, grupos[c.k].length])]),
+            /* los indicadores no dependen del buscador */
+            kpi: { atencion: todas.filter(x => x.cat === 'atencion').length, porRecibir: pendientesDeRecepcion(enCurso.map(x => x.oc)).reduce((t, x) => t + x.pendiente, 0), semana: todas.filter(x => x.semana).length }
+        };
     }
 
     // ---------------------------------------------------------------
@@ -406,33 +486,129 @@
                 return `<tr data-oc="${esc(x.ocId)}" class="soc-pend__fila"><td><strong>${esc(x.numeroOC)}</strong><br><small>${esc(x.proveedor || '')}</small></td><td>${x.productos}</td><td><strong>${x.pendiente}</strong></td><td>${chip(pl)}</td></tr>`; }).join('')}</tbody></table></div></details>`;
     }
 
+    /* Estado de la lista (se conserva al volver de una orden y cuando llegan cambios en tiempo real) */
+    const vista = { tab: 'curso', q: '', disc: false, semana: false, topeArch: 60, cerrados: new Set() };   /* cerrados: grupos que el usuario plegó */
+    let menuOtrasListo = false;
+    const fmtN = (n) => num(n).toLocaleString('es-CL');
+    function tarjetaOC(x) {
+        const m = x.mio, pct = m && m.pedido ? Math.min(100, Math.round(m.recibido * 100 / m.pedido)) : 0;
+        return `<button type="button" class="soc-ocard" data-oc="${esc(x.oc.id)}">
+            <span class="soc-ocard__n">${esc(x.oc.numeroOC || 'Sin número')}</span>
+            <span class="soc-estado soc-cat--${x.cat}">${esc(x.estado)}</span>
+            <span class="soc-ocard__prov">${esc(x.oc.proveedor || 'Proveedor sin indicar')}</span>
+            ${x.plazo ? `<span class="soc-ocard__plazo">${esc(x.plazo)}</span>` : ''}
+            ${m && m.recibido > 0 ? `<span class="soc-barra" aria-hidden="true"><span style="width:${pct}%"></span></span><small class="soc-ocard__rec">${esc(m.centro)}: ${fmtN(m.recibido)} de ${fmtN(m.pedido)} u.</small>` : ''}
+            ${x.aviso ? `<small class="soc-ocard__disc"><i class="ph-bold ph-warning" aria-hidden="true"></i> ${esc(x.aviso)}</small>` : ''}
+        </button>`;
+    }
+    function filaArchivo(x) {
+        const m = x.mio, det = x.cerrada && m && m.pendiente > 0 ? `Cerrada con ${fmtN(m.pendiente)} u. sin recibir` : m ? `${fmtN(m.recibido)} de ${fmtN(m.pedido)} u.` : '—';
+        return `<button type="button" class="soc-arch-fila" data-oc="${esc(x.oc.id)}">
+            <b class="soc-arch-fila__n">${esc(x.oc.numeroOC || 'Sin número')}</b>
+            <span class="soc-arch-fila__prov">${esc(x.oc.proveedor || 'Proveedor sin indicar')}${x.historica ? ' <small class="soc-tag">Histórica</small>' : ''}</span>
+            <span class="soc-arch-fila__f">${esc(fmtFecha(x.fechaArchivo))}</span>
+            <span class="soc-arch-fila__u${x.cerrada && m && m.pendiente > 0 ? ' soc-arch-fila__u--falta' : ''}">${esc(det)}</span></button>`;
+    }
+    function pintarCuerpo() {
+        const host = root() && root().querySelector('#soc-cuerpo'); if (!host) return;
+        const g = agruparOC(lista, hoyISO(), vista), nombre = (k) => k === 'curso' ? 'En curso' : CATEGORIAS_OC.find(c => c.k === k).t;
+        const seg = root().querySelector('#soc-seg');
+        seg.innerHTML = [['curso', 'En curso'], ...CATEGORIAS_OC.map(c => [c.k, c.t])].map(([k, t]) =>
+            `<button type="button" role="tab" id="soc-tab-${k}" aria-controls="soc-cuerpo" aria-selected="${vista.tab === k}" tabindex="${vista.tab === k ? 0 : -1}" data-tab="${k}">${k === 'curso' ? '' : `<span class="soc-dot soc-cat--${k}" aria-hidden="true"></span>`}${t} <b>${g.cuenta[k]}</b></button>`).join('');
+        host.setAttribute('aria-labelledby', 'soc-tab-' + vista.tab);
+        const kp = root().querySelector('#soc-kpis');
+        kp.innerHTML = `<button type="button" class="soc-kpi" data-kpi="atencion"><b class="${g.kpi.atencion ? 'soc-kpi__rojo' : ''}">${fmtN(g.kpi.atencion)}</b><span>Requieren atención</span></button>
+            <button type="button" class="soc-kpi" data-kpi="curso"><b>${fmtN(g.kpi.porRecibir)}</b><span>Unidades por recibir</span></button>
+            <button type="button" class="soc-kpi${vista.semana ? ' on' : ''}" data-kpi="semana" aria-pressed="${vista.semana}"><b>${fmtN(g.kpi.semana)}</b><span>Vencen esta semana</span></button>`;
+        const q = String(vista.q || '').trim();
+        if (!lista.length) { host.innerHTML = '<div class="home-empty">Aún no hay órdenes en seguimiento. Usa «Ingresar desde PDF».</div>'; return; }
+        if (!g.total) { host.innerHTML = `<div class="soc-vacio"><i class="ph-bold ph-magnifying-glass" aria-hidden="true"></i><p>${q ? `Sin resultados para «${esc(q)}»` : 'Ninguna orden cumple los filtros'}${vista.disc || vista.semana ? ' con los filtros marcados' : ''}.</p></div>`; return; }
+        if (vista.tab === 'recibidas') {
+            const r = g.grupos.recibidas;
+            host.innerHTML = r.length ? `<div class="soc-arch-lista">${r.slice(0, vista.topeArch).map(filaArchivo).join('')}</div>${r.length > vista.topeArch ? `<button type="button" class="btn btn-outline soc-mas-arch" data-mas-arch="1">Ver ${Math.min(60, r.length - vista.topeArch)} más (${r.length - vista.topeArch} restantes)</button>` : ''}`
+                : vacioTab('recibidas', g, q);
+            return;
+        }
+        const ks = vista.tab === 'curso' ? EN_CURSO : [vista.tab];
+        const html = ks.map(k => { const xs = g.grupos[k]; if (!xs.length) return '';
+            return `<details class="soc-grupo" data-grupo="${k}"${vista.cerrados.has(k) ? '' : ' open'}><summary><span class="soc-dot soc-cat--${k}" aria-hidden="true"></span>${nombre(k)} <small>${xs.length}</small></summary><div class="soc-ocards">${xs.map(tarjetaOC).join('')}</div></details>`; }).join('');
+        host.innerHTML = html || vacioTab(vista.tab, g, q);
+    }
+    /** Pestaña vacía: si lo buscado está en otra categoría, se ofrece ir ahí. */
+    function vacioTab(tab, g, q) {
+        const otras = [...(tab === 'curso' ? [] : [['curso', 'En curso']]), ...CATEGORIAS_OC.map(c => [c.k, c.t])].filter(([k]) => k !== tab && !(tab === 'curso' && EN_CURSO.includes(k)) && g.cuenta[k] > 0);
+        const base = q || vista.disc || vista.semana ? 'Nada aquí con ese filtro' : tab === 'recibidas' ? 'Aún no hay órdenes recibidas' : 'Nada pendiente en esta categoría';
+        return `<div class="soc-vacio"><i class="ph-bold ph-check-circle" aria-hidden="true"></i><p>${base}.</p>${otras.length && (q || vista.disc || vista.semana) ? `<p class="soc-vacio__ir">Está en: ${otras.map(([k, t]) => `<button type="button" class="soc-link" data-tab="${k}">${t} (${g.cuenta[k]})</button>`).join(' · ')}</p>` : ''}</div>`;
+    }
     function pintarLista() {
         ocActual = null; if (unsubEventos) { try { unsubEventos(); } catch (e) { /* noop */ } unsubEventos = null; }
+        const ae = document.activeElement, conFoco = ae && ae.id === 'soc-buscar', sel = conFoco ? [ae.selectionStart, ae.selectionEnd] : null;
+        const menuAbierto = !!(root() && root().querySelector('#soc-otras-menu:not([hidden])'));   /* un cambio en tiempo real no cierra «Otras formas» */
         root().innerHTML = `
             <div class="page-header mb-24"><div class="page-title"><h1>Seguimiento de órdenes de compra</h1>
-                <p>Plazos, recepciones por centro, discrepancias, notas y avisos por correo.</p></div>
+                <p>Lo pendiente arriba, ordenado por plazo. Lo recibido queda en «Recibidas».</p></div>
                 <div class="soc-acc"><button type="button" class="btn btn-primary" id="soc-pdf"><i class="ph-bold ph-file-pdf"></i> Ingresar desde PDF</button>
-                <button type="button" class="btn btn-outline" id="soc-catalogo"><i class="ph-bold ph-images"></i> Catálogo de productos</button>
-                <button type="button" class="btn btn-outline" id="soc-nueva"><i class="ph-bold ph-microsoft-excel-logo"></i> Con cuadro Excel</button></div></div>
-            <div class="soc-buscar"><input type="search" id="soc-buscar" placeholder="Buscar orden por número, proveedor o descripción…" aria-label="Buscar orden" autocomplete="off"></div>
-            <div class="soc-lista">${lista.length ? lista.map(oc => {
-                const pl = estadoPlazo(oc), tot = totalesPorCentro(oc), mio = tot.find(t => t.centro === CENTRO_PROPIO) || tot[0];
-                const pct = mio && mio.pedido ? Math.min(100, Math.round(mio.recibido * 100 / mio.pedido)) : 0;
-                return `<button type="button" class="erp-card soc-card" data-oc="${esc(oc.id)}">
-                    <div class="soc-card__top"><strong>${esc(oc.numeroOC)}</strong>${chip(pl)}</div>
-                    <div class="soc-card__sub">${esc(oc.proveedor || 'Proveedor sin indicar')} · ${oc.aceptada ? 'vence ' + fmtFecha(pl.limite) : (pl.limite ? 'acepta hasta ' + fmtFecha(pl.limite) : 'sin aceptar')}</div>
-                    ${mio ? `<div class="soc-barra" title="${esc(mio.centro)}"><span style="width:${pct}%"></span></div><small>${esc(mio.centro)}: ${mio.recibido} de ${mio.pedido} unidades recibidas</small>` : ''}
-                </button>`; }).join('') : '<div class="home-empty">Aún no hay órdenes en seguimiento. Usa "Ingresar desde PDF".</div>'}</div>
+                <div class="soc-otras"><button type="button" class="btn btn-outline" id="soc-otras" aria-haspopup="menu" aria-expanded="false" aria-controls="soc-otras-menu">Otras formas <i class="ph-bold ph-caret-down" aria-hidden="true"></i></button>
+                    <div class="soc-otras__menu" id="soc-otras-menu" role="menu" hidden>
+                        <button type="button" role="menuitem" id="soc-nueva"><i class="ph-bold ph-microsoft-excel-logo" aria-hidden="true"></i><span><b>Con cuadro Excel</b><small>Cuadro de distribución por centro</small></span></button>
+                        <button type="button" role="menuitem" id="soc-catalogo"><i class="ph-bold ph-images" aria-hidden="true"></i><span><b>Catálogo de productos</b><small>Fotos y nombres de lo comprado</small></span></button>
+                    </div></div></div></div>
+            <div class="soc-kpis" id="soc-kpis" aria-label="Resumen de las órdenes"></div>
+            <div class="soc-fija">
+                <div class="soc-filtros"><label class="soc-buscar"><i class="ph-bold ph-magnifying-glass" aria-hidden="true"></i><input type="search" id="soc-buscar" placeholder="Buscar OC, proveedor o producto" aria-label="Buscar orden, proveedor o producto, en todas las categorías (también en Recibidas)" title="Busca en todas las categorías, también en Recibidas" autocomplete="off"></label>
+                    <label class="soc-check"><input type="checkbox" id="soc-f-disc"> Solo con discrepancias</label>
+                    <label class="soc-check"><input type="checkbox" id="soc-f-sem"> Vencen esta semana</label></div>
+                <div class="soc-seg" id="soc-seg" role="tablist" aria-label="Categorías de órdenes"></div>
+            </div>
+            <div id="soc-cuerpo" role="tabpanel" aria-live="polite"></div>
             ${pendienteHTML()}
             ${window.SAR_CDP ? `<details class="soc-det soc-det--cdp"><summary>Presupuesto por CDP (opcional)</summary>${window.SAR_CDP.cardHTML(lista)}</details>` : ''}`;
         if (window.SAR_CDP) window.SAR_CDP.enlazar(root(), lista, modal, toast, pintarLista);
-        root().querySelector('#soc-catalogo').addEventListener('click', () => formCatalogo().catch(e => toast('No se pudo abrir el catálogo', e.message || String(e), 'error')));
-        root().querySelector('#soc-nueva').addEventListener('click', formNueva);
-        root().querySelector('#soc-pdf').addEventListener('click', formDesdePDF);
-        root().querySelectorAll('[data-oc]').forEach(b => b.addEventListener('click', () => abrirDetalle(b.dataset.oc)));
+        const r = root(), bus = r.querySelector('#soc-buscar'), fDisc = r.querySelector('#soc-f-disc'), fSem = r.querySelector('#soc-f-sem');
+        const menu = r.querySelector('#soc-otras-menu'), btnOtras = r.querySelector('#soc-otras');
+        const cerrarMenu = () => { menu.hidden = true; btnOtras.setAttribute('aria-expanded', 'false'); };
+        btnOtras.addEventListener('click', (e) => { e.stopPropagation(); menu.hidden = !menu.hidden; btnOtras.setAttribute('aria-expanded', String(!menu.hidden)); if (!menu.hidden) menu.querySelector('button').focus(); });
+        menu.addEventListener('keydown', (e) => { if (e.key === 'Escape') { cerrarMenu(); btnOtras.focus(); } });
+        if (!menuOtrasListo) {   /* un solo escuchador: cierra «Otras formas» al hacer clic afuera */
+            menuOtrasListo = true;
+            document.addEventListener('click', (e) => { const m = document.getElementById('soc-otras-menu'); if (m && !m.hidden && !(e.target.closest && e.target.closest('.soc-otras'))) { m.hidden = true; const b = document.getElementById('soc-otras'); if (b) b.setAttribute('aria-expanded', 'false'); } });
+        }
+        r.querySelector('#soc-catalogo').addEventListener('click', () => { cerrarMenu(); formCatalogo().catch(e => toast('No se pudo abrir el catálogo', e.message || String(e), 'error')); });
+        r.querySelector('#soc-nueva').addEventListener('click', () => { cerrarMenu(); formNueva(); });
+        r.querySelector('#soc-pdf').addEventListener('click', formDesdePDF);
+        r.querySelectorAll('.soc-pend [data-oc]').forEach(b => b.addEventListener('click', () => abrirDetalle(b.dataset.oc)));
+        bus.value = vista.q; fDisc.checked = vista.disc; fSem.checked = vista.semana;
+        bus.addEventListener('input', () => { vista.q = bus.value; vista.topeArch = 60; pintarCuerpo(); });
+        fDisc.addEventListener('change', () => { vista.disc = fDisc.checked; pintarCuerpo(); });
+        fSem.addEventListener('change', () => { vista.semana = fSem.checked; if (vista.semana && vista.tab === 'recibidas') vista.tab = 'curso'; pintarCuerpo(); });
+        const irTab = (k, foco) => { vista.tab = k; pintarCuerpo(); const b = r.querySelector(`#soc-tab-${k}`); if (b) { b.scrollIntoView({ block: 'nearest', inline: 'nearest' }); if (foco) b.focus(); } };
+        const seg = r.querySelector('#soc-seg');
+        seg.addEventListener('click', (e) => { const b = e.target.closest('[data-tab]'); if (b) irTab(b.dataset.tab); });
+        seg.addEventListener('keydown', (e) => {   /* flechas entre pestañas (patrón de pestañas WAI-ARIA) */
+            const ks = ['curso', ...CATEGORIAS_OC.map(c => c.k)], i = ks.indexOf(vista.tab);
+            const j = e.key === 'ArrowRight' ? i + 1 : e.key === 'ArrowLeft' ? i - 1 : e.key === 'Home' ? 0 : e.key === 'End' ? ks.length - 1 : null;
+            if (j == null) return; e.preventDefault(); irTab(ks[(j + ks.length) % ks.length], true);
+        });
+        r.querySelector('#soc-kpis').addEventListener('click', (e) => { const b = e.target.closest('[data-kpi]'); if (!b) return;
+            if (b.dataset.kpi === 'semana') { vista.semana = !vista.semana; fSem.checked = vista.semana; if (vista.tab === 'recibidas') vista.tab = 'curso'; pintarCuerpo(); return; }
+            vista.semana = false; vista.disc = false; fSem.checked = false; fDisc.checked = false;   /* «Requieren atención» y «Unidades por recibir» muestran todo lo de esa categoría */
+            irTab(b.dataset.kpi); r.querySelector('#soc-cuerpo').scrollIntoView({ block: 'nearest', behavior: 'smooth' }); });
+        r.querySelector('#soc-cuerpo').addEventListener('toggle', (e) => {   /* «toggle» no burbujea: se escucha en captura */
+            const d = e.target; if (!d || !d.dataset || !d.dataset.grupo) return;
+            if (d.open) vista.cerrados.delete(d.dataset.grupo); else vista.cerrados.add(d.dataset.grupo);
+        }, true);
+        r.querySelector('#soc-cuerpo').addEventListener('click', (e) => {
+            const t = e.target.closest('[data-tab]'); if (t) { irTab(t.dataset.tab); return; }
+            if (e.target.closest('[data-mas-arch]')) { vista.topeArch += 60; pintarCuerpo(); return; }
+            const o = e.target.closest('[data-oc]'); if (o) abrirDetalle(o.dataset.oc);
+        });
+        const fija = r.querySelector('.soc-fija'), tb = document.querySelector('.topbar');   /* en el teléfono el buscador queda fijo bajo la barra superior */
+        if (fija && tb) fija.style.setProperty('--soc-fija-top', tb.offsetHeight + 'px');
+        if (fija) fija.style.setProperty('--soc-borde', (parseFloat(getComputedStyle(r).paddingLeft) || 0) + 'px');   /* el fondo fijo llega de borde a borde */
+        pintarCuerpo();
         marcarMigas(false);
-        const bus = root().querySelector('#soc-buscar');
-        if (bus) bus.addEventListener('input', () => { const t = norm(bus.value); root().querySelectorAll('.soc-lista .soc-card').forEach(c => { c.style.display = !t || norm(c.textContent).includes(t) ? '' : 'none'; }); });
+        if (menuAbierto) { menu.hidden = false; btnOtras.setAttribute('aria-expanded', 'true'); }
+        if (conFoco) { bus.focus(); try { bus.setSelectionRange(sel[0], sel[1]); } catch (e) { /* noop */ } }
     }
 
     /** Abre la ficha de una orden recién creada apenas llegue en la lista (tiempo real). */
@@ -2202,6 +2378,6 @@ function imagenesWeb(q, n) {   // busca la descripcion en imagenes de internet (
         if (t.dataset.tab === 'script') setTimeout(() => pantallaConfig(document.getElementById('cfg-script')), 0);
     });
 
-    window.SAR_SeguimientoOC = { buscarFotosFaltantes, enHorarioCorreo, proximoHorarioHabil, HORARIO_CORREO, vaciarCola, abrirCuando, anularRecepcion, eliminarArchivosCategoria, eliminarArchivosActa, formCatalogo, registrarCatalogo, guardarArchivo, abrir, pendientesDe, estadoEntregas, pendientesDeRecepcion, armarOCdesdeRevision, mezclarIngreso, aplicarRecepcion, recepcionConStock, _setOcActual: (o) => { ocActual = o; }, sumarHabiles, habilesEntre, estadoPlazo, estadoLinea, totalesPorCentro, discrepancias, parsearCuadro, armarCorreo, resumenTexto, setFeriadosExtra, emailValido, enviarCorreo, cargarConfig, configurado: () => !!(configCorreo.webhookUrl && configCorreo.token), _setConfig: (c) => { configCorreo = { ...configCorreo, ...c }; } };
+    window.SAR_SeguimientoOC = { clasificarOC, agruparOC, CATEGORIAS_OC, buscarFotosFaltantes, enHorarioCorreo, proximoHorarioHabil, HORARIO_CORREO, vaciarCola, abrirCuando, anularRecepcion, eliminarArchivosCategoria, eliminarArchivosActa, formCatalogo, registrarCatalogo, guardarArchivo, abrir, pendientesDe, estadoEntregas, pendientesDeRecepcion, armarOCdesdeRevision, mezclarIngreso, aplicarRecepcion, recepcionConStock, _setOcActual: (o) => { ocActual = o; }, sumarHabiles, habilesEntre, estadoPlazo, estadoLinea, totalesPorCentro, discrepancias, parsearCuadro, armarCorreo, resumenTexto, setFeriadosExtra, emailValido, enviarCorreo, cargarConfig, configurado: () => !!(configCorreo.webhookUrl && configCorreo.token), _setConfig: (c) => { configCorreo = { ...configCorreo, ...c }; } };
     if (typeof module !== 'undefined') module.exports = window.SAR_SeguimientoOC;
 })(window, document);

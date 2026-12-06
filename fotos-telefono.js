@@ -178,11 +178,45 @@
     }
     // ---------------- sección del Visor (solo superadministrador): enlaces, todo el catálogo y seguimiento ----------------
     const esSuper = () => String((document.body && document.body.dataset.userRole) || '').toLowerCase() === 'superadmin';
+    /* Fuente única de los accesos del teléfono (Fotos de productos, menú «Accesos» e Inicio). roles: quién los ve en «Abrir en el teléfono» (null = todos). */
+    const PERSONAL = ['operador', 'admin', 'administrador', 'global', 'superadmin'];
     const ENLACES = () => [
-        { t: 'Visor Logístico', d: 'El sistema completo, para el computador.', url: new URL('./', window.location.href).href.replace(/#.*$/, ''), ico: 'assets/icon-192.png' },
-        { t: 'Pedir insumos', d: 'Para que los servicios pidan insumos desde el teléfono.', url: new URL('solicitar.html', window.location.href).href, ico: 'assets/icon-pedidos-192.png' },
-        { t: 'Conteo e ingreso', d: 'Para los contadores: levantamiento caja por caja con tag «CONTADO» (rol contador).', url: new URL('solicitar.html?modo=contar', window.location.href).href, ico: 'assets/icon-conteo-192.png' },
-        { t: 'Fotos SAR', d: 'Para sacar y cambiar fotos de productos y cajas (solo superadministrador).', url: URL_FOTOS(), ico: 'assets/icon-fotos-192.png' }];
+        { id: 'visor', t: 'Visor Logístico', d: 'El sistema completo, para el computador.', url: new URL('./', window.location.href).href.replace(/#.*$/, ''), ico: 'assets/icon-192.png', roles: null },
+        { id: 'pedir', t: 'Pedir insumos', d: 'Para que los servicios pidan insumos desde el teléfono.', url: new URL('solicitar.html', window.location.href).href, ico: 'assets/icon-pedidos-192.png', roles: null },
+        { id: 'conteo', t: 'Conteo e ingreso', d: 'Para los contadores: levantamiento caja por caja con tag «CONTADO» (rol contador).', url: new URL('solicitar.html?modo=contar', window.location.href).href, ico: 'assets/icon-conteo-192.png', roles: PERSONAL.concat(['contador']) },
+        { id: 'fotos', t: 'Fotos SAR', d: 'Para sacar y cambiar fotos de productos y cajas (solo superadministrador).', url: URL_FOTOS(), ico: 'assets/icon-fotos-192.png', roles: ['superadmin'] }];
+    const rolActual = () => String((document && document.body && document.body.dataset.userRole) || '').toLowerCase();
+    /** Accesos que ve un rol (por defecto, el de la sesión). Puro respecto del rol. */
+    const accesos = (rol) => { const r = String(rol == null ? rolActual() : rol).toLowerCase(); return ENLACES().filter(x => !x.roles || x.roles.includes(r)); };
+    const esTelefono = () => { try { return !!(window.matchMedia && window.matchMedia('(pointer: coarse)').matches) && Math.min(window.screen.width, window.screen.height) < 768; } catch (e) { return false; } };
+    /** Ventana «Abrir en el teléfono»: una tarjeta por acceso. En el computador: «Mostrar QR» y «Copiar»; desde un teléfono: «Abrir» y «Compartir». */
+    function abrirAccesos() {
+        const lista = accesos(), tel = esTelefono(), comparte = tel && typeof navigator !== 'undefined' && typeof navigator.share === 'function';
+        if (!lista.length) return null;
+        const prev = document.activeElement, d = document.createElement('div');
+        d.className = 'sar-conf tel-acc'; d.setAttribute('role', 'dialog'); d.setAttribute('aria-modal', 'true'); d.setAttribute('aria-labelledby', 'tel-acc-t');
+        d.innerHTML = `<div class="sar-conf__c tel-acc__c"><div class="tel-acc__cab"><h3 id="tel-acc-t" class="sar-conf__t">Abrir en el teléfono</h3><button type="button" class="tel-acc__x" data-cerrar="1" aria-label="Cerrar"><i class="ph-bold ph-x" aria-hidden="true"></i></button></div>
+            <p class="sar-conf__x tel-acc__ayuda">${tel ? (comparte ? 'Ábrelo aquí o compártelo por WhatsApp.' : 'Ábrelo aquí o copia el enlace y envíalo.') + ' Después agrégalo a la pantalla de inicio (menú del navegador → «Agregar a inicio»).' : 'Escanea el QR con la cámara del teléfono, o copia el enlace y envíalo. Después agrégalo a la pantalla de inicio (Compartir → «Agregar a inicio»).'}</p>
+            <div class="tel-acc__grid">${lista.map((x, i) => `<article class="tel-acc__card" data-i="${i}"><img src="${esc(x.ico)}" alt="" width="44" height="44"><b>${esc(x.t)}</b><small>${esc(x.d)}</small><div class="tel-acc__qr" hidden></div>
+                <div class="tel-acc__b">${tel ? `<a class="btn btn-primary btn-sm" href="${esc(x.url)}" target="_blank" rel="noopener"><i class="ph-bold ph-arrow-square-out" aria-hidden="true"></i> Abrir</a>${comparte ? `<button type="button" class="btn btn-outline btn-sm" data-compartir="${i}"><i class="ph-bold ph-share-network" aria-hidden="true"></i> Compartir</button>` : `<button type="button" class="btn btn-outline btn-sm" data-copiar="${i}"><i class="ph-bold ph-copy" aria-hidden="true"></i> Copiar</button>`}`
+                    : `<button type="button" class="btn btn-primary btn-sm" data-qr="${i}" aria-expanded="false"><i class="ph-bold ph-qr-code" aria-hidden="true"></i> <span>Mostrar QR</span></button><button type="button" class="btn btn-outline btn-sm" data-copiar="${i}"><i class="ph-bold ph-copy" aria-hidden="true"></i> Copiar</button>`}</div></article>`).join('')}</div></div>`;
+        const cerrar = () => { document.removeEventListener('keydown', tecla, true); d.remove(); try { if (prev && prev.focus) prev.focus(); } catch (e) { /* sin foco */ } };
+        const tecla = (e) => { if (e.key === 'Escape') { const t = document.querySelectorAll('.sar-conf'); if (t[t.length - 1] === d) { e.preventDefault(); e.stopImmediatePropagation(); cerrar(); } } };
+        d.addEventListener('click', async (e) => {
+            if (e.target === d || e.target.closest('[data-cerrar]')) { cerrar(); return; }
+            const b = e.target.closest('button'); if (!b) return;
+            if (b.dataset.copiar != null) { const x = lista[Number(b.dataset.copiar)]; try { await navigator.clipboard.writeText(x.url); toast('Enlace copiado', x.t, 'success'); } catch (er) { toast(x.t, x.url, 'info'); } return; }
+            if (b.dataset.compartir != null) { const x = lista[Number(b.dataset.compartir)]; try { await navigator.share({ title: x.t, text: x.d, url: x.url }); } catch (er) { /* cancelado */ } return; }
+            if (b.dataset.qr != null) {
+                const x = lista[Number(b.dataset.qr)], caja = b.closest('.tel-acc__card').querySelector('.tel-acc__qr'), ver = caja.hidden;
+                if (ver && !caja.innerHTML) { b.disabled = true; const svg = await qrSVG(x.url, 168); b.disabled = false; caja.innerHTML = svg || `<p class="tel-acc__sinqr">No se pudo dibujar el QR. Usa «Copiar».</p>`; }
+                caja.hidden = !ver; b.setAttribute('aria-expanded', String(ver)); b.querySelector('span').textContent = ver ? 'Ocultar QR' : 'Mostrar QR';
+            }
+        });
+        document.addEventListener('keydown', tecla, true); document.body.appendChild(d);
+        const x0 = d.querySelector('.tel-acc__x'); if (x0) x0.focus();
+        return d;
+    }
     async function abrirVista(root) {
         if (!root) return;
         if (!esSuper()) { root.innerHTML = '<p class="act-hint">Solo el superadministrador puede administrar las fotos.</p>'; return; }
@@ -241,9 +275,11 @@
         };
         return cargar();
     }
-    /* en el Visor: «Pedir al teléfono» en Editar insumo, foto de la caja junto a la del producto y «Fotos desde el teléfono» en Accesos */
+    /* en el Visor: «Pedir al teléfono» en Editar insumo, foto de la caja junto a la del producto y «Abrir en el teléfono» (menú Accesos e Inicio) */
     if (document && document.addEventListener && !/fotos\.html/.test(String(window.location && window.location.pathname))) {
         document.addEventListener('click', async (e) => {
+            const ac = e.target.closest && e.target.closest('[data-tel-accesos]');
+            if (ac) { e.preventDefault(); if (!PERSONAL.includes(rolActual())) { toast('Solo para el personal', 'Pide el enlace al encargado de bodega.', 'warning'); return; } abrirAccesos(); return; }
             const t = e.target.closest && e.target.closest('#edit-foto-tel, [data-fotos-tel]'); if (!t) return;
             e.preventDefault();
             if (!esSuper()) { toast('Solo superadministrador', 'Pedir y cambiar fotos lo hace el superadministrador.', 'warning'); return; }
@@ -254,6 +290,6 @@
         const verCaja0 = verCaja;   /* espera a que el catálogo de fotos esté cargado */
         window.__ftVerCaja = () => { const I = window.SAR_Imagenes; if (I && I.cargar) I.cargar().then(verCaja0).catch(() => {}); else verCaja0(); };
     }
-    window.SAR_FotosTel = { migrarFicha, porMigrar, legado, abrirVista, catalogo, quitarPedido, verCaja: () => { if (window.__ftVerCaja) window.__ftVerCaja(); }, achicar, pendientes, guardarFoto, pedir, mostrarLink, pagina, idCatalogo, URL_FOTOS };
-    if (typeof module !== 'undefined') module.exports = { pendientes, catalogo, idCatalogo, normal, migrar, armarFotos, legado };
+    window.SAR_FotosTel = { accesos, ENLACES, qrSVG, abrirAccesos, migrarFicha, porMigrar, legado, abrirVista, catalogo, quitarPedido, verCaja: () => { if (window.__ftVerCaja) window.__ftVerCaja(); }, achicar, pendientes, guardarFoto, pedir, mostrarLink, pagina, idCatalogo, URL_FOTOS };
+    if (typeof module !== 'undefined') module.exports = { accesos, ENLACES, pendientes, catalogo, idCatalogo, normal, migrar, armarFotos, legado };
 })(typeof window !== 'undefined' ? window : globalThis, typeof document !== 'undefined' ? document : null);

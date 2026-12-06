@@ -2075,3 +2075,24 @@ Decisiones del usuario (05-12): físico = stock (`quantity`) + reservado; dispon
   - Informe mensual: «Ajustes y mermas» suma el neto con signo (`delta`), no `quantity`.
   - Regla (próxima publicación): `deltaOrigen` exige `deltaDestino` y que sumen `delta`; el enfermero no puede escribir `deltaOrigen`, `deltaDestino` ni `revierteA`.
 - **Pendiente:** quedan escritores directos (sin bodegas completas) en `carga masiva`, `REINICIO_TOTAL`, eliminar producto, `CAMBIO_CONTROLADO`, `CORRECCION_INGRESO`, `UNIFICACION_STOCK`, `ANULACION_RECEPCION`/`REVERSA_CUADRE`, `EDICION_ACTA`, `REASIGNA_LOTE`, `AJUSTE_BIDIRECCIONAL_SHEETS`, `RENOMBRE_BODEGA`, plantillas de bandeja y oxígeno. Después: vista de vida del producto e informe contable por bodega con `porBodega` (orden acordado).
+
+### 4.326 Seguimiento de OC por categorías y «Abrir en el teléfono» (rama feat/oc-categorias)
+Pedido del usuario (05-12): «al entrar veo órdenes completadas y en proceso, y no por categoría; lo procesado debería estar en alguna parte y lo que está en proceso debe aparecer». Diseño aprobado con la maqueta del 06-12. Solo cambia la lista y los accesos: abrir una OC y recibirla sigue igual.
+- **Categorías excluyentes** (`clasificarOC`, pura), con esta prioridad:
+  1. *Requiere atención:* `ACEPT_VENCIDA`, `ATRASADA` o cualquier discrepancia de nivel alto (incidencia abierta o llegó de más). Una OC `COMPLETA` con discrepancia alta también va aquí hasta resolverla o cerrar el seguimiento.
+  2. *Por aceptar:* `POR_ACEPTAR`.
+  3. *En camino:* `EN_PLAZO` sin nada recibido.
+  4. *Recepción parcial:* `EN_PLAZO` con algo recibido (en cualquier centro).
+  5. *Recibidas (archivo):* `COMPLETA` sin discrepancia alta y toda `CERRADA`, incluidas las históricas.
+  No se crea el estado «anulada».
+- **Lista** (`agruparOC`, pura): segmento «En curso» (por defecto, grupos 1 a 4 en `<details open>`), uno por categoría y «Recibidas» al final, con contador. Los grupos vacíos no se muestran. Orden por `pl.limite` ascendente, sin fecha al final. Recibidas: la más reciente primero (`ultimaRecepcion`, fecha histórica o plazo), en filas compactas de 60 en 60, con «Cerrada con N u. sin recibir» cuando corresponde.
+- **Indicadores clicables:** «Requieren atención» (abre esa categoría), «Unidades por recibir» (lo pendiente del SAR en órdenes abiertas, igual que «Stock pendiente de recepción»; abre «En curso») y «Vencen esta semana» (plazo de entrega o de aceptación entre hoy y 6 días más; activa el filtro). No dependen del buscador.
+- **Buscador y filtros:** busca en todas las categorías (N° de OC, proveedor, descripción, productos y código MP) y actualiza los contadores. Filtros «Solo con discrepancias» y «Vencen esta semana». Sin resultados: «Sin resultados para "x"». Si lo buscado está en otra categoría, se ofrece ir ahí.
+- **Discrepancias de la tarjeta:** incidencias abiertas, llegó de más y cuadro que no cuadra; lo parcial por línea cuenta solo si el plazo venció. El atraso y la aceptación vencida no cuentan, porque ya los dice el estado. `discrepancias()` agrega `tipo` a cada ítem (los textos no cambian).
+- **Tarjeta:** N° de OC, estado con punto y texto, proveedor, plazo destacado, barra «SAR: X de Y u.» solo si llegó algo y aviso de discrepancias con ícono (sin emoji).
+- **Cabecera:** el primario es «Ingresar desde PDF»; «Con cuadro Excel» y «Catálogo de productos» pasan a «Otras formas ▾» (mismos ids `soc-nueva` y `soc-catalogo`). «Stock pendiente de recepción» queda igual, debajo de la lista.
+- **Colores:** por categoría con tokens (`--c` punto, `--ci` texto) y `color-mix`. Los chips de la ficha (`.soc-chip--*`) también pasan a tokens. Por aceptar y Recepción parcial usan el naranjo de la maqueta aprobada.
+- **Teléfono:** buscador, filtros y segmentos quedan fijos bajo la barra superior; la tira de segmentos se desliza en horizontal; una columna.
+- **Abrir en el teléfono:** en el menú «Accesos» reemplaza a «Fotos desde el teléfono» (antes solo superadmin) y va como mosaico en Inicio. Visible para el personal (operador, administrador y superadmin; clase `solo-personal`). Abre una ventana con una tarjeta por acceso: ícono, nombre, descripción, «Mostrar QR» y «Copiar»; desde un teléfono, «Abrir» y «Compartir» (`navigator.share`, o «Copiar» si el navegador no lo tiene). Por rol: «Fotos SAR» solo superadmin; «Conteo e ingreso» para el personal y el contador. Fuente única: `ENLACES` (con `id` y `roles`) en fotos-telefono.js, expuesta con `SAR_FotosTel.accesos()`, `ENLACES` y `qrSVG`. Las tarjetas de «Fotos de productos» se mantienen.
+- **Seguridad:** todo lo que viene de Firestore pasa por `esc()`; probado con una OC de proveedor, número, centro y producto maliciosos (no se ejecuta código).
+- **Pruebas:** `tests/unidad.js` (categorías y prioridad, orden, archivo, buscador, filtros, indicadores y accesos por rol). Capturas con Firebase simulado a 1280 y 390 px.

@@ -540,7 +540,7 @@
                     </div></div></div></div>
             <div class="soc-kpis" id="soc-kpis" aria-label="Resumen de las órdenes"></div>
             <div class="soc-fija">
-                <div class="soc-filtros"><label class="soc-buscar"><i class="ph-bold ph-magnifying-glass" aria-hidden="true"></i><input type="search" id="soc-buscar" placeholder="Buscar orden, proveedor o producto (también en Recibidas)" aria-label="Buscar orden" autocomplete="off"></label>
+                <div class="soc-filtros"><label class="soc-buscar"><i class="ph-bold ph-magnifying-glass" aria-hidden="true"></i><input type="search" id="soc-buscar" placeholder="Buscar OC, proveedor o producto" aria-label="Buscar orden, proveedor o producto, en todas las categorías (también en Recibidas)" title="Busca en todas las categorías, también en Recibidas" autocomplete="off"></label>
                     <label class="soc-check"><input type="checkbox" id="soc-f-disc"> Solo con discrepancias</label>
                     <label class="soc-check"><input type="checkbox" id="soc-f-sem"> Vencen esta semana</label></div>
                 <div class="soc-seg" id="soc-seg" role="tablist" aria-label="Categorías de órdenes"></div>
@@ -584,6 +584,7 @@
         });
         const fija = r.querySelector('.soc-fija'), tb = document.querySelector('.topbar');   /* en el teléfono el buscador queda fijo bajo la barra superior */
         if (fija && tb) fija.style.setProperty('--soc-fija-top', tb.offsetHeight + 'px');
+        if (fija) fija.style.setProperty('--soc-borde', (parseFloat(getComputedStyle(r).paddingLeft) || 0) + 'px');   /* el fondo fijo llega de borde a borde */
         pintarCuerpo();
         marcarMigas(false);
         if (conFoco) { bus.focus(); try { bus.setSelectionRange(sel[0], sel[1]); } catch (e) { /* noop */ } }

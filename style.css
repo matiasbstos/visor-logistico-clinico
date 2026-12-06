@@ -4631,6 +4631,15 @@ body:not([data-view="view-erp-adquisiciones"]):not([data-view="view-compras"]) #
     .bottom-nav__item i { font-size: 22px; }
     .bottom-nav__item.active { color: var(--sar-blue); box-shadow: inset 0 3px 0 var(--sar-red); }
     .main-content { padding-bottom: 72px; }
+    /* Teléfono/tablet: desplaza la página entera, no una caja de 100vh con scroll interno.
+       En Safari de iPhone ese scroll anidado dejaba «Ingresos» estática (el formulario
+       con el campo de la pistola arriba) porque el 100vh es más alto que la pantalla visible.
+       La barra lateral y la inferior siguen fijas; la barra superior sigue pegada arriba. */
+    .app-container { height: auto; min-height: 100vh; min-height: 100dvh; overflow: visible; overflow-x: clip; }
+    .main-content { overflow: visible; overflow-x: clip; }
+    /* Los bloqueos de fondo de algunos modales (body overflow:hidden) no se aplicaban con el
+       scroll anidado; aquí se ignoran para que un modal mal cerrado no congele la página. */
+    body { overflow: visible !important; }
 }
 
 /* ==========================================================================

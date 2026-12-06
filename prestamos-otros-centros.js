@@ -38,7 +38,10 @@
         const dl = descontarLotes(d.batches, p.batch, q);
         tx.update(insRef, { quantity: stock - q, batches: dl.batches, updatedAt: f.serverTimestamp() });
         tx.update(ref, { devuelto: r.devuelto, estado: r.estado, updatedAt: f.serverTimestamp() });
-        tx.set(hist, { insumoName: p.insumoName, item: p.insumoName, quantity: q, delta: -q, insumoId: p.insumoId, idInsumoOrigen: p.insumoId, type: 'DEVOLUCION_PRESTAMO', batch: p.batch || '', origin: d.location || '', origenCentro: p.centro, destination: p.centro, user: usuario(), date: f.serverTimestamp(), document: 'S/N' });
+        /* 4.325: registro único. Bodega real → PRESTAMO (devuelto al centro que prestó). */
+        window.SAR_Mov.registrar(tx, { ref: hist, type: 'DEVOLUCION_PRESTAMO', efecto: 'STOCK', insumoName: p.insumoName || d.name || 'S/N', insumoId: p.insumoId, idInsumoOrigen: p.insumoId, quantity: q, delta: -q,
+          bodegaOrigen: String(d.location || '').trim() || 'Bodega Central', bodegaDestino: 'PRESTAMO', batch: String(p.batch || ''), lotes: [{ lote: String(p.batch || 'S/L'), vence: '', q }],
+          origenCentro: p.centro, destination: p.centro, centro: p.centro, prestamoId: p.id, user: usuario(), document: 'S/N', saldoAntes: stock, saldoDespues: stock - q, ...(d.codigoSAR ? { codigoSAR: d.codigoSAR } : {}) });
       });
       toast('Devolución registrada', qty + ' un. de ' + p.insumoName + ' devueltas a ' + p.centro + '.', 'success'); return true;
     } catch (e) { console.error('[Préstamos]', e); toast('No se pudo devolver', e.message || 'Error (código PR-01).', 'error'); return false; }

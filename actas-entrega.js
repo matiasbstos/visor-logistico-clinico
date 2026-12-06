@@ -297,8 +297,9 @@
         const f = fs(), hechos = new Set();
         items.forEach((i, k) => {
             const res = plan.porItem[k]; if (!res) return;
-            tx.set(f.doc(f.collection(db(), 'Historial_Movimientos')), { insumoName: i.nombre, item: i.nombre, quantity: res.qty, type: 'RESERVA_ACTA', delta: -res.qty, user: usuario, date: f.serverTimestamp(), document: numero, actaId: numero,
-                batch: res.lotes.length === 1 ? res.lotes[0].batch : 'MULTI-LOTE', lotes: res.lotes, origin: origen, dest: centro, idInsumoOrigen: i.id, observacion: `Reservado para el acta ${numero} (por confirmar con el acta firmada)` });
+            /* 4.325: registro único. efecto RESERVA: sale del disponible (quantity) y queda reservado; el físico no cambia. */
+            window.SAR_Mov.registrar(tx, { type: 'RESERVA_ACTA', efecto: 'RESERVA', insumoId: i.id, insumoName: i.nombre || 'S/N', quantity: res.qty, delta: -res.qty, bodegaOrigen: origen, bodegaDestino: window.SAR_Mov.centro(centro), user: usuario, document: numero, documento: numero, actaId: numero,
+                batch: String(res.lotes.length === 1 ? res.lotes[0].batch : 'MULTI-LOTE'), lotes: res.lotes, idInsumoOrigen: i.id, observacion: `Reservado para el acta ${numero} (por confirmar con el acta firmada)` });
             if (hechos.has(i.id)) return; hechos.add(i.id);
             const d = plan.vivo.get(i.id), prox = (d.batches || [])[0], limite = num(d.criticalLimit || d.stock_minimo || 50);
             tx.update(f.doc(f.collection(db(), 'Insumos'), i.id), { quantity: d.quantity, batches: d.batches, reservado: d.reservado, reservas: d.reservas, isCritical: d.quantity <= limite, ...(prox ? { batch: prox.batch, expirationDate: prox.expirationDate || '' } : {}), updatedAt: f.serverTimestamp() });
@@ -516,10 +517,13 @@
                 const prox = c.batches[0];
                 const cambios = { ...(r.i.codigoNuevo && r.i.codigo && !d.codigoMP ? { codigoMP: String(r.i.codigo) } : {}), quantity: c.quantity, batches: c.batches, sobregiro: c.sobregiro, sobregiroDetalle: c.sobregiroDetalle, ...(c.conRes ? { reservado: c.reservado, reservas: c.reservas } : {}), isCritical: c.quantity <= limite, ...(prox ? { batch: prox.batch, expirationDate: prox.expirationDate || '' } : {}), updatedAt: f.serverTimestamp() };
                 if (ultimo.get(r.clave) === k) { if (r.i.nuevo) tx.set(r.ref, { ...d, ...cambios }); else tx.update(r.ref, cambios); }   // una escritura por producto, con lo acumulado
-                c.cubiertas.forEach(cu => tx.set(f.doc(f.collection(db(), 'Historial_Movimientos')), { insumoName: d.name, quantity: cu.qty, type: 'CUADRE_SOBREGIRO', delta: -num(cu.qty), user: usuario, date: f.serverTimestamp(), document: numero, batch: 'MULTI-LOTE', origin: b.origen, idInsumoOrigen: r.ref.id, observacion: `Cuadre automático al ${opc.numero ? 'confirmar' : 'emitir'} ${numero}: ${cu.qty} u. del acta ${cu.acta} ya estaban entregadas sin respaldo`, actaId: cu.acta, cuadradoPor: numero }));
-                tx.set(r.hist, {
-                    insumoName: d.name, quantity: num(r.i.cantidad), type: 'ENTREGA_ACTA', delta: -(c.resto - num(c.faltante)), ...(c.rv > 0 ? { reservaPrevia: c.rv } : {}), user: usuario, date: f.serverTimestamp(), document: numero,
-                    batch: c.usadosTot.length === 1 ? c.usadosTot[0].batch : (c.usadosTot.length ? 'MULTI-LOTE' : 'SIN-RESPALDO'), origin: b.origen, dest: b.centro, lotes: c.usadosTot, ...(opc.historica ? { fechaDocumento: fecha, historica: true } : {}),
+                /* 4.325: registro único. Si el adeudado es de esta misma acta va a su centro; si es de otra, a CONSUMO. */
+                c.cubiertas.forEach(cu => window.SAR_Mov.registrar(tx, { efecto: 'STOCK', insumoId: r.ref.id, bodegaOrigen: b.origen, bodegaDestino: cu.acta === numero ? window.SAR_Mov.centro(b.centro) : 'CONSUMO', documento: numero, insumoName: d.name || r.i.nombre || 'S/N', quantity: num(cu.qty), type: 'CUADRE_SOBREGIRO', delta: -num(cu.qty), user: usuario, document: numero, batch: 'MULTI-LOTE', idInsumoOrigen: r.ref.id, observacion: `Cuadre automático al ${opc.numero ? 'confirmar' : 'emitir'} ${numero}: ${cu.qty} u. del acta ${cu.acta} ya estaban entregadas sin respaldo`, actaId: cu.acta, cuadradoPor: numero }));
+                /* 4.325: registro único. Bodega → CENTRO:<centro>; delta = lo que baja ahora (lo reservado ya bajó; lo sin respaldo baja con el cuadre). */
+                window.SAR_Mov.registrar(tx, {
+                    ref: r.hist, efecto: 'STOCK', insumoId: r.ref.id, bodegaOrigen: b.origen, bodegaDestino: window.SAR_Mov.centro(b.centro), documento: numero,
+                    insumoName: d.name || r.i.nombre || 'S/N', quantity: num(r.i.cantidad), type: 'ENTREGA_ACTA', delta: -(c.resto - num(c.faltante)) || 0, ...(c.rv > 0 ? { reservaPrevia: c.rv } : {}), user: usuario, document: numero,
+                    batch: String(c.usadosTot.length === 1 ? c.usadosTot[0].batch : (c.usadosTot.length ? 'MULTI-LOTE' : 'SIN-RESPALDO')), lotes: c.usadosTot, ...(opc.historica ? { fechaDocumento: fecha, historica: true } : {}),
                     idInsumoOrigen: r.ref.id, sinRespaldo: c.faltante,
                     observacion: `${opc.historica ? 'Acta histórica (anterior al sistema, del ' + fecha + ') ' : 'Acta de entrega '}${numero}${c.rv > 0 ? ` · ${c.rv} u. ya estaban reservadas desde la emisión` : ''}${c.faltante > 0 ? ` · ${c.faltante} u. sin respaldo en sistema (sobregiro)` : ''}${r.i.nuevo ? ' · insumo provisional' : ''}`, actaId: numero
                 });
@@ -592,8 +596,9 @@
                     const e = leidos.get(i.id); if (!e.d) return;   /* el producto ya no existe (se borró): no hay a dónde devolver; el acta igual se elimina */
                     const d = vivoL.get(i.id) || e.d, res = restaurarLotes(d, i.reserva.lotes || [{ batch: 'S/L', used: num(i.reserva.qty), expirationDate: '' }]);
                     vivoL.set(i.id, { ...d, quantity: res.quantity, batches: res.batches, reservado: Math.max(0, num(d.reservado) - num(i.reserva.qty)), reservas: sinReserva(d.reservas, numero) });
-                    tx.set(f.doc(f.collection(db(), 'Historial_Movimientos')), { insumoName: d.name || i.nombre, item: d.name || i.nombre, quantity: num(i.reserva.qty), type: 'LIBERA_RESERVA', delta: num(i.reserva.qty), user: usuario, date: f.serverTimestamp(), document: numero, actaId: numero,
-                        batch: (i.reserva.lotes || []).length === 1 ? i.reserva.lotes[0].batch : 'MULTI-LOTE', lotes: i.reserva.lotes || [], origin: a.centro || '', dest: a.bodegaOrigen, idInsumoDestino: i.id, observacion: `Acta ${numero} eliminada antes de entregarse: vuelve al stock lo reservado. Motivo: ${motivo}` });
+                    /* 4.325: registro único. efecto RESERVA: lo reservado vuelve al disponible. */
+                    window.SAR_Mov.registrar(tx, { type: 'LIBERA_RESERVA', efecto: 'RESERVA', insumoId: i.id, insumoName: d.name || i.nombre || 'S/N', quantity: num(i.reserva.qty), delta: num(i.reserva.qty), bodegaOrigen: window.SAR_Mov.centro(a.centro), bodegaDestino: String(d.location || a.bodegaOrigen || '').trim() || 'Bodega Central', user: usuario, document: numero, documento: numero, actaId: numero,
+                        batch: String((i.reserva.lotes || []).length === 1 ? i.reserva.lotes[0].batch : 'MULTI-LOTE'), lotes: i.reserva.lotes || [], idInsumoDestino: i.id, motivo, observacion: `Acta ${numero} eliminada antes de entregarse: vuelve al stock lo reservado. Motivo: ${motivo}` });
                 });
                 vivoL.forEach((d, id) => { const limite = num(d.criticalLimit || d.stock_minimo || 50); tx.update(leidos.get(id).ref, { quantity: d.quantity, batches: d.batches, reservado: d.reservado, reservas: d.reservas, isCritical: d.quantity <= limite, updatedAt: f.serverTimestamp() }); });
                 tx.update(actaRef, { estado: 'ANULADA', stockDescontado: false, anuladaEn: f.serverTimestamp(), anuladaPor: usuario, anulacionMotivo: motivo }); return;
@@ -612,9 +617,11 @@
                 vivoA.set(r.i.id, { ...d, quantity: res.quantity, batches: res.batches, sobregiro: res.sobregiro, sobregiroDetalle: res.sobregiroDetalle });
                 const limite = num(d.criticalLimit || d.stock_minimo || 50);
                 if (ultimoA.get(r.i.id) === k) tx.update(r.ref, { quantity: res.quantity, batches: res.batches, sobregiro: res.sobregiro, sobregiroDetalle: res.sobregiroDetalle, isCritical: res.quantity <= limite, updatedAt: f.serverTimestamp() });
-                tx.set(r.hist, {
-                    insumoName: d.name, quantity: num(r.i.cantidad), type: 'ANULACION_ACTA', devueltoStock: res.quantity - num(d.quantity), delta: res.quantity - num(d.quantity), user: usuario, date: f.serverTimestamp(), document: numero,
-                    batch: 'MULTI-LOTE', origin: a.centro, dest: a.bodegaOrigen, lotes: r.i.lotes || [], idInsumoDestino: r.i.id,
+                /* 4.325: registro único. Movimiento inverso de la entrega: CENTRO:<centro> → bodega. */
+                window.SAR_Mov.registrar(tx, {
+                    ref: r.hist, efecto: 'STOCK', insumoId: r.i.id, bodegaOrigen: window.SAR_Mov.centro(a.centro), bodegaDestino: String(d.location || a.bodegaOrigen || '').trim() || 'Bodega Central', documento: numero, motivo,
+                    insumoName: d.name || r.i.nombre || 'S/N', quantity: num(r.i.cantidad), type: 'ANULACION_ACTA', devueltoStock: res.quantity - num(d.quantity), delta: res.quantity - num(d.quantity), user: usuario, document: numero,
+                    batch: 'MULTI-LOTE', lotes: r.i.lotes || [], idInsumoDestino: r.i.id, saldoAntes: num(d.quantity), saldoDespues: res.quantity,
                     observacion: `Anulación de acta ${numero}: ${motivo}`, actaId: numero
                 });
             });
@@ -1217,6 +1224,6 @@
     let precarga = null, manualImg = '', manualAbierto = false;
     const vistaMImg = () => manualImg ? `<img src="${esc(manualImg)}" alt="" class="act-mimg-v"><button type="button" class="btn btn-outline btn-sm" id="act-mimg-q">Quitar</button>` : '<small>WEBP, JPG, PNG… (queda en el catálogo)</small>';
     function precargar(centro, lista, dist) { precarga = { centro, lista: lista || [], dist: dist || null }; if (window.location.hash === '#view-actas-entrega') abrir(); else window.location.hash = 'view-actas-entrega'; }
-    window.SAR_ActasEntrega = { precargar, recargarStock: async () => { await cargarStock(); if (typeof pintar === 'function') pintar(); }, ver: verActa, verPorNumero: async (n) => { if (!historial.find(x => x.numero === n)) await cargarHistorial(); return verActa(n); }, avisarFirmada: (a, file) => file.arrayBuffer().then(buf => window.SAR_Avisos && window.SAR_Avisos.avisarActa('firmada', a, { firmada: { bytes: new Uint8Array(buf), mime: file.type, nombre: file.name } })), precargar, listaCentros, abrir, planificar, cuadrar, restaurarConSobregiro, detalleDe, descargarActa: (a, f) => descargar(actaParaDoc(a), f), descontarFEFO, restaurarLotes, numeroActa, validarBorrador, emitir, anular, reservarEn, reservarAntiguas, confirmarEntrega, lotesDeDoc, subirFirmada, verRespaldo, descargarRespaldo: (a) => verRespaldo(a, true) };
+    window.SAR_ActasEntrega = { precargar, recargarStock: async () => { await cargarStock(); if (typeof pintar === 'function') pintar(); }, ver: verActa, verPorNumero: async (n) => { if (!historial.find(x => x.numero === n)) await cargarHistorial(); return verActa(n); }, avisarFirmada: (a, file) => file.arrayBuffer().then(buf => window.SAR_Avisos && window.SAR_Avisos.avisarActa('firmada', a, { firmada: { bytes: new Uint8Array(buf), mime: file.type, nombre: file.name } })), precargar, listaCentros, abrir, planificar, cuadrar, restaurarConSobregiro, detalleDe, descargarActa: (a, f) => descargar(actaParaDoc(a), f), descontarFEFO, restaurarLotes, numeroActa, validarBorrador, emitir, emitirDiferido, anular, reservarEn, reservarAntiguas, confirmarEntrega, lotesDeDoc, subirFirmada, verRespaldo, descargarRespaldo: (a) => verRespaldo(a, true) };
     if (typeof module !== 'undefined') module.exports = window.SAR_ActasEntrega;
 })(typeof window !== 'undefined' ? window : globalThis, typeof document !== 'undefined' ? document : { body: { dataset: {} } });

@@ -215,7 +215,14 @@
             const prox = m.batches[0];
             const base = { origenOC: true, origenIngreso: (actual && actual.origenIngreso) || 'INVENTARIO_RAPIDO', ...(o.ocRef ? { ultimaOC: o.ocRef } : {}), ...(g.codigo ? { codigoMP: g.codigo } : {}), quantity: m.quantity, batches: m.batches, isCritical: m.quantity <= limite, batch: prox ? prox.batch : '', expirationDate: prox ? prox.expirationDate : 'N/A', updatedAt: f.serverTimestamp() };
             if (actual) tx.update(ref, base); else tx.set(ref, { name: g.nombre, name_lowercase: g.nombre.toLowerCase(), location: bod, criticalLimit: 50, category: 'General', ...base });
-            g.ingresos.forEach((ing, j) => tx.set(refsH[j], { insumoName: g.nombre, item: g.nombre, quantity: ing.cantidad, type: 'INGRESO_INVENTARIO', batch: ing.lote, expirationDate: ing.vence, destination: bod, dest: bod, origin: 'Inventario inicial', user: usuario(), idInsumoDestino: ref.id, observacion: 'Ingreso rápido de inventario' + (o.ocRef ? ' (llegó con la OC ' + o.ocRef + ')' : ''), date: f.serverTimestamp(), document: `${o.recId} · Ingreso rápido${o.ocRef ? ' · OC ' + o.ocRef : ''}${o.desdeCola ? ' · hecho sin conexión' : ''}`, ...(o.desdeCola ? { sinConexion: true, hechoEn: o.en || '' } : {}) }));
+            /* 4.325: registro único. LEVANTAMIENTO (carga de lo contado) → bodega, con delta, lotes y saldo corrido. */
+            let saldoIR = num(actual && actual.quantity);
+            g.ingresos.forEach((ing, j) => { const q = num(ing.cantidad), docIR = `${o.recId} · Ingreso rápido${o.ocRef ? ' · OC ' + o.ocRef : ''}${o.desdeCola ? ' · hecho sin conexión' : ''}`;
+                window.SAR_Mov.registrar(tx, { ref: refsH[j], type: 'INGRESO_INVENTARIO', efecto: 'STOCK', insumoId: ref.id, insumoName: g.nombre, quantity: q, delta: q, bodegaOrigen: 'LEVANTAMIENTO', bodegaDestino: bod,
+                    batch: String(ing.lote ?? 'S/L'), expirationDate: ing.vence, lotes: [{ lote: String(ing.lote || 'S/L'), vence: ing.vence && ing.vence !== 'N/A' ? ing.vence : '', q }], destination: bod, user: usuario(), idInsumoDestino: ref.id,
+                    saldoAntes: saldoIR, saldoDespues: saldoIR + q, ...(actual && actual.codigoSAR ? { codigoSAR: actual.codigoSAR } : {}), ...(o.ocRef ? { oc: String(o.ocRef) } : {}),
+                    observacion: 'Ingreso rápido de inventario' + (o.ocRef ? ' (llegó con la OC ' + o.ocRef + ')' : ''), document: docIR, documento: docIR, ...(o.desdeCola ? { sinConexion: true, hechoEn: o.en || '' } : {}) });
+                saldoIR += q; });
         });
         try {
             const id = slug(g.codigo || g.nombre) || 'manual';

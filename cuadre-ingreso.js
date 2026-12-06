@@ -20,11 +20,13 @@
     const ingresa = Math.max(0, num(o.quantity) - num(o.antes.quantity));
     const c = A.cuadrar({ ...o.antes, quantity: num(o.quantity), batches: o.batches || [] }, ingresa);
     if (!c || !(c.cuadrado > 0)) return null;
-    (c.cubiertas || []).forEach(cu => tx.set(f.doc(f.collection(db, 'Historial_Movimientos')), {
-      insumoName: o.nombre || o.antes.name || '', item: o.nombre || o.antes.name || '', quantity: cu.qty, type: 'CUADRE_SOBREGIRO', delta: -num(cu.qty), user: o.usuario || '',
-      date: f.serverTimestamp(), document: o.documento || '', batch: 'MULTI-LOTE', origin: o.bodega || o.antes.location || '', idInsumoOrigen: o.ref.id,
+    /* 4.325: registro único. La bodega real entrega a CONSUMO lo que ya había salido con el acta (el libro por bodega baja aquí). */
+    (c.cubiertas || []).forEach(cu => window.SAR_Mov.registrar(tx, {
+      type: 'CUADRE_SOBREGIRO', efecto: 'STOCK', insumoId: o.ref.id, insumoName: o.nombre || o.antes.name || o.antes.code || 'S/N', quantity: num(cu.qty), delta: -num(cu.qty), user: o.usuario || '',
+      bodegaOrigen: String(o.antes.location || o.bodega || '').trim() || 'Bodega Central', bodegaDestino: 'CONSUMO', documento: o.documento || '',
+      document: o.documento || '', batch: 'MULTI-LOTE', idInsumoOrigen: o.ref.id,
       observacion: `Cuadre automático al ingresar (${o.documento || 'ingreso'}): ${cu.qty} u. entregadas antes con el acta ${cu.acta} sin stock en el sistema se descuentan de lo ingresado.`,
-      actaId: cu.acta, automatico: true }));
+      actaId: cu.acta, automatico: true }, { f, db }));
     return { quantity: c.quantity, batches: c.batches, sobregiro: c.sobregiro, sobregiroDetalle: c.sobregiroDetalle, cuadrado: c.cuadrado, cubiertas: c.cubiertas, usados: (c.usados || []).map(u => ({ batch: u.batch, expirationDate: u.expirationDate || '', used: num(u.used) })) };
   }
   window.SAR_CuadreIngreso = { aplicar };

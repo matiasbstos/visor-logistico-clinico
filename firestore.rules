@@ -147,7 +147,8 @@ service cloud.firestore {
       // Las correcciones son movimientos nuevos (CORRECCION_INGRESO, inversos, REINICIO_TOTAL).
       function t(d, k, n) { return !(k in d) || d[k] == null || (d[k] is string && d[k].size() <= n); }
       function movOk(d) {
-        return d.keys().size() <= 45
+        // 4.325: 60 campos (registro único de movimiento: bodegaOrigen/bodegaDestino, efecto, deltaOrigen/deltaDestino, saldos…)
+        return d.keys().size() <= 60
           && (!('type' in d) || (d.type is string && d.type.matches('[A-Za-z_ ]{1,40}')))
           // delta numérico (puede ser decimal: bandejas con 0,5 y stock decimal antiguo)
           && (!('delta' in d) || (d.delta is number && d.delta >= -1000000 && d.delta <= 1000000))
@@ -158,6 +159,14 @@ service cloud.firestore {
           && t(d, 'observacion', 3000) && t(d, 'observations', 3000) && t(d, 'motivo', 1000) && t(d, 'actaId', 60)
           && t(d, 'insumoId', 128) && t(d, 'idInsumoOrigen', 128) && t(d, 'idInsumoDestino', 128)
           && (!('lotes' in d) || (d.lotes is list && d.lotes.size() <= 200))
+          // 4.325 (SAR_Mov.registrar): bodegas reales o ficticias (PROVEEDOR, AJUSTE, MERMA, CONSUMO, PRESTAMO, LEVANTAMIENTO, SERVICIO:…, CENTRO:…)
+          && t(d, 'bodegaOrigen', 200) && t(d, 'bodegaDestino', 200) && t(d, 'revierteA', 128) && t(d, 'justificacion', 3000)
+          && (!('efecto' in d) || d.efecto in ['STOCK', 'RESERVA', 'INFO'])
+          && (!('deltaOrigen' in d) || (d.deltaOrigen is number && d.deltaOrigen >= -1000000 && d.deltaOrigen <= 1000000))
+          && (!('deltaDestino' in d) || (d.deltaDestino is number && d.deltaDestino >= -1000000 && d.deltaDestino <= 1000000))
+          // Decker: los deltas por bodega vienen de a dos y suman el delta total
+          && (!('deltaOrigen' in d) || ('deltaDestino' in d && d.deltaOrigen + d.deltaDestino == d.get('delta', 0)))
+          && (!('saldoAntes' in d) || d.saldoAntes is number) && (!('saldoDespues' in d) || d.saldoDespues is number)
           // fecha obligatoria y del servidor (serverTimestamp)
           && 'date' in d && d.date == request.time
           // el responsable es la sesión: `user` (o `usuario` si no hay `user`) debe ser el correo de quien escribe
@@ -173,7 +182,8 @@ service cloud.firestore {
       // Escriben y leen: operador, administradores y enfermero (bandejas). Transitoria, solicitante y contador no usan el historial.
       allow read: if isOperadorOrAdmin();
       allow create: if movOk(request.resource.data)
-        && (isStaff() || (isEnfermero() && tipoEnfermero(request.resource.data) && !idReservado()));
+        && (isStaff() || (isEnfermero() && tipoEnfermero(request.resource.data) && !idReservado()
+            && !request.resource.data.keys().hasAny(['deltaOrigen', 'deltaDestino', 'revierteA'])));
       // Única edición: el superadministrador quita datos de pacientes antiguos (anonimizar-pacientes.js), dejándolos vacíos,
       // y solo cambia el documento «RECETA-…» por «SALIDA-CONSUMO».
       allow update: if isSuperAdmin()

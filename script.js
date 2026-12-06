@@ -1028,7 +1028,8 @@ document.addEventListener('DOMContentLoaded', () => {
                             const c = window.SAR_ActasEntrega.cuadrar({ ...dataActual, quantity: 1e9, batches: [{ batch: '_', quantity: 1e9, expirationDate: '' }] }, Number(dataActual.sobregiro));
                             if (c && c.cuadrado > 0) {
                                 sd = c;
-                                (c.cubiertas || []).forEach(cu => transaction.set(doc(collection(db, 'Historial_Movimientos')), { insumoName: insumoNombre, item: insumoNombre, quantity: cu.qty, type: 'CUADRE_SOBREGIRO', delta: 0, user: auth.currentUser.email, date: serverTimestamp(), document: codigoAjuste, batch: opts.lote || '', origin: dataActual.location || '', idInsumoOrigen: docId, actaId: cu.acta, automatico: true,
+                                /* 4.325: registro único (delta 0: el conteo ya no incluía esas unidades). */
+                                (c.cubiertas || []).forEach(cu => window.SAR_Mov.registrar(transaction, { efecto: 'STOCK', insumoId: docId, bodegaOrigen: String(dataActual.location || '').trim() || 'Bodega Central', bodegaDestino: 'CONSUMO', insumoName: insumoNombre || dataActual.name || dataActual.code || 'S/N', quantity: Number(cu.qty) || 0, type: 'CUADRE_SOBREGIRO', delta: 0, user: auth.currentUser.email, document: codigoAjuste, batch: String(opts.lote || ''), idInsumoOrigen: docId, actaId: cu.acta, automatico: true,
                                     observacion: `Deuda del acta ${cu.acta} (${cu.qty} u. entregadas sin stock en el sistema) saldada por el conteo físico ${codigoAjuste}: el estante ya no tenía esas unidades.` }));
                             }
                         }
@@ -1040,18 +1041,17 @@ document.addEventListener('DOMContentLoaded', () => {
                         });
 
                         if (solRef) transaction.update(solRef, { status: 'aprobado', dateActioned: serverTimestamp(), actioner: auth.currentUser.email });
-                        transaction.set(movRef, {
-                            type: 'AJUSTE_CRITICO',
-                            insumoName: insumoNombre, insumoId: docId, idInsumoOrigen: docId, document: codigoAjuste, bodega: dataActual.location || '',
-                            item: insumoNombre,
-                            quantity: cantidadParsed,
-                            user: auth.currentUser.email,
-                            date: serverTimestamp(),
-                            origin: 'Ajuste Manual Crítico',
-                            dest: 'N/A',
+                        /* 4.325: registro único. Bodega real (nunca 'N/A'); la otra punta es la bodega ficticia AJUSTE. quantity = |delta|. */
+                        const bodegaAju = String(dataActual.location || dataActual.bodegaNombre || dataActual.ubicacion || '').trim() || 'Bodega Central';
+                        window.SAR_Mov.registrar(transaction, {
+                            ref: movRef, type: 'AJUSTE_CRITICO', efecto: 'STOCK',
+                            insumoName: insumoNombre || dataActual.name || dataActual.code || 'S/N', insumoId: docId, idInsumoOrigen: docId, document: codigoAjuste, documento: codigoAjuste, codigoAJU: codigoAjuste, bodega: bodegaAju,
+                            delta: cantidadParsed, quantity: Math.abs(cantidadParsed), ...window.SAR_Mov.extremos(cantidadParsed, bodegaAju, 'AJUSTE'),
+                            saldoAntes: stockReal, saldoDespues: nuevoStockTransaccion, ...(dataActual.codigoSAR ? { codigoSAR: dataActual.codigoSAR } : {}),
                             /* v21.233: código AJU y motivo visibles en el kárdex y el informe contable */
-                            codigoSeguimiento: codigoAjuste, delta: cantidadParsed, ...(opts && opts.lote ? { batch: opts.lote } : {}),
-                            ...(opts && opts.motivo ? { motivo: opts.motivo } : {}), ...(opts && opts.observacion ? { observacion: opts.observacion } : {})
+                            codigoSeguimiento: codigoAjuste, ...(opts && opts.lote ? { batch: opts.lote, lotes: [{ lote: String(opts.lote), vence: opts.vence || '', q: Math.abs(cantidadParsed) }] } : {}),
+                            ...(justificacion ? { justificacion: String(justificacion).slice(0, 3000) } : {}),
+                            ...(opts && opts.motivo ? { motivo: opts.motivo } : {}), ...(opts && opts.observacion ? { observacion: opts.observacion } : {}), ...(opts && opts.idMov ? { idMov: opts.idMov } : {})
                         });
 
                         const newAuditRef = doc(collection(db, 'Auditoria'));
@@ -4918,6 +4918,7 @@ document.addEventListener('DOMContentLoaded', () => {
         await runTransaction(db, async (transaction) => {
             const insumoRef = doc(db, 'Insumos', insumoId);
             const yaHecho = await transaction.get(auditRef); if (yaHecho.exists()) { repetido = true; return; }
+            let cuadradoIng = 0;   /* 4.325: lo adeudado que se cuadró con este ingreso (baja el saldo después) */
             const insumoSnap = await transaction.get(insumoRef);
 
             if (!insumoSnap.exists()) {
@@ -4985,6 +4986,7 @@ document.addEventListener('DOMContentLoaded', () => {
                 currentBatches.sort(window.fefoCompare);
                 /* v21.228: lo adeudado (entregado antes con acta sin stock en el sistema) se descuenta primero de lo que ingresa */
                 const cq = window.SAR_CuadreIngreso ? window.SAR_CuadreIngreso.aplicar({ doc, collection, serverTimestamp }, db, transaction, { ref: insumoRef, antes: dataAnterior, quantity: (Number(dataAnterior.quantity) || 0) + quantity, batches: currentBatches, documento: codigoIngreso || 'Ingreso', bodega: dataAnterior.location || destinoNombre, nombre: dataAnterior.name, usuario: (auth.currentUser && auth.currentUser.email) || '' }) : null;
+                cuadradoIng = cq ? Number(cq.cuadrado) || 0 : 0;
 
                 transaction.update(insumoRef, {
                     ...(cq ? { quantity: cq.quantity, batches: cq.batches, sobregiro: cq.sobregiro, sobregiroDetalle: cq.sobregiroDetalle } : { quantity: (Number(dataAnterior.quantity) || 0) + quantity, batches: currentBatches }),   /* v21.281: valor absoluto calculado en la transacción */
@@ -5001,27 +5003,33 @@ document.addEventListener('DOMContentLoaded', () => {
             }
 
             // Log de Auditoría dentro de la misma transacción para consistencia
-            transaction.set(auditRef, {
-                insumoName: insumoSnap.exists() ? insumoSnap.data().name : nombreInput.trim(),
-                item: insumoSnap.exists() ? insumoSnap.data().name : nombreInput.trim(),
+            /* 4.325: registro único. Origen ficticio PROVEEDOR (o PRESTAMO si viene de otro centro), destino = bodega real. */
+            const esPrestamoIng = /pr[eé]stamo|traspaso/i.test(data.purchaseType || ''), antesIng = insumoSnap.exists() ? (Number(insumoSnap.data().quantity) || 0) : 0;
+            const docIng = (String(data.ordenDocumento || '').trim().toUpperCase() || p.docNombre || 'S/N') + (p.folioProvisional ? ` (hecho sin conexión: ${p.folioProvisional})` : '');
+            window.SAR_Mov.registrar(transaction, {
+                ref: auditRef, type: 'INGRESO_PROVEEDOR', efecto: 'STOCK',
+                insumoName: (insumoSnap.exists() && insumoSnap.data().name) || nombreInput.trim() || (insumoSnap.exists() && insumoSnap.data().code) || 'S/N',
+                insumoId: insumoId, idInsumoDestino: insumoId,
                 quantity: quantity,
                 delta: quantity,   /* v21.281: lo adeudado que se cuadra va en su propio CUADRE_SOBREGIRO con delta negativo */
-                type: 'INGRESO_PROVEEDOR',
+                bodegaOrigen: esPrestamoIng ? 'PRESTAMO' : 'PROVEEDOR', bodegaDestino: destinoNombre || 'Bodega Central',
+                saldoAntes: antesIng, saldoDespues: antesIng + quantity - cuadradoIng,
                 ...(codigoIngreso ? { codigoIngreso } : {}),
                 ...(codigoLote ? { codigoLote } : {}),
+                ...((insumoSnap.exists() && insumoSnap.data().codigoSAR) || codigoSAR ? { codigoSAR: (insumoSnap.exists() && insumoSnap.data().codigoSAR) || codigoSAR } : {}),
                 batch: cleanBatch,
+                lotes: [{ lote: String(cleanBatch ?? 'S/L'), vence: formattedDate === 'N/A' ? '' : formattedDate, q: quantity }],
                 destination: data.destinationId || "Principal",
                 provider: data.providerId || "S/I",
                 purchaseType: data.purchaseType || "S/I",
                 tipoInsumo: ['medico', 'aseo', 'oficina'].includes(data.tipoInsumo) ? data.tipoInsumo : 'medico',
-                insumoId: insumoId,
                 expirationDate: formattedDate === 'N/A' ? '' : formattedDate,
                 observations: (data.observations || '').trim(),
-                origenTipo: /pr[eé]stamo|traspaso/i.test(data.purchaseType || '') ? 'prestamo_otro_centro' : 'compra',
-                origenCentro: /pr[eé]stamo|traspaso/i.test(data.purchaseType || '') ? (data.providerId || '') : '',
-                user: auth.currentUser ? auth.currentUser.email : 'Admin Local',
-                date: serverTimestamp(),
-                document: (String(data.ordenDocumento || '').trim().toUpperCase() || p.docNombre || 'S/N') + (p.folioProvisional ? ` (hecho sin conexión: ${p.folioProvisional})` : ''), ...(p.sinConexion ? { sinConexion: true, hechoEn: p.en || '', ...(p.folioProvisional ? { folioProvisional: p.folioProvisional } : {}) } : {})
+                origenTipo: esPrestamoIng ? 'prestamo_otro_centro' : 'compra',
+                origenCentro: esPrestamoIng ? (data.providerId || '') : '',
+                user: auth.currentUser ? auth.currentUser.email : '',
+                document: docIng, documento: docIng, ...(String(data.ordenDocumento || '').trim() ? { oc: String(data.ordenDocumento).trim().toUpperCase() } : {}),
+                ...(p.sinConexion ? { sinConexion: true, hechoEn: p.en || '', ...(p.folioProvisional ? { folioProvisional: p.folioProvisional } : {}) } : {})
             });
             // Préstamo / traspaso desde otro centro: queda pendiente de devolver (v21.82)
             if (/pr[eé]stamo|traspaso/i.test(data.purchaseType || '')) {
@@ -5467,7 +5475,9 @@ document.addEventListener('DOMContentLoaded', () => {
                 const qtyClass = baseType === 'entrada' ? 'text-green' :
                     baseType === 'salida' ? 'text-red' :
                         baseType === 'ajuste' || baseType === 'traspaso' || baseType === 'carga masiva' ? 'text-blue' : 'text-red';
-                const qtySign = baseType === 'entrada' ? '+' : baseType === 'salida' ? '-' : '';
+                /* 4.325: el signo sale del efecto real (delta o tipo); los ajustes guardan la cantidad sin signo */
+                const dlH = window.SAR_Mov ? window.SAR_Mov.deltaDe(m) : 0;
+                const qtySign = dlH > 0 ? '+' : dlH < 0 ? '-' : baseType === 'entrada' ? '+' : baseType === 'salida' ? '-' : '';
 
                 const patientInfo = ''; // sin datos de pacientes (docs/DECISIONES.md §2)
 
@@ -7886,6 +7896,7 @@ document.addEventListener('DOMContentLoaded', () => {
                                 ref: mapObj.ref,
                                 lotes: window.SAR_lotesAjuste(insumoDoc.data(), -delta),   // v21.230: también los lotes (FEFO)
                                 newStock: currentStock - delta,
+                                antes: currentStock, bodega: String(insumoDoc.data().location || '').trim() || 'Bodega Central', codigoSAR: insumoDoc.data().codigoSAR || '',
                                 name: mapObj.name,
                                 delta: delta,
                                 newQtyReq: newQtyReq
@@ -7903,17 +7914,14 @@ document.addEventListener('DOMContentLoaded', () => {
                         const historyRef = window.firebaseFirestore.doc(window.firebaseFirestore.collection(window.firebaseFirestore.db || window.db || db, 'Historial_Movimientos'));
                         
                         let movType = update.delta > 0 ? 'DESPACHO_BANDEJA' : 'DEVOLUCION_EDICION_BANDEJA';
-                        let origin = update.delta > 0 ? 'Bodega Central' : `Bandeja: ${valorSelect}`;
-                        let dest = update.delta > 0 ? `Bandeja: ${valorSelect}` : 'Bodega Central';
-                        
-                        transaction.set(historyRef, {
-                            type: movType,
+                        /* 4.325: registro único. Bodega real del insumo ↔ BANDEJA:<identificador> (bodega ficticia), con insumoId y delta. */
+                        const dlB = update.lotes.quantity - update.antes;
+                        window.SAR_Mov.registrar(transaction, {
+                            ref: historyRef, type: movType, efecto: 'STOCK', insumoId: update.ref.id, insumoName: update.name || 'S/N',
                             item: update.name,
-                            quantity: Math.abs(update.delta),
-                            user: activeAuth.currentUser ? activeAuth.currentUser.email : 'Sistema',
-                            date: window.firebaseFirestore.serverTimestamp(),
-                            origin: origin,
-                            dest: dest,
+                            quantity: Math.abs(dlB), delta: dlB, ...window.SAR_Mov.extremos(dlB, update.bodega, window.SAR_Mov.bandeja(valorSelect)),
+                            saldoAntes: update.antes, saldoDespues: update.lotes.quantity, ...(update.codigoSAR ? { codigoSAR: update.codigoSAR } : {}), bandeja: String(valorSelect || ''),
+                            user: activeAuth.currentUser ? activeAuth.currentUser.email : '',
                             observacion: modoEdicionId ? 'Ajuste por edición de bandeja' : ''
                         });
                     }
@@ -8354,6 +8362,8 @@ document.addEventListener('DOMContentLoaded', () => {
     window.confirmarRecepcionBandeja = async function (docId) {
         try {
             const docRef = doc(db, 'Bandejas_Turno', docId);
+            /* 4.325: fichas de los medicamentos (por nombre, antes de la transacción) para el insumoId y la bodega del movimiento */
+            const fichasB = await (async () => { try { const s0 = await getDoc(docRef); return await window.SAR_Mov.fichasPorNombre(((s0.exists() && s0.data().medicamentos) || []).map(m => m.nombreInsumo)); } catch (e) { return new Map(); } })();
 
             await runTransaction(db, async (transaction) => {
                 const docSnap = await transaction.get(docRef);
@@ -8398,12 +8408,15 @@ document.addEventListener('DOMContentLoaded', () => {
                     if (med.cantidadRecibida < med.cantidadAsignada) {
                         const diferencia = med.cantidadAsignada - med.cantidadRecibida;
                         const histRef = window.firebaseFirestore.doc(window.firebaseFirestore.collection(db, 'Historial_Movimientos'));
-                        transaction.set(histRef, {
+                        /* 4.325: registro único. Faltante entre bodega y enfermería: ya salió del stock al despachar, así que delta 0
+                           (no mueve el stock de bodega); va de la bandeja a MERMA. Sin ficha conocida, insumoId 'S/I'. */
+                        const fB = fichasB.get(String(med.nombreInsumo || '').trim().replace(/\s+/g, ' ')) || null;
+                        window.SAR_Mov.registrar(transaction, {
+                            ref: histRef, efecto: 'STOCK', delta: 0, insumoId: fB ? fB.id : 'S/I', bodegaOrigen: window.SAR_Mov.bandeja(data.identificador || docId), bodegaDestino: 'MERMA', user: auth.currentUser.email, bandeja: String(data.identificador || ''),
                             tipoAccion: 'MERMA_DESPACHO',
                             type: 'merma_despacho',
-                            date: window.firebaseFirestore.serverTimestamp(),
                             quantity: diferencia,
-                            insumoName: med.nombreInsumo,
+                            insumoName: med.nombreInsumo || 'S/N',
                             fechaHora: window.firebaseFirestore.serverTimestamp(),
                             usuario: auth.currentUser.email,
                             nombreInsumo: med.nombreInsumo,
@@ -8570,29 +8583,33 @@ document.addEventListener('DOMContentLoaded', () => {
                 observacionAdicional: nuevaObs
             };
 
-            // Guardar en Firestore la bandeja
-            await window.firebaseFirestore.updateDoc(docRef, {
+            /* 4.325: la bandeja y su movimiento en un solo lote (antes dos escrituras sueltas). El arqueo es consumo dentro de la
+               bandeja: no mueve el stock de bodega (delta 0); BANDEJA:<id> → CONSUMO (al revés si corrige hacia abajo). */
+            const fichaA = (await window.SAR_Mov.fichasPorNombre([med.nombreInsumo || med.nombre])).get(String(med.nombreInsumo || med.nombre || '').trim().replace(/\s+/g, ' ')) || null;
+            const loteA = writeBatch(db);
+            loteA.update(docRef, {
                 medicamentos: medicamentosActualizados,
                 fechaUltimoGuardado: window.firebaseFirestore.serverTimestamp()
             });
 
             // Registrar en historial de movimientos
             const histRef = window.firebaseFirestore.doc(window.firebaseFirestore.collection(db, 'Historial_Movimientos'));
-            await window.firebaseFirestore.setDoc(histRef, {
+            window.SAR_Mov.registrar(loteA, {
+                ref: histRef, efecto: 'STOCK', delta: 0, insumoId: fichaA ? fichaA.id : 'S/I', ...(cant < 0 ? { bodegaOrigen: 'CONSUMO', bodegaDestino: window.SAR_Mov.bandeja(data.identificador || docId) } : { bodegaOrigen: window.SAR_Mov.bandeja(data.identificador || docId), bodegaDestino: 'CONSUMO' }),
                 tipoAccion: 'ARQUEO_PARCIAL',
                 type: 'salida',
-                date: window.firebaseFirestore.serverTimestamp(),
                 fechaHora: window.firebaseFirestore.serverTimestamp(),
-                usuario: auth.currentUser ? auth.currentUser.email : 'desconocido',
-                user: auth.currentUser ? auth.currentUser.email : 'desconocido',
-                idBandeja: docId,
+                usuario: auth.currentUser ? auth.currentUser.email : '',
+                user: auth.currentUser ? auth.currentUser.email : '',
+                idBandeja: docId, bandeja: String(data.identificador || ''),
                 nombreInsumo: med.nombreInsumo || med.nombre,
-                insumoName: med.nombreInsumo || med.nombre,
+                insumoName: med.nombreInsumo || med.nombre || 'S/N',
                 cantidadMermada: cant,
-                quantity: cant,
-                motivoMerma: detalleMotivo,
+                quantity: Math.abs(cant),
+                motivoMerma: detalleMotivo, motivo: detalleMotivo,
                 document: `Arqueo: ${detalleMotivo}`
             });
+            await loteA.commit();
 
             document.getElementById('modal-arqueo-parcial-popup').classList.remove('active');
             window.showToast('Éxito', 'Arqueo parcial registrado correctamente', 'success');
@@ -9096,7 +9113,11 @@ document.addEventListener('DOMContentLoaded', () => {
                             }
                             // Generar Movimiento de Retorno en el Historial
                             const histRef = window.firebaseFirestore.doc(window.firebaseFirestore.collection(db, 'Historial_Movimientos'));
-                            transaction.set(histRef, {
+                            /* 4.325: registro único. BANDEJA:<id> → bodega real del insumo, con saldo de la ficha. */
+                            const insR = insData[med.nombreInsumo] || {}, antesR = Number(insR.quantity) || 0;
+                            window.SAR_Mov.registrar(transaction, {
+                                ref: histRef, efecto: 'STOCK', insumoName: med.nombreInsumo || 'S/N', bodegaOrigen: window.SAR_Mov.bandeja(data.identificador || docId), bodegaDestino: String(insR.location || '').trim() || 'Bodega Central',
+                                saldoAntes: antesR, saldoDespues: antesR + sobrante, bandeja: String(data.identificador || ''), ...(insR.codigoSAR ? { codigoSAR: insR.codigoSAR } : {}),
                                 tipoAccion: 'RETORNO_BANDEJA',
                                 fechaHora: window.firebaseFirestore.serverTimestamp(),
                                 usuario: auth.currentUser.email,
@@ -9110,9 +9131,6 @@ document.addEventListener('DOMContentLoaded', () => {
                                 quantity: sobrante,
                                 delta: sobrante, insumoId: insumosRefsMap[med.nombreInsumo].id,   /* v21.281 */
                                 user: auth.currentUser.email,
-                                date: window.firebaseFirestore.serverTimestamp(),
-                                origin: 'Bandeja: ' + (data.identificador || docId),
-                                dest: 'Bodega Central',
                                 idBandeja: docId
                             });
 
@@ -9318,6 +9336,7 @@ document.addEventListener('DOMContentLoaded', () => {
                     // 2. Sumar stock a retornar al Insumos
                     for (const item of stockARetornar) {
                         const key = item.nombre.toLowerCase().trim();
+                        const antesRF = Number((insData[key] || {}).quantity) || 0, bodRF = String((insData[key] || {}).location || '').trim() || 'Bodega Central';   /* 4.325 */
                         if (docIdsMap[key]) {
                             const itemRef = doc(db, 'Insumos', docIdsMap[key]);
                             const lt = window.SAR_lotesAjuste(insData[key] || {}, Number(item.cantidad) || 0); insData[key] = { ...(insData[key] || {}), ...lt };
@@ -9340,11 +9359,13 @@ document.addEventListener('DOMContentLoaded', () => {
 
                         // Registrar ENTRADA en Historial
                         const histRef = doc(collection(db, 'Historial_Movimientos'));
-                        transaction.set(histRef, {
+                        /* 4.325: registro único. BANDEJA:<id> → bodega real; se mantiene el tipo «entrada» (devolución de bandeja, suma). */
+                        window.SAR_Mov.registrar(transaction, {
+                            ref: histRef, efecto: 'STOCK', user: auth.currentUser.email, bodegaOrigen: window.SAR_Mov.bandeja(snap.data().identificador || docId), bodegaDestino: bodRF,
+                            saldoAntes: antesRF, saldoDespues: antesRF + (Number(item.cantidad) || 0), bandeja: String(snap.data().identificador || ''), idBandeja: docId,
                             tipoAccion: 'ENTRADA',
                             type: 'entrada',
-                            date: serverTimestamp(),
-                            insumoName: item.nombre,
+                            insumoName: item.nombre || 'S/N',
                             detalle: 'Devolución de Bandeja de Turno (Recepción Física Bodega)',
                             cantidad: Number(item.cantidad) || 0,
                             quantity: Number(item.cantidad) || 0,
@@ -9353,9 +9374,7 @@ document.addEventListener('DOMContentLoaded', () => {
                             nombreInsumo: item.nombre,
                             documentoRespaldo: 'Bandeja ID: ' + docId.substring(0, 8),
                             usuario: auth.currentUser.email,
-                            fechaHora: serverTimestamp(),
-                            origen: 'Bandeja de Turno',
-                            destino: 'Insumos'
+                            fechaHora: serverTimestamp()
                         });
                     }
 
@@ -10258,7 +10277,7 @@ document.addEventListener('DOMContentLoaded', () => {
                         if (!ref) throw new Error('INSUMO_NO_ENCONTRADO:' + nombre);
                         const iSnap = await transaction.get(ref);
                         if (!iSnap.exists()) throw new Error('INSUMO_NO_ENCONTRADO:' + nombre);
-                        updates.push({ ref, nombre, qty, stock: Number(iSnap.data().quantity) || 0, lotes: window.SAR_lotesAjuste(iSnap.data(), qty) });
+                        updates.push({ ref, nombre, qty, stock: Number(iSnap.data().quantity) || 0, bodega: String(iSnap.data().location || '').trim() || 'Bodega Central', codigoSAR: iSnap.data().codigoSAR || '', lotes: window.SAR_lotesAjuste(iSnap.data(), qty) });
                     }
 
                     // Escrituras
@@ -10267,15 +10286,15 @@ document.addEventListener('DOMContentLoaded', () => {
                             quantity: u.lotes.quantity, batches: u.lotes.batches,
                             lastUpdated: FS.serverTimestamp()
                         });
-                        transaction.set(FS.doc(FS.collection(safeDb, 'Historial_Movimientos')), {
-                            type: 'DEVOLUCION_ANULACION_BANDEJA',
+                        /* 4.325: registro único. BANDEJA:<id> → bodega real, con insumoId, delta y saldo (anulación = movimiento inverso). */
+                        const dA = u.lotes.quantity - u.stock;
+                        window.SAR_Mov.registrar(transaction, {
+                            type: 'DEVOLUCION_ANULACION_BANDEJA', efecto: 'STOCK', insumoId: u.ref.id, insumoName: u.nombre || 'S/N',
                             item: u.nombre,
-                            quantity: u.qty,
+                            quantity: Math.abs(dA), delta: dA, bodegaOrigen: window.SAR_Mov.bandeja(bData.identificador || id), bodegaDestino: u.bodega,
+                            saldoAntes: u.stock, saldoDespues: u.lotes.quantity, ...(u.codigoSAR ? { codigoSAR: u.codigoSAR } : {}), bandeja: String(bData.identificador || ''),
                             user: usuario,
-                            date: FS.serverTimestamp(),
-                            origin: `Bandeja Anulada: ${bData.identificador || id}`,
-                            dest: 'Bodega Central',
-                            observacion: motivo,
+                            observacion: motivo, motivo,
                             idBandeja: id
                         });
                     }
@@ -10705,12 +10724,15 @@ document.addEventListener('click', async (e) => {
                         batches: lt.batches,
                         lastUpdated: FS.serverTimestamp()
                     });
-                    transaction.set(FS.doc(FS.collection(safeDb, 'Historial_Movimientos')), {
-                        type: 'RETORNO_BANDEJA',
+                    /* 4.325: registro único. BANDEJA:<id> → bodega real del insumo, quantity = |delta|, saldo de la ficha. */
+                    const dR = lt.quantity - r.stock;
+                    window.SAR_Mov.registrar(transaction, {
+                        type: 'RETORNO_BANDEJA', efecto: 'STOCK', insumoName: r.nombre || 'S/N', bodegaOrigen: window.SAR_Mov.bandeja(data.identificador || docId), bodegaDestino: String(r.d.location || '').trim() || 'Bodega Central',
+                        saldoAntes: r.stock, saldoDespues: lt.quantity, ...(r.d.codigoSAR ? { codigoSAR: r.d.codigoSAR } : {}), bandeja: String(data.identificador || ''),
                         tipoAccion: 'RETORNO_BANDEJA',
                         item: r.nombre,
                         nombreInsumo: r.nombre,
-                        quantity: r.qty,
+                        quantity: Math.abs(dR),
                         delta: lt.quantity - r.stock,
                         insumoId: r.ref.id, idInsumoDestino: r.ref.id,
                         cantidadAnterior: r.stock,
@@ -10718,10 +10740,7 @@ document.addEventListener('click', async (e) => {
                         cantidadDiferencia: r.qty,
                         user: auth.currentUser.email,
                         usuario: auth.currentUser.email,
-                        date: FS.serverTimestamp(),
                         fechaHora: FS.serverTimestamp(),
-                        origin: 'Bandeja: ' + (data.identificador || docId),
-                        dest: 'Bodega Central',
                         observaciones: 'Retorno desde Bandeja ' + (data.identificador || docId),
                         idBandeja: docId
                     });
@@ -13096,7 +13115,8 @@ function doGet(e) {
             const huella = (cleanName.toLowerCase() + '|' + ubic.toLowerCase() + '|' + addedQty + '|' + lote).split('').reduce((h, c) => (Math.imul(h, 31) + c.charCodeAt(0)) | 0, 7) >>> 0;
             const refH1 = idT ? doc(db, 'Historial_Movimientos', 'toma-' + idT) : doc(collection(db, 'Historial_Movimientos'));
             const refH2 = idT ? doc(db, 'Historial_Movimientos', 'toma-' + idT + '-' + huella.toString(36)) : null;
-            const esMismo = (x) => x && String(x.insumoName || '').toLowerCase() === cleanName.toLowerCase() && String(x.dest || x.destination || '') === ubic && Number(x.quantity) === addedQty;
+            /* 4.325 (B.A.): `destination` guarda la bodega tal cual (sin limpiar) y `delta` lleva el signo; dest y quantity ya no sirven para reconocerse */
+            const esMismo = (x) => x && String(x.insumoName || '').toLowerCase() === cleanName.toLowerCase() && String(x.destination || x.dest || '') === ubic && Number(x.delta ?? x.quantity) === addedQty;
             let refH = refH1;
             await runTransaction(db, async (tx) => {
                 yaAplicado = false; refH = refH1;
@@ -13123,9 +13143,11 @@ function doGet(e) {
                         batch: lote, expirationDate: vence, category: item.category || 'General', location: ubic, bodegaNombre: ubic, unitPrice: Number(item.unitPrice) || 0, criticalLimit: limitVal, updatedAt: serverTimestamp() });
                 }
                 // v21.281: `user` = sesión actual (lo exige la regla); quien contó queda en `contadoPor`. delta = lo sumado.
-                tx.set(refH, {
-                    date: serverTimestamp(), type: 'toma_inventario', fase: item.fase || '1ra Toma (Inicial)', insumoName: cleanName, insumoId: ref.id,
-                    user: auth.currentUser ? auth.currentUser.email : '', contadoPor: item.user || '', batch: lote, quantity: addedQty, delta: addedQty, destination: ubic, dest: ubic,
+                /* 4.325: registro único. AJUSTE → bodega contada (dest = bodega: lo usa esMismo para reconocer un reintento). */
+                window.SAR_Mov.registrar(tx, {
+                    ref: refH, type: 'toma_inventario', efecto: 'STOCK', fase: item.fase || '1ra Toma (Inicial)', insumoName: cleanName, insumoId: ref.id,
+                    user: auth.currentUser ? auth.currentUser.email : '', contadoPor: item.user || '', batch: lote, quantity: Math.abs(addedQty), delta: addedQty, destination: ubic, ...window.SAR_Mov.extremos(addedQty, ubic, 'AJUSTE'),
+                    lotes: [{ lote, vence: vence === 'N/A' ? '' : vence, q: Math.abs(addedQty) }], saldoAntes: q0, saldoDespues: finalQty, ...(d && d.codigoSAR ? { codigoSAR: d.codigoSAR } : {}), ...(idT ? { idMov: idT } : {}),
                     category: item.category || 'General', expirationDate: vence, observations: `[${item.fase || 'Toma Inventario'}] ${item.observations ? item.observations : 'Conteo físico'}`
                 });
             });
@@ -13445,10 +13467,13 @@ function doGet(e) {
                                 const lt = window.SAR_lotesAjuste(d, -quitar);
                                 if (lt.quantity === 0 && !(Number(d.reservado) > 0)) tx.delete(reg.ref);   /* v21.235: con reservado no se borra */
                                 else tx.update(reg.ref, { quantity: lt.quantity, batches: lt.batches, isCritical: lt.quantity <= (Number(target.criticalLimit) || 50), updatedAt: serverTimestamp() });
-                                tx.set(refDel, {
-                                    date: serverTimestamp(), type: 'eliminacion_inventario', insumoName: target.name, insumoId: reg.id, idInsumoOrigen: reg.id,
+                                /* 4.325: registro único. Movimiento inverso del conteo (revierteA = movimiento original), bodega → AJUSTE. */
+                                window.SAR_Mov.registrar(tx, {
+                                    ref: refDel, type: 'eliminacion_inventario', efecto: 'STOCK', insumoName: target.name || d.name || d.code || 'S/N', insumoId: reg.id, idInsumoOrigen: reg.id,
                                     user: (auth && auth.currentUser) ? auth.currentUser.email : '', quantity: quitar, delta: -quitar,
-                                    origin: String(d.location || target.location || ''), category: target.category || 'General', batch: target.batch || 'N/A',
+                                    bodegaOrigen: String(d.location || target.location || '').trim() || 'Bodega Central', bodegaDestino: 'AJUSTE',
+                                    ...(suma && suma.exists() ? { revierteA: suma.id } : {}), saldoAntes: q0, saldoDespues: lt.quantity,
+                                    category: target.category || 'General', batch: String(target.batch || 'N/A'),
                                     observations: `[Eliminación de Registro de Toma] ${target.name} (-${quitar} un.)`
                                 });
                             });
@@ -14024,7 +14049,7 @@ function doGet(e) {
                     const snap = await tomaRegistro(newMed, target.location || newUbic);
                     /* v21.230: stock (con sus lotes) e historial en una sola transacción; ya no se pisa la bodega ni el lote del producto entero */
                     /* v21.281 (B.A. #7): sin producto no se escribe historial; si la corrección deja el stock bajo 0 se rechaza (antes se truncaba y el libro no cuadraba) */
-                    let insIdCorr = '';
+                    let insIdCorr = '', movCorr = null;
                     corrEnNube = false;
                     await runTransaction(db, async (tx) => {
                     if (snap.empty) { if (diffQty !== 0) { const e = new Error(`No encontré «${newMed}» en ${target.location || newUbic}: la corrección no se aplicó al stock.`); e.code = 'sar/sin-producto'; throw e; } }
@@ -14035,17 +14060,21 @@ function doGet(e) {
                         if (q0 + diffQty < 0) { const e = new Error(`«${newMed}» tiene ${q0} u.: no se pueden restar ${-diffQty}. Revisa el conteo.`); e.code = 'sar/supera-stock'; throw e; }
                         const lt = window.SAR_lotesAjuste(ds.data(), diffQty); insIdCorr = existingDoc.id;
                         tx.update(existingDoc.ref, { quantity: lt.quantity, batches: lt.batches, category: newCat, updatedAt: serverTimestamp() });
+                        movCorr = { ...window.SAR_Mov.extremos(diffQty, ds.data().location || target.location || newUbic, 'AJUSTE'), saldoAntes: q0, saldoDespues: lt.quantity, ...(ds.data().codigoSAR ? { codigoSAR: ds.data().codigoSAR } : {}) };
                     }
 
                     // Registrar Auditoría Completa en Historial_Movimientos
-                    tx.set(doc(collection(db, 'Historial_Movimientos')), {
-                        date: serverTimestamp(),
+                    /* 4.325: con producto, registro único (bodega ↔ AJUSTE, quantity = |delta|); sin producto y sin cambio de cantidad
+                       queda solo la nota de auditoría (delta 0), sin ficha a la que apuntar. */
+                    const regCorr = movCorr ? (m) => window.SAR_Mov.registrar(tx, { ...m, ...movCorr, efecto: 'STOCK', quantity: Math.abs(diffQty) }) : (m) => tx.set(doc(collection(db, 'Historial_Movimientos')), { ...m, date: serverTimestamp() });
+                    regCorr({
                         type: 'auditoria_modificacion_inventario',
-                        insumoName: newMed,
+                        insumoName: newMed || 'S/N',
                         ...(insIdCorr ? { insumoId: insIdCorr } : {}),
                         user: currentUserEmail,
                         quantity: diffQty,
                         delta: insIdCorr ? diffQty : 0,
+                        motivo: motivo,
                         oldQuantity: oldCant,
                         newQuantity: newCant,
                         oldCategory: oldCat,
@@ -14145,7 +14174,7 @@ function doGet(e) {
                     const snap = await tomaRegistro(medName, target.location || ubic);
                     /* v21.230: descuento (con lotes), incidencia e historial en una sola transacción */
                     /* v21.281 (B.A. #7): la merma no puede superar el stock; sin producto no hay descuento ni historial */
-                    let insIdMerma = '';
+                    let insIdMerma = '', movMerma = null;
                     await runTransaction(db, async (tx) => {
                     if (snap.empty) { const e = new Error(`No encontré «${medName}» en ${target.location || ubic}: la merma no se registró.`); e.code = 'sar/sin-producto'; throw e; }
                     {
@@ -14155,6 +14184,7 @@ function doGet(e) {
                         if (mermadaQty > q0) { const e = new Error(`«${medName}» tiene ${q0} u. en el sistema: no se pueden mermar ${mermadaQty}.`); e.code = 'sar/supera-stock'; throw e; }
                         const lt = window.SAR_lotesAjuste(ds.data(), -mermadaQty); insIdMerma = existingDoc.id;
                         tx.update(existingDoc.ref, { quantity: lt.quantity, batches: lt.batches, updatedAt: serverTimestamp() });
+                        movMerma = { bodegaOrigen: String(ds.data().location || target.location || ubic || '').trim() || 'Bodega Central', saldoAntes: q0, saldoDespues: lt.quantity, ...(ds.data().codigoSAR ? { codigoSAR: ds.data().codigoSAR } : {}) };
                     }
 
                     // Registrar en Colección Incidencias
@@ -14173,14 +14203,15 @@ function doGet(e) {
                     });
 
                     // Registrar en Historial_Movimientos
-                    tx.set(doc(collection(db, 'Historial_Movimientos')), {
-                        date: serverTimestamp(),
-                        type: 'merma_inventario',
-                        insumoName: medName,
+                    /* 4.325: registro único. Bodega → MERMA, quantity = |delta|. */
+                    window.SAR_Mov.registrar(tx, {
+                        type: 'merma_inventario', efecto: 'STOCK', ...movMerma, bodegaDestino: 'MERMA',
+                        insumoName: medName || 'S/N',
                         insumoId: insIdMerma, idInsumoOrigen: insIdMerma,
                         user: currentUserEmail,
-                        quantity: -mermadaQty,
+                        quantity: mermadaQty,
                         delta: -mermadaQty,
+                        motivo: tipoInc, justificacion: String(detalle || ''), lotes: [{ lote: String(lote || 'S/L'), vence: '', q: mermadaQty }],
                         batch: lote,
                         destination: ubic,
                         category: cat,

@@ -1568,9 +1568,15 @@
                 const prox2 = m.batches[0];
                 const base = { origenOC: true, ...(m.porCaja && !(num(actual && actual.unidadesPorCaja) > 0) ? { unidadesPorCaja: m.porCaja } : {}), ...(g.codigo ? { codigoMP: g.codigo } : {}), quantity: m.quantity, batches: m.batches, isCritical: m.quantity <= limite, batch: prox2 ? prox2.batch : '', expirationDate: prox2 ? prox2.expirationDate : 'N/A', provider: oc.proveedor || provDoc || (actual && actual.provider) || 'S/I', ...(cq ? { sobregiro: cq.sobregiro, sobregiroDetalle: cq.sobregiroDetalle } : {}), ...(actual && !actual.location && !actual.bodegaNombre ? { location: central, bodegaNombre: central } : {}), updatedAt: f.serverTimestamp() };
                 if (actual) tx.update(g.ref, base); else tx.set(g.ref, { name: g.nombre, name_lowercase: String(g.nombre).toLowerCase(), location: central, criticalLimit: 50, ...base });
-                g.ingresos.forEach(ing => tx.set(f.doc(f.collection(db(), 'Historial_Movimientos')), {
-                    insumoName: g.nombre, item: g.nombre, quantity: ing.cantidad, type: 'INGRESO_OC', batch: ing.lote, expirationDate: ing.vence, destination: central, dest: central, origin: oc.proveedor || 'Proveedor',
-                    provider: oc.proveedor || provDoc || 'S/I', user: usuario(), date: f.serverTimestamp(), document: `${recId} · OC ${oc.numeroOC}${guia ? ' · guía ' + guia : ''}`, observacion: obs || '', ocId: oc.id, idInsumoDestino: g.ref.id }));
+                /* 4.325: registro único. PROVEEDOR → bodega de recepción, con delta, OC, REC y lotes; saldo corrido de la ficha. */
+                let saldoOC = num(actual && actual.quantity), cuadPend = cq ? num(cq.cuadrado) : 0;   /* 4.325: el saldo descuenta lo adeudado cuadrado */
+                g.ingresos.forEach(ing => { const q = num(ing.cantidad), tome = Math.min(cuadPend, saldoOC + q), despOC = saldoOC + q - tome; cuadPend -= tome; const docOC = `${recId} · OC ${oc.numeroOC}${guia ? ' · guía ' + guia : ''}`;
+                    window.SAR_Mov.registrar(tx, {
+                        type: 'INGRESO_OC', efecto: 'STOCK', insumoId: g.ref.id, insumoName: g.nombre, delta: q, quantity: q, bodegaOrigen: 'PROVEEDOR', bodegaDestino: String(central || '').trim() || 'Bodega Central',
+                        batch: ing.lote, expirationDate: ing.vence, lotes: [{ lote: String(ing.lote || 'S/L'), vence: ing.vence && ing.vence !== 'N/A' ? ing.vence : '', q }], destination: central,
+                        provider: oc.proveedor || provDoc || 'S/I', proveedor: oc.proveedor || provDoc || 'S/I', user: usuario(), document: docOC, documento: docOC, oc: String(oc.numeroOC || ''), recId, observacion: obs || '', ocId: oc.id, idInsumoDestino: g.ref.id,
+                        saldoAntes: saldoOC, saldoDespues: despOC, ...(actual && actual.codigoSAR ? { codigoSAR: actual.codigoSAR } : {}), ...(guia ? { guia: String(guia) } : {}) });
+                    saldoOC = despOC; });
             });
             tx.set(evRef, { tipo: 'RECEPCION', ...(cuadresEv.length ? { cuadres: cuadresEv } : {}), texto, autor: usuario(), fecha: f.serverTimestamp(), ...(correo ? { correo } : {}), columna: key, ...(colsList ? { columnas: colsList } : {}), guia, recId, horaLlegada: hora, bodegaDestino: central, fechaRecepcion: fecha, ingresoAStock: !!ingresaStock, detalle: det.map(d => ({ i: d.i, ...(d._ref ? { idInsumo: d._ref } : {}), ...(d.columna ? { columna: d.columna } : {}), bodega: central, insumoName: d.insumoName || '', descripcion: oc.lineas[d.i].descripcion, cantidad: d.cantidad, lote: d.lote || '', vence: d.vence || '' })), incidencias: incidencias.map(n => ({ producto: n.producto, tipo: n.tipo, detalle: n.detalle })) });
         });

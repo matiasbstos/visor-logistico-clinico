@@ -27,6 +27,7 @@ window.fefoCompare = (a, b) => { const t = x => { const d = window.SAR_Utils.par
 let pend = []; const almacen = {}; globalThis.localStorage = { getItem: (k) => almacen[k] ?? null, setItem: (k, v) => { almacen[k] = String(v); } };
 Object.defineProperty(globalThis, 'navigator', { value: { onLine: true }, configurable: true });
 
+require(R + 'movimientos.js');   /* 4.325: window.SAR_Mov (registro único de movimiento) */
 const S = fs.readFileSync(R + 'script.js', 'utf8');
 const V = require(R + 'vida-producto.js');
 const { doc, collection, runTransaction, writeBatch, serverTimestamp, increment, getDoc, getDocs, setDoc, updateDoc, addDoc, deleteDoc, query, where, limit, orderBy } = F;
@@ -365,6 +366,140 @@ const sinTick = () => new Promise(r => setImmediate(r));
       ids.forEach(id => { const m = rt.find(h => h.insumoId === id); assert.ok(m, 'sin REINICIO_TOTAL para ' + id); assert.strictEqual(m.delta, -stockAntes[id] || 0, id + ' delta ' + m.delta); });
     } finally { document.createElement = crearAntes; document.body.appendChild = appAntes; }
   });
+
+  // ================= 4.325 Invariante 3 de B.A.: Σ delta por bodega = stock por bodega (registro único) =================
+  await t('4.325 libro por bodega: OC → traspaso → solicitud → acta → ajuste → toma → merma → bandeja → préstamo → LEV cuadra en cada paso', async () => {
+    const M = window.SAR_Mov, N = 'GASA LIBRO', BC = 'Bodega Central', BOX = 'Box Libro';
+    require(R + 'traspaso-bodegas.js'); const T = window.SAR_Traspaso;
+    globalThis.document.body.dataset = { userRole: 'superadmin' };
+    const SO = require(R + 'seguimiento-oc.js'), AE = require(R + 'actas-entrega.js');
+    const ids = () => F.todos('Insumos').filter(i => i.name === N).map(i => i.id);
+    const movs = () => F.todos('Historial_Movimientos').filter(h => ids().some(id => [h.insumoId, h.idInsumoOrigen, h.idInsumoDestino].includes(id)));
+    const cuadra = (et) => {
+      const libroB = {}, stockB = {};
+      movs().forEach(h => { assert.ok(h.bodegaOrigen && h.bodegaDestino, et + `: ${h.type} sin bodegas`); assert.ok(M.tipos[h.type], et + ': tipo fuera del catálogo ' + h.type); assert.ok(typeof h.delta === 'number', et + `: ${h.type} sin delta`);
+        M.porBodega(h).forEach(e => { assert.notStrictEqual(e.bodega, '—', et + ': ' + h.type + ' sin bodega real'); libroB[e.bodega] = (libroB[e.bodega] || 0) + e.delta; }); });
+      F.todos('Insumos').filter(i => i.name === N).forEach(i => { stockB[i.location] = (stockB[i.location] || 0) + (Number(i.quantity) || 0); assert.strictEqual(sumaLotes(i), Number(i.quantity), et + ': lotes ≠ stock en ' + i.location); });
+      const bs = [...new Set([...Object.keys(libroB), ...Object.keys(stockB)])];
+      bs.forEach(b => assert.strictEqual(libroB[b] || 0, stockB[b] || 0, `${et}: ${b} libro ${libroB[b] || 0} ≠ stock ${stockB[b] || 0}`));
+      const tot = (o) => Object.values(o).reduce((a, x) => a + x, 0); assert.strictEqual(tot(libroB), tot(stockB), et + ': total al pie');
+      assert.strictEqual(movs().reduce((a, h) => a + M.deltaDe(h), 0), tot(stockB), et + ': Σ deltaDe ≠ stock total');
+    };
+    // 1. OC: recepción con ingreso a stock (INGRESO_OC: PROVEEDOR → Bodega Central)
+    await setDoc(doc(db, 'Seguimiento_OC', 'oc-libro'), { numeroOC: '1298355-9-CM26', proveedor: 'PROV', lineas: [{ descripcion: N, dist: { SAR: 100 }, recibido: {}, ingresado: {}, entregado: {} }], recepciones: [] });
+    const oc = { id: 'oc-libro', ...(await getDoc(doc(db, 'Seguimiento_OC', 'oc-libro'))).data() };
+    await SO.recepcionConStock(oc, { key: 'SAR', det: [{ i: 0, cantidad: 100, insumoName: N, lote: 'L1', vence: '2027-06' }], incidencias: [], recId: 'REC-2026-00099', hora: '10:00', fecha: '2026-12-05', guia: 'G1', ingresaStock: true, central: BC, texto: 'x', titulo: 'x', notificar: false });
+    const C = ids()[0]; cuadra('OC'); assert.strictEqual((await ver(C)).quantity, 100);
+    const mOC = movs()[0]; assert.strictEqual(mOC.type, 'INGRESO_OC'); assert.strictEqual(mOC.bodegaOrigen, 'PROVEEDOR'); assert.strictEqual(mOC.oc, '1298355-9-CM26'); assert.strictEqual(mOC.recId, 'REC-2026-00099'); assert.deepStrictEqual(mOC.lotes, [{ lote: 'L1', vence: '2027-06', q: 100 }]);
+    // 2. traspaso Central → Box (un movimiento, delta 0, −20/+20)
+    const box = (await T.moverUno(C, BC, BOX, [{ clave: 'L1|2027-06', qty: 20 }], 'x')).destinoId; cuadra('traspaso');
+    const tr = movs().filter(h => h.type === 'traspaso'); assert.strictEqual(tr.length, 1); assert.strictEqual(tr[0].delta, 0); assert.strictEqual(tr[0].deltaOrigen, -20); assert.strictEqual(tr[0].origin, BC); assert.strictEqual(tr[0].dest, BOX);
+    // 3. solicitud: salida al servicio que pidió
+    await setDoc(doc(db, 'Solicitudes_Insumos', 'SOL-L1'), { servicio: 'Urgencia', lineas: [{ nombre: N }] });
+    await T.salidaUno(C, BC, [{ clave: 'L1|2027-06', qty: 10 }], '', { numero: 'SOL-L1', i: 0, grupo: 'g1', campo: 'movidos', nombre: N }); cuadra('solicitud');
+    assert.strictEqual(movs().find(h => h.type === 'SALIDA_SOLICITUD').bodegaDestino, 'SERVICIO:Urgencia');
+    // 4. acta: emitida con reserva (RESERVA_ACTA), anulada (LIBERA_RESERVA) y emitida directa (ENTREGA_ACTA → CENTRO:)
+    const bActa = { origen: BC, centro: 'CESFAM LIBRO', items: [{ id: C, nombre: N, cantidad: 7 }], pendientes: [], documentos: [] };
+    const ar = await AE.emitirDiferido(bActa, EMAIL); cuadra('acta con reserva');
+    const rv = movs().find(h => h.type === 'RESERVA_ACTA'); assert.strictEqual(rv.efecto, 'RESERVA'); assert.strictEqual(rv.delta, -7); assert.strictEqual((await ver(C)).reservado, 7);
+    await AE.anular(ar.numero, 'no retiró', EMAIL); cuadra('acta eliminada (libera reserva)'); assert.strictEqual((await ver(C)).reservado, 0);
+    await AE.emitir(bActa, EMAIL); cuadra('acta');
+    assert.strictEqual(movs().find(h => h.type === 'ENTREGA_ACTA').bodegaDestino, 'CENTRO:CESFAM LIBRO');
+    const num0 = movs().find(h => h.type === 'ENTREGA_ACTA').actaId; await AE.anular(num0, 'prueba', EMAIL); cuadra('anular acta');
+    // 5. ajuste −3 en Central (Central → AJUSTE)
+    await window.ejecutarAjusteDirecto(C, 0, N, -3, 'Justificación de prueba', null, { motivo: 'Merma o daño' }); cuadra('ajuste');
+    const aj = movs().find(h => h.type === 'AJUSTE_CRITICO'); assert.strictEqual(aj.bodegaDestino, 'AJUSTE'); assert.strictEqual(aj.quantity, 3); assert.strictEqual(aj.justificacion, 'Justificación de prueba'); assert.notStrictEqual(aj.dest, 'N/A');
+    // 6. toma en Box (+12) y 7. merma en Box (−4)
+    await syncToFirestore(tomaItem('INV-L1', N, 12, BOX)); cuadra('toma');
+    await runTransaction(db, merma(await vMerma(N, BOX, 4))); cuadra('merma');
+    assert.strictEqual(movs().find(h => h.type === 'merma_inventario').bodegaDestino, 'MERMA');
+    // 8. bandeja: retorno del operador a la Central (BANDEJA:B-L → Central)
+    await setDoc(doc(db, 'Bandejas_Turno', 'BTL'), { estado: 'EN_RECEPCION', identificador: 'B-L', medicamentos: [{ nombreInsumo: N, cantidadAsignada: 6, cantidadRecibida: 6, cantidadConsumida: 1, cantidadMerma: 0 }] });
+    inputs.real = [{ value: '5' }]; inputs.obs = [{ value: '' }];
+    await runTransaction(db, retorno({ docRef: doc(db, 'Bandejas_Turno', 'BTL'), insumoRefs: { [N]: ins(C) }, FS: F, safeDb: db, docId: 'BTL' })); cuadra('bandeja');
+    assert.strictEqual(movs().find(h => h.type === 'RETORNO_BANDEJA').bodegaOrigen, 'BANDEJA:B-L');
+    // 9. préstamo devuelto desde la Central (→ PRESTAMO)
+    await setDoc(doc(db, 'Contadores', 'pr-libro'), { cantidad: 10, devuelto: 0, estado: 'PENDIENTE' });
+    assert.ok(await P.devolver({ id: 'pr-libro', insumoId: C, insumoName: N, batch: 'L1', centro: 'CESFAM Z', cantidad: 10, devuelto: 0 }, 2)); cuadra('préstamo');
+    // 10. LEV (el escritor real está desactivado, 4.321): el mismo registro único que usa tags-conteo.js
+    await runTransaction(db, async (tx) => { const s0 = await tx.get(ins(box)), d0 = s0.data(), b0 = (d0.batches || []).map(b => ({ ...b })); b0.push({ batch: 'L9', quantity: 8, expirationDate: '2028-01' });
+      tx.update(ins(box), { quantity: d0.quantity + 8, batches: b0 });
+      M.registrar(tx, { id: 'lev-LEV-T-0-0', type: 'INGRESO_LEVANTAMIENTO', efecto: 'STOCK', insumoId: box, insumoName: N, delta: 8, quantity: 8, bodegaOrigen: 'LEVANTAMIENTO', bodegaDestino: BOX, idInsumoDestino: box }); });
+    cuadra('LEV');
+    assert.strictEqual(movs().filter(h => h.type === 'INGRESO_LEVANTAMIENTO').length, 1);
+    // consumo según Raj en este recorrido: solicitud 10 + acta 7 − anulación 7 − retorno 5
+    assert.strictEqual(movs().reduce((a, h) => a + M.consumoDe(h), 0), 10 + 7 - 7 - 5);
+  });
+
+  // ================= 4.325 Escenarios de B.A. (scratchpad/sim run1–run4) =================
+  {
+    const M = window.SAR_Mov; require(R + 'traspaso-bodegas.js'); const T = window.SAR_Traspaso;
+    globalThis.document.body.dataset = { userRole: 'superadmin' };
+    const AE = require(R + 'actas-entrega.js'); require(R + 'cuadre-ingreso.js'); require(R + 'bodegas-cierre.js'); const CB = window.SAR_Cierre;
+    const porBod = (ids, ini) => { const L = { ...(ini || {}) }; F.todos('Historial_Movimientos').filter(h => ids.some(id => [h.insumoId, h.idInsumoOrigen, h.idInsumoDestino].includes(id))).forEach(h => M.porBodega(h).forEach(e => { L[e.bodega] = (L[e.bodega] || 0) + e.delta; })); return L; };
+    const stockBod = (ids) => { const S0 = {}; F.todos('Insumos').filter(i => ids.includes(i.id)).forEach(i => { S0[i.location] = (S0[i.location] || 0) + Number(i.quantity); }); return S0; };
+    // S1: toma con respuesta cortada + reintento (bodega con espacios de más, toma negativa): se reconoce a sí misma
+    for (const [id, loc, q] of [['ba_s1a', 'Box  A', 10], ['ba_s1b', 'Box B ', 10], ['ba_s1c', 'Box C', -3], ['ba_s1d', 'Box D', 10]]) {
+      await t('B.A. S1 toma con corte y reintento ' + JSON.stringify(loc) + ' q=' + q + ' suma una sola vez', async () => {
+        await base(id, 20, { name: id.toUpperCase(), name_lowercase: id, location: loc });
+        F.db.cortarRespuesta = true;
+        try { await syncToFirestore({ id: 'INV-' + id, name: id.toUpperCase(), quantity: q, batch: 'L1', expirationDate: '2027-06', location: loc, user: EMAIL });
+          const p = tomaPend(); tomaPendGuardar([]); for (const it of p) await syncToFirestore(it, true); } finally { F.db.cortarRespuesta = false; }
+        assert.strictEqual((await ver(id)).quantity, 20 + q); assert.strictEqual(movsDe(id).length, 1);
+        assert.strictEqual(movsDe(id)[0].destination, loc, 'destination sin limpiar');
+      });
+    }
+    // S3: fichas antiguas sin nombre no bloquean traspaso, salida, ajuste ni cierre semanal
+    for (const nm of ['', null]) {
+      const id = 'ba_sn' + (nm === null ? 'null' : 'vacio');
+      await t('B.A. S3 ficha con name=' + JSON.stringify(nm) + ': traspaso, salida, ajuste y cierre semanal', async () => {
+        await sembrar(() => setDoc(ins(id), { name: nm, location: 'Bodega Central', quantity: 10, batches: [{ batch: 'L1', quantity: 10, expirationDate: '2027-06' }] }));
+        await T.moverUno(id, 'Bodega Central', 'Box Z' + id, [{ clave: 'L1|2027-06', qty: 2 }], '');
+        await T.salidaUno(id, 'Bodega Central', [{ clave: 'L1|2027-06', qty: 1 }], '');
+        await window.ejecutarAjusteDirecto(id, 7, nm, -1, 'x', null, {});
+        await window.ejecutarAjusteDirecto(id, 6, nm, 0, 'Cierre', null, { conteo: 4 });
+        assert.strictEqual((await ver(id)).quantity, 4); assert.ok(movsDe(id).every(h => h.insumoName === 'S/N'));
+      });
+    }
+    // S4: ficha en 0 con 4 adeudadas + ingreso de 10 → libro {Central: 6}
+    await t('B.A. S4 ingreso de proveedor con adeudado: libro por bodega = stock por bodega y saldo después descuenta el cuadre', async () => {
+      await sembrar(() => setDoc(ins('ba_sg1'), { name: 'SUERO SG', name_lowercase: 'suero sg', location: 'Bodega Central', quantity: 0, batches: [], sobregiro: 4, sobregiroDetalle: [{ acta: 'AE-2026-0001', qty: 4 }] }));
+      window.insumosDataCache = [{ id: 'ba_sg1', name: 'SUERO SG', location: 'Bodega Central' }];
+      await aplicarIngresoProveedor({ data: { providerId: 'PROV', purchaseType: 'Compra', destinationId: 'Bodega Central' }, nombreInput: 'SUERO SG', insumoNormalizado: 'suero sg', quantity: '10', cleanBatch: 'L1', formattedDate: '2027-06', destinoNombre: 'Bodega Central', categoriaSel: 'General', docNombre: 'F-9' }, 'opsg');
+      assert.deepStrictEqual(porBod(['ba_sg1']), { 'Bodega Central': 6 }); assert.deepStrictEqual(stockBod(['ba_sg1']), { 'Bodega Central': 6 });
+      const c = movsDe('ba_sg1').find(h => h.type === 'CUADRE_SOBREGIRO'); assert.strictEqual(c.bodegaDestino, 'CONSUMO'); assert.strictEqual(movsDe('ba_sg1').find(h => h.type === 'INGRESO_PROVEEDOR').saldoDespues, 6);
+    });
+    // S5: consumo con recepción física (entrada desde BANDEJA:), anulación/edición de bandeja y edición de acta
+    await t('B.A. S5 consumo: despacho 6 − recepción física 5 = 1; anulación y edición de bandeja restan; EDICION_ACTA = −delta', async () => {
+      assert.strictEqual([{ type: 'DESPACHO_BANDEJA', quantity: 6, delta: -6 }, { type: 'entrada', tipoAccion: 'ENTRADA', quantity: 5, delta: 5, bodegaOrigen: 'BANDEJA:B1', bodegaDestino: 'Bodega Central' }].reduce((a, h) => a + M.consumoDe(h), 0), 1);
+      assert.strictEqual(M.consumoDe({ type: 'entrada', quantity: 5, bodegaOrigen: 'PROVEEDOR' }), 0);
+      assert.strictEqual(M.consumoDe({ type: 'DEVOLUCION_ANULACION_BANDEJA', quantity: 4 }), -4); assert.strictEqual(M.consumoDe({ type: 'DEVOLUCION_EDICION_BANDEJA', quantity: 2 }), -2);
+      assert.strictEqual(M.consumoDe({ type: 'EDICION_ACTA', quantity: 3, delta: -3 }), 3); assert.strictEqual(M.consumoDe({ type: 'EDICION_ACTA', quantity: 3 }), 0);
+    });
+    // S6 / S7: actas (reserva + confirmación; entrega con 2 sin respaldo y anulación)
+    await sembrar(() => setDoc(ins('ba_ac1'), { name: 'GUANTE AC', name_lowercase: 'guante ac', location: 'Bodega Central', quantity: 10, batches: [{ batch: 'L1', quantity: 10, expirationDate: '2027-06' }] }));
+    const mk = (q) => ({ origen: 'Bodega Central', centro: 'CESFAM X', items: [{ id: 'ba_ac1', nombre: 'GUANTE AC', cantidad: q }], pendientes: [], documentos: [] });
+    await t('B.A. S6 acta diferida de 7 + confirmación: libro = stock', async () => {
+      const ar = await AE.emitirDiferido(mk(7), EMAIL), a = (await getDoc(doc(db, 'Actas_Entrega', ar.numero))).data();
+      await AE.emitir({ origen: a.bodegaOrigen, centro: a.centro, pendientes: [], documentos: [], recibe: {}, items: a.items.map(i => ({ id: i.id, nombre: i.nombre, cantidad: i.cantidad, ...(i.reserva ? { reserva: i.reserva } : {}) })) }, EMAIL, { numero: ar.numero, respaldo: { url: 'x' } });
+      assert.deepStrictEqual(porBod(['ba_ac1'], { 'Bodega Central': 10 }), stockBod(['ba_ac1']));
+    });
+    await t('B.A. S7 acta de 5 con stock 3 (2 sin respaldo) y anulación: libro = stock', async () => {
+      await AE.emitir(mk(5), EMAIL); assert.deepStrictEqual(porBod(['ba_ac1'], { 'Bodega Central': 10 }), stockBod(['ba_ac1']));
+      await AE.anular(F.todos('Historial_Movimientos').filter(h => h.type === 'ENTREGA_ACTA' && h.insumoId === 'ba_ac1').pop().actaId, 'x', EMAIL);
+      assert.deepStrictEqual(porBod(['ba_ac1'], { 'Bodega Central': 10 }), stockBod(['ba_ac1']));
+    });
+    // S8: cierre de bodega con una ficha en stock negativo: mensaje claro, el resto cuadra
+    await t('B.A. S8 cierre de bodega Box T → Central (ficha negativa: mensaje claro)', async () => {
+      await sembrar(() => setDoc(ins('ba_cb1'), { name: 'VENDA CB', location: 'Box T', quantity: 5, batches: [{ batch: 'L1', quantity: 5, expirationDate: '2027-06' }] }));
+      await sembrar(() => setDoc(ins('ba_cb2'), { name: 'VENDA CB', location: 'Bodega Central', quantity: 4, batches: [{ batch: 'L2', quantity: 4, expirationDate: '2027-08' }] }));
+      await sembrar(() => setDoc(ins('ba_cb3'), { name: 'NEG CB', location: 'Box T', quantity: -2, batches: [], sobregiro: 3, sobregiroDetalle: [{ acta: 'AE-1', qty: 3 }] }));
+      const r = await CB.ejecutar({ id: 'bt', name: 'Box T' }, { id: 'bc', name: 'Bodega Central' }, 'cierre', [{ id: 'ba_cb1', ref: ins('ba_cb1'), destRef: ins('ba_cb2'), name: 'VENDA CB', quantity: 5 }, { id: 'ba_cb3', ref: ins('ba_cb3'), destRef: ins('ba_tras_neg'), name: 'NEG CB', quantity: -2 }]);
+      assert.strictEqual(r.fallos.length, 1); assert.ok(/NEG CB» tiene stock negativo: corrígelo con un ajuste antes de cerrar la bodega/.test(r.fallos[0].error), r.fallos[0].error);
+      assert.deepStrictEqual(porBod(['ba_cb1', 'ba_cb2'], { 'Box T': 5, 'Bodega Central': 4 }), stockBod(['ba_cb1', 'ba_cb2']));
+    });
+    await t('registrar recorta el motivo a 1000 caracteres', async () => { assert.strictEqual(M.armar({ type: 'AJUSTE_CRITICO', efecto: 'STOCK', insumoId: 'x', insumoName: 'X', delta: -1, quantity: 1, bodegaOrigen: 'A', bodegaDestino: 'AJUSTE', motivo: 'm'.repeat(1500) }).motivo.length, 1000); });
+  }
 
   // ================= Regla y escritores =================
   await t('firestore.rules: historial sin delete, create con movOk, sin edición de INGRESO_PROVEEDOR', async () => {

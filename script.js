@@ -2181,6 +2181,7 @@ document.addEventListener('DOMContentLoaded', () => {
             'view-inventario-semanal': 'Inventario Semanal por Racks',
             'view-compras': 'Gestión de Abastecimiento',
             'view-movimientos': 'Ingresos',
+            'view-regularizacion': 'Ingresos · Regularización',
             'view-historial': 'Historial',
             'view-informes': 'Informes Logísticos',
             'view-analitico': 'Inteligencia Operativa',
@@ -2242,7 +2243,7 @@ document.addEventListener('DOMContentLoaded', () => {
 
             // Control de acceso por rol (espejo de las reglas CSS del menú; la barrera real son las reglas de Firestore)
             const VISTAS_BLOQUEADAS = {
-                enfermero: ['view-movimientos', 'view-historial', 'view-ajustes', 'view-compras', 'view-informes', 'view-bodegas',
+                enfermero: ['view-movimientos', 'view-regularizacion', 'view-historial', 'view-ajustes', 'view-compras', 'view-informes', 'view-bodegas',
                             'view-usuarios', 'view-configuracion', 'view-transferencias', 'view-erp-adquisiciones', 'view-seguimiento-oc', 'view-compras-agiles', 'view-ingreso-rapido', 'view-pendientes-entrega', 'view-distribucion-centros', 'view-transitoria', 'view-sustituciones', 'view-solicitudes-insumos', 'view-bultos', 'view-etiquetas', 'view-tags-conteo', 'view-salud-inventario', 'view-bitacora-oc', 'view-duplicados', 'view-actas-entrega', 'view-auditoria', 'view-oxigeno', 'view-errores'],
                 operador: ['view-compras', 'view-usuarios', 'view-configuracion', 'view-errores', 'view-salud-inventario', 'view-tags-conteo']
             };
@@ -2294,12 +2295,16 @@ document.addEventListener('DOMContentLoaded', () => {
 
             document.body.dataset.view = hash;
             document.querySelectorAll('#bottom-nav [data-nav]').forEach(b => b.classList.toggle('active', b.dataset.nav === hash));
-            const activeView = document.getElementById(hash);
+            const activeView = document.getElementById(hash === 'view-regularizacion' ? 'view-movimientos' : hash);
             if (activeView) {
                 activeView.style.display = 'block';
                 activeView.classList.add('active');
 
-                if (hash === 'view-oxigeno') {
+                if (hash === 'view-regularizacion') {
+                    if (window.SAR_Regularizacion) window.SAR_Regularizacion.activarModo('regularizacion');
+                } else if (hash === 'view-movimientos') {
+                    if (window.SAR_Regularizacion) window.SAR_Regularizacion.activarModo('nuevo');
+                } else if (hash === 'view-oxigeno') {
                     if (window.SAR_Oxigeno) window.SAR_Oxigeno.abrir();
                 } else if (hash === 'view-distribucion-centros') {
                     if (window.SAR_Distribucion) window.SAR_Distribucion.abrir();

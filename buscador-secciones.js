@@ -16,6 +16,7 @@
         'view-inventario': 'stock existencias productos insumos medicamentos buscar producto',
         'view-toma-inventario': 'conteo inventario toma contar ingreso existencias',
         'view-movimientos': 'ingreso entrada recibir guia factura ing',
+        'view-regularizacion': 'regularizacion regularizar etiquetar stock antiguo hallazgo ratificar rectificar reg',
         'view-transferencias': 'traspaso mover trasladar bodega',
         'view-actas-entrega': 'acta entrega centro cesfam despacho ae firmada',
         'view-seguimiento-oc': 'orden compra oc proveedor recepcion conforme mercado publico',

@@ -69,6 +69,8 @@
     CUADRE_SOBREGIRO: T(-1, 'ajuste', 'Cuadre de adeudado (sobregiro)'),
     REVERSA_CUADRE: T(1, 'ajuste', 'Vuelve a adeudado (recepción anulada)'),
     REGULARIZA_SOBREGIRO: T(0, 'ajuste', 'Adeudado regularizado (sin cambio de stock)'),
+    REGULARIZACION: T(1, 'ajuste', 'Regularización de stock y etiquetado'),   /* 4.328: delta = excedente; lo ratificado no cambia el total */
+    ANULACION_REGULARIZACION: T(-1, 'ajuste', 'Anulación de regularización'),
     // Mermas
     merma_despacho: T(-1, 'merma', 'Merma'),
     merma_inventario: T(-1, 'merma', 'Merma de inventario'),

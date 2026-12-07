@@ -32,6 +32,8 @@
   const URL_APP = 'https://sarinventario.web.app/';
   /** v21.281: etiqueta de UNIDAD (UNI-AAAA-NNNNNN): una unidad que se sacó de una caja. No es una caja: no suma, no se cuenta ni se despacha como caja. */
   const esUnidad = (b) => !!b && b.nivel === 'unidad';
+  /** v21.286: etiqueta anulada (p. ej. al anular una regularización REG): no es stock activo ni se lista. */
+  const anulado = (b) => !!b && (b.anulado === true || b.estado === 'ANULADA');
   /** v21.238: unidades que aporta una etiqueta al total (las cajas interiores ya están dentro de su caja grande; las UNI ya se restaron de su caja) */
   const uds = (b) => b && (b.nivel === 'interior' || b.nivel === 'unidad') ? 0 : num(b && b.inicial != null ? b.inicial : b && b.contenido);
   const grandes = (l) => (l || []).filter(b => b.nivel !== 'interior' && b.nivel !== 'unidad');
@@ -199,6 +201,66 @@
     if (enLinea) reservarTramo().catch(() => {});   /* deja folios listos para la próxima vez sin internet */
     return { anio, ini, enLinea };
   }
+  /** Puro (v21.282): construye los documentos de 1 Caja Principal + N Etiquetas Interiores ("Va dentro de BUL-…") con estado de impresión inicial. */
+  function armarGrupoBultosCaja(g) {
+    const ahora = g.ahora || new Date().toISOString();
+    const cant = Math.max(1, Math.floor(num(g.cantidadContada != null ? g.cantidadContada : g.total)));
+    const uInt = Math.max(1, Math.floor(num(g.uInterior || 1)));
+    const partesInt = g.generarInteriores === false ? [] : repartirCajas(cant, uInt);
+    const folioPadre = String(g.folioPadre || '').trim();
+    const foliosHijos = Array.isArray(g.foliosHijos) ? g.foliosHijos.slice(0, partesInt.length) : [];
+    const estadoCaja = g.estadoCaja === 'ABIERTA' ? 'ABIERTA' : 'CERRADA';
+    const comun = {
+      tipo: 'bulto',
+      grupo: folioPadre,
+      nombre: String(g.nombre || '').trim(),
+      insumoId: g.insumoId || '',
+      codigoMP: g.codigoMP || '',
+      bodega: g.bodega || '',
+      lote: g.lote || 'S/L',
+      vence: g.vence || '',
+      proveedor: g.proveedor || '',
+      oc: g.oc || '',
+      rec: g.rec || '',
+      fechaRecepcion: g.fechaRecepcion || hoyISO(),
+      creadoEn: ahora,
+      creadoPor: g.usuario || usuario(),
+      impresiones: 0,
+      etiqueta_impresa: false,
+      impresa_en: null,
+      historial: [{ accion: 'CREADO', por: g.usuario || usuario(), en: ahora }],
+      ...(g.origen ? { origen: g.origen } : {}),
+      ...(g.regularizacionId ? { regularizacionId: g.regularizacionId } : {})
+    };
+    const padre = {
+      ...comun,
+      folio: folioPadre,
+      estado: estadoCaja,
+      n: num(g.n) || 1,
+      de: num(g.de) || 1,
+      contenido: cant,
+      inicial: cant,
+      porCaja: num(g.porCajaRef) > 0 ? Math.floor(num(g.porCajaRef)) : cant,
+      totalGrupo: cant,
+      ...(foliosHijos.length ? { hijos: foliosHijos, subcajas: foliosHijos.length, porSubcaja: uInt } : {})
+    };
+    const interiores = foliosHijos.map((fh, j) => ({
+      ...comun,
+      folio: fh,
+      nivel: 'interior',
+      estado: partesInt[j] < uInt ? 'ABIERTA' : 'CERRADA',
+      padre: folioPadre,
+      padreN: padre.n,
+      padreDe: padre.de,
+      n: j + 1,
+      de: foliosHijos.length,
+      contenido: partesInt[j],
+      inicial: partesInt[j],
+      porCaja: uInt,
+      totalGrupo: cant
+    }));
+    return { padre, interiores, todos: [padre, ...interiores] };
+  }
   async function crear(g) {
     const plan = planCajas(g), cajas = plan.map(p => p.q); if (!cajas.length) throw new Error('Indica el total de unidades y cuántas cajas son (o cuántas vienen por caja).');
     const nFol = plan.reduce((t, p) => t + 1 + p.hijos.length, 0);
@@ -220,7 +282,7 @@
     return lista;
   }
   /** v21.281: las etiquetas de unidad (UNI) no son cajas: solo vienen si se piden ({unidades: true}). */
-  async function listar(lim, opc) { const f = fs(), sn = await f.getDocs(f.query(f.collection(db(), 'Contadores'), f.where('tipo', '==', 'bulto'), f.limit(lim || 2000))), l = []; sn.forEach(d => { const x = d.data(); if ((opc && opc.unidades) || !esUnidad(x)) l.push(x); }); return l.sort((a, b) => String(b.folio).localeCompare(String(a.folio))); }
+  async function listar(lim, opc) { const f = fs(), sn = await f.getDocs(f.query(f.collection(db(), 'Contadores'), f.where('tipo', '==', 'bulto'), f.limit(lim || 2000))), l = []; sn.forEach(d => { const x = d.data(); if (((opc && opc.unidades) || !esUnidad(x)) && ((opc && opc.incluirAnulados) || !anulado(x))) l.push(x); }); return l.sort((a, b) => String(b.folio).localeCompare(String(a.folio))); }
 
   // ---------------- diálogo: crear o reimprimir etiquetas ----------------
   let insumos = null;
@@ -461,7 +523,7 @@
     const o = opc || {}, rf = (fo) => F.doc(D, 'Contadores', 'bulto-' + fo), mapa = new Map();
     const traer = async (fo) => { if (!fo || mapa.has(fo)) return mapa.get(fo); const sn = await tx.get(rf(fo)); const d = sn.exists() ? { ...sn.data() } : null; mapa.set(fo, d); return d; };
     const plan = [];
-    for (const c of (cajas || [])) { const b = await traer(c.folio); if (!b || esTag(b)) continue; const q = Math.max(0, Math.floor(num(c.qty))); if (!q) continue;
+    for (const c of (cajas || [])) { const b = await traer(c.folio); if (!b || esTag(b) || anulado(b)) continue; const q = Math.max(0, Math.floor(num(c.qty))); if (!q) continue;
       if (esUnidad(b)) { if (q > 1) throw new Error(`${b.folio} es una unidad etiquetada: sale de a 1.`); if (['ENTREGADA', 'VACIA'].includes(b.estado)) throw new Error(`${b.folio} ya salió (${b.estado === 'ENTREGADA' ? 'entregada' : 'vacía'}).`); plan.push({ b, q: 1, entera: true, unidad: true }); continue; }   /* v21.281: no toca su caja madre (ya se restó al sacarla) */
       const entera = q >= num(b.contenido) && num(b.contenido) > 0;
       if (b.nivel === 'interior' && b.padre) await traer(b.padre);
@@ -487,7 +549,7 @@
   /** v21.243: salida desde una caja pistoleada (p. ej. al despachar una solicitud): baja su contenido y lo deja en el historial.
    *  Caja interior → baja también la caja grande (y la marca abierta). Caja grande con `cajasChicas` → esas interiores salen enteras (VACIA en la caja). */
   async function sacar(folio, qty, ref, cajasChicas) {
-    const b = await leer(folio); if (!b) throw new Error(folio + ' no existe.'); if (esTag(b)) throw new Error(avisoTag(folio)); if (esUnidad(b)) throw new Error(`${folio} es una unidad etiquetada, no una caja.`); const q = Math.max(0, Math.floor(num(qty))); if (!q) return b;
+    const b = await leer(folio); if (!b) throw new Error(folio + ' no existe.'); if (esTag(b)) throw new Error(avisoTag(folio)); if (esUnidad(b)) throw new Error(`${folio} es una unidad etiquetada, no una caja.`); if (anulado(b)) throw new Error(folio + ' fue anulada y no tiene stock activo.'); const q = Math.max(0, Math.floor(num(qty))); if (!q) return b;
     const baja = (x, n) => { const r = Math.max(0, num(x.contenido) - n); return { contenido: r, estado: r > 0 ? 'ABIERTA' : 'VACIA' }; };
     await guardar(b, (x) => baja(x, q), 'SALIDA', { qty: q, ref: ref || '' });
     if (b.nivel === 'interior' && b.padre) { const pa = await leer(b.padre); if (pa) await guardar(pa, (x) => baja(x, q), 'SALIDA', { qty: q, ref: ref || '', porInterior: folio }); }
@@ -749,6 +811,7 @@
       try {
         const { folio, b } = await leerLeido(txt); if (!b) { res.innerHTML = `<p class="cfg-mal">${esc(folio)} no existe en el sistema.</p>`; return; }
         if (esTag(b)) { res.innerHTML = `<p class="cfg-mal">${esc(avisoTag(folio))}</p>`; return; }   /* escanear y contar por bultos */
+        if (anulado(b)) { res.innerHTML = `<p class="cfg-mal">${esc(folio)} corresponde a una etiqueta anulada.</p>`; return; }
         try { if (window.SAR_Sonidos) window.SAR_Sonidos.tocar('ok'); } catch (e) { /* sin sonido */ }
         if (navigator.vibrate) navigator.vibrate(60);
         if (!conteo) { if (esUnidad(b)) pintarUnidad(b); else await pintarVer(b); return; }
@@ -798,6 +861,28 @@
   }
   const ETQ_IMP = { sin: 'Sin imprimir', impresa: 'Impresa', reimpresa: 'Reimpresa', editada: 'Editada · reimprimir', legado: 'Sin registro (anterior)' };
   const textoImp = (b) => { const e = estadoImp(b); return e === 'reimpresa' ? `Reimpresa ${num(b.impresiones) - 1} ${num(b.impresiones) - 1 === 1 ? 'vez' : 'veces'}` : ETQ_IMP[e]; };
+  const esImpresa = (b) => !!(b && (b.etiqueta_impresa === true || num(b.impresiones) > 0));
+  /** Puro (v21.282): estado de impresión por Caja Principal y sus interiores activos (filtra vacíos y anulados). */
+  function resumenImpresionCaja(padre, interiores) {
+    const ints = Array.isArray(interiores) ? interiores : [];
+    const activos = ints.filter(h => h && !h.anulado && h.estado !== 'ANULADA' && h.estado !== 'VACIA' && num(h.contenido) > 0);
+    const pendientes = activos.filter(h => !esImpresa(h));
+    const padreImp = esImpresa(padre);
+    let textoEstado = '';
+    if (!ints.length) {
+      textoEstado = padreImp ? 'Caja impresa' : 'Caja sin imprimir';
+    } else if (padreImp && pendientes.length > 0) {
+      textoEstado = `Caja impresa · ${pendientes.length} interior${pendientes.length === 1 ? '' : 'es'} pendiente${pendientes.length === 1 ? '' : 's'}`;
+    } else if (!padreImp && pendientes.length > 0) {
+      textoEstado = `Caja sin imprimir · ${pendientes.length} interior${pendientes.length === 1 ? '' : 'es'} pendiente${pendientes.length === 1 ? '' : 's'}`;
+    } else if (!padreImp && pendientes.length === 0) {
+      textoEstado = 'Caja sin imprimir · interiores impresos';
+    } else {
+      textoEstado = 'Caja e interiores impresos';
+    }
+    const clase = (padreImp && pendientes.length === 0) ? 'impresa' : (!padreImp && pendientes.length === activos.length ? 'sin' : 'faltan');
+    return { padreImpreso: padreImp, totalInteriores: ints.length, interioresActivos: activos, interioresPendientes: pendientes, textoEstado, clase };
+  }
   /** Estado de toda una orden: lo más urgente primero. */
   function estadoOC(bultos, faltan) {
     const e = (bultos || []).filter(b => !esUnidad(b)).map(estadoImp), hay = (k) => e.includes(k);
@@ -845,6 +930,71 @@
     const mal = r.filter(x => !x).length; if (mal) toast('Impresión no registrada', `${mal} etiqueta(s) se imprimieron pero no se pudo anotar la impresión (revisa la conexión o tu sesión).`, 'warning');
   }
   async function imprimir(lista, nombre) { if (!lista || !lista.length) return null; const mot = await motivoReimp(lista); if (mot === null) return null; const r = await pdf(lista, nombre); await marcarImpresas(lista, mot); return r; }
+  /** Panel/modal compacto de selección de impresión tras guardar o desde Bultos y etiquetas (v21.282).
+   *  NO pide cantidad de copias para la caja principal (siempre es 1). Marca etiqueta_impresa = true solo en las enviadas a imprimir. */
+  function modalSeleccionImpresion(opc) {
+    const o = opc || {}, padre = o.padre, intsTodos = Array.isArray(o.interiores) ? o.interiores : [];
+    const intsActivos = intsTodos.filter(h => h && !h.anulado && h.estado !== 'ANULADA' && h.estado !== 'VACIA' && num(h.contenido) > 0);
+    const intsPend = intsActivos.filter(h => !esImpresa(h));
+    const usarSoloPend = o.soloPendientes ? intsPend : intsActivos;
+    const padreImp = esImpresa(padre);
+    const chkPadreDef = o.preseleccionarPadre != null ? !!o.preseleccionarPadre : true;
+    const chkIntDef = o.preseleccionarInteriores != null ? !!o.preseleccionarInteriores : false;
+    return new Promise((resolve) => {
+      const ov = ventana(o.titulo || 'Impresión de etiquetas generadas', `
+        <div class="reg-print-box">
+          <div class="reg-print-meta">
+            <b>${esc((padre && padre.nombre) || '')}</b>
+            <small>Caja ${esc((padre && padre.folio) || '')} · Lote <b>${esc((padre && padre.lote) || 'S/L')}</b>${padre && padre.vence ? ' · Vence ' + esc(fechaCL(padre.vence)) : ''} · <b>${num(padre && padre.contenido)} u.</b>${padre && padre.estado === 'ABIERTA' ? ' (Caja abierta)' : ''} · ${esc((padre && padre.bodega) || '')}</small>
+          </div>
+          <p class="si-v" style="margin:6px 0 10px;">Selecciona qué etiquetas deseas enviar a imprimir ahora. Las no seleccionadas quedan guardadas como pendientes en Bultos y etiquetas.</p>
+          <div class="reg-print-opts">
+            <label class="reg-print-opt">
+              <input type="checkbox" id="bu-sel-padre"${chkPadreDef ? ' checked' : ''}>
+              <span><b>Etiqueta Caja Principal (1)</b><small>${esc((padre && padre.folio) || '')} · ${num(padre && padre.contenido)} u.${padreImp ? ' · ya impresa (se reimprimirá)' : ' · pendiente de imprimir'}</small></span>
+            </label>
+            <label class="reg-print-opt${usarSoloPend.length ? '' : ' reg-print-opt--dis'}">
+              <input type="checkbox" id="bu-sel-ints"${chkIntDef && usarSoloPend.length ? ' checked' : ''}${usarSoloPend.length ? '' : ' disabled'}>
+              <span><b>Etiquetas Interiores / Contenido (${usarSoloPend.length})</b><small>${usarSoloPend.length ? `${usarSoloPend.length} etiqueta${usarSoloPend.length === 1 ? '' : 's'} activa${usarSoloPend.length === 1 ? '' : 's'} («Va dentro de ${esc((padre && padre.folio) || '')}»)${intsPend.length && intsPend.length < intsActivos.length ? ` · ${intsPend.length} sin imprimir` : ''}` : 'Esta caja no tiene etiquetas interiores activas para imprimir'}</small></span>
+            </label>
+            ${intsPend.length > 0 && intsPend.length < intsActivos.length && !o.soloPendientes ? `<label class="reg-print-sub"><input type="checkbox" id="bu-sel-solopend" checked> Imprimir únicamente las interiores pendientes (${intsPend.length} de ${intsActivos.length} activas)</label>` : ''}
+          </div>
+          <div class="fp-facc" style="display:flex;gap:8px;justify-content:flex-end;flex-wrap:wrap;margin-top:14px;">
+            <button type="button" class="btn btn-secondary" id="bu-sel-guardar">${esc(o.textoGuardar || 'Solo guardar (imprimir después)')}</button>
+            <button type="button" class="btn btn-primary" id="bu-sel-imp"><i class="ph-bold ph-printer"></i> Imprimir selección</button>
+          </div>
+        </div>`, { encima: true });
+      let resuelto = false;
+      const fin = (val) => { if (resuelto) return; resuelto = true; ov.cerrar(); if (typeof o.alCerrar === 'function') o.alCerrar(val); resolve(val); };
+      ov._fin = () => { if (!resuelto) { resuelto = true; if (typeof o.alCerrar === 'function') o.alCerrar({ impreso: false, cantidad: 0 }); resolve({ impreso: false, cantidad: 0 }); } };
+      const cP = ov.querySelector('#bu-sel-padre'), cI = ov.querySelector('#bu-sel-ints'), cSP = ov.querySelector('#bu-sel-solopend'), bImp = ov.querySelector('#bu-sel-imp');
+      const actualizarBtn = () => {
+        const listaInt = (cSP && cSP.checked) ? intsPend : usarSoloPend;
+        const tot = (cP && cP.checked ? 1 : 0) + (cI && cI.checked ? listaInt.length : 0);
+        bImp.disabled = tot === 0;
+        bImp.innerHTML = `<i class="ph-bold ph-printer"></i> Imprimir selección${tot ? ' (' + tot + ')' : ''}`;
+      };
+      if (cP) cP.onchange = actualizarBtn;
+      if (cI) cI.onchange = actualizarBtn;
+      if (cSP) cSP.onchange = actualizarBtn;
+      actualizarBtn();
+      ov.querySelector('#bu-sel-guardar').onclick = () => fin({ impreso: false, cantidad: 0 });
+      bImp.onclick = async () => {
+        const listaInt = (cSP && cSP.checked) ? intsPend : usarSoloPend;
+        const aImprimir = [...(cP && cP.checked && padre ? [padre] : []), ...(cI && cI.checked ? listaInt : [])];
+        if (!aImprimir.length) return;
+        bImp.disabled = true;
+        try {
+          const r = await imprimir(aImprimir, `etiquetas-${(padre && padre.folio) || 'bulto'}.pdf`);
+          if (r === null) { actualizarBtn(); return; }
+          fin({ impreso: true, cantidad: aImprimir.length, folios: aImprimir.map(x => x.folio) });
+        } catch (e) {
+          toast('No se pudo imprimir', e.message || String(e), 'error');
+          actualizarBtn();
+        }
+      };
+    });
+  }
 
   // ---------------- etiquetas por orden de compra (v21.223) ----------------
   async function leerOCs() { const f = fs(), sn = await f.getDocs(f.query(f.collection(db(), 'Seguimiento_OC'), f.limit(1500))), l = []; sn.forEach(d => l.push({ id: d.id, ...d.data() })); return l; }
@@ -1237,6 +1387,6 @@
     inp.addEventListener('input', () => { clearTimeout(tm); tm = setTimeout(() => registrar('nada'), 250); });
     pintar(''); setTimeout(() => inp.focus(), 50); return ov;
   }
-  window.SAR_Bultos = { prefAgregar, reasignarLote, moverLote, unidadesEtiquetas, esTag, avisoTag, esUnidad, uds, foliosPosibles, leerLeido, sacarUnidades, eventoCaja, corregirQueda, marcarVacia, volverACerrada, topeCaja, rechazoSacar, fefo, vencida, armarUnidad, filaEvento, docEvento, abiertaInfo, reservarFolios, reservarTramo, quedanReservados, leerCajasTx, leerConCamara, leer, sacar, probarPistola, hojaPrueba, code39, i2de5, planCajas, registrarConteo, diferencias, enLote, porOC, abrirEtiquetas, editar, imprimir, marcarImpresas, estadoImp, estadoOC, faltantesOC, desdeRecepcion, repartirEnCajas, cargarQR, matrizQR, abrir, etiquetar, escanear, ofrecerRecepcion, pdf, crear, listar, sugerirPorCaja, repartirCajas, folioDe, digitos, resumirConteo };
+  window.SAR_Bultos = { armarGrupoBultosCaja, esImpresa, anulado, resumenImpresionCaja, modalSeleccionImpresion, prefAgregar, reasignarLote, moverLote, unidadesEtiquetas, esTag, avisoTag, esUnidad, uds, foliosPosibles, leerLeido, sacarUnidades, eventoCaja, corregirQueda, marcarVacia, volverACerrada, topeCaja, rechazoSacar, fefo, vencida, armarUnidad, filaEvento, docEvento, abiertaInfo, reservarFolios, reservarTramo, quedanReservados, leerCajasTx, leerConCamara, leer, sacar, probarPistola, hojaPrueba, code39, i2de5, planCajas, registrarConteo, diferencias, enLote, porOC, abrirEtiquetas, editar, imprimir, marcarImpresas, estadoImp, estadoOC, faltantesOC, desdeRecepcion, repartirEnCajas, cargarQR, matrizQR, abrir, etiquetar, escanear, ofrecerRecepcion, pdf, crear, listar, sugerirPorCaja, repartirCajas, folioDe, digitos, resumirConteo };
   if (typeof module !== 'undefined' && module.exports) module.exports = window.SAR_Bultos;
 })(typeof window !== 'undefined' ? window : globalThis, typeof document !== 'undefined' ? document : { body: null, addEventListener() {} });

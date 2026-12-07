@@ -649,11 +649,11 @@
     const ocultar = () => { box.hidden = true; box.innerHTML = ''; };
     if (!otros.length || (nom && hits.some(h => norm(h.nombre) === norm(nom)))) { if (!(autoNombre && norm(autoNombre) === norm(nom))) ocultar(); return; }
     const porLote = !!canonLote(lote) && canonLote(lote) !== 'SL';
-    const det = (h) => `${h.bodegas.length ? esc(h.bodegas.slice(0, 2).join(', ')) : 'sin bodega'}${h.vence ? ' · vence ' + esc(h.vence) : ''}${h.stock ? ' · ' + num(h.stock) + ' u.' : ''}`;
+    const det = (h) => (h.bodegas.length ? h.bodegas.slice(0, 2).join(', ') : 'sin bodega') + (h.vence ? ' · vence ' + h.vence : '') + (h.stock ? ' · ' + num(h.stock) + ' u.' : '');   // texto plano: se escapa al insertarlo
     if (!nom && porLote && otros.length === 1 && origen !== 'producto') {
       inpProd.value = otros[0].nombre; autoNombre = otros[0].nombre;
       box.hidden = false; box.className = 'reg-lote-prod reg-lote-prod--ok';
-      box.innerHTML = `<i class="ph ph-magic-wand" aria-hidden="true"></i><span>Nombre completado por el lote <b>${esc(otros[0].lote)}</b>: <b>${esc(otros[0].nombre)}</b> <small>(${det(otros[0])})</small></span>
+      box.innerHTML = `<i class="ph ph-magic-wand" aria-hidden="true"></i><span>Nombre completado por el lote <b>${esc(otros[0].lote)}</b>: <b>${esc(otros[0].nombre)}</b> <small>(${esc(det(otros[0]))})</small></span>
         <button type="button" class="btn btn-outline btn-sm" data-reg-lp-quitar>No es este</button>`;
       box.querySelector('[data-reg-lp-quitar]').onclick = () => { inpProd.value = ''; autoNombre = null; ocultar(); sincronizarProductoYLote('producto'); inpProd.focus(); };
       sincronizarProductoYLote('producto');
@@ -662,11 +662,11 @@
     const existeNom = !!nom && buscarInfoProducto(nom).fichas.length > 0;
     const tit = !porLote ? 'Productos registrados con ese vencimiento:'
       : !nom ? 'Este lote ya está registrado en más de un producto. Elige el que corresponde:'
-        : existeNom ? `Este lote también está registrado con otro nombre (no en «${esc(nom)}»):`
-          : `«${esc(nom)}» no existe en el inventario, pero este lote ya está registrado como:`;
+        : existeNom ? `Este lote también está registrado con otro nombre (no en «${nom}»):`
+          : `«${nom}» no existe en el inventario, pero este lote ya está registrado como:`;   // texto plano: se escapa al insertarlo
     box.hidden = false; box.className = 'reg-lote-prod' + (nom && !existeNom && porLote ? ' reg-lote-prod--alerta' : '');
-    box.innerHTML = `<div class="reg-lote-prod__t">${tit}</div>
-      <div class="reg-lote-prod__l">${otros.map((h, i) => `<button type="button" class="reg-sug-item" data-reg-lp="${num(i)}"><b>${esc(h.nombre)}</b><small>Lote ${esc(h.lote)} · ${det(h)}</small><span class="reg-lote-prod__usar">Usar este nombre</span></button>`).join('')}</div>
+    box.innerHTML = `<div class="reg-lote-prod__t">${esc(tit)}</div>
+      <div class="reg-lote-prod__l">${otros.map((h, i) => `<button type="button" class="reg-sug-item" data-reg-lp="${num(i)}"><b>${esc(h.nombre)}</b><small>Lote ${esc(h.lote)} · ${esc(det(h))}</small><span class="reg-lote-prod__usar">Usar este nombre</span></button>`).join('')}</div>
       ${nom && !existeNom && porLote ? '<small class="reg-lote-prod__aviso">Si guardas con el nombre escrito, se creará un producto nuevo (duplicado).</small>' : ''}`;
     box.querySelectorAll('[data-reg-lp]').forEach(b => {
       b.onclick = () => { const h = otros[Number(b.dataset.regLp)]; if (!h) return; inpProd.value = h.nombre; autoNombre = null; ocultar(); sincronizarProductoYLote('producto'); };

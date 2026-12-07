@@ -88,7 +88,7 @@
 
   // ---------------- ejecutores ----------------
   // idMov = id de la operación: si dos pestañas o un reintento la aplican, la segunda ve el movimiento ya creado y no mueve de nuevo (v21.212)
-  registrar('traspaso', async (d, op) => { if (!window.SAR_Traspaso || !window.SAR_Traspaso.moverUno) throw new Error('sin conexión: módulo de transferencias aún no cargado'); try { await window.SAR_Traspaso.moverUno(d.id, d.desde, d.hasta, d.lotes, (d.nota ? d.nota + ' · ' : '') + 'hecho sin conexión el ' + new Date(d.en || Date.now()).toLocaleString('es-CL'), { idMov: op && op.id }); } catch (e) { if (!e.ya) throw e; } });
+  registrar('traspaso', async (d, op) => { if (!window.SAR_Traspaso || !window.SAR_Traspaso.moverUno) throw new Error('sin conexión: módulo de transferencias aún no cargado'); try { await window.SAR_Traspaso.moverUno(d.id, d.desde, d.hasta, d.lotes, (d.nota ? d.nota + ' · ' : '') + 'hecho sin conexión el ' + new Date(d.en || Date.now()).toLocaleString('es-CL'), { idMov: op && op.id, ...(Array.isArray(d.cajas) && d.cajas.length ? { cajas: d.cajas, destinoCaja: d.hasta, directo: true } : {}) }); } catch (e) { if (!e.ya) throw e; } });
   registrar('ajuste', async (d, op) => {   /* v21.230: idempotente con op.id (un reintento tras corte no descuenta dos veces) */
     const f = window.firebaseFirestore, db = window.firebaseDb, G = window.SAR_Gobernanza;
     const snap = await f.getDoc(f.doc(f.collection(db, 'Insumos'), d.docId)); if (!snap.exists()) throw new Error('El producto ya no existe.');

@@ -55,6 +55,12 @@
         if (falta > 0) usados.push({ batch: 'S/L', used: falta, expirationDate: '' });
         return { usados, batches: lotes.filter(l => l.quantity > 0), quantity: q - c };
     }
+    /** v21.289: lotes de las cajas pistoleadas primero (el stock baja del mismo lote que la etiqueta que salió); el resto por FEFO. */
+    function ordenarConPref(lotes, pref, cmp) {
+        const p = new Set((pref || []).map(x => String(x || '').toUpperCase()).filter(Boolean));
+        return lotes.sort((a, b) => (p.has(String(b.batch || '').toUpperCase()) - p.has(String(a.batch || '').toUpperCase())) || cmp(a, b));
+    }
+    const lotesCajas = (i) => (i && Array.isArray(i.cajas) ? i.cajas.map(c => c.lote).filter(Boolean) : []);
     /** Descuenta `n` unidades por FEFO sobre `lotes` (se modifica) y las anota en `usados`. */
     function quitarFEFO(lotes, n, usados) {
         let falta = n;
@@ -86,13 +92,13 @@
      * (sobregiro), se descuentan primero. 2) Entrega lo que alcance. 3) Lo que falte queda como sobregiro nuevo
      * asociado al acta. Saldo contable = quantity − sobregiro (puede ser negativo). quantity nunca baja de 0.
      */
-    function planificar(d, cantidad, acta) {
+    function planificar(d, cantidad, acta, pref) {
         const c = num(cantidad);
         if (!(c > 0) || c !== Math.floor(c)) throw new Error('La cantidad debe ser un entero mayor que 0.');
         let q = num(d.quantity), sg = num(d.sobregiro);
         let det = detalleDe(d), cubiertas = [];
         const cmp = typeof window.fefoCompare === 'function' ? window.fefoCompare : () => 0;
-        const lotes = lotesDeDoc(d).sort(cmp);
+        const lotes = ordenarConPref(lotesDeDoc(d), pref, cmp);
         const cuadrado = Math.min(sg, q), cuadreUsados = [];
         if (cuadrado > 0) { quitarFEFO(lotes, cuadrado, cuadreUsados); q -= cuadrado; sg -= cuadrado; const r = consumirDetalle(det, cuadrado); det = r.det; cubiertas = r.cubiertas; }
         const take = Math.min(c, q), usados = [];
@@ -113,10 +119,10 @@
     }
     /** v21.235: reserva de stock al emitir un acta. Saca del disponible (quantity − sobregiro − `menos`) hasta `cantidad` por FEFO.
      *  Devuelve {r, usados, batches, quantity}: lo reservado ya no está en quantity (nadie más lo puede usar) y queda en `reservado` del producto. */
-    function reservarEn(d, cantidad, menos) {
+    function reservarEn(d, cantidad, menos, pref) {
         const disp = Math.max(0, num(d.quantity) - num(d.sobregiro) - num(menos)), r = Math.min(Math.max(0, Math.floor(num(cantidad))), disp);
         const cmp = typeof window.fefoCompare === 'function' ? window.fefoCompare : () => 0;
-        const lotes = lotesDeDoc(d).sort(cmp), usados = [];
+        const lotes = ordenarConPref(lotesDeDoc(d), pref, cmp), usados = [];
         if (r > 0) quitarFEFO(lotes, r, usados);
         return { r, usados, batches: lotes.filter(l => l.quantity > 0), quantity: num(d.quantity) - r };
     }
@@ -153,6 +159,7 @@
         if (!b.items.length) errores.push('Agrega al menos un producto.');
         else if (!b.items.some(i => num(i.cantidad) > 0 || num(i.solicitado) > 0)) errores.push('Indica cantidad a entregar, o 0 con la cantidad pedida para dejarlo pendiente del centro.');
         if (b.items.length > MAX_ITEMS) errores.push(`Máximo ${MAX_ITEMS} productos por acta.`);
+        b.items.forEach(i => { const enCajas = (Array.isArray(i.cajas) ? i.cajas : []).reduce((t, c) => t + num(c.qty), 0); if (enCajas > num(i.cantidad)) errores.push(`${i.nombre}: la cantidad (${num(i.cantidad)}) es menor que lo pistoleado de sus cajas (${enCajas}). Sube la cantidad o quita el producto y vuelve a pistolear.`); });
         b.items.forEach(i => { if (!(num(i.cantidad) > 0 || (num(i.cantidad) === 0 && num(i.solicitado) > 0)) || num(i.cantidad) !== Math.floor(num(i.cantidad))) errores.push(`Cantidad inválida en ${i.nombre}.`); else if (!String(i.nombre || '').trim() || (i.manual && String(i.nombre).trim().length < 3)) errores.push('Un producto manual necesita nombre.'); else if (i.controlado && num(i.cantidad) > num(i.stock)) errores.push(`${i.nombre}: es medicamento controlado, no puede entregarse sin stock en sistema (requiere folio DAU en registro separado).`); });
         return errores;
     }
@@ -286,7 +293,7 @@
             const d = vivo.get(i.id) || e.d;
             if ((d.location || '') !== origen) throw new Error(`${i.nombre} ya no está en ${origen}: actualiza la pantalla.`);
             if (d.status === 'CUARENTENA') throw new Error(`${i.nombre} está en CUARENTENA.`);
-            const rr = reservarEn(d, i.cantidad, vivo.has(i.id) ? 0 : (legadoDe ? legadoDe(i) : 0));
+            const rr = reservarEn(d, i.cantidad, vivo.has(i.id) ? 0 : (legadoDe ? legadoDe(i) : 0), lotesCajas(i));
             if (d.controlado && rr.r < num(i.cantidad)) throw new Error(`${i.nombre} es medicamento controlado: no puede entregarse sin stock en sistema.`);
             vivo.set(i.id, { ...d, quantity: rr.quantity, batches: rr.batches, reservado: num(d.reservado) + rr.r, reservas: { ...(d.reservas || {}), [numero]: num((d.reservas || {})[numero]) + rr.r } });
             if (rr.r > 0) porItem[k] = { qty: rr.r, lotes: rr.usados };
@@ -357,7 +364,7 @@
                hasta confirmar la entrega con el acta firmada (ahí se cierra) o anular el acta (ahí vuelve). Todo en esta misma transacción. */
             const rs = await leerReserva(tx, items);
             const plan = planReserva(rs, items, b.origen, numero, (i) => reservadoItem(i.id, i.nombre));
-            const itemsActa = items.map((i, k) => ({ ...(plan.porItem[k] ? { reserva: plan.porItem[k] } : {}), id: i.id || null, nombre: String(i.nombre || '').toUpperCase() === i.nombre ? i.nombre : i.nombre, cantidad: num(i.cantidad), ...(i.manual && !i.id ? { manual: true } : {}), ...(i.codigo ? { codigoMP: String(i.codigo) } : {}), ...(!b.oc && num(i.solicitado) > num(i.cantidad) ? { solicitado: num(i.solicitado), entregadoTotal: num(i.cantidad) } : {}), ...(i.fisico && normN(i.fisico) !== normN(i.nombre) ? { entregaFisica: { nombre: String(i.fisico).trim().toUpperCase(), ...(codDe(i.fisico) ? { codigoMP: codDe(i.fisico) } : {}) } } : {}), ...(b.oc ? { ocI: i.ocI, solicitado: i.solicitado, entregadoTotal: i.entregadoTotal } : {}), ...(i.distI != null ? { distI: i.distI } : {}) }));
+            const itemsActa = items.map((i, k) => ({ ...(plan.porItem[k] ? { reserva: plan.porItem[k] } : {}), ...(Array.isArray(i.cajas) && i.cajas.length ? { cajas: i.cajas.map(c => ({ folio: c.folio, qty: num(c.qty), lote: c.lote || '' })) } : {}), id: i.id || null, nombre: String(i.nombre || '').toUpperCase() === i.nombre ? i.nombre : i.nombre, cantidad: num(i.cantidad), ...(i.manual && !i.id ? { manual: true } : {}), ...(i.codigo ? { codigoMP: String(i.codigo) } : {}), ...(!b.oc && num(i.solicitado) > num(i.cantidad) ? { solicitado: num(i.solicitado), entregadoTotal: num(i.cantidad) } : {}), ...(i.fisico && normN(i.fisico) !== normN(i.nombre) ? { entregaFisica: { nombre: String(i.fisico).trim().toUpperCase(), ...(codDe(i.fisico) ? { codigoMP: codDe(i.fisico) } : {}) } } : {}), ...(b.oc ? { ocI: i.ocI, solicitado: i.solicitado, entregadoTotal: i.entregadoTotal } : {}), ...(i.distI != null ? { distI: i.distI } : {}) }));
             tx.set(ctrRef, { ultimo: n, anio, updatedAt: f.serverTimestamp() });
             escribirReserva(tx, plan, items, numero, b.origen, b.centro.trim(), usuario);
             const acta = {
@@ -412,7 +419,7 @@
         const f = fs();
         const resp = await guardarRespaldo(a.numero, file, usuario, a.oc && a.oc.id);
         const b = { origen: a.bodegaOrigen, centro: a.centro, pendientes: a.pendientes || [], documentos: a.documentos || [], recibe: a.recibe || {}, oc: a.oc && a.oc.id ? { id: a.oc.id, key: a.oc.columna, numeroOC: a.oc.numeroOC, memo: a.oc.memo, cdp: a.oc.cdp } : null,
-            items: (a.items || []).map(i => ({ id: i.id || null, manual: !i.id, nombre: i.nombre, codigo: i.codigoMP || '', cantidad: num(i.cantidad), ...(a.reservaStock && i.reserva && num(i.reserva.qty) > 0 ? { reserva: i.reserva } : {}), solicitado: num(i.solicitado), ocI: i.ocI, ...(i.distI != null ? { distI: i.distI } : {}), fisico: i.entregaFisica ? i.entregaFisica.nombre : '' })), dist: a.distribucion || null };
+            items: (a.items || []).map(i => ({ id: i.id || null, manual: !i.id, nombre: i.nombre, codigo: i.codigoMP || '', cantidad: num(i.cantidad), ...(Array.isArray(i.cajas) && i.cajas.length ? { cajas: i.cajas } : {}), ...(a.reservaStock && i.reserva && num(i.reserva.qty) > 0 ? { reserva: i.reserva } : {}), solicitado: num(i.solicitado), ocI: i.ocI, ...(i.distI != null ? { distI: i.distI } : {}), fisico: i.entregaFisica ? i.entregaFisica.nombre : '' })), dist: a.distribucion || null };
         return emitir(b, usuario, { numero: a.numero, respaldo: resp });
     }
     async function subirFirmada(a, file, usuario) {
@@ -485,6 +492,9 @@
                 autoPend = ocLineas.map((l, idx) => ({ idx, l, p: num(l.dist && l.dist[b.oc.key]) - num(l.entregado[b.oc.key]) }))
                     .filter(x => !yaEn.has(x.idx) && x.p > 0).map(x => ({ nombre: String(x.l.descripcion || '').toUpperCase(), cantidad: x.p }));
             }
+            /* v21.289: cajas y unidades pistoleadas: se leen ANTES de escribir y bajan en esta misma transacción (cuando el stock sale) */
+            const cajasActa = []; refs.forEach(r => (Array.isArray(r.i.cajas) ? r.i.cajas : []).forEach(c => { if (c && c.folio && num(c.qty) > 0) cajasActa.push({ folio: c.folio, qty: num(c.qty) }); }));
+            const cajasW = cajasActa.length && window.SAR_Bultos && window.SAR_Bultos.leerCajasTx ? await window.SAR_Bultos.leerCajasTx(tx, f, db(), cajasActa, { ref: numero }) : null;
             const base = (r) => ({ ...(r.i.codigo ? { codigoMP: String(r.i.codigo) } : {}), name: r.i.nombre, name_lowercase: String(r.i.nombre).toLowerCase(), location: b.origen, quantity: 0, batches: [], sobregiro: 0, provisional: true, category: 'Provisional', criticalLimit: 50, isCritical: true, unitPrice: 0, status: 'ACTIVO', createdAt: f.serverTimestamp(), createdBy: usuario });
             const datos = refs.map((r, k) => {
                 if (r.i.nuevo) return base(r);
@@ -502,7 +512,7 @@
             const calc = refs.map((r, k) => {
                 const d0 = vivo.get(r.clave) || datos[k];
                 const rv = opc.numero && r.i.reserva ? num(r.i.reserva.qty) : 0, resto = num(r.i.cantidad) - rv;
-                const p = resto > 0 ? planificar({ ...d0, name: datos[k].name }, resto, numero)
+                const p = resto > 0 ? planificar({ ...d0, name: datos[k].name }, resto, numero, lotesCajas(r.i))
                     : { usados: [], cuadreUsados: [], batches: lotesDeDoc(d0), quantity: num(d0.quantity), sobregiro: num(d0.sobregiro), sobregiroDetalle: detalleDe(d0), cubiertas: [], faltante: 0, cuadrado: 0 };
                 const conRes = rv > 0 || !!(d0._tocaReserva);
                 const reservado = Math.max(0, num(d0.reservado) - rv), reservas = rv > 0 ? sinReserva(d0.reservas, numero) : (d0.reservas || {});
@@ -510,7 +520,7 @@
                 if (datos[k].controlado && p.faltante > 0) throw new Error(`${r.i.nombre} es medicamento controlado: no puede entregarse sin stock en sistema.`);
                 return { ...p, rv, resto, usadosTot: [...(rv > 0 ? (r.i.reserva.lotes || []) : []), ...p.usados], reservado, reservas, conRes };
             });
-            const itemsActa = refs.map((r, k) => ({ id: r.ref.id, nombre: r.i.nombre, cantidad: num(r.i.cantidad), lotes: calc[k].usadosTot, sinRespaldo: calc[k].faltante, ...(datos[k].codigoMP || r.i.codigo ? { codigoMP: String(datos[k].codigoMP || r.i.codigo) } : {}), ...(!b.oc && num(r.i.solicitado) > num(r.i.cantidad) ? { solicitado: num(r.i.solicitado), entregadoTotal: num(r.i.cantidad) } : {}), ...(r.i.nuevo ? { provisional: true } : {}), ...(r.i.fisico && normN(r.i.fisico) !== normN(r.i.nombre) ? { entregaFisica: { nombre: String(r.i.fisico).trim().toUpperCase(), ...(codDe(r.i.fisico) ? { codigoMP: codDe(r.i.fisico) } : {}) } } : {}), ...(b.oc ? { ocI: r.i.ocI, solicitado: r.i.solicitado, entregadoTotal: r.i.entregadoTotal } : {}), ...(r.i.distI != null ? { distI: r.i.distI } : {}) }));
+            const itemsActa = refs.map((r, k) => ({ ...(Array.isArray(r.i.cajas) && r.i.cajas.length ? { cajas: r.i.cajas.map(c => ({ folio: c.folio, qty: num(c.qty), lote: c.lote || '' })) } : {}), id: r.ref.id, nombre: r.i.nombre, cantidad: num(r.i.cantidad), lotes: calc[k].usadosTot, sinRespaldo: calc[k].faltante, ...(datos[k].codigoMP || r.i.codigo ? { codigoMP: String(datos[k].codigoMP || r.i.codigo) } : {}), ...(!b.oc && num(r.i.solicitado) > num(r.i.cantidad) ? { solicitado: num(r.i.solicitado), entregadoTotal: num(r.i.cantidad) } : {}), ...(r.i.nuevo ? { provisional: true } : {}), ...(r.i.fisico && normN(r.i.fisico) !== normN(r.i.nombre) ? { entregaFisica: { nombre: String(r.i.fisico).trim().toUpperCase(), ...(codDe(r.i.fisico) ? { codigoMP: codDe(r.i.fisico) } : {}) } } : {}), ...(b.oc ? { ocI: r.i.ocI, solicitado: r.i.solicitado, entregadoTotal: r.i.entregadoTotal } : {}), ...(r.i.distI != null ? { distI: r.i.distI } : {}) }));
             refs.forEach((r, k) => {
                 const d = datos[k], c = calc[k];
                 const limite = num(d.criticalLimit || d.stock_minimo || 50);
@@ -546,6 +556,7 @@
                 tx.update(ocRef, { lineas: ocLineas, actualizadoEn: f.serverTimestamp() });
                 tx.set(f.doc(f.collection(db(), 'Seguimiento_OC', b.oc.id, 'Eventos')), { tipo: 'ENTREGA', texto: `Acta ${numero} a ${b.centro.trim()}${b.oc.memo ? ' (memo ' + b.oc.memo + ')' : ''}:\n` + itemsActa.map(i => `- ${i.nombre}: ${i.cantidad} un.`).join('\n'), autor: usuario, fecha: f.serverTimestamp(), columna: b.oc.key, actaId: numero });
             }
+            if (cajasW) cajasW();
             return { ...acta, creadoEn: new Date().toISOString() };
         });
         // Productos que no venían de ninguna orden: quedan en el catálogo (nombre + ID) para reconocerlos la próxima vez y asociarlos a una orden
@@ -697,7 +708,7 @@
         const esCero = (i) => num(i.cantidad) === 0 && num(i.solicitado) > 0;   // no se entrega nada: queda pendiente del centro
         const pares = borrador.items.map((i, k) => [i, k]);
         const entregan = pares.filter(([i]) => !esCero(i)), enCero = pares.filter(([i]) => esCero(i));
-        const filaItem = (i, k) => `<div class="act-fila"><div class="act-fn">${window.SAR_Imagenes ? window.SAR_Imagenes.thumb(i.nombre, { codigo: i.codigo }) : ''}${esc(i.nombre)}${i.manual ? ' <small>(manual · provisional)</small>' : ''}<small>${i.codigo ? '<b>ID ' + esc(i.codigo) + '</b> · ' : (i.manual ? '' : `<input class="act-cod" data-k="${k}" inputmode="numeric" placeholder="Sin ID: escríbelo aquí (opcional)" aria-label="ID de Mercado Público"> `)}Disponible: ${num(i.stock)}${num(i.solicitado) > num(i.cantidad) ? ` · pedido ${num(i.solicitado)} · <b>pendiente ${num(i.solicitado) - num(i.cantidad)}</b>` : ''}${num(i.cantidad) > num(i.stock) ? ` · <span class="act-sin">sin respaldo: ${num(i.cantidad) - num(i.stock)}</span>` : ''}${num(i.cantidad) > num(i.stock) ? (() => { const o = enOtras(i.nombre, i.codigo); return o.length ? '<br>' + otrasHTML(o) : ''; })() : ''}</small>${fotoDe(i, k)}<small class="act-fis-w"><input class="act-fis" data-k="${k}" list="act-fisl" value="${esc(i.fisico || '')}" placeholder="¿Entregas físicamente otro similar? Escríbelo (solo interno, no sale en el acta)" aria-label="Producto que se entrega físicamente"></small></div>
+        const filaItem = (i, k) => `<div class="act-fila"><div class="act-fn">${window.SAR_Imagenes ? window.SAR_Imagenes.thumb(i.nombre, { codigo: i.codigo }) : ''}${esc(i.nombre)}${Array.isArray(i.cajas) && i.cajas.length ? `<small class="act-hint act-pist"> · pistoleado: ${esc(i.cajas.map(c => c.folio + ' (' + num(c.qty) + ')').join(', '))}</small>` : ''}${i.manual ? ' <small>(manual · provisional)</small>' : ''}<small>${i.codigo ? '<b>ID ' + esc(i.codigo) + '</b> · ' : (i.manual ? '' : `<input class="act-cod" data-k="${k}" inputmode="numeric" placeholder="Sin ID: escríbelo aquí (opcional)" aria-label="ID de Mercado Público"> `)}Disponible: ${num(i.stock)}${num(i.solicitado) > num(i.cantidad) ? ` · pedido ${num(i.solicitado)} · <b>pendiente ${num(i.solicitado) - num(i.cantidad)}</b>` : ''}${num(i.cantidad) > num(i.stock) ? ` · <span class="act-sin">sin respaldo: ${num(i.cantidad) - num(i.stock)}</span>` : ''}${num(i.cantidad) > num(i.stock) ? (() => { const o = enOtras(i.nombre, i.codigo); return o.length ? '<br>' + otrasHTML(o) : ''; })() : ''}</small>${fotoDe(i, k)}<small class="act-fis-w"><input class="act-fis" data-k="${k}" list="act-fisl" value="${esc(i.fisico || '')}" placeholder="¿Entregas físicamente otro similar? Escríbelo (solo interno, no sale en el acta)" aria-label="Producto que se entrega físicamente"></small></div>
                 <input type="number" min="0" value="${num(i.solicitado) > num(i.cantidad) ? num(i.solicitado) : ''}" class="act-qty act-sedit" data-k="${k}" placeholder="Pedido" aria-label="Cantidad pedida"><input type="number" min="0" value="${i.cantidad}" class="act-qty act-edit" data-k="${k}" aria-label="Cantidad a entregar"><button type="button" class="btn btn-outline act-del" data-k="${k}" aria-label="Quitar">✕</button></div>`;
         const errores = validarBorrador(borrador);
         r.innerHTML = `
@@ -713,6 +724,7 @@
             <label class="act-l">Bodega de origen
               <select id="act-origen"><option value="">— elegir —</option>${bodegas.map(b => `<option value="${esc(b.name)}"${b.name === borrador.origen ? ' selected' : ''}>${esc(b.name)}</option>`).join('')}</select></label>
             ${borrador.autoOrigen && borrador.autoOrigen.bodega === borrador.origen ? `<div class="act-auto" role="status"><i class="ph-bold ph-arrows-left-right" aria-hidden="true"></i><span>Origen elegido automáticamente: <b>${esc(borrador.origen)}</b> tiene el stock de ${esc(borrador.autoOrigen.producto)}.</span><span class="act-auto-b"><button type="button" class="btn btn-outline btn-sm act-auto-ok">Correcto</button>${borrador.autoOrigen.previa ? `<button type="button" class="btn btn-outline btn-sm act-auto-volver" data-volver="${esc(borrador.autoOrigen.previa)}">Volver a ${esc(borrador.autoOrigen.previa)}</button>` : ''}</span></div>` : ''}
+            ${borrador.origen ? '<div id="act-lector"></div>' : ''}
             <input id="act-buscar" type="search" placeholder="Buscar por nombre o ID del producto…" value="${esc(busqueda)}" autocomplete="off">
             <details class="act-det act-manual"${(manualAbierto || borrador.items.some(i => i.manual)) ? ' open' : ''}><summary>¿No está en el sistema? Ingreso manual</summary>
               <p class="act-hint">Se asume que lo tienes físicamente. Queda como insumo provisional y como <b>sobregiro</b> (saldo contable negativo) hasta que ingrese la OC/SDC y se cuadre.</p>
@@ -823,6 +835,31 @@
     function enlazar() {
         const r = root(), $ = (s) => r.querySelector(s), $$ = (s) => r.querySelectorAll(s);
         const refrescar = () => { leerCampos(); guardarBorrador(); pintar(); };
+        /* v21.289: pistola o cámara: la caja pregunta completa o por unidades; la unidad suma 1; el código del producto pregunta cuántas */
+        const hostL = document.getElementById('act-lector');
+        if (hostL && window.SAR_Lector) {
+            const lec = window.SAR_Lector.montar(hostL, {
+                placeholder: 'Pistolea la caja, la unidad o el código del producto para agregarlo al acta…',
+                bodega: () => borrador.origen || '',
+                productos: () => stock.map(x => ({ id: x.id, nombre: x.name, codigoMP: x.codigo, codigoSAR: x.codigoSAR })),
+                leidos: () => { const m = new Map(); borrador.items.forEach(i => (i.cajas || []).forEach(c => m.set(c.folio, (m.get(c.folio) || 0) + num(c.qty)))); return m; },
+                alCorregir: async () => { await cargarStock(); },
+                alLeer: async (rl) => {
+                    const s = stock.find(x => x.id === rl.insumoId) || stock.find(x => normN(x.name) === normN(rl.nombre));
+                    if (!s) { toast('Sin stock en el sistema', `${rl.nombre} no tiene stock registrado en ${borrador.origen}.`, 'warning'); return; }
+                    const it = borrador.items.find(i => i.id === s.id || normN(i.nombre) === normN(s.name));
+                    const total = num(it ? it.cantidad : 0) + rl.qty;
+                    if (s.controlado && total > s.disp) { toast('Medicamento controlado', `${s.name}: solo hay ${s.disp} disponibles; no puede entregarse sin stock en sistema.`, 'error'); return; }
+                    if (!it && borrador.items.length >= MAX_ITEMS) { toast('Límite', `Máximo ${MAX_ITEMS} productos por acta.`, 'warning'); return; }
+                    const caja = rl.caja ? { folio: rl.caja.folio, qty: rl.caja.qty, lote: rl.caja.lote || '' } : null;
+                    if (it) { it.cantidad = total; if (caja) it.cajas = (it.cajas || []).concat([caja]); }
+                    else borrador.items.push({ id: s.id, nombre: s.name, codigo: s.codigo || '', cantidad: rl.qty, solicitado: 0, stock: s.disp, controlado: s.controlado, ...(caja ? { cajas: [caja] } : {}) });
+                    if (total > s.disp) toast('Más que lo disponible', `${s.name}: en el acta van ${total} y hay ${s.disp} disponibles; lo que falte quedará sin respaldo (sobregiro).`, 'warning');
+                    refrescar(); const n = document.querySelector('#act-lector .lc-in'); if (n) n.focus();
+                }
+            });
+            void lec;
+        }
         $('#act-origen').addEventListener('change', async (e) => {
             leerCampos();
             if (borrador.items.length && !(await preg({ titulo: 'Cambiar la bodega de origen', texto: `Se quitarán los <b>${borrador.items.length}</b> productos ya agregados al acta.`, si: 'Cambiar bodega', no: 'Mantener' }))) { e.target.value = borrador.origen || ''; return; }

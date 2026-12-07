@@ -60,7 +60,7 @@
         const p = new Set((pref || []).map(x => String(x || '').toUpperCase()).filter(Boolean));
         return lotes.sort((a, b) => (p.has(String(b.batch || '').toUpperCase()) - p.has(String(a.batch || '').toUpperCase())) || cmp(a, b));
     }
-    const lotesCajas = (i) => (i && Array.isArray(i.cajas) ? i.cajas.map(c => c.lote).filter(Boolean) : []);
+    const lotesCajas = (i) => (i && Array.isArray(i.cajas) ? i.cajas.map(c => c.lote).filter(Boolean) : []).concat(i && Array.isArray(i.lotesLeidos) ? i.lotesLeidos : []);   /* lotesLeidos: unidades leídas sin etiqueta propia (v21.291) */
     /** Descuenta `n` unidades por FEFO sobre `lotes` (se modifica) y las anota en `usados`. */
     function quitarFEFO(lotes, n, usados) {
         let falta = n;
@@ -852,8 +852,9 @@
                     if (s.controlado && total > s.disp) { toast('Medicamento controlado', `${s.name}: solo hay ${s.disp} disponibles; no puede entregarse sin stock en sistema.`, 'error'); return; }
                     if (!it && borrador.items.length >= MAX_ITEMS) { toast('Límite', `Máximo ${MAX_ITEMS} productos por acta.`, 'warning'); return; }
                     const caja = rl.caja ? { folio: rl.caja.folio, qty: rl.caja.qty, lote: rl.caja.lote || '' } : null;
-                    if (it) { it.cantidad = total; if (caja) it.cajas = (it.cajas || []).concat([caja]); }
-                    else borrador.items.push({ id: s.id, nombre: s.name, codigo: s.codigo || '', cantidad: rl.qty, solicitado: 0, stock: s.disp, controlado: s.controlado, ...(caja ? { cajas: [caja] } : {}) });
+                    const lotL = !caja && rl.lote ? [rl.lote] : [];
+                    if (it) { it.cantidad = total; if (caja) it.cajas = (it.cajas || []).concat([caja]); if (lotL.length && !(it.lotesLeidos || []).includes(rl.lote)) it.lotesLeidos = (it.lotesLeidos || []).concat(lotL); }
+                    else borrador.items.push({ id: s.id, nombre: s.name, codigo: s.codigo || '', cantidad: rl.qty, solicitado: 0, stock: s.disp, controlado: s.controlado, ...(caja ? { cajas: [caja] } : {}), ...(lotL.length ? { lotesLeidos: lotL } : {}) });
                     if (total > s.disp) toast('Más que lo disponible', `${s.name}: en el acta van ${total} y hay ${s.disp} disponibles; lo que falte quedará sin respaldo (sobregiro).`, 'warning');
                     refrescar(); const n = document.querySelector('#act-lector .lc-in'); if (n) n.focus();
                 }

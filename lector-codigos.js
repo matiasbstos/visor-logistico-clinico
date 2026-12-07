@@ -173,7 +173,10 @@
       const leido = await B().leerLeido(texto), folio = leido.folio; let b = leido.b;
       const mal = rechazo(b ? { ...b, folio: b.folio || folio } : null); if (mal) { sonar('error'); toast('No se puede usar', mal, 'warning'); return null; }
       const leidos = (ctx && ctx.leidos) || new Map();
-      if (esUnidad(b) && leidos.has(b.folio)) { sonar('error'); toast('Ya está en la lista', `La unidad ${b.folio} ya se leyó.`, 'warning'); return null; }
+      /* v21.291 (pedido del usuario): volver a leer una etiqueta ya leída = hay OTRA unidad física igual. Suma del mismo lote, sin volver a
+         ligarla a la etiqueta (la etiqueta sale una vez; las demás unidades salen del stock del lote sin etiqueta propia). */
+      const mismoLote = { insumoId: b.insumoId || '', nombre: b.nombre || '', lote: b.lote || 'S/L', vence: b.vence || '', codigo: b.codigoMP || '' };
+      if (esUnidad(b) && leidos.has(b.folio)) { sonar('listo'); toast('+1 unidad', `${b.nombre} · lote ${b.lote || 'S/L'}: sumada 1 u. más.`, 'info'); return { ...mismoLote, tipo: 'producto', qty: 1, caja: null }; }
       if (otraBodega(b, bodega)) {
         if (!(await preguntarOtraBodega(b, bodega))) return null;
         try { const r = await corregirUbicacion(b, bodega); toast('Ubicación corregida', r.movido ? `${r.movido} u. pasaron a ${bodega}.${r.faltaba ? ` En ${b.bodega} faltaban ${r.faltaba} u. de ese lote: revisa el stock.` : ''}` : `${b.folio} ahora figura en ${bodega}. En ${b.bodega} no había stock de ese lote: revisa el stock.`, r.faltaba ? 'warning' : 'success'); }
@@ -184,7 +187,10 @@
       const base = { insumoId: b.insumoId || '', nombre: b.nombre || '', lote: b.lote || 'S/L', vence: b.vence || '', codigo: b.codigoMP || '' };
       if (esUnidad(b)) { sonar('listo'); return { ...base, tipo: 'unidad', qty: 1, caja: { folio: b.folio, qty: 1, entera: true, lote: base.lote } }; }
       const ya = num(leidos.get(b.folio));
-      if (ya >= num(b.contenido)) { sonar('error'); toast('Caja ya agregada', `Ya agregaste las ${num(b.contenido)} u. de ${b.folio}.`, 'warning'); return null; }
+      if (ya >= num(b.contenido)) {   // la caja ya va completa: lo que se lee de nuevo son unidades sueltas del mismo lote
+        const q = await pedirCantidad({ nombre: `${b.nombre} · lote ${b.lote || 'S/L'}`, codigo: `${b.folio} ya va completa (${num(b.contenido)} u.): ¿cuántas unidades más del mismo lote?` }); if (!q) return null;
+        sonar('listo'); return { ...mismoLote, tipo: 'producto', qty: q, caja: null };
+      }
       const elec = await elegirCantidadCaja({ ...b, contenido: num(b.contenido) - ya }, { yaEnLista: ya }); if (!elec) return null;
       sonar('listo');
       return { ...base, tipo: 'caja', qty: elec.qty, caja: { folio: b.folio, qty: elec.qty, entera: elec.entera && !ya, lote: base.lote } };

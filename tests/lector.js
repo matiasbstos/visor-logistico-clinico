@@ -101,6 +101,15 @@ t('acta con caja pistoleada: el stock baja del lote de la caja (no del que vence
   const b = await ver('Contadores', 'bulto-BUL-2026-000007'); assert.strictEqual(b.contenido, 20); assert.strictEqual(b.estado, 'ABIERTA');
 });
 
+t('volver a leer la misma UNI suma 1 u. más del mismo lote (sin ligar otra vez la etiqueta); caja ya completa pregunta unidades del lote', async () => {
+  await setDoc(doc(db, 'Contadores', 'bulto-UNI-2026-000020'), caja({ folio: 'UNI-2026-000020', nivel: 'unidad', contenido: 1, inicial: 1, estado: 'ETIQUETADA', insumoId: 'gasa-c', lote: 'L1' }));
+  const ctx = { bodega: () => 'Bodega Central', productos: () => [], leidos: new Map() };
+  const r1 = await L.interpretar('UNI-2026-000020', ctx); assert.strictEqual(r1.tipo, 'unidad'); assert.strictEqual(r1.caja.folio, 'UNI-2026-000020');
+  ctx.leidos = new Map([['UNI-2026-000020', 1]]);
+  const r2 = await L.interpretar('UNI-2026-000020', ctx); assert.ok(r2, 'no debe bloquear'); assert.strictEqual(r2.qty, 1); assert.strictEqual(r2.caja, null); assert.strictEqual(r2.lote, 'L1');
+  const r3 = await L.interpretar('UNI-2026-000020', ctx); assert.strictEqual(r3.qty, 1); assert.strictEqual(r3.lote, 'L1');
+});
+
 (async () => {
   for (const [nombre, f] of pruebas) { try { await f(); n++; console.log('OK    ' + nombre); } catch (e) { mal++; console.log('FALLA ' + nombre + ' → ' + (e && e.stack || e)); } }
   console.log(`\n${n} OK · ${mal} con falla`); process.exit(mal ? 1 : 0);

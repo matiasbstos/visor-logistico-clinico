@@ -7291,3 +7291,15 @@ body[data-user-role="enfermero"] .solo-personal, body[data-user-role="transitori
 @media (max-width: 720px) {
     .reg-sp-kpis, .reg-imp-grid { grid-template-columns: 1fr; }
 }
+
+/* Lote → nombre ya registrado (DECISIONES 4.328): evita duplicar un producto que la caja describe con otro nombre */
+.reg-lote-prod { display: flex; flex-direction: column; gap: 8px; margin: 4px 0 12px; padding: 10px 12px; border: 1px solid #BFDBFE; background: #EFF6FF; border-radius: var(--shape-card, 8px 8px 8px 0px); font-size: 13.5px; }
+.reg-lote-prod[hidden] { display: none; }
+.reg-lote-prod--ok { flex-direction: row; align-items: center; flex-wrap: wrap; border-color: #BBF7D0; background: #F0FDF4; }
+.reg-lote-prod--ok > span { flex: 1 1 260px; }
+.reg-lote-prod--alerta { border-color: #FDE68A; background: #FFFBEB; }
+.reg-lote-prod__t { font-weight: 600; color: var(--primary, #1A3668); }
+.reg-lote-prod__l { display: grid; grid-template-columns: repeat(auto-fit, minmax(240px, 1fr)); gap: 6px; }
+.reg-lote-prod__l .reg-sug-item { display: flex; flex-direction: column; align-items: flex-start; text-align: left; gap: 2px; min-height: 44px; }
+.reg-lote-prod__usar { font-size: 12px; font-weight: 600; color: var(--primary, #1A3668); }
+.reg-lote-prod__aviso { color: #92400E; font-weight: 600; }

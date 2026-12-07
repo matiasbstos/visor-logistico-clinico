@@ -248,6 +248,33 @@
     };
   }
 
+  /** Puro (v21.286, pedido del usuario): productos que YA tienen ese lote (y vencimiento) con cualquier nombre, en Insumos y en
+   *  etiquetas de cajas. Sirve para no crear un duplicado cuando la caja, la OC o la guía describen el producto con otro nombre.
+   *  El lote se compara sin guiones, espacios ni puntos («L-2451 B» = «L2451B»); el vencimiento por mes (AAAA-MM).
+   *  Sin lote: busca solo por vencimiento (más ambiguo: el formulario lo muestra como sugerencia, nunca lo completa solo).
+   *  → [{ nombre, insumoIds, bodegas, lote, vence, stock, porVence }] ordenado: coincide vencimiento, luego más stock. */
+  function buscarProductoPorLote(lote, vence, insumos, bultos) {
+    const cl = canonLote(lote), mes = String(normVenceISO(vence) || '').slice(0, 7);
+    if ((!cl || cl === 'SL') && !mes) return [];
+    const mesDe = (v) => String(normVenceISO(v) || '').slice(0, 7);
+    const coincide = (b, v) => (cl && cl !== 'SL') ? canonLote(b) === cl : (!!mes && mesDe(v) === mes);
+    const porNombre = new Map();
+    const sumar = (nombre, id, bodega, l, v, q) => {
+      const k = norm(nombre); if (!k) return;
+      const x = porNombre.get(k) || { nombre: String(nombre).trim(), insumoIds: [], bodegas: [], lote: l, vence: '', stock: 0, porVence: false };
+      if (id && !x.insumoIds.includes(id)) x.insumoIds.push(id);
+      if (bodega && !x.bodegas.includes(bodega)) x.bodegas.push(bodega);
+      if (!x.vence && v) x.vence = normVenceISO(v);
+      if (mes && mesDe(v) === mes) x.porVence = true;
+      x.stock += ent(q); porNombre.set(k, x);
+    };
+    (insumos || []).forEach(i => lotesDeInsumoDoc(i).forEach(b => { if (coincide(b.batch, b.expirationDate)) sumar(i.name, i.id, i.location || i.bodegaNombre, b.batch, b.expirationDate, b.quantity); }));
+    (bultos || []).forEach(b => { if (b && !b.anulado && b.estado !== 'ANULADA' && coincide(b.lote, b.vence)) sumar(b.nombre, b.insumoId, b.bodega, b.lote, b.vence, 0); });
+    let l = [...porNombre.values()];
+    if (cl && cl !== 'SL' && mes && l.some(x => x.porVence)) l = l.filter(x => x.porVence);   // con vencimiento: solo los que también coinciden en el mes
+    return l.sort((a, b) => (b.porVence - a.porVence) || (b.stock - a.stock)).slice(0, 6);
+  }
+
   // =========================================================================
   // 2. ESTADO Y LECTURA DE DATOS EN TIEMPO REAL
   // =========================================================================
@@ -259,6 +286,7 @@
   let histLoteMeta = new Map(); // norm(nombre)|LOTE -> { proveedor, oc }
   let recientesReg = [];
   let guardando = false;
+  let autoNombre = null;   // nombre completado desde el lote (se puede deshacer)
 
   // Foto de los valores precargados desde BD cuando coincide Producto + Lote
   let basePrecargada = {
@@ -451,6 +479,7 @@
               </div>
             </div>
 
+            <div id="reg-lote-producto" class="reg-lote-prod" hidden aria-live="polite"></div>
             <div id="reg-lote-similar" class="reg-similar-warn" hidden></div>
             <div id="reg-lotes-existentes" class="reg-lotes-box" hidden></div>
 
@@ -608,6 +637,42 @@
   }
 
   /** Al elegir o detectar Producto (y opcionalmente Lote + Bodega): autorrellena hacia abajo sin llenar Cantidad contada. */
+  /** Lote / vencimiento → nombre ya registrado (pedido del usuario, 4.328). Con nombre vacío y un solo producto con ese lote, lo
+   *  completa; si el nombre escrito es otro (o hay varios), los muestra para elegir el registrado y no crear un duplicado. */
+  function revisarLoteProducto(origen) {
+    const box = $('reg-lote-producto'), inpProd = $('reg-insumo'); if (!box || !inpProd) return;
+    const nom = nombreEfectivoFormulario();
+    const sinL = !!($('reg-sin-lote') && $('reg-sin-lote').checked);
+    const lote = sinL ? '' : String(($('reg-lote') && $('reg-lote').value) || '');
+    const hits = buscarProductoPorLote(lote, venceEfectivoFormulario(), insumosCache, bultosCache);
+    const otros = hits.filter(h => norm(h.nombre) !== norm(nom));
+    const ocultar = () => { box.hidden = true; box.innerHTML = ''; };
+    if (!otros.length || (nom && hits.some(h => norm(h.nombre) === norm(nom)))) { if (!(autoNombre && norm(autoNombre) === norm(nom))) ocultar(); return; }
+    const porLote = !!canonLote(lote) && canonLote(lote) !== 'SL';
+    const det = (h) => `${h.bodegas.length ? esc(h.bodegas.slice(0, 2).join(', ')) : 'sin bodega'}${h.vence ? ' · vence ' + esc(h.vence) : ''}${h.stock ? ' · ' + num(h.stock) + ' u.' : ''}`;
+    if (!nom && porLote && otros.length === 1 && origen !== 'producto') {
+      inpProd.value = otros[0].nombre; autoNombre = otros[0].nombre;
+      box.hidden = false; box.className = 'reg-lote-prod reg-lote-prod--ok';
+      box.innerHTML = `<i class="ph ph-magic-wand" aria-hidden="true"></i><span>Nombre completado por el lote <b>${esc(otros[0].lote)}</b>: <b>${esc(otros[0].nombre)}</b> <small>(${det(otros[0])})</small></span>
+        <button type="button" class="btn btn-outline btn-sm" data-reg-lp-quitar>No es este</button>`;
+      box.querySelector('[data-reg-lp-quitar]').onclick = () => { inpProd.value = ''; autoNombre = null; ocultar(); sincronizarProductoYLote('producto'); inpProd.focus(); };
+      sincronizarProductoYLote('producto');
+      return;
+    }
+    const existeNom = !!nom && buscarInfoProducto(nom).fichas.length > 0;
+    const tit = !porLote ? 'Productos registrados con ese vencimiento:'
+      : !nom ? 'Este lote ya está registrado en más de un producto. Elige el que corresponde:'
+        : existeNom ? `Este lote también está registrado con otro nombre (no en «${esc(nom)}»):`
+          : `«${esc(nom)}» no existe en el inventario, pero este lote ya está registrado como:`;
+    box.hidden = false; box.className = 'reg-lote-prod' + (nom && !existeNom && porLote ? ' reg-lote-prod--alerta' : '');
+    box.innerHTML = `<div class="reg-lote-prod__t">${tit}</div>
+      <div class="reg-lote-prod__l">${otros.map((h, i) => `<button type="button" class="reg-sug-item" data-reg-lp="${num(i)}"><b>${esc(h.nombre)}</b><small>Lote ${esc(h.lote)} · ${det(h)}</small><span class="reg-lote-prod__usar">Usar este nombre</span></button>`).join('')}</div>
+      ${nom && !existeNom && porLote ? '<small class="reg-lote-prod__aviso">Si guardas con el nombre escrito, se creará un producto nuevo (duplicado).</small>' : ''}`;
+    box.querySelectorAll('[data-reg-lp]').forEach(b => {
+      b.onclick = () => { const h = otros[Number(b.dataset.regLp)]; if (!h) return; inpProd.value = h.nombre; autoNombre = null; ocultar(); sincronizarProductoYLote('producto'); };
+    });
+  }
+
   async function sincronizarProductoYLote(origenEvento) {
     const nom = nombreEfectivoFormulario();
     const loteEsc = loteEfectivoFormulario();
@@ -622,8 +687,8 @@
         boxLotes.innerHTML = `<div class="reg-lotes-tit">Lotes registrados de este producto (clic para cargar):</div>
           <div class="reg-lotes-chips">${info.lotes.map((x, idx) => {
             const act = loteEsc && x.lote === loteEsc && (!($('reg-bodega') && $('reg-bodega').value) || normBod(x.bodega) === normBod($('reg-bodega').value));
-            return `<button type="button" class="reg-lote-chip${act ? ' on' : ''}" data-lidx="${idx}">
-              <b>${esc(x.lote)}</b> · ${esc(x.bodega)} · Stock: ${x.stockActual} u. · Etq: ${x.yaEtiquetado} u. · <b>Pendiente: ${x.pendiente} u.</b>
+            return `<button type="button" class="reg-lote-chip${act ? ' on' : ''}" data-lidx="${num(idx)}">
+              <b>${esc(x.lote)}</b> · ${esc(x.bodega)} · Stock: ${num(x.stockActual)} u. · Etq: ${num(x.yaEtiquetado)} u. · <b>Pendiente: ${num(x.pendiente)} u.</b>
             </button>`;
           }).join('')}</div>`;
         boxLotes.querySelectorAll('[data-lidx]').forEach(btn => {
@@ -821,14 +886,14 @@
           <div class="reg-sp-top">
             <div>
               <strong>${esc(ctx.nom)}</strong>
-              <small>Lote: <b>${esc(ctx.lote)}</b> · Evaluación sobre: <b>${esc(ctx.estadoReferencia.bodegaRef || ctx.bodega)}</b>${esNuevo ? ' · Producto nuevo en inventario' : (loteNuevo ? ' · Lote nuevo en esta bodega' : '')}</small>
+              <small>Lote: <b>${esc(ctx.lote)}</b> · Evaluación sobre: <b>${esc(ctx.estadoReferencia.bodegaRef || ctx.bodega)}</b>${esc(esNuevo ? ' · Producto nuevo en inventario' : (loteNuevo ? ' · Lote nuevo en esta bodega' : ''))}</small>
             </div>
-            ${ctx.estadoReferencia.pendiente > 0 ? `<button type="button" class="btn btn-outline btn-sm" id="reg-sp-cargar-pend">Cargar saldo pendiente (${ctx.estadoReferencia.pendiente} u.)</button>` : ''}
+            ${ctx.estadoReferencia.pendiente > 0 ? `<button type="button" class="btn btn-outline btn-sm" id="reg-sp-cargar-pend">Cargar saldo pendiente (${num(ctx.estadoReferencia.pendiente)} u.)</button>` : ''}
           </div>
           <div class="reg-sp-kpis">
-            <div class="reg-sp-kpi"><span>Stock actual en sistema</span><b>${ctx.estadoReferencia.stockActual} u.</b></div>
-            <div class="reg-sp-kpi"><span>Ya etiquetado (bultos activos)</span><b>${ctx.estadoReferencia.yaEtiquetado} u.</b></div>
-            <div class="reg-sp-kpi reg-sp-kpi--pend"><span>Pendiente por etiquetar</span><b>${ctx.estadoReferencia.pendiente} u.</b></div>
+            <div class="reg-sp-kpi"><span>Stock actual en sistema</span><b>${num(ctx.estadoReferencia.stockActual)} u.</b></div>
+            <div class="reg-sp-kpi"><span>Ya etiquetado (bultos activos)</span><b>${num(ctx.estadoReferencia.yaEtiquetado)} u.</b></div>
+            <div class="reg-sp-kpi reg-sp-kpi--pend"><span>Pendiente por etiquetar</span><b>${num(ctx.estadoReferencia.pendiente)} u.</b></div>
           </div>`;
         const bSp = panel.querySelector('#reg-sp-cargar-pend');
         if (bSp) bSp.onclick = () => {
@@ -842,7 +907,7 @@
     if (btnPend) {
       if (ctx.nom && ctx.estadoReferencia.pendiente > 0) {
         btnPend.hidden = false;
-        btnPend.textContent = `Usar pendiente (${ctx.estadoReferencia.pendiente} u.)`;
+        btnPend.textContent = `Usar pendiente (${num(ctx.estadoReferencia.pendiente)} u.)`;
       } else {
         btnPend.hidden = true;
       }
@@ -855,10 +920,10 @@
         const cantMover = ctx.cantidadContada > 0 ? Math.min(ctx.cantidadContada, ctx.loteEnBodOrigen.pendiente) : ctx.loteEnBodOrigen.pendiente;
         relocBox.hidden = false;
         relocBox.innerHTML = `
-          <div class="reg-reloc-tit">Cambio de bodega detectado: este lote tiene <b>${ctx.loteEnBodOrigen.pendiente} u.</b> pendientes en <b>${esc(ctx.loteEnBodOrigen.bodega)}</b></div>
+          <div class="reg-reloc-tit">Cambio de bodega detectado: este lote tiene <b>${num(ctx.loteEnBodOrigen.pendiente)} u.</b> pendientes en <b>${esc(ctx.loteEnBodOrigen.bodega)}</b></div>
           <label class="reg-reloc-opt">
             <input type="radio" name="reg-modo-bod" value="reubicar"${ctx.modoBodega === 'reubicar' ? ' checked' : ''}>
-            <span><b>Reubicar/trasladar estas ${cantMover} unidades desde ${esc(ctx.loteEnBodOrigen.bodega)}</b><small>Descuenta la porción ratificada en ${esc(ctx.loteEnBodOrigen.bodega)} y la ubica en ${esc(ctx.bodega)} sin duplicar el stock total global.</small></span>
+            <span><b>Reubicar/trasladar estas ${num(cantMover)} unidades desde ${esc(ctx.loteEnBodOrigen.bodega)}</b><small>Descuenta la porción ratificada en ${esc(ctx.loteEnBodOrigen.bodega)} y la ubica en ${esc(ctx.bodega)} sin duplicar el stock total global.</small></span>
           </label>
           <label class="reg-reloc-opt">
             <input type="radio" name="reg-modo-bod" value="adicional"${ctx.modoBodega === 'adicional' ? ' checked' : ''}>
@@ -877,7 +942,7 @@
     const etqPrev = $('reg-etq-preview');
     if (etqPrev) {
       if (ctx.cantidadContada > 0) {
-        etqPrev.innerHTML = `<b>1 Caja Principal</b> (${ctx.cantidadContada} u. · ${estadoCajaFisica === 'ABIERTA' ? 'Abierta' : 'Cerrada'}) + <b>${ctx.nInteriores} Interiores</b> (${ctx.uInterior} u. c/u)`;
+        etqPrev.innerHTML = `<b>1 Caja Principal</b> (${num(ctx.cantidadContada)} u. · ${estadoCajaFisica === 'ABIERTA' ? 'Abierta' : 'Cerrada'}) + <b>${num(ctx.nInteriores)} Interiores</b> (${num(ctx.uInterior)} u. c/u)`;
         etqPrev.classList.toggle('reg-etq-preview--warn', ctx.nInteriores > MAX_INTERIORES);
       } else {
         etqPrev.textContent = '1 Caja Principal + — Interiores (ingresa cantidad contada)';
@@ -892,18 +957,18 @@
         impBox.innerHTML = `<span class="reg-imp-neutral">Selecciona el producto, verifica el lote e ingresa la cantidad contada física para previsualizar el impacto en stock.</span>`;
       } else {
         const relocTxt = (ctx.modoBodega === 'reubicar' && ctx.cantidad_ratificada > 0 && ctx.loteEnBodOrigen)
-          ? ` · Traslada ${ctx.cantidad_ratificada} u. desde ${esc(ctx.loteEnBodOrigen.bodega)} hacia ${esc(ctx.bodega)}`
+          ? ` · Traslada ${num(ctx.cantidad_ratificada)} u. desde ${esc(ctx.loteEnBodOrigen.bodega)} hacia ${esc(ctx.bodega)}`
           : '';
         const rectTxt = ctx.camposRectificados.length
           ? ` · Rectificaciones registradas: <b>${esc(ctx.camposRectificados.join(', '))}</b>`
           : '';
         impBox.innerHTML = `
           <div class="reg-imp-grid">
-            <div><span>Cantidad contada</span><b>${ctx.cantidad_contada} u.</b></div>
-            <div><span>Ratificada (no suma stock)</span><b>${ctx.cantidad_ratificada} u.</b></div>
-            <div class="${ctx.cantidad_excedente > 0 ? 'reg-imp-plus' : ''}"><span>Excedente (suma al stock)</span><b>+${ctx.cantidad_excedente} u.</b></div>
+            <div><span>Cantidad contada</span><b>${num(ctx.cantidad_contada)} u.</b></div>
+            <div><span>Ratificada (no suma stock)</span><b>${num(ctx.cantidad_ratificada)} u.</b></div>
+            <div class="${ctx.cantidad_excedente > 0 ? 'reg-imp-plus' : ''}"><span>Excedente (suma al stock)</span><b>+${num(ctx.cantidad_excedente)} u.</b></div>
           </div>
-          ${(relocTxt || rectTxt || ctx.nInteriores > MAX_INTERIORES) ? `<small class="reg-imp-sub">${relocTxt}${rectTxt}${ctx.nInteriores > MAX_INTERIORES ? ` · Atención: ${ctx.nInteriores} etiquetas interiores superan el máximo de ${MAX_INTERIORES} por caja; ajusta «Unidades por etiqueta interior» (ej. paquetes de 10 o 50).` : ''}</small>` : ''}`;
+          ${(relocTxt || rectTxt || ctx.nInteriores > MAX_INTERIORES) ? `<small class="reg-imp-sub">${relocTxt}${rectTxt}${ctx.nInteriores > MAX_INTERIORES ? ` · Atención: ${num(ctx.nInteriores)} etiquetas interiores superan el máximo de ${num(MAX_INTERIORES)} por caja; ajusta «Unidades por etiqueta interior» (ej. paquetes de 10 o 50).` : ''}</small>` : ''}`;   // guardian-ok: relocTxt y rectTxt ya vienen con esc()
       }
     }
   }
@@ -938,7 +1003,7 @@
               sugBox.hidden = false;
               sugBox.innerHTML = arr.map(x => `<button type="button" class="reg-sug-item" data-nom="${esc(x.nombre)}">
                 <b>${esc(x.nombre)}</b>
-                <small>Stock total: ${x.stock} u. · ${esc([...x.bodegas].join(', '))}${x.lotes.size ? ' · Lotes: ' + esc([...x.lotes].slice(0, 4).join(', ')) : ''}</small>
+                <small>Stock total: ${num(x.stock)} u. · ${esc([...x.bodegas].join(', '))}${x.lotes.size ? ' · Lotes: ' + esc([...x.lotes].slice(0, 4).join(', ')) : ''}</small>
               </button>`).join('');
               sugBox.querySelectorAll('[data-nom]').forEach(b => {
                 b.onclick = () => {
@@ -959,15 +1024,18 @@
       inpProd.addEventListener('change', () => {
         setTimeout(() => { if (sugBox) sugBox.hidden = true; }, 180);
         sincronizarProductoYLote('producto');
+        revisarLoteProducto('producto');
       });
     }
 
     const inpLote = $('reg-lote'), chkSinLote = $('reg-sin-lote');
     if (inpLote) {
-      inpLote.addEventListener('input', () => sincronizarProductoYLote('lote'));
+      let tmLp = null;
+      inpLote.addEventListener('input', () => { sincronizarProductoYLote('lote'); clearTimeout(tmLp); tmLp = setTimeout(() => revisarLoteProducto('lote'), 350); });
       inpLote.addEventListener('blur', () => {
         if (!chkSinLote || !chkSinLote.checked) inpLote.value = normalizarLote(inpLote.value, false);
         sincronizarProductoYLote('lote');
+        clearTimeout(tmLp); revisarLoteProducto('lote');
       });
     }
     if (chkSinLote) {
@@ -990,7 +1058,7 @@
         actualizarPanelesEstadoYRectificacion();
       });
     }
-    if (inpVence) inpVence.addEventListener('change', actualizarPanelesEstadoYRectificacion);
+    if (inpVence) inpVence.addEventListener('change', () => { actualizarPanelesEstadoYRectificacion(); revisarLoteProducto('vence'); });
 
     const selTalla = $('reg-talla'), inpTallaOtra = $('reg-talla-otra');
     if (selTalla) {
@@ -1065,8 +1133,23 @@
       return;
     }
     if (ctx.nInteriores > MAX_INTERIORES) {
-      toast('Demasiadas etiquetas interiores', `Se generarían ${ctx.nInteriores} etiquetas interiores. Ajusta «Unidades por etiqueta interior» (ej. paquetes/subcajas) para no superar ${MAX_INTERIORES} por caja.`, 'warning');
+      toast('Demasiadas etiquetas interiores', `Se generarían ${num(ctx.nInteriores)} etiquetas interiores. Ajusta «Unidades por etiqueta interior» (ej. paquetes/subcajas) para no superar ${num(MAX_INTERIORES)} por caja.`, 'warning');
       return;
+    }
+
+    // Antes de crear un producto nuevo: ¿ese lote ya está registrado con otro nombre? (evita duplicados por nombre distinto)
+    if (!ctx.info.fichas.length && canonLote(ctx.lote) && canonLote(ctx.lote) !== 'SL') {
+      const ya = buscarProductoPorLote(ctx.lote, ctx.vence, insumosCache, bultosCache).filter(h => norm(h.nombre) !== norm(ctx.nom));
+      if (ya.length) {
+        const P = window.SAR_Progreso;
+        const seguir = P && P.confirmar ? await P.confirmar({
+          titulo: '¿Crear un producto nuevo?',
+          texto: `El lote <b>${esc(ctx.lote)}</b> ya está registrado como <b>${esc(ya[0].nombre)}</b>${ya.length > 1 ? ` (y ${num(ya.length - 1)} más)` : ''}. «${esc(ctx.nom)}» no existe en el inventario.`,
+          lineas: ['Si es el mismo producto, cancela y elige el nombre registrado (aparece bajo el lote).', 'Si sigues, quedará como un producto distinto.'],
+          si: 'Crear producto nuevo', no: 'Cancelar', peligro: true
+        }) : window.confirm(`El lote ${ctx.lote} ya está registrado como ${ya[0].nombre}. ¿Crear igual «${ctx.nom}» como producto nuevo?`);
+        if (!seguir) { revisarLoteProducto('guardar'); return; }
+      }
     }
 
     const btn = $('reg-btn-submit');
@@ -1161,6 +1244,7 @@
             tipoInsumo,
             ...(codigoSAR ? { codigoSAR } : {}),
             ...(codigoMP ? { codigoMP } : {}),
+            origenOC: true,   // sin esta marca la ficha no se ve en ninguna pantalla (fase «solo OC», script.js FASE_SOLO_OC)
             category: ctxFresco.categoria || 'General',
             location: ctxFresco.bodega,
             bodegaNombre: ctxFresco.bodega,
@@ -1420,7 +1504,7 @@
           <td><b>${esc(r.folio)}</b><br><small>${esc((r.creadoEnISO || '').slice(0, 16).replace('T', ' '))}</small></td>
           <td><b>${esc(r.nombre)}</b><br><small>Lote ${esc(r.lote || 'S/L')}${r.vence ? ' · Vence ' + esc(r.vence) : ''}</small></td>
           <td>${esc(r.bodega || '—')}${r.modoBodega === 'reubicar' && r.bodegaOrigenReubicacion ? `<br><small>Reubicado desde ${esc(r.bodegaOrigenReubicacion)}</small>` : ''}</td>
-          <td><b>${ent(r.cantidad_contada)} u.</b><br><small>Ratif: ${ent(r.cantidad_ratificada)} · Exc: +${ent(r.cantidad_excedente)}</small></td>
+          <td><b>${num(ent(r.cantidad_contada))} u.</b><br><small>Ratif: ${num(ent(r.cantidad_ratificada))} · Exc: +${num(ent(r.cantidad_excedente))}</small></td>
           <td><b>${esc(r.bultoPadre || '—')}</b>${resImp ? `<br><small>${esc(resImp.textoEstado)}</small>` : ''}</td>
           <td><span class="reg-est-chip ${anulada ? 'reg-est-chip--anul' : 'reg-est-chip--ok'}">${anulada ? 'Anulada' : 'Activa'}</span></td>
           <td>${anulada ? '—' : `<div class="bu-row-acts">
@@ -1500,6 +1584,7 @@
     calcularReversionAnulacion,
     armarMovRegularizacion,
     armarMovAnulacion,
+    buscarProductoPorLote,
     _pruebas: { guardar: () => guardarRegularizacion(), anular: (f) => anularRegularizacion(f), recargar: () => recargarDatos(), estadoCaja: (e) => { estadoCajaFisica = e === 'ABIERTA' ? 'ABIERTA' : 'CERRADA'; } }
   };
 

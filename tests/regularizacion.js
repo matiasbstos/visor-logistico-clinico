@@ -89,6 +89,31 @@ t('bultos: armarGrupoBultosCaja arma 1 caja + interiores; la última interior in
   assert.ok(B.anulado({ estado: 'ANULADA' }) && !B.anulado({ estado: 'CERRADA' }));
 });
 
+t('lote → nombre: encuentra el producto por lote sin importar guiones/espacios, filtra por mes de vencimiento y mira las etiquetas', () => {
+  const { R } = entorno();
+  const ins = [
+    { id: 'a', name: 'GASA ESTERIL 10X10', location: 'Bodega Central', batches: [{ batch: 'L-2451 B', quantity: 40, expirationDate: '2030-01-31' }] },
+    { id: 'b', name: 'COMPRESA GASA 10 X 10', location: 'Transitoria', batches: [{ batch: 'L2451B', quantity: 5, expirationDate: '2031-05-31' }] },
+    { id: 'c', name: 'GUANTE NITRILO M', location: 'Bodega Central', batches: [{ batch: 'X1', quantity: 9, expirationDate: '2030-01-15' }] }
+  ];
+  const bul = [{ tipo: 'bulto', nombre: 'APOSITO TRANSPARENTE', lote: 'AP-77', vence: '2029-03-31', bodega: 'Bodega Central', insumoId: 'd', estado: 'CERRADA', contenido: 3 },
+    { tipo: 'bulto', nombre: 'ANULADO', lote: 'AP-77', estado: 'ANULADA' }];
+  assert.deepStrictEqual(R.buscarProductoPorLote('l2451b', '', ins, bul).map(x => x.nombre), ['GASA ESTERIL 10X10', 'COMPRESA GASA 10 X 10']);
+  assert.deepStrictEqual(R.buscarProductoPorLote('L 2451-B', '2031-05-10', ins, bul).map(x => x.nombre), ['COMPRESA GASA 10 X 10'], 'con vencimiento: solo el del mismo mes');
+  assert.deepStrictEqual(R.buscarProductoPorLote('ap77', '', ins, bul).map(x => x.nombre), ['APOSITO TRANSPARENTE'], 'también desde etiquetas, sin las anuladas');
+  assert.deepStrictEqual(R.buscarProductoPorLote('', '2030-01-01', ins, bul).map(x => x.nombre).sort(), ['GASA ESTERIL 10X10', 'GUANTE NITRILO M'], 'sin lote: por mes de vencimiento');
+  assert.deepStrictEqual(R.buscarProductoPorLote('S/L', '', ins, bul), []);
+  assert.deepStrictEqual(R.buscarProductoPorLote('NOEXISTE', '', ins, bul), []);
+});
+t('guardar con otro nombre un lote que ya existe: pregunta antes de crear el duplicado; si se cancela no escribe nada', async () => {
+  const { fsm, R } = entorno(); let pregunta = null; window.SAR_Progreso = { confirmar: async (o) => { pregunta = o; return false; } };
+  llenar({ nombre: 'COMPRESA DE GASA 10X10', lote: 'l1', cantidad: 10 });
+  await R._pruebas.recargar(); await R._pruebas.guardar();
+  assert.ok(pregunta && /GASA ESTERIL 10X10/.test(pregunta.texto));
+  assert.strictEqual([...fsm.datos.keys()].filter(k => k.startsWith('Insumos/')).length, 1); assert.strictEqual(movs(fsm).length, 0); assert.strictEqual(bultos(fsm).length, 0);
+  delete window.SAR_Progreso;
+});
+
 // ---------------- guardado y anulación completos ----------------
 t('guardar: 60 contadas de un lote con 100 en sistema → ratifica 60, el stock NO cambia, 1 caja + 6 interiores, REG y movimiento', async () => {
   const { fsm, R } = entorno(); llenar({ cantidad: 60 });
@@ -122,7 +147,7 @@ t('producto nuevo (hallazgo): crea la ficha con todo como excedente', async () =
   const { fsm, R } = entorno(); llenar({ nombre: 'APOSITO NUEVO', lote: 'Z9', cantidad: 12, uInterior: 12 });
   await R._pruebas.recargar(); await R._pruebas.guardar();
   const id = [...fsm.datos.keys()].find(k => k.startsWith('Insumos/ing_')); assert.ok(id, avisos.map(a => a.m).join(' | '));
-  const d = fsm.datos.get(id); assert.strictEqual(d.quantity, 12); assert.strictEqual(d.batches[0].batch, 'Z9');
+  const d = fsm.datos.get(id); assert.strictEqual(d.quantity, 12); assert.strictEqual(d.batches[0].batch, 'Z9'); assert.strictEqual(d.origenOC, true, 'visible con la fase «solo OC»');
   assert.strictEqual(movs(fsm)[0].delta, 12); assert.strictEqual(movs(fsm)[0].bodegaOrigen, 'AJUSTE');
 });
 t('anular: revierte solo el excedente, deja las etiquetas ANULADAS y un movimiento inverso; no se puede anular dos veces', async () => {

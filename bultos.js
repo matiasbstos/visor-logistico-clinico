@@ -972,7 +972,7 @@
         const listaInt = (cSP && cSP.checked) ? intsPend : usarSoloPend;
         const tot = (cP && cP.checked ? 1 : 0) + (cI && cI.checked ? listaInt.length : 0);
         bImp.disabled = tot === 0;
-        bImp.innerHTML = `<i class="ph-bold ph-printer"></i> Imprimir selección${tot ? ' (' + tot + ')' : ''}`;
+        bImp.innerHTML = `<i class="ph-bold ph-printer"></i> Imprimir selección${tot ? ' (' + Number(tot) + ')' : ''}`;
       };
       if (cP) cP.onchange = actualizarBtn;
       if (cI) cI.onchange = actualizarBtn;

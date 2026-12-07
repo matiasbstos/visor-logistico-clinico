@@ -2152,3 +2152,6 @@ Pedido del usuario (07-12): pistolear o leer con la cámara (QR o código de bar
 - **Solicitudes recibidas**: lector general por solicitud; la etiqueta se ubica sola en su producto pendiente y sigue el flujo de la línea (caja completa, cajas pequeñas o unidades).
 - `tools/verificar.js`: paso nuevo `elegir` (opción de un `<select>`).
 - Pruebas: `tests/lector.js` (8: lo puro, transferencia con caja completa/parcial/unidad, reposición sigue «En tránsito», corrección con y sin stock, acta con lote de la caja y caja que baja al emitir y no al reservar). Capturas a 1280 px de las tres pantallas.
+
+### 4.332 Transferencias abre también al recargar o llegar por la dirección (v21.290)
+El usuario recargó con `#view-transferencias` y la pantalla quedó en blanco: el módulo solo se abría con el clic en el menú. Ahora abre también al cargar la página en esa vista (cuando Firebase está listo) y al llegar por `hashchange` (enlaces, «Accesos»), si la pantalla está vacía.

@@ -60,7 +60,7 @@
   // ---------------- ventanas ----------------
   function ventana(titulo, html) {
     const ov = document.createElement('div'); ov.className = 'lc-ov'; ov.setAttribute('role', 'dialog'); ov.setAttribute('aria-modal', 'true'); ov.setAttribute('aria-label', titulo);
-    ov.innerHTML = `<div class="lc-c"><div class="lc-cab"><h3>${esc(titulo)}</h3><button type="button" class="lc-x" aria-label="Cerrar">×</button></div><div class="lc-b">${html}</div></div>`;
+    ov.innerHTML = `<div class="lc-c"><div class="lc-cab"><h3>${esc(titulo)}</h3><button type="button" class="lc-x" aria-label="Cerrar">×</button></div><div class="lc-b">${html}</div></div>`;   // guardian-ok: html lo arman las funciones de este módulo con esc()
     document.body.appendChild(ov); return ov;
   }
   /** Caja leída: «Caja completa» o «Por unidades» y cuántas. → {qty, entera} o null (cancelado). */

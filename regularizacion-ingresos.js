@@ -94,7 +94,7 @@
     const nBod = f.bodega ? normBod(f.bodega) : '';
     const candidatos = (Array.isArray(bultos) ? bultos : []).filter(b => {
       if (!b || b.tipo !== 'bulto') return false;
-      if (b.anulado || b.estado === 'ANULADA' || b.estado === 'VACIA') return false;
+      if (b.anulado || b.estado === 'ANULADA' || b.estado === 'VACIA' || b.estado === 'ENTREGADA') return false;   // ENTREGADA: la unidad ya salió
       if (!(num(b.contenido) > 0)) return false;
       const matchProd = (f.insumoId && b.insumoId && b.insumoId === f.insumoId) || (nProd && norm(b.nombre) === nProd);
       if (!matchProd) return false;
@@ -176,6 +176,7 @@
     if (!lista.length) return { ok: false, motivo: 'No se encontraron los bultos asociados para verificar egresos.' };
     for (const b of lista) {
       if (!b) continue;
+      if (b.estado === 'ENTREGADA') return { ok: false, motivo: `La etiqueta ${b.folio} ya salió (entregada).` };
       if (b.estado === 'VACIA' && ent(b.inicial) > 0) {
         return { ok: false, motivo: `El bulto ${b.folio} ya fue consumido/vaciado.` };
       }
@@ -220,7 +221,7 @@
       batch: String(c.lote || 'S/L'), expirationDate: c.vence || 'N/A', category: c.categoria || 'General',
       provider: c.proveedor || 'S/I', purchaseType: o.purchaseType || 'S/I', ordenCompraRef: c.oc || '',
       cantidad_contada: cont, cantidad_ratificada: rat, cantidad_excedente: exc, pendiente_previo: ent(o.pendientePrevio),
-      estadoCaja: o.estadoCaja === 'ABIERTA' ? 'ABIERTA' : 'CERRADA', uInterior: ent(c.uInterior) || 1,
+      estadoCaja: ['ABIERTA', 'SUELTA'].includes(o.estadoCaja) ? o.estadoCaja : 'CERRADA', uInterior: ent(c.uInterior) || 1,
       bultoPadre: o.folioPadre, bultosInteriores: o.foliosHijos || [], totalEtiquetas: ent(o.totalEtiquetas),
       modoBodega: o.reubica ? 'reubicar' : (c.modoBodega === 'reubicar' ? 'misma' : (c.modoBodega || 'misma')),
       rectificaciones: c.rectificaciones || {},
@@ -331,7 +332,7 @@
     const [insSnap, bodSnap, bulList, regSnap, movSnap] = await Promise.all([
       F.getDocs(F.query(F.collection(D, 'Insumos'), F.limit(10000))).catch(() => ({ docs: [] })),
       F.getDocs(F.collection(D, 'Bodegas')).catch(() => ({ docs: [] })),
-      (window.SAR_Bultos && window.SAR_Bultos.listar ? window.SAR_Bultos.listar(5000) : Promise.resolve([])).catch(() => []),
+      (window.SAR_Bultos && window.SAR_Bultos.listar ? window.SAR_Bultos.listar(5000, { unidades: true }) : Promise.resolve([])).catch(() => []),
       F.getDocs(F.query(F.collection(D, 'Contadores'), F.where('tipo', '==', 'regularizacion'), F.limit(40))).catch(() => ({ docs: [] })),
       F.getDocs(F.query(F.collection(D, 'Historial_Movimientos'), F.orderBy('date', 'desc'), F.limit(250))).catch(() => ({ docs: [] }))
     ]);
@@ -505,18 +506,19 @@
                 <div class="reg-estado-toggle" role="group" aria-label="Estado físico de la caja">
                   <button type="button" class="btn btn-primary btn-sm" id="reg-btn-cerrada" aria-pressed="true">Caja cerrada</button>
                   <button type="button" class="btn btn-outline btn-sm" id="reg-btn-abierta" aria-pressed="false">Caja abierta</button>
+                  <button type="button" class="btn btn-outline btn-sm" id="reg-btn-suelta" aria-pressed="false" title="Producto sin caja propia (p. ej. dentro de otra caja): una etiqueta de unidad por cada una">Unidades sueltas (sin caja)</button>
                 </div>
               </div>
               <div class="grid-3-col">
                 <div class="form-group">
-                  <label class="form-label" for="reg-cantidad">CANTIDAD CONTADA EN LA CAJA (U.)</label>
+                  <label class="form-label" for="reg-cantidad" id="reg-lbl-cantidad">CANTIDAD CONTADA EN LA CAJA (U.)</label>
                   <div class="reg-qty-row">
                     <input type="number" id="reg-cantidad" class="form-control" min="1" step="1" placeholder="Ej: 63 (no se autorrellena)" required>
                     <button type="button" class="btn btn-outline btn-sm" id="reg-btn-usar-pend" hidden title="Cargar el saldo pendiente por etiquetar"></button>
                   </div>
-                  <small class="reg-field-hint">Ingresa las unidades reales contadas en esta caja física.</small>
+                  <small class="reg-field-hint" id="reg-hint-cantidad">Ingresa las unidades reales contadas en esta caja física.</small>
                 </div>
-                <div class="form-group">
+                <div class="form-group" id="reg-grupo-uint">
                   <label class="form-label" for="reg-u-interior">UNIDADES POR ETIQUETA INTERIOR</label>
                   <input type="number" id="reg-u-interior" class="form-control" min="1" step="1" value="1" required>
                   <small class="reg-field-hint">Por defecto 1 u. por etiqueta interior (editable si contiene paquetes/subcajas).</small>
@@ -572,7 +574,7 @@
           <div id="reg-impacto-box" class="reg-impacto-box"></div>
 
           <div class="form-actions-footer">
-            <p>Se registrará un movimiento exclusivo <b>REGULARIZACION</b> (sin contaminar compras OC) y se guardarán Caja Principal e Interiores mediante lote atómico.</p>
+            <p>Se registrará un movimiento exclusivo <b>REGULARIZACION</b> (sin contaminar compras OC) y, en la misma operación, las etiquetas (Caja Principal e Interiores, o etiquetas de unidad si son unidades sueltas).</p>
             <button type="submit" class="btn btn-primary btn-large" id="reg-btn-submit">GUARDAR REGULARIZACIÓN Y ETIQUETAS <i class="ph ph-check-circle"></i></button>
           </div>
         </form>
@@ -806,6 +808,19 @@
     actualizarPanelesEstadoYRectificacion();
   }
 
+  /** Caja cerrada · Caja abierta · Unidades sueltas (v21.288: producto sin caja propia → solo etiquetas de UNIDAD, sin Caja Principal). */
+  function pintarEstadoCaja(est) {
+    estadoCajaFisica = ['ABIERTA', 'SUELTA'].includes(est) ? est : 'CERRADA';
+    [['reg-btn-cerrada', 'CERRADA'], ['reg-btn-abierta', 'ABIERTA'], ['reg-btn-suelta', 'SUELTA']].forEach(([id, e]) => {
+      const b = $(id); if (!b) return; const on = estadoCajaFisica === e;
+      b.className = 'btn btn-sm ' + (on ? 'btn-primary' : 'btn-outline'); b.setAttribute('aria-pressed', String(on));
+    });
+    const suelta = estadoCajaFisica === 'SUELTA';
+    if ($('reg-grupo-uint')) $('reg-grupo-uint').hidden = suelta;
+    if ($('reg-lbl-cantidad')) $('reg-lbl-cantidad').textContent = suelta ? 'CANTIDAD DE UNIDADES SUELTAS (U.)' : 'CANTIDAD CONTADA EN LA CAJA (U.)';
+    if ($('reg-hint-cantidad')) $('reg-hint-cantidad').textContent = suelta ? 'Cuenta las unidades que no tienen caja propia: se imprime una etiqueta de unidad por cada una.' : 'Ingresa las unidades reales contadas en esta caja física.';
+  }
+
   /** Tras guardar, el formulario queda en blanco para el siguiente producto (pedido del usuario, 07-12).
    *  Se conserva solo la bodega elegida: lo normal es seguir contando en la misma bodega. */
   async function limpiarFormulario() {
@@ -816,10 +831,7 @@
     if ($('reg-talla-otra')) $('reg-talla-otra').hidden = true;
     if ($('reg-tipoInsumo')) $('reg-tipoInsumo').value = 'medico';
     ['reg-sug-prod', 'reg-lote-producto', 'reg-lote-similar', 'reg-lotes-existentes', 'reg-bodega-modo-box'].forEach(id => { const el = $(id); if (el) { el.hidden = true; el.innerHTML = ''; } });
-    estadoCajaFisica = 'CERRADA';
-    const bCer = $('reg-btn-cerrada'), bAbi = $('reg-btn-abierta');
-    if (bCer) { bCer.className = 'btn btn-sm btn-primary'; bCer.setAttribute('aria-pressed', 'true'); }
-    if (bAbi) { bAbi.className = 'btn btn-sm btn-outline'; bAbi.setAttribute('aria-pressed', 'false'); }
+    pintarEstadoCaja('CERRADA');
     modoCambioBodega = 'reubicar'; autoNombre = null;
     basePrecargada = { existeProducto: false, existeLote: false, insumoOrigenId: '', bodega: '', pendienteOrigen: 0, categoria: '', vence: '', proveedor: '', oc: '', tipoInsumo: 'medico', codigoMP: '' };
     const bod = $('reg-bodega') ? $('reg-bodega').value : '';
@@ -875,7 +887,8 @@
     const { rectificaciones, camposRectificados } = calcularRectificaciones(basePrecargada, {
       categoria, vence, proveedor, bodega, oc
     });
-    const nInteriores = cantidadContada > 0 ? Math.ceil(cantidadContada / uInterior) : 0;
+    // Unidades sueltas: una etiqueta de UNIDAD por unidad y sin Caja Principal
+    const nInteriores = cantidadContada > 0 ? (estadoCajaFisica === 'SUELTA' ? cantidadContada : Math.ceil(cantidadContada / uInterior)) : 0;
 
     return {
       nom, lote, vence, categoria, proveedor, bodega, bodegaId, oc,
@@ -964,7 +977,10 @@
     // 4. Vista previa de etiquetas (Caja Principal + Interiores)
     const etqPrev = $('reg-etq-preview');
     if (etqPrev) {
-      if (ctx.cantidadContada > 0) {
+      if (ctx.cantidadContada > 0 && estadoCajaFisica === 'SUELTA') {
+        etqPrev.innerHTML = `<b>${num(ctx.cantidadContada)} etiqueta${ctx.cantidadContada === 1 ? '' : 's'} de UNIDAD</b> (1 u. c/u · sin caja)`;
+        etqPrev.classList.toggle('reg-etq-preview--warn', ctx.nInteriores > MAX_INTERIORES);
+      } else if (ctx.cantidadContada > 0) {
         etqPrev.innerHTML = `<b>1 Caja Principal</b> (${num(ctx.cantidadContada)} u. · ${estadoCajaFisica === 'ABIERTA' ? 'Abierta' : 'Cerrada'}) + <b>${num(ctx.nInteriores)} Interiores</b> (${num(ctx.uInterior)} u. c/u)`;
         etqPrev.classList.toggle('reg-etq-preview--warn', ctx.nInteriores > MAX_INTERIORES);
       } else {
@@ -1092,15 +1108,10 @@
     }
     if (inpTallaOtra) inpTallaOtra.addEventListener('input', () => sincronizarProductoYLote('producto'));
 
-    const bCer = $('reg-btn-cerrada'), bAbi = $('reg-btn-abierta');
-    const fijarEstadoCaja = (est) => {
-      estadoCajaFisica = est;
-      if (bCer) { bCer.className = 'btn btn-sm ' + (est === 'CERRADA' ? 'btn-primary' : 'btn-outline'); bCer.setAttribute('aria-pressed', String(est === 'CERRADA')); }
-      if (bAbi) { bAbi.className = 'btn btn-sm ' + (est === 'ABIERTA' ? 'btn-primary' : 'btn-outline'); bAbi.setAttribute('aria-pressed', String(est === 'ABIERTA')); }
-      actualizarPanelesEstadoYRectificacion();
-    };
-    if (bCer) bCer.onclick = () => fijarEstadoCaja('CERRADA');
-    if (bAbi) bAbi.onclick = () => fijarEstadoCaja('ABIERTA');
+    const fijarEstadoCaja = (est) => { pintarEstadoCaja(est); actualizarPanelesEstadoYRectificacion(); };
+    if ($('reg-btn-cerrada')) $('reg-btn-cerrada').onclick = () => fijarEstadoCaja('CERRADA');
+    if ($('reg-btn-abierta')) $('reg-btn-abierta').onclick = () => fijarEstadoCaja('ABIERTA');
+    if ($('reg-btn-suelta')) $('reg-btn-suelta').onclick = () => fijarEstadoCaja('SUELTA');
 
     const btnPend = $('reg-btn-usar-pend');
     if (btnPend) {
@@ -1186,11 +1197,12 @@
       const ctxFresco = evaluarContextoActual();
 
       // 2. Folios BUL (1 Caja Principal + N Interiores). El folio REG se toma DENTRO de la transacción (SAR_Folio.leer/escribir).
-      const totalFoliosBul = 1 + ctxFresco.nInteriores;
+      const sueltas = estadoCajaFisica === 'SUELTA';   // unidades sin caja: solo etiquetas UNI (mismo contador que BUL)
+      const totalFoliosBul = (sueltas ? 0 : 1) + ctxFresco.nInteriores;
       const { anio, ini } = await B.reservarFolios(totalFoliosBul);
-      const folBul = (k) => `BUL-${anio}-${String(ini + k).padStart(6, '0')}`;
-      const folioPadre = folBul(0);
-      const foliosHijos = Array.from({ length: ctxFresco.nInteriores }, (_, idx) => folBul(idx + 1));
+      const folBul = (k) => `${sueltas ? 'UNI' : 'BUL'}-${anio}-${String(ini + k).padStart(6, '0')}`;
+      const folioPadre = sueltas ? '' : folBul(0);
+      const foliosHijos = Array.from({ length: ctxFresco.nInteriores }, (_, idx) => folBul(idx + (sueltas ? 0 : 1)));
 
       // 3. Fichas de Insumos (destino y, si hay reubicación, origen)
       const fichaDestino = insumosCache.find(i => norm(i.name) === norm(ctxFresco.nom) && normBod(i.location) === normBod(ctxFresco.bodega)) || null;
@@ -1222,7 +1234,7 @@
         const ctrReg = window.SAR_Folio ? await window.SAR_Folio.leer(tx, 'REG') : null;
         const snapSello = await tx.get(selloRef);
         // Lo ya etiquetado se vuelve a contar en cada intento (lectura fuera de la transacción; el sello garantiza el orden)
-        const bultosAhora = await B.listar(5000).catch(() => bultosCache);
+        const bultosAhora = await B.listar(5000, { unidades: true }).catch(() => bultosCache);
         const yaEtiquetado = sumarBultosActivosLote(bultosAhora, { insumoId: refInsumoId, nombre: ctxFresco.nom, lote: ctxFresco.lote, bodega: refBodega }).sumaUnidades;
 
         // Pendiente con el stock real del lote de referencia (origen si se reubica; si no, destino) menos lo ya etiquetado
@@ -1310,7 +1322,10 @@
         }
 
         // 5. Caja Principal (1) + Etiquetas Interiores (N) con el motor SAR_Bultos
-        const grupo = B.armarGrupoBultosCaja({
+        const grupo = sueltas ? { padre: null, interiores: [], todos: B.armarUnidadesSueltas({
+          folios: foliosHijos, nombre: ctxFresco.nom, insumoId: insumoDestinoId, codigoMP, bodega: ctxFresco.bodega, lote: ctxFresco.lote, vence: ctxFresco.vence,
+          proveedor: ctxFresco.proveedor, oc: ctxFresco.oc, rec: folioReg, fechaRecepcion: hoyISO(), origen: 'regularizacion', regularizacionId: folioReg, ahora: ahoraISO, usuario: userEmail
+        }) } : B.armarGrupoBultosCaja({
           folioPadre, foliosHijos, estadoCaja: estadoCajaFisica, nombre: ctxFresco.nom, insumoId: insumoDestinoId, codigoMP,
           bodega: ctxFresco.bodega, lote: ctxFresco.lote, vence: ctxFresco.vence, proveedor: ctxFresco.proveedor, oc: ctxFresco.oc,
           rec: folioReg, fechaRecepcion: hoyISO(), cantidadContada: ctxFresco.cantidad_contada, uInterior: ctxFresco.uInterior,
@@ -1337,7 +1352,7 @@
           cantidad_contada: re.cantidad_contada, cantidad_ratificada: re.cantidad_ratificada, cantidad_excedente: re.cantidad_excedente,
           modoBodega: reubica ? 'reubicar' : (ctxFresco.modoBodega === 'reubicar' ? 'misma' : ctxFresco.modoBodega),
           ...(reubica ? { bodegaOrigenReubicacion: ctxFresco.loteEnBodOrigen.bodega, insumoOrigenReubicacionId: ctxFresco.loteEnBodOrigen.insumoId } : {}),
-          rectificaciones: ctxFresco.rectificaciones, bultoPadre: folioPadre, bultosInteriores: foliosHijos
+          rectificaciones: ctxFresco.rectificaciones, bultoPadre: folioPadre, bultosInteriores: foliosHijos, ...(sueltas ? { unidadesSueltas: true } : {})
         });
         return { folioReg, re, grupo };
       });
@@ -1358,7 +1373,7 @@
         }, { merge: true }).catch(() => {});
       }
 
-      toast('Regularización guardada', `${folioReg}: ${ctxFresco.cantidad_ratificada} u. ratificadas · +${ctxFresco.cantidad_excedente} u. excedente · Caja ${folioPadre}.`, 'success');
+      toast('Regularización guardada', `${folioReg}: ${ctxFresco.cantidad_ratificada} u. ratificadas · +${ctxFresco.cantidad_excedente} u. excedente · ${folioPadre ? 'Caja ' + folioPadre : grupoBultos.todos.length + ' etiqueta(s) de unidad'}.`, 'success');
 
       // Ya quedó guardada: formulario en blanco para el siguiente producto. Un error al refrescar la pantalla no debe parecer
       // un error de guardado (invitaría a guardar otra vez)
@@ -1366,7 +1381,12 @@
       catch (e) { console.warn('[Regularización] guardada, pero no se pudo refrescar la pantalla:', e); }
 
       // 8. Abrir inmediatamente el panel/modal compacto de selección de impresión
-      if (B.modalSeleccionImpresion) {
+      if (!grupoBultos.padre) {
+        // Unidades sueltas: no hay caja que elegir; se ofrece imprimir las etiquetas de unidad
+        const P = window.SAR_Progreso, n = grupoBultos.todos.length;
+        const imp = P && P.confirmar ? await P.confirmar({ titulo: `Regularización ${esc(folioReg)} · ${num(n)} etiqueta${n === 1 ? '' : 's'} de unidad`, texto: `<b>${esc(ctxFresco.nom)}</b> · Lote <b>${esc(ctxFresco.lote)}</b>`, lineas: ['Una etiqueta por unidad, sin caja.', 'Si no imprimes ahora, quedan pendientes en «Regularizaciones recientes».'], si: 'Imprimir ahora', no: 'Imprimir después' }) : false;
+        if (imp && B.imprimir) { try { await B.imprimir(grupoBultos.todos, `unidades-${folioReg}.pdf`); await recargarDatos(); pintarRecientes(); } catch (e) { toast('No se pudo imprimir', (e && e.message) || String(e), 'error'); } }
+      } else if (B.modalSeleccionImpresion) {
         await B.modalSeleccionImpresion({
           padre: grupoBultos.padre,
           interiores: grupoBultos.interiores,
@@ -1398,6 +1418,11 @@
   async function abrirImpresionDeRegularizacion(reg) {
     const B = window.SAR_Bultos, F = fs(), D = db();
     if (!B || !B.modalSeleccionImpresion || !reg) return;
+    if (!reg.bultoPadre) {   // unidades sueltas: se reimprimen sus etiquetas de unidad
+      const unis = (await Promise.all((reg.bultosInteriores || []).map(fo => F.getDoc(F.doc(F.collection(D, 'Contadores'), 'bulto-' + fo)).then(s => s.exists() ? s.data() : null)))).filter(Boolean);
+      if (!unis.length) { toast('Sin etiquetas', 'No se encontraron las etiquetas de unidad de esta regularización.', 'warning'); return; }
+      await B.imprimir(unis, `unidades-${reg.folio}.pdf`); await recargarDatos(); pintarRecientes(); return;
+    }
     const padreSnap = await F.getDoc(F.doc(F.collection(D, 'Contadores'), 'bulto-' + reg.bultoPadre));
     if (!padreSnap.exists()) { toast('Bulto no encontrado', `No existe ${reg.bultoPadre}.`, 'warning'); return; }
     const padre = padreSnap.data();
@@ -1525,7 +1550,7 @@
           <td><b>${esc(r.nombre)}</b><br><small>Lote ${esc(r.lote || 'S/L')}${r.vence ? ' · Vence ' + esc(r.vence) : ''}</small></td>
           <td>${esc(r.bodega || '—')}${r.modoBodega === 'reubicar' && r.bodegaOrigenReubicacion ? `<br><small>Reubicado desde ${esc(r.bodegaOrigenReubicacion)}</small>` : ''}</td>
           <td><b>${num(ent(r.cantidad_contada))} u.</b><br><small>Ratif: ${num(ent(r.cantidad_ratificada))} · Exc: +${num(ent(r.cantidad_excedente))}</small></td>
-          <td><b>${esc(r.bultoPadre || '—')}</b>${resImp ? `<br><small>${esc(resImp.textoEstado)}</small>` : ''}</td>
+          <td>${r.bultoPadre ? `<b>${esc(r.bultoPadre)}</b>${resImp ? `<br><small>${esc(resImp.textoEstado)}</small>` : ''}` : `<b>${num((r.bultosInteriores || []).length)} unidad${(r.bultosInteriores || []).length === 1 ? '' : 'es'} suelta${(r.bultosInteriores || []).length === 1 ? '' : 's'}</b><br><small>Sin caja · etiquetas de unidad</small>`}</td>
           <td><span class="reg-est-chip ${anulada ? 'reg-est-chip--anul' : 'reg-est-chip--ok'}">${anulada ? 'Anulada' : 'Activa'}</span></td>
           <td>${anulada ? '—' : `<div class="bu-row-acts">
             <button type="button" class="btn btn-outline btn-sm" data-reg-imp="${esc(r.folio)}"><i class="ph ph-printer"></i> Etiquetas</button>
@@ -1605,7 +1630,7 @@
     armarMovRegularizacion,
     armarMovAnulacion,
     buscarProductoPorLote,
-    _pruebas: { limpiar: () => limpiarFormulario(), guardar: () => guardarRegularizacion(), anular: (f) => anularRegularizacion(f), recargar: () => recargarDatos(), estadoCaja: (e) => { estadoCajaFisica = e === 'ABIERTA' ? 'ABIERTA' : 'CERRADA'; } }
+    _pruebas: { limpiar: () => limpiarFormulario(), guardar: () => guardarRegularizacion(), anular: (f) => anularRegularizacion(f), recargar: () => recargarDatos(), estadoCaja: (e) => pintarEstadoCaja(e) }
   };
 
   window.SAR_Regularizacion = api;

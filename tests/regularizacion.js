@@ -132,6 +132,31 @@ t('después de guardar, el formulario queda en blanco para el siguiente producto
   assert.strictEqual(form['reg-u-interior'].value, '1'); assert.strictEqual(form['reg-sin-vence'].checked, false); assert.strictEqual(form['reg-sin-lote'].checked, false);
   assert.strictEqual(form['reg-bodega'].value, 'Bodega de Oxigeno');
 });
+t('unidades sueltas (sin caja): solo etiquetas de UNIDAD, sin Caja Principal; cuentan como etiquetado y se pueden anular', async () => {
+  const { fsm, R } = entorno(); window.SAR_Progreso = { confirmar: async () => false };
+  llenar({ cantidad: 3 }); R._pruebas.estadoCaja('SUELTA');
+  await R._pruebas.recargar(); await R._pruebas.guardar();
+  const bs = bultos(fsm); assert.strictEqual(bs.length, 3, avisos.map(a => a.m).join(' | '));
+  assert.ok(bs.every(b => b.nivel === 'unidad' && b.suelta === true && !b.padre && b.contenido === 1 && b.estado === 'ETIQUETADA' && /^UNI-\d{4}-\d{6}$/.test(b.folio)));
+  assert.deepStrictEqual(bs.map(b => b.n).sort(), [1, 2, 3]); assert.ok(bs.every(b => b.de === 3));
+  const reg = fsm.leer('Contadores', `reg-REG-${anio}-00001`); assert.strictEqual(reg.bultoPadre, ''); assert.strictEqual(reg.bultosInteriores.length, 3); assert.strictEqual(reg.unidadesSueltas, true);
+  assert.strictEqual(reg.cantidad_ratificada, 3); assert.strictEqual(fsm.leer('Insumos', 'gasa').quantity, 100);
+  assert.strictEqual(movs(fsm)[0].estadoCaja, 'SUELTA');
+  // las 3 unidades cuentan como ya etiquetadas: 100 contadas después → ratifica 97 y +3 de excedente
+  llenar({ cantidad: 100 }); R._pruebas.estadoCaja('CERRADA'); await R._pruebas.guardar();
+  const r2 = fsm.leer('Contadores', `reg-REG-${anio}-00002`); assert.strictEqual(r2.cantidad_ratificada, 97); assert.strictEqual(r2.cantidad_excedente, 3);
+  // anular la primera (sueltas)
+  window.SAR_Progreso = { confirmar: async () => true };
+  await R._pruebas.anular(`REG-${anio}-00001`);
+  assert.ok(bultos(fsm).filter(b => b.nivel === 'unidad').every(b => b.estado === 'ANULADA'));
+  delete window.SAR_Progreso;
+});
+t('una unidad ya entregada no cuenta como etiquetada y bloquea la anulación', () => {
+  const { R } = entorno();
+  const u = (o) => ({ tipo: 'bulto', nivel: 'unidad', nombre: 'GASA', lote: 'L1', bodega: 'Bodega Central', estado: 'ETIQUETADA', contenido: 1, inicial: 1, ...o });
+  assert.strictEqual(R.sumarBultosActivosLote([u({ folio: 'U1' }), u({ folio: 'U2', estado: 'ENTREGADA' })], { nombre: 'GASA', lote: 'L1', bodega: 'Bodega Central' }).sumaUnidades, 1);
+  assert.ok(!R.puedeAnularRegularizacion({ estado: 'ACTIVA' }, [u({ folio: 'U2', estado: 'ENTREGADA' })]).ok);
+});
 t('guardar dos veces: la 2.ª caja de 60 solo ratifica los 40 pendientes y suma 20 de excedente (100 → 120)', async () => {
   const { fsm, R } = entorno(); llenar({ cantidad: 60 });
   await R._pruebas.recargar(); await R._pruebas.guardar();

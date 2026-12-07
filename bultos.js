@@ -127,7 +127,7 @@
       d.setFont('helvetica', 'normal'); d.setFontSize(7.5);
       const ajusta = (t, ancho) => { let x = String(t); while (x.length > 4 && d.getTextWidth(x) > ancho) x = x.slice(0, -2); return x === String(t) ? x : x.replace(/\s*$/, '') + '…'; };
       const det = unidad
-        ? [`de ${b.padre || 'su caja'}${num(b.padreDe) ? ` · caja ${num(b.padreN)}/${num(b.padreDe)}` : ''}`, `Emitida ${fechaCL(String(b.creadoEn || b.en || '').slice(0, 10))}${b.bodega ? ' · ' + b.bodega : ''}`]
+        ? [b.padre ? `de ${b.padre}${num(b.padreDe) ? ` · caja ${num(b.padreN)}/${num(b.padreDe)}` : ''}` : 'Unidad suelta (sin caja)', `Emitida ${fechaCL(String(b.creadoEn || b.en || '').slice(0, 10))}${b.bodega ? ' · ' + b.bodega : ''}`]
         : interior
         ? [`Va dentro de ${b.padre || 'la caja grande'}${b.estado === 'ABIERTA' ? ' (abierta)' : ''}`, b.bodega || '']
         : [b.estructuraTexto ? `= ${b.estructuraTexto}` : (b.subcajas ? `= ${num(b.subcajas)} cajas interiores × ${num(b.porSubcaja)} u.` : `${num(b.porCaja)} u. por caja · ${num(b.de)} caja${num(b.de) === 1 ? '' : 's'}`), `Total en cajas: ${num(b.totalGrupo)} u.${b.bodega ? ' · ' + b.bodega : ''}`];
@@ -260,6 +260,19 @@
       totalGrupo: cant
     }));
     return { padre, interiores, todos: [padre, ...interiores] };
+  }
+  /** Puro (v21.288): N etiquetas de UNIDAD para productos sueltos, sin caja (Regularización «Unidades sueltas»). Mismo formato que la
+   *  UNI que se saca de una caja (nivel 'unidad', 1 u. cada una), pero sin `padre` y con `suelta: true`. */
+  function armarUnidadesSueltas(g) {
+    const ahora = g.ahora || new Date().toISOString(), por = g.usuario || usuario(), folios = Array.isArray(g.folios) ? g.folios : [];
+    return folios.map((folio, k) => ({
+      tipo: 'bulto', nivel: 'unidad', suelta: true, folio, grupo: folios[0] || folio, n: k + 1, de: folios.length,
+      insumoId: g.insumoId || '', codigoMP: g.codigoMP || '', nombre: String(g.nombre || '').trim(), lote: g.lote || 'S/L', vence: g.vence || '',
+      oc: g.oc || '', rec: g.rec || '', proveedor: g.proveedor || '', fechaRecepcion: g.fechaRecepcion || hoyISO(), bodega: g.bodega || '',
+      estado: 'ETIQUETADA', contenido: 1, inicial: 1, impresiones: 0, impresa: false, creadoEn: ahora, creadoPor: por,
+      historial: [{ accion: 'CREADO', por, en: ahora }],
+      ...(g.origen ? { origen: g.origen } : {}), ...(g.regularizacionId ? { regularizacionId: g.regularizacionId } : {})
+    }));
   }
   async function crear(g) {
     const plan = planCajas(g), cajas = plan.map(p => p.q); if (!cajas.length) throw new Error('Indica el total de unidades y cuántas cajas son (o cuántas vienen por caja).');
@@ -1387,6 +1400,6 @@
     inp.addEventListener('input', () => { clearTimeout(tm); tm = setTimeout(() => registrar('nada'), 250); });
     pintar(''); setTimeout(() => inp.focus(), 50); return ov;
   }
-  window.SAR_Bultos = { armarGrupoBultosCaja, esImpresa, anulado, resumenImpresionCaja, modalSeleccionImpresion, prefAgregar, reasignarLote, moverLote, unidadesEtiquetas, esTag, avisoTag, esUnidad, uds, foliosPosibles, leerLeido, sacarUnidades, eventoCaja, corregirQueda, marcarVacia, volverACerrada, topeCaja, rechazoSacar, fefo, vencida, armarUnidad, filaEvento, docEvento, abiertaInfo, reservarFolios, reservarTramo, quedanReservados, leerCajasTx, leerConCamara, leer, sacar, probarPistola, hojaPrueba, code39, i2de5, planCajas, registrarConteo, diferencias, enLote, porOC, abrirEtiquetas, editar, imprimir, marcarImpresas, estadoImp, estadoOC, faltantesOC, desdeRecepcion, repartirEnCajas, cargarQR, matrizQR, abrir, etiquetar, escanear, ofrecerRecepcion, pdf, crear, listar, sugerirPorCaja, repartirCajas, folioDe, digitos, resumirConteo };
+  window.SAR_Bultos = { armarGrupoBultosCaja, armarUnidadesSueltas, esImpresa, anulado, resumenImpresionCaja, modalSeleccionImpresion, prefAgregar, reasignarLote, moverLote, unidadesEtiquetas, esTag, avisoTag, esUnidad, uds, foliosPosibles, leerLeido, sacarUnidades, eventoCaja, corregirQueda, marcarVacia, volverACerrada, topeCaja, rechazoSacar, fefo, vencida, armarUnidad, filaEvento, docEvento, abiertaInfo, reservarFolios, reservarTramo, quedanReservados, leerCajasTx, leerConCamara, leer, sacar, probarPistola, hojaPrueba, code39, i2de5, planCajas, registrarConteo, diferencias, enLote, porOC, abrirEtiquetas, editar, imprimir, marcarImpresas, estadoImp, estadoOC, faltantesOC, desdeRecepcion, repartirEnCajas, cargarQR, matrizQR, abrir, etiquetar, escanear, ofrecerRecepcion, pdf, crear, listar, sugerirPorCaja, repartirCajas, folioDe, digitos, resumirConteo };
   if (typeof module !== 'undefined' && module.exports) module.exports = window.SAR_Bultos;
 })(typeof window !== 'undefined' ? window : globalThis, typeof document !== 'undefined' ? document : { body: null, addEventListener() {} });

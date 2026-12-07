@@ -24,7 +24,7 @@
   const norm = (t) => String(t == null ? '' : t).normalize('NFD').replace(/[̀-ͯ]/g, '').toLowerCase().replace(/\s+/g, ' ').trim();
   const normBod = (t) => norm(t).replace(/\s+sar$/, '').trim();
   const toast = (t, m, tipo) => { if (typeof window.showToast === 'function') window.showToast(t, m, tipo || 'info'); };
-  const sonar = (k) => { try { if (window.SAR_Sonidos) window.SAR_Sonidos.tocar(k); } catch (e) { /* sin sonido */ } try { if (navigator.vibrate) navigator.vibrate(k === 'error' ? [80, 60, 80] : 50); } catch (e) { /* sin vibración */ } };
+  const sonar = (k) => { try { if (window.SAR_Sonidos) window.SAR_Sonidos.tocar(k); } catch (e) { /* sin sonido */ } try { if (navigator.vibrate) navigator.vibrate(k === 'error' ? [80, 60, 80] : k === 'agregado' ? [40, 40, 90] : 35); } catch (e) { /* sin vibración */ } };
   const B = () => window.SAR_Bultos;
   const fs = () => window.firebaseFirestore, db = () => window.firebaseDb;
 
@@ -129,20 +129,20 @@
   }
 
   // ---------------- confirmación visual (v21.291, pedido del usuario) ----------------
-  /** Lo leído quedó agregado. modo 'unidad' → aviso grande al centro («✓ Agregado»); modo 'cantidad' (caja o cantidad elegida) →
-   *  degradado verde en el borde de la pantalla. No bloquea: se va solo y no recibe clics. */
+  /** Lo leído quedó agregado: sonido «agregado» y degradado verde en el borde de la pantalla; si fue una unidad, además el aviso
+   *  grande al centro («✓ Agregado»). No bloquea: se va solo y no recibe clics. */
   function agregado(o) {
     const x = o || {};
+    setTimeout(() => sonar('agregado'), 160);   // después del «leído», para que se distingan
     try {
+      document.querySelectorAll('.lc-ok-borde').forEach(e => e.remove());
+      const bd = document.createElement('div'); bd.className = 'lc-ok-borde'; bd.setAttribute('aria-hidden', 'true'); document.body.appendChild(bd); setTimeout(() => bd.remove(), 1400);
       if (x.modo === 'unidad') {
         document.querySelectorAll('.lc-ok-centro').forEach(e => e.remove());
         const d = document.createElement('div'); d.className = 'lc-ok-centro'; d.setAttribute('role', 'status'); d.setAttribute('aria-live', 'polite');
         d.innerHTML = `<i class="ph-bold ph-check-circle" aria-hidden="true"></i><b>Agregado</b><span>${esc(x.texto || '')}</span>`;
         document.body.appendChild(d); setTimeout(() => d.classList.add('lc-sale'), 900); setTimeout(() => d.remove(), 1300);
       } else {
-        document.querySelectorAll('.lc-ok-borde').forEach(e => e.remove());
-        const d = document.createElement('div'); d.className = 'lc-ok-borde'; d.setAttribute('aria-hidden', 'true');
-        document.body.appendChild(d); setTimeout(() => d.remove(), 1400);
         if (x.texto) { const st = document.createElement('div'); st.className = 'sr-only'; st.setAttribute('role', 'status'); st.textContent = 'Agregado: ' + x.texto; document.body.appendChild(st); setTimeout(() => st.remove(), 1500); }
       }
     } catch (e) { /* sin DOM (pruebas) */ }
@@ -192,11 +192,12 @@
       if (!B() || !B().leerLeido) { toast('Lector', 'El módulo de etiquetas aún no carga. Intenta de nuevo.', 'warning'); return null; }
       const leido = await B().leerLeido(texto), folio = leido.folio; let b = leido.b;
       const mal = rechazo(b ? { ...b, folio: b.folio || folio } : null); if (mal) { sonar('error'); toast('No se puede usar', mal, 'warning'); return null; }
+      sonar('leido');   // la etiqueta se reconoció (antes de cualquier pregunta)
       const leidos = (ctx && ctx.leidos) || new Map();
       /* v21.291 (pedido del usuario): volver a leer una etiqueta ya leída = hay OTRA unidad física igual. Suma del mismo lote, sin volver a
          ligarla a la etiqueta (la etiqueta sale una vez; las demás unidades salen del stock del lote sin etiqueta propia). */
       const mismoLote = { insumoId: b.insumoId || '', nombre: b.nombre || '', lote: b.lote || 'S/L', vence: b.vence || '', codigo: b.codigoMP || '' };
-      if (esUnidad(b) && leidos.has(b.folio)) { sonar('listo'); return { ...mismoLote, tipo: 'producto', modo: 'unidad', qty: 1, caja: null }; }
+      if (esUnidad(b) && leidos.has(b.folio)) { return { ...mismoLote, tipo: 'producto', modo: 'unidad', qty: 1, caja: null }; }
       if (otraBodega(b, bodega)) {
         if (!(await preguntarOtraBodega(b, bodega))) return null;
         try { const r = await corregirUbicacion(b, bodega); toast('Ubicación corregida', r.movido ? `${r.movido} u. pasaron a ${bodega}.${r.faltaba ? ` En ${b.bodega} faltaban ${r.faltaba} u. de ese lote: revisa el stock.` : ''}` : `${b.folio} ahora figura en ${bodega}. En ${b.bodega} no había stock de ese lote: revisa el stock.`, r.faltaba ? 'warning' : 'success'); }
@@ -205,22 +206,21 @@
         if (ctx && ctx.alCorregir) await ctx.alCorregir(b);
       }
       const base = { insumoId: b.insumoId || '', nombre: b.nombre || '', lote: b.lote || 'S/L', vence: b.vence || '', codigo: b.codigoMP || '' };
-      if (esUnidad(b)) { sonar('listo'); return { ...base, tipo: 'unidad', modo: 'unidad', qty: 1, caja: { folio: b.folio, qty: 1, entera: true, lote: base.lote } }; }
+      if (esUnidad(b)) { return { ...base, tipo: 'unidad', modo: 'unidad', qty: 1, caja: { folio: b.folio, qty: 1, entera: true, lote: base.lote } }; }
       const ya = num(leidos.get(b.folio));
       if (ya >= num(b.contenido)) {   // la caja ya va completa: lo que se lee de nuevo son unidades sueltas del mismo lote
         const q = await pedirCantidad({ nombre: `${b.nombre} · lote ${b.lote || 'S/L'}`, codigo: `${b.folio} ya va completa (${num(b.contenido)} u.): ¿cuántas unidades más del mismo lote?` }); if (!q) return null;
-        sonar('listo'); return { ...mismoLote, tipo: 'producto', modo: 'cantidad', qty: q, caja: null };
+        return { ...mismoLote, tipo: 'producto', modo: 'cantidad', qty: q, caja: null };
       }
       const elec = await elegirCantidadCaja({ ...b, contenido: num(b.contenido) - ya }, { yaEnLista: ya }); if (!elec) return null;
-      sonar('listo');
       return { ...base, tipo: 'caja', modo: 'cantidad', qty: elec.qty, caja: { folio: b.folio, qty: elec.qty, entera: elec.entera && !ya, lote: base.lote } };
     }
     const prods = ctx && ctx.productos ? ctx.productos() : [];
     const p = buscarPorCodigo(c.codigo, prods);
     if (!p) { sonar('error'); toast('No reconozco el código', `«${String(c.codigo).slice(0, 40)}» no es una etiqueta de caja ni el código de un producto de ${bodega || 'esta bodega'}.`, 'warning'); return null; }
     const nombre = p.nombre || p.name || '';
+    sonar('leido');
     const q = await pedirCantidad({ nombre, codigo: c.codigo }); if (!q) return null;
-    sonar('listo');
     return { tipo: 'producto', modo: 'cantidad', insumoId: p.id || '', nombre, lote: '', vence: '', qty: q, caja: null, codigo: c.codigo };
   }
 

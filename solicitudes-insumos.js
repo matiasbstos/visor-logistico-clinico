@@ -528,7 +528,7 @@
       const cand = delProd(b.insumoId, b.nombre);
       if (!cand.length) { toast('No está en la solicitud', `${b.folio} es de «${b.nombre}», que no se pide (o ya está confirmado) en esta solicitud.`, 'warning'); return; }
       const ya = (x) => (cajasL[keyL(n, x.i)] || []).reduce((t, c) => t + c.qty, 0), elegida = cand.find(x => ya(x) < num(x.l.cantidad)) || cand[0];
-      try { if (window.SAR_Sonidos) window.SAR_Sonidos.tocar('listo'); } catch (e) { /* sin sonido */ }
+      try { if (window.SAR_Sonidos) window.SAR_Sonidos.tocar('leido'); } catch (e) { /* sin sonido */ }   /* v21.291: «leído» del lector */
       return leerCaja(n, elegida.i, txt);
     }
     const P = window.SAR_Lector, k = String(txt).trim();
@@ -559,6 +559,7 @@
     }
     if (b && yaCs.some(x => x.folio === folio)) { pist.msg = `${folio} ya está pistoleada en este producto.`; return pintarBandeja(); }
     if (!b) { pist.msg = `${folio} no existe en el sistema.`; return pintarBandeja(); }
+    try { if (window.SAR_Sonidos) window.SAR_Sonidos.tocar('leido'); } catch (e) { /* sin sonido */ }   /* v21.291: la etiqueta se reconoció */
     if (B.esTag && B.esTag(b)) { pist.msg = B.avisoTag(folio); return pintarBandeja(); }   /* v21.249: un tag CONTADO aún no es una caja */
     /* B.A.: la caja, su caja grande y sus cajas pequeñas son la misma mercadería: ninguna puede estar elegida en otra línea u otra solicitud sin procesar */
     const uni = !!(B.esUnidad && B.esUnidad(b));   /* v21.281: una unidad UNI ya se restó de su caja: no es «la misma mercadería» que su caja de origen */

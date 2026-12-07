@@ -233,6 +233,7 @@ async function local(o) {
           case 'captura': break;
           case 'click': await loc.click({ timeout: 8000 }); break;
           case 'escribir': if (loc) { await loc.click({ timeout: 8000 }); await loc.fill(''); } await page.keyboard.type(String(p.texto || ''), { delay: 20 }); break;
+          case 'elegir': if (loc) await loc.selectOption({ label: String(p.texto || '') }); break;   /* <select>: elige la opción por su texto */
           case 'enter': if (loc) await loc.focus(); await page.keyboard.press('Enter'); break;
           case 'pistola': { if (loc) await loc.focus({ timeout: 8000 }); const sufijo = p.sufijo === undefined ? 'Enter' : p.sufijo; await page.keyboard.type(String(p.folio || p.texto || ''), { delay: 3 }); if (sufijo) await page.keyboard.press(sufijo); break; }
           case 'touch-scroll': case 'scroll': {

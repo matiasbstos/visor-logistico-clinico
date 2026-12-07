@@ -7303,3 +7303,30 @@ body[data-user-role="enfermero"] .solo-personal, body[data-user-role="transitori
 .reg-lote-prod__l .reg-sug-item { display: flex; flex-direction: column; align-items: flex-start; text-align: left; gap: 2px; min-height: 44px; }
 .reg-lote-prod__usar { font-size: 12px; font-weight: 600; color: var(--primary, #1A3668); }
 .reg-lote-prod__aviso { color: #92400E; font-weight: 600; }
+
+/* Lector de códigos: pistola y cámara (DECISIONES 4.331) */
+.lc-barra { display: flex; align-items: center; gap: 8px; padding: 8px 10px; border: 1.5px dashed #93C5FD; background: #F0F7FF; border-radius: var(--shape-card, 8px 8px 8px 0px); margin: 0 0 10px; }
+.lc-ico { font-size: 22px; color: var(--primary, #1A3668); flex: none; }
+.lc-barra .lc-in { flex: 1 1 auto; min-width: 0; min-height: 44px; }
+.lc-cam { flex: none; min-height: 44px; display: inline-flex; align-items: center; gap: 6px; }
+@media (max-width: 480px) { .lc-cam span { display: none; } }
+.lc-ov { position: fixed; inset: 0; z-index: 10002; background: rgba(15, 23, 42, .55); display: flex; align-items: flex-start; justify-content: center; padding: 6vh 10px; overflow: auto; }
+.lc-c { background: #fff; border-radius: var(--shape-card, 8px 8px 8px 0); box-shadow: 0 20px 50px rgba(15, 23, 42, .35); width: min(520px, 100%); padding: 18px; }
+.lc-cab { display: flex; align-items: center; justify-content: space-between; gap: 10px; margin-bottom: 8px; }
+.lc-cab h3 { margin: 0; color: var(--primary, #1A3668); font-size: 1.1rem; }
+.lc-x { width: 40px; height: 40px; border: 1px solid #E2E8F0; border-radius: 10px; background: #fff; font-size: 22px; line-height: 1; cursor: pointer; }
+.lc-prod { margin: 0 0 4px; font-size: 1.02rem; color: #0F172A; }
+.lc-det { margin: 0 0 6px; color: #475569; font-size: .9rem; }
+.lc-ops { display: flex; flex-direction: column; gap: 12px; margin-top: 12px; }
+.lc-ops--fila { flex-direction: row; justify-content: flex-end; flex-wrap: wrap; }
+.lc-big { min-height: 52px; font-size: 1rem; display: inline-flex; align-items: center; justify-content: center; gap: 8px; width: 100%; }
+.lc-uni { display: flex; flex-direction: column; gap: 8px; padding: 12px; border: 1px solid #E2E8F0; border-radius: 10px; background: #F8FAFC; }
+.lc-uni > span { font-weight: 600; color: #334155; }
+.lc-step { display: grid; grid-template-columns: 52px 1fr 52px; gap: 8px; }
+.lc-step .btn { min-height: 48px; font-size: 1.3rem; }
+.lc-step .lc-n { min-height: 48px; text-align: center; font-size: 1.2rem; font-weight: 700; }
+.lc-ayuda { display: block; margin-top: 10px; color: #64748B; font-size: .82rem; }
+.lc-leidos { display: flex; flex-wrap: wrap; gap: 6px; margin: -2px 0 10px; }
+.lc-chip { display: inline-flex; align-items: center; gap: 6px; padding: 4px 6px 4px 10px; border: 1px solid #BFDBFE; background: #EFF6FF; border-radius: 999px; font-size: .8rem; color: #1E3A8A; }
+.lc-chip button { border: 0; background: transparent; cursor: pointer; font-size: 16px; line-height: 1; color: #64748B; min-width: 28px; min-height: 28px; }
+.bit-tabla tr.tb-leido td { background: #F0FDF4; }

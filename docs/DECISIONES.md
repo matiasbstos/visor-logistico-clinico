@@ -2137,3 +2137,18 @@ Pedido del usuario (07-12): en bodega aparecen productos que están dentro de ot
 - Al guardar se ofrece «Imprimir ahora / después» (no hay caja que elegir); desde «Regularizaciones recientes» se reimprimen.
 - **«Ya etiquetado» ahora cuenta las etiquetas de unidad** (también las sacadas de una caja: esa caja ya bajó su contenido) y deja fuera las que ya salieron (`ENTREGADA`). Una unidad entregada impide anular su regularización.
 - Pruebas en `tests/regularizacion.js` (16).
+
+### 4.331 Lector de códigos (pistola y cámara) en Transferencias, Actas de entrega y Solicitudes (v21.289)
+Pedido del usuario (07-12): pistolear o leer con la cámara (QR o código de barras) para armar la lista en cada pantalla, y que el sistema reconozca el tipo de etiqueta.
+- **Módulo común `lector-codigos.js` (`SAR_Lector`)**: barra con campo para la pistola (Enter, Tab o solo con un folio completo) y botón «Cámara». Reconoce:
+  - **Caja (BUL)**: producto, lote, vencimiento y bodega salen de la etiqueta. Cerrada: «Caja completa · N u.» o «Algunas unidades». **Abierta** (pedido del usuario): «Todo lo que queda · N u.» (la caja queda vacía) o «Solo algunas unidades» (sigue abierta con el resto). Caja grande con cajas interiores etiquetadas: sale completa si está cerrada; si está abierta, se pide pistolear la caja interior.
+  - **Unidad (UNI)**: suma 1 sin preguntar; la misma unidad no suma dos veces.
+  - **Código del producto** (código SAR, ID Mercado Público, código interno): pregunta cuántas.
+  - No sirven: anulada, entregada, vacía, «En tránsito», tag de conteo.
+- **Unidades sacadas de una caja** (decisión del usuario): la caja baja ese número y las unidades van al destino sin etiqueta propia.
+- **Caja que figura en otra bodega** (decisión del usuario: no frenar la entrega): aviso con «Está aquí: corregir y seguir». Si donde figuraba había stock de ese lote, es un **traspaso de corrección real** (`SAR_Traspaso.moverUno`, un movimiento, con la caja) hacia la bodega de trabajo; si no había, solo se corrige la etiqueta (y sus interiores) y queda en su historial. En Solicitudes, cuando el stock del lote ya está en otra bodega, «Corregir etiqueta y seguir».
+- **Transferencias**: lo leído arma la lista (lote de la etiqueta; FEFO para el código de producto) y se ve como fichas con «×». Al «Mover seleccionados», las cajas van en la MISMA transacción del traspaso (`leerCajasTx` con `directo`: lo que viaja entero queda ya en el destino, sin «En tránsito»; la reposición de solicitudes sigue igual). Sin internet, las cajas viajan en la cola.
+- **Actas de entrega**: lo leído suma al acta (`cajas` en la línea, visible como «pistoleado»). La reserva y la salida toman **primero el lote de la caja** (`ordenarConPref`). Las cajas bajan **cuando el stock sale** (emitir directo o confirmar con el acta firmada), en la misma transacción, no al reservar. Validación: la cantidad no puede quedar bajo lo pistoleado.
+- **Solicitudes recibidas**: lector general por solicitud; la etiqueta se ubica sola en su producto pendiente y sigue el flujo de la línea (caja completa, cajas pequeñas o unidades).
+- `tools/verificar.js`: paso nuevo `elegir` (opción de un `<select>`).
+- Pruebas: `tests/lector.js` (8: lo puro, transferencia con caja completa/parcial/unidad, reposición sigue «En tránsito», corrección con y sin stock, acta con lote de la caja y caja que baja al emitir y no al reservar). Capturas a 1280 px de las tres pantallas.

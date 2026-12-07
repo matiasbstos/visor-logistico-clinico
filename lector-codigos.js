@@ -1,0 +1,234 @@
+/* ==========================================================================
+   LECTOR DE CÓDIGOS (v21.289, DECISIONES 4.331) — pistola y cámara en Transferencias, Actas de entrega y Solicitudes.
+   window.SAR_Lector = { montar(contenedor, opc), interpretar(texto, ctx), elegirCantidadCaja, … }
+
+   · Una barra por pantalla: campo para la pistola (lee con Enter, Tab o solo, cuando llega un folio completo) y botón de cámara
+     (QR o código de barras, con SAR_Bultos.leerConCamara).
+   · Reconoce el TIPO de etiqueta:
+       - Caja (BUL-…): producto, lote y vencimiento salen de la etiqueta; pregunta «Caja completa (N u.)» o «Por unidades» y cuántas.
+         Si son algunas unidades, la caja baja ese número y las unidades van al destino sin etiqueta propia.
+       - Unidad (UNI-…): suma 1 directo, sin preguntar. Leer la misma unidad dos veces no suma dos.
+       - Código del producto (código SAR, ID Mercado Público o código interno): pregunta cuántas unidades.
+   · Caja que el sistema tiene en OTRA bodega: avisa dónde figura y ofrece «Está aquí: corregir ubicación y seguir». La corrección
+     es un traspaso real (SAR_Traspaso.moverUno, un solo movimiento con la caja) desde la bodega donde figuraba hacia la bodega
+     de trabajo; si allá no había stock de ese lote, solo se corrige la ubicación de la etiqueta y queda anotado.
+   · No mueve stock por sí mismo (salvo esa corrección): entrega lo leído a la pantalla con opc.alLeer(r) y la pantalla lo suma a
+     su lista; el stock y las cajas se descuentan al confirmar (Transferir, Emitir/confirmar acta, Entregar la solicitud), en la
+     MISMA transacción del movimiento (SAR_Bultos.leerCajasTx).
+   r = { tipo: 'caja'|'unidad'|'producto', insumoId, nombre, lote, vence, qty, caja: {folio, qty, entera, lote} | null, codigo }
+   ========================================================================== */
+(function (window, document) {
+  'use strict';
+  const num = (v) => { const n = Number(v); return isFinite(n) ? n : 0; };
+  const esc = (s) => (window.escapeHTML ? window.escapeHTML(s) : String(s == null ? '' : s).replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c])));
+  const norm = (t) => String(t == null ? '' : t).normalize('NFD').replace(/[̀-ͯ]/g, '').toLowerCase().replace(/\s+/g, ' ').trim();
+  const normBod = (t) => norm(t).replace(/\s+sar$/, '').trim();
+  const toast = (t, m, tipo) => { if (typeof window.showToast === 'function') window.showToast(t, m, tipo || 'info'); };
+  const sonar = (k) => { try { if (window.SAR_Sonidos) window.SAR_Sonidos.tocar(k); } catch (e) { /* sin sonido */ } try { if (navigator.vibrate) navigator.vibrate(k === 'error' ? [80, 60, 80] : 50); } catch (e) { /* sin vibración */ } };
+  const B = () => window.SAR_Bultos;
+  const fs = () => window.firebaseFirestore, db = () => window.firebaseDb;
+
+  // ---------------- puro ----------------
+  /** Puro: qué dice lo leído. → {clase: 'folio', folios:[…]} | {clase: 'codigo', codigo} | {clase: 'vacio'}. Un QR de etiqueta trae la URL con #bulto=BUL-…. */
+  function clasificar(texto) {
+    const t = String(texto == null ? '' : texto).trim(); if (!t) return { clase: 'vacio' };
+    const fol = B() && B().foliosPosibles ? B().foliosPosibles(t) : [];
+    if (fol.length) return { clase: 'folio', folios: fol };
+    const c = t.replace(/^\][A-Za-z]\d/, '').trim();   // prefijo AIM de algunas pistolas
+    return { clase: 'codigo', codigo: c };
+  }
+  /** Puro: producto de la lista por código (código SAR, ID Mercado Público, código interno; sin guiones ni espacios). */
+  function buscarPorCodigo(codigo, productos) {
+    const k = String(codigo || '').toUpperCase().replace(/[\s-]/g, ''); if (!k) return null;
+    const cmp = (v) => v != null && String(v).toUpperCase().replace(/[\s-]/g, '') === k;
+    return (productos || []).find(p => cmp(p.codigoSAR) || cmp(p.codigoMP) || cmp(p.codigo) || cmp(p.code)) || null;
+  }
+  /** Puro: ¿la etiqueta sirve para sacar stock? → '' si sí, o el motivo. */
+  function rechazo(b) {
+    if (!b) return 'Ese folio no existe en el sistema.';
+    if (b.tipo === 'tag-conteo' || (B() && B().esTag && B().esTag(b))) return `${b.folio} es un tag de conteo, no la etiqueta de una caja.`;
+    if (b.anulado || b.estado === 'ANULADA') return `${b.folio} está anulada.`;
+    if (b.estado === 'ENTREGADA') return `${b.folio} ya salió (entregada).`;
+    if (b.estado === 'VACIA' || !(num(b.contenido) > 0)) return `${b.folio} está vacía según el sistema.`;
+    if (b.bodega === 'En tránsito') return `${b.folio} está «En tránsito»: recíbela primero en su bodega.`;
+    return '';
+  }
+  const esUnidad = (b) => !!b && b.nivel === 'unidad';
+  /** Puro: ¿la etiqueta figura en otra bodega? (sin bodega de trabajo no se compara). */
+  const otraBodega = (b, bodega) => !!(bodega && b && b.bodega && normBod(b.bodega) !== normBod(bodega));
+
+  // ---------------- ventanas ----------------
+  function ventana(titulo, html) {
+    const ov = document.createElement('div'); ov.className = 'lc-ov'; ov.setAttribute('role', 'dialog'); ov.setAttribute('aria-modal', 'true'); ov.setAttribute('aria-label', titulo);
+    ov.innerHTML = `<div class="lc-c"><div class="lc-cab"><h3>${esc(titulo)}</h3><button type="button" class="lc-x" aria-label="Cerrar">×</button></div><div class="lc-b">${html}</div></div>`;   // guardian-ok: html lo arman las funciones de este módulo con esc()
+    document.body.appendChild(ov); return ov;
+  }
+  /** Caja leída: «Caja completa» o «Por unidades» y cuántas. → {qty, entera} o null (cancelado). */
+  function elegirCantidadCaja(b, opc) {
+    const o = opc || {}, max = Math.max(1, Math.floor(num(b.contenido))), abierta = b.estado === 'ABIERTA' || !!o.yaEnLista;
+    const grande = Array.isArray(b.hijos) && b.hijos.length > 0;   // caja grande con cajas interiores etiquetadas
+    return new Promise((fin) => {
+      if (grande && b.estado !== 'CERRADA') { toast('Caja grande abierta', `${b.folio} tiene cajas interiores con su propia etiqueta: pistolea la caja interior de la que sacas.`, 'warning'); sonar('error'); return fin(null); }
+      const ov = ventana(abierta ? 'Caja abierta leída' : 'Caja leída', `
+        <p class="lc-prod"><b>${esc(b.nombre)}</b></p>
+        <p class="lc-det">${esc(b.folio)} · Lote <b>${esc(b.lote || 'S/L')}</b>${b.vence ? ' · Vence ' + esc(b.vence) : ''} · ${esc(b.bodega || '')}</p>
+        <p class="lc-det">La caja tiene <b>${num(max)} u.</b>${b.estado === 'ABIERTA' ? ' (abierta)' : ''}${o.yaEnLista ? ` · ya agregaste <b>${num(o.yaEnLista)} u.</b> de esta caja` : ''}</p>
+        <div class="lc-ops">
+          <button type="button" class="btn btn-primary lc-big" data-lc="toda"><i class="ph-bold ph-package" aria-hidden="true"></i> ${abierta ? `Todo lo que queda · ${num(max)} u.` : `Caja completa · ${num(max)} u.`}</button>
+          ${grande ? `<small class="lc-ayuda">Tiene ${num(b.hijos.length)} cajas interiores con etiqueta: sale completa. Si sacas solo algunas, pistolea cada caja interior.</small>` : `<div class="lc-uni"><span>${abierta ? 'Solo algunas unidades (la caja sigue abierta con el resto)' : 'Algunas unidades (la caja queda abierta con el resto)'}</span><div class="lc-step"><button type="button" class="btn btn-outline" data-lc="menos" aria-label="Una menos">−</button>
+            <input type="number" class="form-control lc-n" min="1" max="${num(max)}" value="1" inputmode="numeric" aria-label="Unidades a sacar de la caja">
+            <button type="button" class="btn btn-outline" data-lc="mas" aria-label="Una más">+</button></div>
+            <button type="button" class="btn btn-secondary lc-big" data-lc="unid">Agregar unidades</button></div>`}
+        </div>
+        <small class="lc-ayuda">${abierta ? 'Elegir «Todo lo que queda» deja la caja vacía.' : ''} Si sacas algunas unidades, la caja queda con el resto y esas unidades van al destino sin etiqueta propia.</small>`);
+      const inp = ov.querySelector('.lc-n');
+      const cerrar = (v) => { ov.remove(); document.removeEventListener('keydown', tecla, true); fin(v); };
+      const tecla = (e) => { if (e.key === 'Escape') { e.stopPropagation(); cerrar(null); } else if (e.key === 'Enter' && document.activeElement === inp) { e.preventDefault(); ov.querySelector('[data-lc="unid"]').click(); } };
+      document.addEventListener('keydown', tecla, true);
+      ov.addEventListener('click', (e) => {
+        if (e.target === ov || e.target.closest('.lc-x')) return cerrar(null);
+        const a = e.target.closest('[data-lc]'); if (!a) return;
+        const v = inp ? (Math.floor(num(inp.value)) || 1) : max;
+        if (a.dataset.lc === 'menos') inp.value = String(Math.max(1, v - 1));
+        else if (a.dataset.lc === 'mas') inp.value = String(Math.min(max, v + 1));
+        else if (a.dataset.lc === 'toda') cerrar({ qty: max, entera: true });
+        else if (a.dataset.lc === 'unid') { const q = Math.min(max, Math.max(1, v)); cerrar({ qty: q, entera: q >= max }); }
+      });
+      setTimeout(() => { try { ov.querySelector('[data-lc="toda"]').focus(); } catch (e) { /* sin foco */ } }, 30);
+    });
+  }
+  /** Código de producto: cuántas unidades. → número o null. */
+  function pedirCantidad(prod) {
+    return new Promise((fin) => {
+      const ov = ventana('Producto leído', `<p class="lc-prod"><b>${esc(prod.nombre)}</b></p><p class="lc-det">Código ${esc(prod.codigo || '')}</p>
+        <div class="lc-uni"><span>¿Cuántas unidades?</span><div class="lc-step"><button type="button" class="btn btn-outline" data-lc="menos" aria-label="Una menos">−</button>
+        <input type="number" class="form-control lc-n" min="1" value="1" inputmode="numeric" aria-label="Unidades"><button type="button" class="btn btn-outline" data-lc="mas" aria-label="Una más">+</button></div>
+        <button type="button" class="btn btn-primary lc-big" data-lc="ok">Agregar</button></div>`);
+      const inp = ov.querySelector('.lc-n');
+      const cerrar = (v) => { ov.remove(); document.removeEventListener('keydown', tecla, true); fin(v); };
+      const tecla = (e) => { if (e.key === 'Escape') { e.stopPropagation(); cerrar(null); } else if (e.key === 'Enter') { e.preventDefault(); ov.querySelector('[data-lc="ok"]').click(); } };
+      document.addEventListener('keydown', tecla, true);
+      ov.addEventListener('click', (e) => {
+        if (e.target === ov || e.target.closest('.lc-x')) return cerrar(null);
+        const a = e.target.closest('[data-lc]'); if (!a) return; const v = Math.floor(num(inp.value)) || 1;
+        if (a.dataset.lc === 'menos') inp.value = String(Math.max(1, v - 1)); else if (a.dataset.lc === 'mas') inp.value = String(v + 1); else cerrar(Math.max(1, v));
+      });
+      setTimeout(() => { try { inp.select(); inp.focus(); } catch (e) { /* sin foco */ } }, 30);
+    });
+  }
+  /** Caja en otra bodega: ¿está aquí? → true (corregir y seguir) o false. */
+  function preguntarOtraBodega(b, bodega) {
+    return new Promise((fin) => {
+      const ov = ventana('La etiqueta figura en otra bodega', `<p class="lc-prod"><b>${esc(b.nombre)}</b> · ${esc(b.folio)}</p>
+        <p class="lc-det">El sistema la tiene en <b>${esc(b.bodega)}</b>, pero estás trabajando en <b>${esc(bodega)}</b>.</p>
+        <p class="lc-det">Si físicamente está aquí, se corrige: ${esUnidad(b) ? 'la unidad' : `las ${num(b.contenido)} u. de la caja`} (lote ${esc(b.lote || 'S/L')}) pasan de ${esc(b.bodega)} a ${esc(bodega)} con un traspaso de corrección, y sigues.</p>
+        <div class="lc-ops lc-ops--fila"><button type="button" class="btn btn-outline" data-lc="no">Cancelar</button><button type="button" class="btn btn-primary" data-lc="si">Está aquí: corregir y seguir</button></div>`);
+      const cerrar = (v) => { ov.remove(); fin(v); };
+      ov.addEventListener('click', (e) => { if (e.target === ov || e.target.closest('.lc-x')) return cerrar(false); const a = e.target.closest('[data-lc]'); if (a) cerrar(a.dataset.lc === 'si'); });
+    });
+  }
+
+  // ---------------- corrección de ubicación ----------------
+  /** La etiqueta está físicamente en `bodega` pero el sistema la tiene en b.bodega: se traslada (stock + etiqueta) en un solo movimiento. */
+  async function corregirUbicacion(b, bodega) {
+    const F = fs(), D = db(), T = window.SAR_Traspaso, q = esUnidad(b) ? 1 : Math.floor(num(b.contenido));
+    // ficha del producto en la bodega donde figura la etiqueta
+    let ficha = null;
+    if (b.insumoId) { const s = await F.getDoc(F.doc(D, 'Insumos', b.insumoId)); if (s.exists() && normBod(s.data().location) === normBod(b.bodega)) ficha = { id: s.id, d: s.data() }; }
+    if (!ficha && b.nombre) { const s = await F.getDocs(F.query(F.collection(D, 'Insumos'), F.where('name', '==', b.nombre), F.where('location', '==', b.bodega), F.limit(5))); (s.docs || []).forEach(x => { if (!ficha && x.data().status !== 'CUARENTENA') ficha = { id: x.id, d: x.data() }; }); }
+    const lotes = ficha ? (Array.isArray(ficha.d.batches) && ficha.d.batches.length ? ficha.d.batches : [{ batch: ficha.d.batch || 'S/L', quantity: ficha.d.quantity, expirationDate: ficha.d.expirationDate || '' }]) : [];
+    const lote = lotes.find(l => String(l.batch || 'S/L').toUpperCase() === String(b.lote || 'S/L').toUpperCase() && num(l.quantity) > 0);
+    const mover = lote ? Math.min(q, Math.floor(num(lote.quantity))) : 0;
+    const nota = `Corrección de ubicación: ${b.folio} figuraba en ${b.bodega} y está en ${bodega}`;
+    if (mover > 0 && T && T.moverUno) {
+      await T.moverUno(ficha.id, b.bodega, bodega, [{ clave: String(lote.batch || 'S/L') + '|' + String(lote.expirationDate || ''), qty: mover }], nota,
+        { cajas: [{ folio: b.folio, qty: q }], destinoCaja: bodega, directo: true });
+      return { movido: mover, faltaba: q - mover };
+    }
+    // sin stock de ese lote donde figuraba: solo se corrige la ubicación de la etiqueta (queda anotado en su historial)
+    await reubicarEtiqueta(b.folio, bodega, `${nota} (sin stock del lote en ${b.bodega || 'esa bodega'})`);
+    return { movido: 0, faltaba: q };
+  }
+  /** Solo la etiqueta (sin mover stock): cuando el stock ya está en `bodega` y la etiqueta decía otra. Queda en el historial de la caja (y de sus interiores). */
+  async function reubicarEtiqueta(folio, bodega, nota) {
+    const F = fs(), D = db(), ref = (fo) => F.doc(F.collection(D, 'Contadores'), 'bulto-' + fo), ahora = new Date().toISOString(), por = (window.firebaseAuth && window.firebaseAuth.currentUser && window.firebaseAuth.currentUser.email) || '';
+    await F.runTransaction(D, async (tx) => {
+      const s = await tx.get(ref(folio)); if (!s.exists()) throw new Error(folio + ' ya no existe.');
+      const x = s.data(), hijos = Array.isArray(x.hijos) ? x.hijos : [], sh = [];
+      for (const h of hijos) { const sx = await tx.get(ref(h)); if (sx.exists() && sx.data().bodega === x.bodega) sh.push(sx); }
+      const fila = (d) => (Array.isArray(d.historial) ? d.historial : []).concat([{ accion: 'UBICACION', por, en: ahora, de: d.bodega || '', a: bodega, nota: String(nota || 'Corrección de ubicación').slice(0, 200) }]).slice(-40);
+      tx.set(ref(folio), { bodega, historial: fila(x), actualizado: ahora }, { merge: true });
+      sh.forEach(sx => tx.set(ref(sx.data().folio), { bodega, historial: fila(sx.data()), actualizado: ahora }, { merge: true }));
+    });
+  }
+
+  // ---------------- interpretar lo leído ----------------
+  /** ctx = { bodega(): string, productos(): [{id, nombre/name, codigoSAR, codigoMP, codigo}], leidos: Map(folio → qty ya en la lista) }
+   *  → r (ver arriba) o null si se canceló o no se reconoció (ya avisó). */
+  async function interpretar(texto, ctx) {
+    const c = clasificar(texto); if (c.clase === 'vacio') return null;
+    const bodega = ctx && ctx.bodega ? ctx.bodega() : '';
+    if (c.clase === 'folio') {
+      if (!B() || !B().leerLeido) { toast('Lector', 'El módulo de etiquetas aún no carga. Intenta de nuevo.', 'warning'); return null; }
+      const leido = await B().leerLeido(texto), folio = leido.folio; let b = leido.b;
+      const mal = rechazo(b ? { ...b, folio: b.folio || folio } : null); if (mal) { sonar('error'); toast('No se puede usar', mal, 'warning'); return null; }
+      const leidos = (ctx && ctx.leidos) || new Map();
+      if (esUnidad(b) && leidos.has(b.folio)) { sonar('error'); toast('Ya está en la lista', `La unidad ${b.folio} ya se leyó.`, 'warning'); return null; }
+      if (otraBodega(b, bodega)) {
+        if (!(await preguntarOtraBodega(b, bodega))) return null;
+        try { const r = await corregirUbicacion(b, bodega); toast('Ubicación corregida', r.movido ? `${r.movido} u. pasaron a ${bodega}.${r.faltaba ? ` En ${b.bodega} faltaban ${r.faltaba} u. de ese lote: revisa el stock.` : ''}` : `${b.folio} ahora figura en ${bodega}. En ${b.bodega} no había stock de ese lote: revisa el stock.`, r.faltaba ? 'warning' : 'success'); }
+        catch (e) { sonar('error'); toast('No se pudo corregir la ubicación', (e && e.message) || String(e), 'error'); return null; }
+        b = (await B().leerLeido(b.folio)).b; if (!b) return null;
+        if (ctx && ctx.alCorregir) await ctx.alCorregir(b);
+      }
+      const base = { insumoId: b.insumoId || '', nombre: b.nombre || '', lote: b.lote || 'S/L', vence: b.vence || '', codigo: b.codigoMP || '' };
+      if (esUnidad(b)) { sonar('listo'); return { ...base, tipo: 'unidad', qty: 1, caja: { folio: b.folio, qty: 1, entera: true, lote: base.lote } }; }
+      const ya = num(leidos.get(b.folio));
+      if (ya >= num(b.contenido)) { sonar('error'); toast('Caja ya agregada', `Ya agregaste las ${num(b.contenido)} u. de ${b.folio}.`, 'warning'); return null; }
+      const elec = await elegirCantidadCaja({ ...b, contenido: num(b.contenido) - ya }, { yaEnLista: ya }); if (!elec) return null;
+      sonar('listo');
+      return { ...base, tipo: 'caja', qty: elec.qty, caja: { folio: b.folio, qty: elec.qty, entera: elec.entera && !ya, lote: base.lote } };
+    }
+    const prods = ctx && ctx.productos ? ctx.productos() : [];
+    const p = buscarPorCodigo(c.codigo, prods);
+    if (!p) { sonar('error'); toast('No reconozco el código', `«${String(c.codigo).slice(0, 40)}» no es una etiqueta de caja ni el código de un producto de ${bodega || 'esta bodega'}.`, 'warning'); return null; }
+    const nombre = p.nombre || p.name || '';
+    const q = await pedirCantidad({ nombre, codigo: c.codigo }); if (!q) return null;
+    sonar('listo');
+    return { tipo: 'producto', insumoId: p.id || '', nombre, lote: '', vence: '', qty: q, caja: null, codigo: c.codigo };
+  }
+
+  // ---------------- barra ----------------
+  /** Pone la barra de lectura en `contenedor`. opc = { placeholder, bodega(), productos(), leidos() → Map, alLeer(r), alCorregir(b), deshabilitada() }.
+   *  Devuelve { foco(), destruir() }. */
+  function montar(contenedor, opc) {
+    if (!contenedor) return null; const o = opc || {};
+    contenedor.innerHTML = `<div class="lc-barra" role="group" aria-label="Lector de códigos">
+      <i class="ph-bold ph-barcode lc-ico" aria-hidden="true"></i>
+      <input type="text" class="form-control lc-in" placeholder="${esc(o.placeholder || 'Pistolea la etiqueta (caja o unidad) o el código del producto…')}" autocomplete="off" autocapitalize="off" spellcheck="false" aria-label="Lectura con pistola">
+      <button type="button" class="btn btn-outline lc-cam" aria-label="Leer con la cámara"><i class="ph-bold ph-camera" aria-hidden="true"></i><span>Cámara</span></button>
+    </div>`;
+    const inp = contenedor.querySelector('.lc-in'); let ocupado = false, tm = null;
+    const procesar = async (t) => {
+      t = String(t || '').trim(); if (!t || ocupado) return;
+      if (o.deshabilitada && o.deshabilitada()) { toast('Lector', o.deshabilitada(), 'warning'); return; }
+      ocupado = true; inp.disabled = true;
+      try { const r = await interpretar(t, { bodega: o.bodega, productos: o.productos, leidos: o.leidos ? o.leidos() : new Map(), alCorregir: o.alCorregir }); if (r && o.alLeer) await o.alLeer(r); }
+      catch (e) { sonar('error'); toast('Lector', (e && e.message) || String(e), 'error'); }
+      finally { ocupado = false; inp.disabled = false; inp.value = ''; try { inp.focus(); } catch (e) { /* sin foco */ } }
+    };
+    const tomar = () => { clearTimeout(tm); const t = inp.value; inp.value = ''; procesar(t); };
+    inp.addEventListener('keydown', (e) => { if (e.key === 'Enter' || (e.key === 'Tab' && inp.value.trim())) { e.preventDefault(); tomar(); } });
+    /* algunas pistolas no mandan Enter: con un folio completo se toma solo */
+    inp.addEventListener('input', () => { clearTimeout(tm); if (B() && B().folioDe && B().folioDe(inp.value)) tm = setTimeout(tomar, 300); });
+    contenedor.querySelector('.lc-cam').addEventListener('click', async () => {
+      if (o.deshabilitada && o.deshabilitada()) { toast('Lector', o.deshabilitada(), 'warning'); return; }
+      if (!B() || !B().leerConCamara) return; const t = await B().leerConCamara('Leer la etiqueta o el código'); if (t) procesar(t);
+    });
+    return { foco: () => { try { inp.focus(); } catch (e) { /* sin foco */ } }, destruir: () => { contenedor.innerHTML = ''; } };
+  }
+
+  const api = { montar, interpretar, clasificar, buscarPorCodigo, rechazo, otraBodega, elegirCantidadCaja, pedirCantidad, corregirUbicacion, reubicarEtiqueta };
+  window.SAR_Lector = api;
+  if (typeof module !== 'undefined' && module.exports) module.exports = api;
+})(typeof window !== 'undefined' ? window : globalThis, typeof document !== 'undefined' ? document : {});

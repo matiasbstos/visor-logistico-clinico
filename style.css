@@ -7330,3 +7330,14 @@ body[data-user-role="enfermero"] .solo-personal, body[data-user-role="transitori
 .lc-chip { display: inline-flex; align-items: center; gap: 6px; padding: 4px 6px 4px 10px; border: 1px solid #BFDBFE; background: #EFF6FF; border-radius: 999px; font-size: .8rem; color: #1E3A8A; }
 .lc-chip button { border: 0; background: transparent; cursor: pointer; font-size: 16px; line-height: 1; color: #64748B; min-width: 28px; min-height: 28px; }
 .bit-tabla tr.tb-leido td { background: #F0FDF4; }
+
+/* Lector: confirmación visual (DECISIONES 4.333) — aviso al centro para unidades y borde verde para cajas y cantidades */
+.lc-ok-centro { position: fixed; left: 50%; top: 42%; transform: translate(-50%, -50%) scale(1); z-index: 10005; pointer-events: none; display: flex; flex-direction: column; align-items: center; gap: 4px; min-width: 220px; max-width: min(90vw, 420px); padding: 18px 26px; border-radius: 18px; background: rgba(21, 128, 61, .95); color: #fff; text-align: center; box-shadow: 0 18px 40px rgba(21, 128, 61, .35); animation: lcEntra .18s ease-out; transition: opacity .35s, transform .35s; }
+.lc-ok-centro i { font-size: 44px; line-height: 1; }
+.lc-ok-centro b { font-size: 1.35rem; letter-spacing: .02em; }
+.lc-ok-centro span { font-size: .9rem; opacity: .95; }
+.lc-ok-centro.lc-sale { opacity: 0; transform: translate(-50%, -50%) scale(.96); }
+.lc-ok-borde { position: fixed; inset: 0; z-index: 10004; pointer-events: none; box-shadow: inset 0 0 0 4px rgba(34, 197, 94, .9), inset 0 0 60px 18px rgba(34, 197, 94, .45); animation: lcBorde 1.4s ease-out forwards; }
+@keyframes lcEntra { from { opacity: 0; transform: translate(-50%, -50%) scale(.9); } to { opacity: 1; transform: translate(-50%, -50%) scale(1); } }
+@keyframes lcBorde { 0% { opacity: 0; } 15% { opacity: 1; } 70% { opacity: 1; } 100% { opacity: 0; } }
+@media (prefers-reduced-motion: reduce) { .lc-ok-centro, .lc-ok-borde { animation: none; transition: none; } }

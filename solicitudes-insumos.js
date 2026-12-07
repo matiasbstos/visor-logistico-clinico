@@ -528,7 +528,7 @@
       const cand = delProd(b.insumoId, b.nombre);
       if (!cand.length) { toast('No está en la solicitud', `${b.folio} es de «${b.nombre}», que no se pide (o ya está confirmado) en esta solicitud.`, 'warning'); return; }
       const ya = (x) => (cajasL[keyL(n, x.i)] || []).reduce((t, c) => t + c.qty, 0), elegida = cand.find(x => ya(x) < num(x.l.cantidad)) || cand[0];
-      try { if (window.SAR_Sonidos) window.SAR_Sonidos.tocar('listo'); } catch (e) { /* sin sonido */ }
+      try { if (window.SAR_Sonidos) window.SAR_Sonidos.tocar('leido'); } catch (e) { /* sin sonido */ }   /* v21.291: «leído» del lector */
       return leerCaja(n, elegida.i, txt);
     }
     const P = window.SAR_Lector, k = String(txt).trim();
@@ -545,10 +545,21 @@
     if (!folio) { pist.msg = `«${String(txt).slice(0, 30)}» no es una etiqueta de caja (BUL).`; return pintarBandeja(); }
     const yaCs = cajasL[keyL(n, i)] || [];
     /* B.A.: una caja física sale una sola vez: no puede estar en otra línea ni en otra solicitud sin procesar */
-    if (yaCs.some(x => x.folio === folio)) { pist.msg = `${folio} ya está pistoleada en este producto.`; return pintarBandeja(); }
+    if (yaCs.some(x => x.folio === folio) && !/^UNI-/.test(folio)) { pist.msg = `${folio} ya está pistoleada en este producto.`; return pintarBandeja(); }
     let b; try { if (B.leerLeido) { const x = await B.leerLeido(txt); b = x.b; folio = x.folio || folio; } else b = await B.leer(folio); } catch (e) { pist.msg = 'No pude leer la caja: ' + (e.message || e); return pintarBandeja(); }   /* v21.281: 10 dígitos pueden ser una caja (BUL) o una unidad (UNI) */
+    /* v21.291 (pedido del usuario): la misma etiqueta de UNIDAD leída otra vez = otra unidad física igual: suma 1 del mismo lote, sin etiqueta */
+    if (b && B.esUnidad && B.esUnidad(b) && yaCs.some(x => x.folio === folio)) {
+      const x0 = yaCs.find(x => x.folio === folio), c0 = candDe(l, s).find(c => c.insumoId === x0.insumoId && c.clave === x0.clave);
+      const usado = yaCs.filter(x => x.insumoId === x0.insumoId && x.clave === x0.clave).reduce((t, x) => t + x.qty, 0);
+      if (!c0 || usado + 1 > c0.disp) { pist.msg = `El lote ${x0.lote} no tiene más unidades disponibles en el sistema (${c0 ? c0.disp : 0}).`; return pintarBandeja(); }
+      const suelta = yaCs.find(x => !x.folio && x.insumoId === x0.insumoId && x.clave === x0.clave);
+      if (suelta) { suelta.qty += 1; suelta.txt = `${suelta.qty} u. más del mismo lote (sin etiqueta)`; }
+      else yaCs.push({ folio: '', insumoId: x0.insumoId, clave: x0.clave, lote: x0.lote, qty: 1, sub: 0, txt: '1 u. más del mismo lote (sin etiqueta)' });
+      cajasL[keyL(n, i)] = yaCs; aplicarCajas(n, i, candDe(l, s)); pist = null; if (window.SAR_Lector) window.SAR_Lector.agregado({ modo: 'unidad', texto: `${b.nombre} · lote ${x0.lote} · +1 u.` }); else toast('+1 unidad', `Lote ${x0.lote}: sumada 1 u. más.`, 'info'); return pintarBandeja();
+    }
     if (b && yaCs.some(x => x.folio === folio)) { pist.msg = `${folio} ya está pistoleada en este producto.`; return pintarBandeja(); }
     if (!b) { pist.msg = `${folio} no existe en el sistema.`; return pintarBandeja(); }
+    try { if (window.SAR_Sonidos) window.SAR_Sonidos.tocar('leido'); } catch (e) { /* sin sonido */ }   /* v21.291: la etiqueta se reconoció */
     if (B.esTag && B.esTag(b)) { pist.msg = B.avisoTag(folio); return pintarBandeja(); }   /* v21.249: un tag CONTADO aún no es una caja */
     /* B.A.: la caja, su caja grande y sus cajas pequeñas son la misma mercadería: ninguna puede estar elegida en otra línea u otra solicitud sin procesar */
     const uni = !!(B.esUnidad && B.esUnidad(b));   /* v21.281: una unidad UNI ya se restó de su caja: no es «la misma mercadería» que su caja de origen */
@@ -573,7 +584,7 @@
   /** Lo que se pregunta al pistolear: cajas pequeñas, la caja completa o unidades. */
   function pistHTML(s, l, i, cands) {
     const k = keyL(s.numero, i), cs = cajasL[k] || [], activo = pist && pist.n === s.numero && pist.i === i, ya = cs.reduce((t, x) => t + x.qty, 0), falta = Math.max(0, num(l.cantidad) - ya);
-    let h = cs.length ? `<ul class="si-cajas">${cs.map((x, q) => `<li><i class="ph-bold ph-package" aria-hidden="true"></i> <b>${esc(x.folio)}</b> · lote ${esc(x.lote)} · ${esc(x.txt)} <button type="button" class="si-pq-x" data-pquita="${i}" data-q="${q}" aria-label="Quitar ${esc(x.folio)}">✕</button></li>`).join('')}</ul>` : '';
+    let h = cs.length ? `<ul class="si-cajas">${cs.map((x, q) => `<li><i class="ph-bold ph-package" aria-hidden="true"></i> <b>${esc(x.folio || 'Sin etiqueta')}</b> · lote ${esc(x.lote)} · ${esc(x.txt)} <button type="button" class="si-pq-x" data-pquita="${i}" data-q="${q}" aria-label="Quitar ${esc(x.folio)}">✕</button></li>`).join('')}</ul>` : '';
     if (!activo) return h + `<button type="button" class="btn btn-secondary btn-sm si-pbtn" data-pist="${i}"><i class="ph-bold ph-barcode" aria-hidden="true"></i> ${cs.length ? 'Otra caja (pistola o QR)' : 'Pistolear o leer QR de la caja'}</button>`;
     if (!pist.caja) return h + `<div class="si-pist"><input class="si-in si-pist-in" data-i="${i}" placeholder="Pistolea la etiqueta de la caja (BUL)" autocomplete="off" aria-label="Pistolear caja">${window.SAR_Bultos.leerConCamara ? `<button type="button" class="btn btn-secondary btn-sm" data-pcam="${i}"><i class="ph-bold ph-camera" aria-hidden="true"></i> Cámara (QR)</button>` : ''}${pist.msg ? `<p class="si-pmsg">${esc(pist.msg)}</p>${pist.corrige ? `<button type="button" class="btn btn-primary btn-sm" data-pcorr="${i}">Está en ${esc(pist.corrige.a)}: corregir etiqueta y seguir</button>` : ''}` : '<small>Pistolea la caja, o lee su QR con la cámara del teléfono: se descuenta de su lote.</small>'}<button type="button" class="btn btn-secondary btn-sm" data-pcan="1">Listo</button></div>`;
     const b = pist.caja, c = cands.find(x => x.insumoId === pist.insumoId && x.clave === pist.clave);
@@ -602,6 +613,7 @@
     const k = keyL(n, i), cs = cajasL[k] || (cajasL[k] = []), usado = cs.filter(x => x.insumoId === c.insumoId && x.clave === c.clave).reduce((t, x) => t + x.qty, 0);
     if (usado + qty > c.disp) { toast('Cantidad', `Al lote ${c.lote} le quedan ${c.disp - usado} u. en el sistema.`, 'warning'); return; }
     cs.push({ folio: b.folio, insumoId: c.insumoId, clave: c.clave, lote: c.lote, qty, sub, txt: grandeB ? `caja grande completa = ${qty} u.` : modo === 'entera' ? `caja completa = ${qty} u.` : `${qty} u. sueltas` });
+    if (window.SAR_Lector) window.SAR_Lector.agregado({ modo: qty === 1 && !!(window.SAR_Bultos && window.SAR_Bultos.esUnidad && window.SAR_Bultos.esUnidad(b)) ? 'unidad' : 'cantidad', texto: `${b.nombre} · lote ${c.lote} · +${qty} u.` });   /* v21.291: confirmación visual */
     aplicarCajas(n, i, cands); pist = { n, i }; pintarBandeja();
   }
   const revs = {};   // revisión de inventarios por solicitud
@@ -698,7 +710,7 @@
     const prev = (l.seleccion || []), cs = cajasL[keyL(n, i)] || (prev.some(z => (z.bultos || []).length) ? prev.flatMap(z => (z.bultos || []).map(bx => ({ ...bx, insumoId: z.insumoId, clave: z.clave }))) : []);   /* «Cambiar» sin tocar las cajas: se conservan */
     const corto = noHay ? null : cands.find((c, j) => { const sum = cs.filter(x => x.insumoId === c.insumoId && x.clave === c.clave).reduce((t, x) => t + num(x.qty), 0); return sum > 0 && (qs[j] || 0) < sum; });
     if (corto) { toast('Cajas', `En el lote ${corto.lote} pistoleaste más de lo que pusiste en «Sacar». Quita la caja (✕) o corrige la cantidad.`, 'warning'); return; }
-    const sel = noHay ? [] : cands.map((c, j) => { const bx = cs.filter(x => x.insumoId === c.insumoId && x.clave === c.clave).map(x => ({ folio: x.folio, qty: x.qty, sub: x.sub })); return { insumoId: c.insumoId, bodega: c.bodega, clave: c.clave, lote: c.lote, vence: c.vence, qty: qs[j] || 0, ...(bx.length ? { bultos: bx } : {}) }; }).filter(x => x.qty > 0);
+    const sel = noHay ? [] : cands.map((c, j) => { const bx = cs.filter(x => x.folio && x.insumoId === c.insumoId && x.clave === c.clave).map(x => ({ folio: x.folio, qty: x.qty, sub: x.sub }));   /* las unidades sin etiqueta (v21.291) solo suman a «Sacar» */ return { insumoId: c.insumoId, bodega: c.bodega, clave: c.clave, lote: c.lote, vence: c.vence, qty: qs[j] || 0, ...(bx.length ? { bultos: bx } : {}) }; }).filter(x => x.qty > 0);
     const entregar = sel.reduce((t, x) => t + x.qty, 0);
     if (!noHay && entregar <= 0) noHay = true;   // dejar todo en 0 = no tenemos: queda «No hay» en la solicitud
     const nueva = { ...l, estado: estadoLinea(l.cantidad, entregar, noHay), entregar, seleccion: sel, revisadoPor: usuario(), revisadoEn: new Date().toISOString() }; delete nueva.movido;

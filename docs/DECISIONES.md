@@ -2155,3 +2155,14 @@ Pedido del usuario (07-12): pistolear o leer con la cámara (QR o código de bar
 
 ### 4.332 Transferencias abre también al recargar o llegar por la dirección (v21.290)
 El usuario recargó con `#view-transferencias` y la pantalla quedó en blanco: el módulo solo se abría con el clic en el menú. Ahora abre también al cargar la página en esa vista (cuando Firebase está listo) y al llegar por `hashchange` (enlaces, «Accesos»), si la pantalla está vacía.
+
+### 4.333 Lector: volver a leer una etiqueta suma (v21.291)
+Pedido del usuario (07-12): al pistolear unidad por unidad, volver a leer la misma etiqueta mostraba «Ya está en la lista» y no dejaba sumar las unidades físicas que faltaban.
+- **Misma etiqueta de UNIDAD otra vez**: suma 1 u. más **del mismo lote**, sin preguntar; la etiqueta se liga una sola vez y las demás unidades salen del stock del lote sin etiqueta propia. En Transferencias se ven en una ficha «Lote X · N u.» que va sumando.
+- **Caja que ya va completa, leída otra vez**: pregunta cuántas unidades más del mismo lote.
+- **Actas**: esas unidades también salen primero del lote leído (`lotesLeidos`, junto con el lote de las cajas).
+- **Solicitudes**: la misma UNI otra vez suma 1 a «Sacar» del mismo lote (línea «Sin etiqueta»), sin pasar de lo disponible; no se guarda como caja.
+- **Confirmación visual** (pedido del usuario: el aviso en la esquina pasaba desapercibido): `SAR_Lector.agregado()`. Unidad pistoleada → aviso grande al centro «✓ Agregado · producto · lote · +1 u.» que se va solo en ~1 s. Caja o cantidad elegida → degradado verde en el borde de la pantalla al pulsar «Agregar». No bloquea ni recibe clics; solo aparece si la pantalla aceptó lo leído (`alLeer` devuelve `false` cuando rechaza). También en Solicitudes al «Sacar de esta caja».
+- **Sonidos del lector** (pedido del usuario: no siempre se mira la pantalla), en `sonidos.js`, distintos del pitido de la pistola y de los demás: **«leído»** (doble pitido agudo y seco) apenas la etiqueta o el código se reconoce, antes de cualquier pregunta; **«agregado»** (tres notas brillantes que suben) cuando queda en la lista. En el teléfono, además, vibraciones distintas. Respetan el botón de silencio de la barra superior.
+- El borde verde aparece en **todo** lo agregado (unidad, caja o cantidad); la unidad suma además el aviso al centro.
+- Prueba nueva en `tests/lector.js` (9).

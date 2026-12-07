@@ -1,0 +1,80 @@
+{
+  "_nota": "Datos de ejemplo para tools/verificar.js (Firebase simulado). Claves = ruta de colección (subcolecciones con «/»). Macros: «@anio» (año actual, también en ids), «@fecha+N»/«@fecha-N» (AAAA-MM-DD a N días de hoy), «@mes+N» (AAAA-MM), «@iso-N» (fecha y hora ISO). {\"__ts\": \"@iso-1\"} = Timestamp de Firestore. Sin datos de pacientes.",
+  "colecciones": {
+    "Usuarios": {
+      "superadmin@verificar.test": { "email": "superadmin@verificar.test", "rol": "superadmin", "nombre": "Prueba Superadmin" },
+      "operador@verificar.test": { "email": "operador@verificar.test", "rol": "operador", "nombre": "Prueba Operador" },
+      "enfermero@verificar.test": { "email": "enfermero@verificar.test", "rol": "enfermero", "nombre": "Prueba Enfermero" },
+      "contador@verificar.test": { "email": "contador@verificar.test", "rol": "contador", "nombre": "Prueba Contador" }
+    },
+    "Bodegas": {
+      "bod-central": { "name": "Bodega Central", "type": "central", "codigo": "BC", "isActive": true, "aptaControlados": true },
+      "bod-transitoria": { "name": "Bodega Transitoria", "type": "transitoria", "codigo": "BT", "isActive": true, "pedidos": "medico" },
+      "bod-farmacia": { "name": "Transitoria de Farmacia", "type": "farmacia_transitoria", "codigo": "TF", "isActive": true, "aptaControlados": true },
+      "bod-bandeja-1": { "name": "Bandeja Box 1", "type": "bandeja", "codigo": "B1", "isActive": true },
+      "bod-carro": { "name": "Carro de Paro", "type": "carro_paro", "codigo": "CP", "isActive": true, "aptaControlados": true },
+      "bod-cesfam": { "name": "CESFAM San Manuel", "type": "externa", "codigo": "EXT1", "isActive": true }
+    },
+    "Insumos": {
+      "ins-gasa": { "code": "GAS-10", "codigoMP": "4623801", "name": "GASA ESTERIL 10X10", "name_lowercase": "gasa esteril 10x10", "category": "CURACION", "controlado": null, "quantity": 900, "batch": "L1", "expirationDate": "@fecha+400", "bodegaId": "bod-central", "bodegaNombre": "Bodega Central", "location": "Bodega Central", "unitPrice": 120, "criticalLimit": 200,
+        "batches": [ { "batch": "L1", "quantity": 600, "expirationDate": "@fecha+400" }, { "batch": "L2", "quantity": 300, "expirationDate": "@fecha+200" } ], "updatedAt": { "__ts": "@iso-1" } },
+      "ins-guante-m": { "code": "GUA-M", "codigoMP": "4623802", "name": "GUANTE EXAMEN NITRILO TALLA M", "name_lowercase": "guante examen nitrilo talla m", "category": "PROTECCION", "controlado": null, "quantity": 40, "batch": "G55", "expirationDate": "@fecha+20", "bodegaId": "bod-central", "bodegaNombre": "Bodega Central", "location": "Bodega Central", "unitPrice": 45, "criticalLimit": 100,
+        "batches": [ { "batch": "G55", "quantity": 40, "expirationDate": "@fecha+20" } ] },
+      "ins-jeringa": { "code": "JER-5", "codigoMP": "4623803", "name": "JERINGA 5 ML", "name_lowercase": "jeringa 5 ml", "category": "INYECTABLES", "controlado": null, "quantity": 250, "batch": "J9", "expirationDate": "@fecha-10", "bodegaId": "bod-central", "bodegaNombre": "Bodega Central", "location": "Bodega Central", "unitPrice": 80, "criticalLimit": 50,
+        "batches": [ { "batch": "J9", "quantity": 50, "expirationDate": "@fecha-10" }, { "batch": "J10", "quantity": 200, "expirationDate": "@fecha+300" } ] },
+      "ins-sabanilla": { "code": "SAB-1", "codigoMP": "4623804", "name": "SABANILLA ELITE", "name_lowercase": "sabanilla elite", "category": "ASEO", "controlado": null, "quantity": 60, "batch": "S/L", "expirationDate": "@fecha+700", "bodegaId": "bod-transitoria", "bodegaNombre": "Bodega Transitoria", "location": "Bodega Transitoria", "unitPrice": 900, "criticalLimit": 10 },
+      "ins-morfina": { "code": "MOR-10", "codigoMP": "4623805", "name": "MORFINA 10 MG/ML AMPOLLA", "name_lowercase": "morfina 10 mg/ml ampolla", "category": "AMPOLLAS", "controlado": "estupefaciente", "quantity": 12, "batch": "M3", "expirationDate": "@fecha+180", "bodegaId": "bod-farmacia", "bodegaNombre": "Transitoria de Farmacia", "location": "Transitoria de Farmacia", "unitPrice": 1500, "criticalLimit": 5,
+        "batches": [ { "batch": "M3", "quantity": 12, "expirationDate": "@fecha+180" } ] },
+      "ins-paracetamol": { "code": "PAR-500", "codigoMP": "4623806", "name": "PARACETAMOL 500 MG", "name_lowercase": "paracetamol 500 mg", "category": "COMPRIMIDOS", "controlado": null, "quantity": 0, "batch": "P1", "expirationDate": "@fecha+90", "bodegaId": "bod-bandeja-1", "bodegaNombre": "Bandeja Box 1", "location": "Bandeja Box 1", "unitPrice": 15, "criticalLimit": 30 },
+      "ins-suero": { "code": "SF-500", "codigoMP": "4623807", "name": "SUERO FISIOLOGICO 500 ML", "name_lowercase": "suero fisiologico 500 ml", "category": "SUEROS", "controlado": null, "quantity": 120, "batch": "SF8", "expirationDate": "@fecha+45", "bodegaId": "bod-central", "bodegaNombre": "Bodega Central", "location": "Bodega Central", "unitPrice": 700, "criticalLimit": 40,
+        "batches": [ { "batch": "SF8", "quantity": 120, "expirationDate": "@fecha+45" } ] }
+    },
+    "Seguimiento_OC": {
+      "1298355-901-ag26": { "numeroOC": "1298355-901-AG26", "proveedor": "Proveedor Sur SpA", "descripcion": "Gasas y guantes", "emitida": "@fecha-3", "aceptada": "", "aceptarLimite": "@fecha+2", "plazoDiasHabiles": 5, "cerrada": false, "multa": { "estado": "por_evaluar" },
+        "columnas": [ { "key": "SAR", "centro": "SAR", "memo": "55", "cdp": "4390" }, { "key": "CESFAM", "centro": "CESFAM San Manuel", "memo": "24", "cdp": "4712" } ],
+        "lineas": [ { "descripcion": "GASA ESTERIL 10X10", "codigoMP": "4623801", "valorNeto": 120, "dist": { "SAR": 600, "CESFAM": 300 }, "recibido": {}, "ingresado": {}, "entregado": {} },
+                    { "descripcion": "GUANTE EXAMEN NITRILO TALLA M", "codigoMP": "4623802", "valorNeto": 45, "dist": { "SAR": 1000 }, "recibido": {}, "ingresado": {}, "entregado": {} } ],
+        "incidencias": [], "recepciones": [], "creadoPor": "superadmin@verificar.test", "creadoEn": { "__ts": "@iso-3" } },
+      "1298355-902-le26": { "numeroOC": "1298355-902-LE26", "proveedor": "Distribuidora Centro Ltda.", "descripcion": "Jeringas", "emitida": "@fecha-6", "aceptada": "@fecha-4", "plazoDiasHabiles": 10, "fechaLimite": "@fecha+10", "cerrada": false, "multa": { "estado": "por_evaluar" },
+        "columnas": [ { "key": "SAR", "centro": "SAR", "memo": "59", "cdp": "3546" } ],
+        "lineas": [ { "descripcion": "JERINGA 5 ML", "codigoMP": "4623803", "valorNeto": 80, "dist": { "SAR": 400 }, "recibido": { "SAR": 200 }, "ingresado": { "SAR": 200 }, "entregado": {} } ],
+        "incidencias": [], "recepciones": [ { "recId": "REC-@anio-000041", "fecha": "@fecha-2", "ingresoAStock": true, "bodega": "Bodega Central", "detalle": [ { "descripcion": "JERINGA 5 ML", "cantidad": 200 } ] } ], "creadoPor": "operador@verificar.test", "creadoEn": { "__ts": "@iso-6" } },
+      "1298355-903-cm26": { "numeroOC": "1298355-903-CM26", "proveedor": "Laboratorio Norte S.A.", "descripcion": "Sueros", "emitida": "@fecha-40", "aceptada": "@fecha-38", "plazoDiasHabiles": 5, "fechaLimite": "@fecha-30", "cerrada": false, "multa": { "estado": "por_evaluar" },
+        "columnas": [ { "key": "SAR", "centro": "SAR", "memo": "68", "cdp": "4349" } ],
+        "lineas": [ { "descripcion": "SUERO FISIOLOGICO 500 ML", "codigoMP": "4623807", "valorNeto": 700, "dist": { "SAR": 240 }, "recibido": { "SAR": 120 }, "ingresado": { "SAR": 120 }, "entregado": {} } ],
+        "incidencias": [ { "tipo": "FALTANTE", "producto": "SUERO FISIOLOGICO 500 ML", "detalle": "Faltan 120 u.", "estado": "ABIERTA" } ], "recepciones": [], "creadoPor": "operador@verificar.test", "creadoEn": { "__ts": "@iso-40" } },
+      "1298355-904-ag26": { "numeroOC": "1298355-904-AG26", "proveedor": "Textiles Clínicos Ltda.", "descripcion": "Sabanillas", "emitida": "@fecha-60", "aceptada": "@fecha-59", "plazoDiasHabiles": 5, "fechaLimite": "@fecha-52", "cerrada": true, "multa": { "estado": "no_aplica" },
+        "columnas": [ { "key": "SAR", "centro": "SAR", "memo": "9", "cdp": "3547" } ],
+        "lineas": [ { "descripcion": "SABANILLA ELITE", "codigoMP": "4623804", "valorNeto": 900, "dist": { "SAR": 60 }, "recibido": { "SAR": 60 }, "ingresado": { "SAR": 60 }, "entregado": { "SAR": 60 } } ],
+        "incidencias": [], "recepciones": [], "creadoPor": "superadmin@verificar.test", "creadoEn": { "__ts": "@iso-60" } }
+    },
+    "Seguimiento_OC/1298355-902-le26/Eventos": {
+      "ev1": { "tipo": "CREACION", "texto": "Orden ingresada: 1 producto, 1 memo/CDP.", "autor": "operador@verificar.test", "fecha": { "__ts": "@iso-6" } },
+      "ev2": { "tipo": "RECEPCION", "texto": "Recepción parcial: 200 de 400 u.", "autor": "operador@verificar.test", "fecha": { "__ts": "@iso-2" } }
+    },
+    "Contadores": {
+      "correlativo-bultos-@anio": { "valor": 4100 },
+      "bulto-BUL-@anio-004019": { "tipo": "bulto", "grupo": "BUL-@anio-004019", "folio": "BUL-@anio-004019", "n": 1, "de": 3, "estado": "CERRADA", "nombre": "GASA ESTERIL 10X10", "insumoId": "ins-gasa", "codigoMP": "4623801", "lote": "L1", "vence": "@fecha+400", "bodega": "Bodega Central", "proveedor": "Proveedor Sur SpA", "oc": "1298355-902-LE26", "rec": "REC-@anio-000041", "fechaRecepcion": "@fecha-2", "contenido": 300, "inicial": 300, "porCaja": 300, "totalGrupo": 900, "impresiones": 1, "historial": [ { "accion": "CREADO", "por": "operador@verificar.test", "en": "@iso-2" } ], "creadoEn": "@iso-2", "creadoPor": "operador@verificar.test" },
+      "bulto-BUL-@anio-004020": { "tipo": "bulto", "grupo": "BUL-@anio-004019", "folio": "BUL-@anio-004020", "n": 2, "de": 3, "estado": "ABIERTA", "nombre": "GASA ESTERIL 10X10", "insumoId": "ins-gasa", "codigoMP": "4623801", "lote": "L1", "vence": "@fecha+400", "bodega": "Bodega Central", "contenido": 120, "inicial": 300, "porCaja": 300, "totalGrupo": 900, "unidadesEmitidas": 2, "abiertaEn": "@iso-1", "abiertaPor": "operador@verificar.test", "impresiones": 1, "historial": [ { "accion": "CREADO", "por": "operador@verificar.test", "en": "@iso-2" }, { "accion": "ABIERTA", "por": "operador@verificar.test", "en": "@iso-1", "contenido": 120 } ] },
+      "bulto-BUL-@anio-004021": { "tipo": "bulto", "grupo": "BUL-@anio-004019", "folio": "BUL-@anio-004021", "n": 3, "de": 3, "estado": "VACIA", "nombre": "GASA ESTERIL 10X10", "insumoId": "ins-gasa", "codigoMP": "4623801", "lote": "L1", "vence": "@fecha+400", "bodega": "Bodega Central", "contenido": 0, "inicial": 300, "porCaja": 300, "totalGrupo": 900, "impresiones": 1, "historial": [] },
+      "bulto-UNI-@anio-004022": { "tipo": "bulto", "nivel": "unidad", "folio": "UNI-@anio-004022", "padre": "BUL-@anio-004020", "padreN": 2, "padreDe": 3, "insumoId": "ins-gasa", "nombre": "GASA ESTERIL 10X10", "lote": "L1", "vence": "@fecha+400", "bodega": "Bodega Central", "contenido": 1, "inicial": 1, "porCaja": 1, "estado": "ETIQUETADA", "impresa": false, "impresiones": 0, "n": 1, "de": 300, "en": "@iso-1", "creadoEn": "@iso-1", "creadaPor": "operador@verificar.test", "historial": [ { "accion": "CREADO", "por": "operador@verificar.test", "en": "@iso-1", "desde": "BUL-@anio-004020" } ] },
+      "correlativo-solicitudes-@anio": { "valor": 3 }
+    },
+    "Actas_Entrega": {
+      "AE-@anio-0007": { "numero": "AE-@anio-0007", "centro": "CESFAM San Manuel", "fecha": "@fecha-1", "estado": "EMITIDA", "confirmacion": { "estado": "PENDIENTE" }, "items": [ { "id": "ins-gasa", "nombre": "GASA ESTERIL 10X10", "codigoMP": "4623801", "cantidad": 300, "lote": "L2" } ], "pendientes": [], "creadoPor": "operador@verificar.test", "creadoEn": { "__ts": "@iso-1" } },
+      "AE-@anio-0006": { "numero": "AE-@anio-0006", "centro": "CESFAM San Manuel", "fecha": "@fecha-9", "estado": "EMITIDA", "confirmacion": { "estado": "CONFIRMADA", "por": "cesfam@verificar.test", "en": "@iso-8" }, "items": [ { "id": "ins-jeringa", "nombre": "JERINGA 5 ML", "codigoMP": "4623803", "cantidad": 100, "lote": "J10" } ], "pendientes": [], "creadoPor": "operador@verificar.test", "creadoEn": { "__ts": "@iso-9" } }
+    },
+    "Solicitudes_Insumos": {
+      "SOL-@anio-0003": { "numero": "SOL-@anio-0003", "correlativo": "SOL-@anio-0003", "tipo": "SOLICITUD_INSUMOS", "estado": "NUEVA", "bodega": "Bodega Transitoria", "solicitante": "Turno A", "servicio": "Urgencia", "lineas": [ { "nombre": "GASA ESTERIL 10X10", "cantidad": 20, "insumoId": "ins-gasa" }, { "nombre": "SUERO FISIOLOGICO 500 ML", "cantidad": 6, "insumoId": "ins-suero" } ], "creadoEn": "@iso-0", "historial": [ { "estado": "NUEVA", "por": "enfermero@verificar.test", "en": "@iso-0" } ] },
+      "SOL-@anio-0002": { "numero": "SOL-@anio-0002", "correlativo": "SOL-@anio-0002", "tipo": "SOLICITUD_INSUMOS", "estado": "LISTA", "bodega": "Bodega Transitoria", "solicitante": "Turno B", "servicio": "Box", "lineas": [ { "nombre": "JERINGA 5 ML", "cantidad": 30, "insumoId": "ins-jeringa" } ], "creadoEn": "@iso-2", "historial": [ { "estado": "NUEVA", "por": "enfermero@verificar.test", "en": "@iso-2" }, { "estado": "LISTA", "por": "operador@verificar.test", "en": "@iso-1" } ] },
+      "SOL-@anio-0001": { "numero": "SOL-@anio-0001", "correlativo": "SOL-@anio-0001", "tipo": "SOLICITUD_INSUMOS", "estado": "ENTREGADA", "bodega": "Bodega Transitoria", "solicitante": "Turno A", "servicio": "Urgencia", "lineas": [ { "nombre": "SABANILLA ELITE", "cantidad": 10, "insumoId": "ins-sabanilla" } ], "creadoEn": "@iso-5", "historial": [ { "estado": "ENTREGADA", "por": "operador@verificar.test", "en": "@iso-4" } ] }
+    },
+    "Historial_Movimientos": {
+      "mov-001": { "type": "INGRESO_OC", "efecto": "STOCK", "insumoId": "ins-jeringa", "insumoName": "JERINGA 5 ML", "item": "JERINGA 5 ML", "delta": 200, "quantity": 200, "batch": "J10", "bodegaOrigen": "PROVEEDOR", "bodegaDestino": "Bodega Central", "origin": "PROVEEDOR", "dest": "Bodega Central", "oc": "1298355-902-LE26", "document": "REC-@anio-000041", "user": "operador@verificar.test", "date": { "__ts": "@iso-2" } },
+      "mov-002": { "type": "traspaso", "efecto": "STOCK", "insumoId": "ins-sabanilla", "idInsumoOrigen": "ins-sabanilla-c", "idInsumoDestino": "ins-sabanilla", "insumoName": "SABANILLA ELITE", "item": "SABANILLA ELITE", "delta": 10, "quantity": 10, "batch": "S/L", "bodegaOrigen": "Bodega Central", "bodegaDestino": "Bodega Transitoria", "origin": "Bodega Central", "dest": "Bodega Transitoria", "document": "TR-12", "user": "operador@verificar.test", "date": { "__ts": "@iso-1" } },
+      "mov-003": { "type": "salida", "efecto": "STOCK", "insumoId": "ins-gasa", "insumoName": "GASA ESTERIL 10X10", "item": "GASA ESTERIL 10X10", "delta": -20, "quantity": 20, "batch": "L2", "bodegaOrigen": "Bodega Transitoria", "bodegaDestino": "SERVICIO:Urgencia", "origin": "Bodega Transitoria", "dest": "SERVICIO:Urgencia", "document": "SOL-@anio-0001", "user": "operador@verificar.test", "date": { "__ts": "@iso-1" } },
+      "mov-004": { "type": "ajuste", "efecto": "STOCK", "insumoId": "ins-guante-m", "insumoName": "GUANTE EXAMEN NITRILO TALLA M", "item": "GUANTE EXAMEN NITRILO TALLA M", "delta": -5, "quantity": 5, "batch": "G55", "bodegaOrigen": "Bodega Central", "bodegaDestino": "AJUSTE", "origin": "Bodega Central", "dest": "AJUSTE", "document": "AJ-3", "user": "superadmin@verificar.test", "date": { "__ts": "@iso-0" } },
+      "mov-005": { "type": "ENTREGA_ACTA", "efecto": "STOCK", "insumoId": "ins-jeringa", "insumoName": "JERINGA 5 ML", "item": "JERINGA 5 ML", "delta": -100, "quantity": 100, "batch": "J10", "bodegaOrigen": "Bodega Central", "bodegaDestino": "CESFAM San Manuel", "origin": "Bodega Central", "dest": "CESFAM San Manuel", "document": "AE-@anio-0006", "user": "operador@verificar.test", "date": { "__ts": "@iso-9" } }
+    }
+  }
+}

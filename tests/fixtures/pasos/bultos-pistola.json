@@ -1,0 +1,7 @@
+[
+  { "accion": "click", "selector": ".bu-big[data-x=\"ver\"]", "nombre": "abrir-escanear" },
+  { "accion": "esperar", "selector": "#bu-in", "captura": false },
+  { "accion": "pistola", "selector": "#bu-in", "folio": "@anio004019", "nombre": "pistola-caja-cerrada", "espera": 1200 },
+  { "accion": "pistola", "selector": "#bu-in", "folio": "UNI-@anio-004022", "nombre": "pistola-unidad", "espera": 1200 },
+  { "accion": "pistola", "selector": "#bu-in", "folio": "@anio999999", "nombre": "pistola-folio-inexistente", "espera": 1200 }
+]

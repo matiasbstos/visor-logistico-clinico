@@ -1,0 +1,4 @@
+[
+  { "accion": "escribir", "selector": "#historial-search-input", "texto": "jeringa", "nombre": "buscar-jeringa", "espera": 900 },
+  { "accion": "touch-scroll", "selector": "#view-historial .table-wrapper", "dx": 300, "dy": 0, "nombre": "deslizar-tabla" }
+]

@@ -124,6 +124,14 @@ t('guardar: 60 contadas de un lote con 100 en sistema → ratifica 60, el stock 
   assert.strictEqual(reg.cantidad_ratificada, 60); assert.strictEqual(reg.cantidad_excedente, 0);
   const m = movs(fsm); assert.strictEqual(m.length, 1); assert.strictEqual(m[0].id, `reg-REG-${anio}-00001`); assert.strictEqual(m[0].type, 'REGULARIZACION'); assert.strictEqual(m[0].delta, 0); assert.strictEqual(m[0].user, 'bodega@sar.cl');
 });
+t('después de guardar, el formulario queda en blanco para el siguiente producto (se conserva la bodega)', async () => {
+  const { R } = entorno(); llenar({ cantidad: 60, obs: 'caja rota', proveedor: 'MEDIPLEX', bodega: 'Bodega de Oxigeno' });
+  form['reg-oc'].value = '1298355-9-CM26'; form['reg-u-interior'].value = '12'; form['reg-sin-vence'].checked = true;
+  await R._pruebas.recargar(); await R._pruebas.guardar();
+  ['reg-insumo', 'reg-lote', 'reg-vence', 'reg-cantidad', 'reg-obs', 'reg-oc', 'reg-proveedor', 'reg-codigoMP', 'reg-tipoCompra'].forEach(id => assert.strictEqual(form[id].value, '', id + ' quedó con «' + form[id].value + '»'));
+  assert.strictEqual(form['reg-u-interior'].value, '1'); assert.strictEqual(form['reg-sin-vence'].checked, false); assert.strictEqual(form['reg-sin-lote'].checked, false);
+  assert.strictEqual(form['reg-bodega'].value, 'Bodega de Oxigeno');
+});
 t('guardar dos veces: la 2.ª caja de 60 solo ratifica los 40 pendientes y suma 20 de excedente (100 → 120)', async () => {
   const { fsm, R } = entorno(); llenar({ cantidad: 60 });
   await R._pruebas.recargar(); await R._pruebas.guardar();

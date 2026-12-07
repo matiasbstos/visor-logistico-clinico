@@ -806,6 +806,29 @@
     actualizarPanelesEstadoYRectificacion();
   }
 
+  /** Tras guardar, el formulario queda en blanco para el siguiente producto (pedido del usuario, 07-12).
+   *  Se conserva solo la bodega elegida: lo normal es seguir contando en la misma bodega. */
+  async function limpiarFormulario() {
+    ['reg-insumo', 'reg-lote', 'reg-vence', 'reg-cantidad', 'reg-obs', 'reg-oc', 'reg-proveedor', 'reg-codigoMP', 'reg-tipoCompra', 'reg-talla-otra'].forEach(id => { const el = $(id); if (el) { el.value = ''; el.disabled = false; } });
+    ['reg-sin-lote', 'reg-sin-vence'].forEach(id => { const el = $(id); if (el) el.checked = false; });
+    if ($('reg-u-interior')) $('reg-u-interior').value = '1';
+    if ($('reg-talla')) $('reg-talla').value = '';
+    if ($('reg-talla-otra')) $('reg-talla-otra').hidden = true;
+    if ($('reg-tipoInsumo')) $('reg-tipoInsumo').value = 'medico';
+    ['reg-sug-prod', 'reg-lote-producto', 'reg-lote-similar', 'reg-lotes-existentes', 'reg-bodega-modo-box'].forEach(id => { const el = $(id); if (el) { el.hidden = true; el.innerHTML = ''; } });
+    estadoCajaFisica = 'CERRADA';
+    const bCer = $('reg-btn-cerrada'), bAbi = $('reg-btn-abierta');
+    if (bCer) { bCer.className = 'btn btn-sm btn-primary'; bCer.setAttribute('aria-pressed', 'true'); }
+    if (bAbi) { bAbi.className = 'btn btn-sm btn-outline'; bAbi.setAttribute('aria-pressed', 'false'); }
+    modoCambioBodega = 'reubicar'; autoNombre = null;
+    basePrecargada = { existeProducto: false, existeLote: false, insumoOrigenId: '', bodega: '', pendienteOrigen: 0, categoria: '', vence: '', proveedor: '', oc: '', tipoInsumo: 'medico', codigoMP: '' };
+    const bod = $('reg-bodega') ? $('reg-bodega').value : '';
+    await poblarSelectoresBase('General', bod);
+    if ($('reg-categoria')) $('reg-categoria').value = 'General';
+    actualizarPanelesEstadoYRectificacion();
+    const inp = $('reg-insumo'); if (inp && typeof inp.focus === 'function') inp.focus();
+  }
+
   /** Calcula el contexto vivo actual (pendiente aplicable, rectificaciones, reubicación de bodega, ratificado/excedente y etiquetas). */
   function evaluarContextoActual() {
     const nom = nombreEfectivoFormulario();
@@ -1337,12 +1360,9 @@
 
       toast('Regularización guardada', `${folioReg}: ${ctxFresco.cantidad_ratificada} u. ratificadas · +${ctxFresco.cantidad_excedente} u. excedente · Caja ${folioPadre}.`, 'success');
 
-      // Limpiar solo Cantidad contada y Observaciones para permitir seguir con la siguiente caja del mismo lote o cambiar
-      if ($('reg-cantidad')) $('reg-cantidad').value = '';
-      if ($('reg-obs')) $('reg-obs').value = '';
-
-      // Ya quedó guardada: un error al refrescar la pantalla no debe parecer un error de guardado (invitaría a guardar otra vez)
-      try { await recargarDatos(); await sincronizarProductoYLote('lote'); pintarRecientes(); }
+      // Ya quedó guardada: formulario en blanco para el siguiente producto. Un error al refrescar la pantalla no debe parecer
+      // un error de guardado (invitaría a guardar otra vez)
+      try { await recargarDatos(); await limpiarFormulario(); pintarRecientes(); }
       catch (e) { console.warn('[Regularización] guardada, pero no se pudo refrescar la pantalla:', e); }
 
       // 8. Abrir inmediatamente el panel/modal compacto de selección de impresión
@@ -1585,7 +1605,7 @@
     armarMovRegularizacion,
     armarMovAnulacion,
     buscarProductoPorLote,
-    _pruebas: { guardar: () => guardarRegularizacion(), anular: (f) => anularRegularizacion(f), recargar: () => recargarDatos(), estadoCaja: (e) => { estadoCajaFisica = e === 'ABIERTA' ? 'ABIERTA' : 'CERRADA'; } }
+    _pruebas: { limpiar: () => limpiarFormulario(), guardar: () => guardarRegularizacion(), anular: (f) => anularRegularizacion(f), recargar: () => recargarDatos(), estadoCaja: (e) => { estadoCajaFisica = e === 'ABIERTA' ? 'ABIERTA' : 'CERRADA'; } }
   };
 
   window.SAR_Regularizacion = api;

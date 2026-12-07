@@ -555,7 +555,7 @@
       const suelta = yaCs.find(x => !x.folio && x.insumoId === x0.insumoId && x.clave === x0.clave);
       if (suelta) { suelta.qty += 1; suelta.txt = `${suelta.qty} u. más del mismo lote (sin etiqueta)`; }
       else yaCs.push({ folio: '', insumoId: x0.insumoId, clave: x0.clave, lote: x0.lote, qty: 1, sub: 0, txt: '1 u. más del mismo lote (sin etiqueta)' });
-      cajasL[keyL(n, i)] = yaCs; aplicarCajas(n, i, candDe(l, s)); pist = null; toast('+1 unidad', `Lote ${x0.lote}: sumada 1 u. más.`, 'info'); return pintarBandeja();
+      cajasL[keyL(n, i)] = yaCs; aplicarCajas(n, i, candDe(l, s)); pist = null; if (window.SAR_Lector) window.SAR_Lector.agregado({ modo: 'unidad', texto: `${b.nombre} · lote ${x0.lote} · +1 u.` }); else toast('+1 unidad', `Lote ${x0.lote}: sumada 1 u. más.`, 'info'); return pintarBandeja();
     }
     if (b && yaCs.some(x => x.folio === folio)) { pist.msg = `${folio} ya está pistoleada en este producto.`; return pintarBandeja(); }
     if (!b) { pist.msg = `${folio} no existe en el sistema.`; return pintarBandeja(); }
@@ -612,6 +612,7 @@
     const k = keyL(n, i), cs = cajasL[k] || (cajasL[k] = []), usado = cs.filter(x => x.insumoId === c.insumoId && x.clave === c.clave).reduce((t, x) => t + x.qty, 0);
     if (usado + qty > c.disp) { toast('Cantidad', `Al lote ${c.lote} le quedan ${c.disp - usado} u. en el sistema.`, 'warning'); return; }
     cs.push({ folio: b.folio, insumoId: c.insumoId, clave: c.clave, lote: c.lote, qty, sub, txt: grandeB ? `caja grande completa = ${qty} u.` : modo === 'entera' ? `caja completa = ${qty} u.` : `${qty} u. sueltas` });
+    if (window.SAR_Lector) window.SAR_Lector.agregado({ modo: qty === 1 && !!(window.SAR_Bultos && window.SAR_Bultos.esUnidad && window.SAR_Bultos.esUnidad(b)) ? 'unidad' : 'cantidad', texto: `${b.nombre} · lote ${c.lote} · +${qty} u.` });   /* v21.291: confirmación visual */
     aplicarCajas(n, i, cands); pist = { n, i }; pintarBandeja();
   }
   const revs = {};   // revisión de inventarios por solicitud

@@ -846,17 +846,17 @@
                 alCorregir: async () => { await cargarStock(); },
                 alLeer: async (rl) => {
                     const s = stock.find(x => x.id === rl.insumoId) || stock.find(x => normN(x.name) === normN(rl.nombre));
-                    if (!s) { toast('Sin stock en el sistema', `${rl.nombre} no tiene stock registrado en ${borrador.origen}.`, 'warning'); return; }
+                    if (!s) { toast('Sin stock en el sistema', `${rl.nombre} no tiene stock registrado en ${borrador.origen}.`, 'warning'); return false; }
                     const it = borrador.items.find(i => i.id === s.id || normN(i.nombre) === normN(s.name));
                     const total = num(it ? it.cantidad : 0) + rl.qty;
-                    if (s.controlado && total > s.disp) { toast('Medicamento controlado', `${s.name}: solo hay ${s.disp} disponibles; no puede entregarse sin stock en sistema.`, 'error'); return; }
-                    if (!it && borrador.items.length >= MAX_ITEMS) { toast('Límite', `Máximo ${MAX_ITEMS} productos por acta.`, 'warning'); return; }
+                    if (s.controlado && total > s.disp) { toast('Medicamento controlado', `${s.name}: solo hay ${s.disp} disponibles; no puede entregarse sin stock en sistema.`, 'error'); return false; }
+                    if (!it && borrador.items.length >= MAX_ITEMS) { toast('Límite', `Máximo ${MAX_ITEMS} productos por acta.`, 'warning'); return false; }
                     const caja = rl.caja ? { folio: rl.caja.folio, qty: rl.caja.qty, lote: rl.caja.lote || '' } : null;
                     const lotL = !caja && rl.lote ? [rl.lote] : [];
                     if (it) { it.cantidad = total; if (caja) it.cajas = (it.cajas || []).concat([caja]); if (lotL.length && !(it.lotesLeidos || []).includes(rl.lote)) it.lotesLeidos = (it.lotesLeidos || []).concat(lotL); }
                     else borrador.items.push({ id: s.id, nombre: s.name, codigo: s.codigo || '', cantidad: rl.qty, solicitado: 0, stock: s.disp, controlado: s.controlado, ...(caja ? { cajas: [caja] } : {}), ...(lotL.length ? { lotesLeidos: lotL } : {}) });
                     if (total > s.disp) toast('Más que lo disponible', `${s.name}: en el acta van ${total} y hay ${s.disp} disponibles; lo que falte quedará sin respaldo (sobregiro).`, 'warning');
-                    refrescar(); const n = document.querySelector('#act-lector .lc-in'); if (n) n.focus();
+                    refrescar(); const n = document.querySelector('#act-lector .lc-in'); if (n) n.focus(); return true;
                 }
             });
             void lec;

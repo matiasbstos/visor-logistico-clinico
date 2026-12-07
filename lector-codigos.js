@@ -128,6 +128,26 @@
     });
   }
 
+  // ---------------- confirmación visual (v21.291, pedido del usuario) ----------------
+  /** Lo leído quedó agregado. modo 'unidad' → aviso grande al centro («✓ Agregado»); modo 'cantidad' (caja o cantidad elegida) →
+   *  degradado verde en el borde de la pantalla. No bloquea: se va solo y no recibe clics. */
+  function agregado(o) {
+    const x = o || {};
+    try {
+      if (x.modo === 'unidad') {
+        document.querySelectorAll('.lc-ok-centro').forEach(e => e.remove());
+        const d = document.createElement('div'); d.className = 'lc-ok-centro'; d.setAttribute('role', 'status'); d.setAttribute('aria-live', 'polite');
+        d.innerHTML = `<i class="ph-bold ph-check-circle" aria-hidden="true"></i><b>Agregado</b><span>${esc(x.texto || '')}</span>`;
+        document.body.appendChild(d); setTimeout(() => d.classList.add('lc-sale'), 900); setTimeout(() => d.remove(), 1300);
+      } else {
+        document.querySelectorAll('.lc-ok-borde').forEach(e => e.remove());
+        const d = document.createElement('div'); d.className = 'lc-ok-borde'; d.setAttribute('aria-hidden', 'true');
+        document.body.appendChild(d); setTimeout(() => d.remove(), 1400);
+        if (x.texto) { const st = document.createElement('div'); st.className = 'sr-only'; st.setAttribute('role', 'status'); st.textContent = 'Agregado: ' + x.texto; document.body.appendChild(st); setTimeout(() => st.remove(), 1500); }
+      }
+    } catch (e) { /* sin DOM (pruebas) */ }
+  }
+
   // ---------------- corrección de ubicación ----------------
   /** La etiqueta está físicamente en `bodega` pero el sistema la tiene en b.bodega: se traslada (stock + etiqueta) en un solo movimiento. */
   async function corregirUbicacion(b, bodega) {
@@ -176,7 +196,7 @@
       /* v21.291 (pedido del usuario): volver a leer una etiqueta ya leída = hay OTRA unidad física igual. Suma del mismo lote, sin volver a
          ligarla a la etiqueta (la etiqueta sale una vez; las demás unidades salen del stock del lote sin etiqueta propia). */
       const mismoLote = { insumoId: b.insumoId || '', nombre: b.nombre || '', lote: b.lote || 'S/L', vence: b.vence || '', codigo: b.codigoMP || '' };
-      if (esUnidad(b) && leidos.has(b.folio)) { sonar('listo'); toast('+1 unidad', `${b.nombre} · lote ${b.lote || 'S/L'}: sumada 1 u. más.`, 'info'); return { ...mismoLote, tipo: 'producto', qty: 1, caja: null }; }
+      if (esUnidad(b) && leidos.has(b.folio)) { sonar('listo'); return { ...mismoLote, tipo: 'producto', modo: 'unidad', qty: 1, caja: null }; }
       if (otraBodega(b, bodega)) {
         if (!(await preguntarOtraBodega(b, bodega))) return null;
         try { const r = await corregirUbicacion(b, bodega); toast('Ubicación corregida', r.movido ? `${r.movido} u. pasaron a ${bodega}.${r.faltaba ? ` En ${b.bodega} faltaban ${r.faltaba} u. de ese lote: revisa el stock.` : ''}` : `${b.folio} ahora figura en ${bodega}. En ${b.bodega} no había stock de ese lote: revisa el stock.`, r.faltaba ? 'warning' : 'success'); }
@@ -185,15 +205,15 @@
         if (ctx && ctx.alCorregir) await ctx.alCorregir(b);
       }
       const base = { insumoId: b.insumoId || '', nombre: b.nombre || '', lote: b.lote || 'S/L', vence: b.vence || '', codigo: b.codigoMP || '' };
-      if (esUnidad(b)) { sonar('listo'); return { ...base, tipo: 'unidad', qty: 1, caja: { folio: b.folio, qty: 1, entera: true, lote: base.lote } }; }
+      if (esUnidad(b)) { sonar('listo'); return { ...base, tipo: 'unidad', modo: 'unidad', qty: 1, caja: { folio: b.folio, qty: 1, entera: true, lote: base.lote } }; }
       const ya = num(leidos.get(b.folio));
       if (ya >= num(b.contenido)) {   // la caja ya va completa: lo que se lee de nuevo son unidades sueltas del mismo lote
         const q = await pedirCantidad({ nombre: `${b.nombre} · lote ${b.lote || 'S/L'}`, codigo: `${b.folio} ya va completa (${num(b.contenido)} u.): ¿cuántas unidades más del mismo lote?` }); if (!q) return null;
-        sonar('listo'); return { ...mismoLote, tipo: 'producto', qty: q, caja: null };
+        sonar('listo'); return { ...mismoLote, tipo: 'producto', modo: 'cantidad', qty: q, caja: null };
       }
       const elec = await elegirCantidadCaja({ ...b, contenido: num(b.contenido) - ya }, { yaEnLista: ya }); if (!elec) return null;
       sonar('listo');
-      return { ...base, tipo: 'caja', qty: elec.qty, caja: { folio: b.folio, qty: elec.qty, entera: elec.entera && !ya, lote: base.lote } };
+      return { ...base, tipo: 'caja', modo: 'cantidad', qty: elec.qty, caja: { folio: b.folio, qty: elec.qty, entera: elec.entera && !ya, lote: base.lote } };
     }
     const prods = ctx && ctx.productos ? ctx.productos() : [];
     const p = buscarPorCodigo(c.codigo, prods);
@@ -201,7 +221,7 @@
     const nombre = p.nombre || p.name || '';
     const q = await pedirCantidad({ nombre, codigo: c.codigo }); if (!q) return null;
     sonar('listo');
-    return { tipo: 'producto', insumoId: p.id || '', nombre, lote: '', vence: '', qty: q, caja: null, codigo: c.codigo };
+    return { tipo: 'producto', modo: 'cantidad', insumoId: p.id || '', nombre, lote: '', vence: '', qty: q, caja: null, codigo: c.codigo };
   }
 
   // ---------------- barra ----------------
@@ -219,7 +239,10 @@
       t = String(t || '').trim(); if (!t || ocupado) return;
       if (o.deshabilitada && o.deshabilitada()) { toast('Lector', o.deshabilitada(), 'warning'); return; }
       ocupado = true; inp.disabled = true;
-      try { const r = await interpretar(t, { bodega: o.bodega, productos: o.productos, leidos: o.leidos ? o.leidos() : new Map(), alCorregir: o.alCorregir }); if (r && o.alLeer) await o.alLeer(r); }
+      try {
+        const r = await interpretar(t, { bodega: o.bodega, productos: o.productos, leidos: o.leidos ? o.leidos() : new Map(), alCorregir: o.alCorregir });
+        if (r && o.alLeer) { const ok = await o.alLeer(r); if (ok !== false) agregado({ modo: r.modo, texto: `${r.nombre}${r.lote ? ' · lote ' + r.lote : ''} · +${r.qty} u.` }); }
+      }
       catch (e) { sonar('error'); toast('Lector', (e && e.message) || String(e), 'error'); }
       finally { ocupado = false; inp.disabled = false; inp.value = ''; try { inp.focus(); } catch (e) { /* sin foco */ } }
     };
@@ -234,7 +257,7 @@
     return { foco: () => { try { inp.focus(); } catch (e) { /* sin foco */ } }, destruir: () => { contenedor.innerHTML = ''; } };
   }
 
-  const api = { montar, interpretar, clasificar, buscarPorCodigo, rechazo, otraBodega, elegirCantidadCaja, pedirCantidad, corregirUbicacion, reubicarEtiqueta };
+  const api = { montar, agregado, interpretar, clasificar, buscarPorCodigo, rechazo, otraBodega, elegirCantidadCaja, pedirCantidad, corregirUbicacion, reubicarEtiqueta };
   window.SAR_Lector = api;
   if (typeof module !== 'undefined' && module.exports) module.exports = api;
 })(typeof window !== 'undefined' ? window : globalThis, typeof document !== 'undefined' ? document : {});

@@ -2162,4 +2162,5 @@ Pedido del usuario (07-12): al pistolear unidad por unidad, volver a leer la mis
 - **Caja que ya va completa, leída otra vez**: pregunta cuántas unidades más del mismo lote.
 - **Actas**: esas unidades también salen primero del lote leído (`lotesLeidos`, junto con el lote de las cajas).
 - **Solicitudes**: la misma UNI otra vez suma 1 a «Sacar» del mismo lote (línea «Sin etiqueta»), sin pasar de lo disponible; no se guarda como caja.
+- **Confirmación visual** (pedido del usuario: el aviso en la esquina pasaba desapercibido): `SAR_Lector.agregado()`. Unidad pistoleada → aviso grande al centro «✓ Agregado · producto · lote · +1 u.» que se va solo en ~1 s. Caja o cantidad elegida → degradado verde en el borde de la pantalla al pulsar «Agregar». No bloquea ni recibe clics; solo aparece si la pantalla aceptó lo leído (`alLeer` devuelve `false` cuando rechaza). También en Solicitudes al «Sacar de esta caja».
 - Prueba nueva en `tests/lector.js` (9).

@@ -175,7 +175,7 @@
         productos: () => items.map(i => ({ id: i.id, nombre: i.d.name, codigoSAR: i.d.codigoSAR, codigoMP: i.d.codigoMP, codigo: i.d.code })),
         leidos: leidosMap,
         alCorregir: async () => { await cargarItems(desde).catch(() => {}); },
-        alLeer: async (r) => { agregarLectura(r); focoLector = true; pintar(); }
+        alLeer: async (r) => { const ok = agregarLectura(r); focoLector = true; pintar(); return ok; }
       });
       if (focoLector && lector) { focoLector = false; lector.foco(); }
     }
@@ -185,16 +185,16 @@
   function agregarLectura(r) {
     const t = window.showToast || (() => {});
     const it = items.find(i => i.id === r.insumoId) || items.find(i => norm(i.d.name) === norm(r.nombre));
-    if (!it) { t('Sin stock en el sistema', `${r.nombre} no tiene stock registrado en esta bodega.`, 'warning'); return; }
-    if (it.d.status === 'CUARENTENA') { t('En cuarentena', `${it.d.name} está en CUARENTENA: no se puede mover.`, 'warning'); return; }
+    if (!it) { t('Sin stock en el sistema', `${r.nombre} no tiene stock registrado en esta bodega.`, 'warning'); return false; }
+    if (it.d.status === 'CUARENTENA') { t('En cuarentena', `${it.d.name} está en CUARENTENA: no se puede mover.`, 'warning'); return false; }
     const ya = porClave(it.id), lt = lotesDe(it.d).filter(b => num(b.quantity) > 0).sort(window.fefoCompare || (() => 0));
     const libre = (b) => num(b.quantity) - num(ya.get(claveL(b)) || 0);
     let falta = r.qty; const partes = [];
     const delLote = r.lote ? lt.filter(b => String(b.batch || 'S/L').toUpperCase() === String(r.lote).toUpperCase()) : lt;
-    if (r.lote && !delLote.length) { t('Lote no registrado aquí', `${it.d.name}: el lote ${r.lote} de la etiqueta no está en el stock de esta bodega. Revisa la etiqueta o el stock.`, 'warning'); return; }
+    if (r.lote && !delLote.length) { t('Lote no registrado aquí', `${it.d.name}: el lote ${r.lote} de la etiqueta no está en el stock de esta bodega. Revisa la etiqueta o el stock.`, 'warning'); return false; }
     for (const b of delLote) { if (falta <= 0) break; const q = Math.min(falta, libre(b)); if (q > 0) { partes.push({ clave: claveL(b), qty: q }); falta -= q; } }
     const puesto = r.qty - falta;
-    if (!puesto) { t('Sin stock suficiente', `${it.d.name}${r.lote ? ' lote ' + r.lote : ''}: ya agregaste todo lo que el sistema tiene en esta bodega.`, 'warning'); return; }
+    if (!puesto) { t('Sin stock suficiente', `${it.d.name}${r.lote ? ' lote ' + r.lote : ''}: ya agregaste todo lo que el sistema tiene en esta bodega.`, 'warning'); return false; }
     if (falta > 0) t('Stock del sistema menor', `${it.d.name}: se agregaron ${puesto} de ${r.qty} u. (el sistema no tiene más${r.lote ? ' de ese lote' : ''} aquí). Revisa el stock.`, 'warning');
     const caja = r.caja ? { folio: r.caja.folio, qty: Math.min(r.caja.qty, puesto) } : null;
     partes.forEach((p, k) => {
@@ -203,6 +203,7 @@
       if (!cj && ult && !ult.caja && ult.id === it.id && ult.clave === p.clave) ult.qty += p.qty;
       else lecturas.push({ id: it.id, clave: p.clave, qty: p.qty, nombre: it.d.name, lote: p.clave.split('|')[0], caja: cj });
     });
+    return true;
   }
   async function ir() {
     const el = root(), desde = document.getElementById('tb-desde').value, hasta = document.getElementById('tb-hasta').value, nota = (document.getElementById('tb-nota').value || '').trim();

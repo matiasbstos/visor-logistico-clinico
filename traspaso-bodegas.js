@@ -241,7 +241,10 @@
     el.addEventListener('change', async (e) => { if (e.target.id === 'tb-desde') { lecturas = []; await cargarItems(e.target.value).catch((er) => { items = []; if (window.showToast) window.showToast('No pude leer el stock', 'La bodega puede tener productos aunque la lista salga vacía: ' + ((er && er.message) || er) + '. Vuelve a elegirla o recarga.', 'error'); });   /* v21.228: antes se callaba y parecía «sin stock» */ pintar(); } else if (e.target.id === 'tb-hasta') { const h = e.target.value; pintar(); const s = document.getElementById('tb-hasta'); if (s) s.value = h; } });
     el.addEventListener('input', (e) => { if (e.target.id === 'tb-buscar') { const v = e.target.value; pintar(); const b = document.getElementById('tb-buscar'); if (b) { b.value = v; b.focus(); b.setSelectionRange(v.length, v.length); } } });
     el.addEventListener('click', (e) => { const qx = e.target.closest('[data-tb-quitar]'); if (qx) { lecturas.splice(Number(qx.dataset.tbQuitar), 1); focoLector = true; pintar(); return; } if (e.target.closest('#tb-ir')) ir(); if (e.target.closest('#tb-todo')) el.querySelectorAll('.tb-chk:not(:disabled)').forEach(c => { c.checked = true; c.dispatchEvent(new Event('change', { bubbles: true })); }); });
-    window.addEventListener('hashchange', () => { if (window.location.hash !== '#view-transferencias') limpiar(); });
+    /* v21.290: también abre al llegar por la dirección (recargar con #view-transferencias, enlaces, Accesos), no solo con el menú */
+    const enVista = () => window.location.hash === '#view-transferencias', vacia = () => { const r0 = root(); return !r0 || !r0.innerHTML.trim(); };
+    window.addEventListener('hashchange', () => { if (!enVista()) limpiar(); else if (vacia()) setTimeout(abrir, 50); });
+    if (enVista()) { const esperar = () => { if (window.firebaseFirestore && window.firebaseDb) abrir(); else setTimeout(esperar, 300); }; setTimeout(esperar, 300); }
     document.querySelectorAll('.menu-item[data-target="view-transferencias"]').forEach(m => m.addEventListener('click', () => setTimeout(abrir, 50)));
   }
   if (document.readyState === 'loading') document.addEventListener('DOMContentLoaded', iniciar); else iniciar();

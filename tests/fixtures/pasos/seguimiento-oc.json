@@ -1,0 +1,7 @@
+[
+  { "accion": "esperar", "selector": ".soc-card", "captura": false },
+  { "accion": "escribir", "selector": "#soc-buscar", "texto": "suero", "nombre": "buscar-suero" },
+  { "accion": "escribir", "selector": "#soc-buscar", "texto": "", "captura": false },
+  { "accion": "touch-scroll", "dy": 700, "nombre": "deslizar" },
+  { "accion": "click", "selector": ".soc-card[data-oc=\"1298355-902-le26\"]", "nombre": "abrir-oc-en-plazo", "espera": 1200 }
+]

@@ -30,3 +30,50 @@ Dedicado **solo a logística e inventario** de insumos clínicos, con cada cargo
 | **Fowler** | Amy Farrah Fowler | Auditora interna · ISO 19011, conteo cíclico (SAP) | Revisión final: tomas, ajustes, exactitud (IRA), conciliación |
 
 Fowler se llama así (y no «Amy») porque Amy ya es la periodista de Los Magníficos. Todos son de **solo lectura**, igual que Los Magníficos. Investigación de los cargos: Murdock, nov. 2026 (fuentes en cada `.claude/agents/<nombre>.md`).
+
+# Equipo fiscalizador: Baker Street
+
+Creado el 06-12-2026 a partir del taller de Lauren Tan (SpaceXAI) sobre equipos de agentes y verificación. Este equipo **no hace el trabajo: verifica que el trabajo esté hecho**. La regla de fondo es que la confianza sale de la evidencia sobre el producto real, no del informe del agente. «Llama a Baker Street» = Mycroft arma el tablero y Sherlock, Lestrade y Watson cierran cada entrega.
+
+| Nombre | Personaje | Para qué |
+|---|---|---|
+| **Mycroft** | Mycroft Holmes, el jefe de gabinete | Tablero de estado (ramas, PR, versiones, trabajo sin push, choques con Antigravity) y ruta de cada tarea |
+| **Sherlock** | Sherlock Holmes, el detective | Reproduce el error antes de corregirlo y demuestra con capturas que lo pedido funciona en la app (1280 y 390 px) |
+| **Lestrade** | Inspector Lestrade, Scotland Yard | Última puerta: pedido contra entrega, revisa cada afirmación del informe y la lista «Listo para publicar». Veredicto PUBLICAR / NO PUBLICAR |
+| **Watson** | Dr. John Watson, el cronista | Después de publicar: confirma en sarinventario.web.app la versión servida, que no haya errores de carga, y deja el acta del cambio |
+| **Hudson** | Mrs. Hudson, la casera | Cada pocos días: convierte los errores repetidos en controles automáticos y mantiene el mapa de funciones |
+
+## Flujo de cada entrega
+1. **Mycroft** revisa el tablero y define la ruta.
+2. **Hannibal o Leonard** planifican, si el cambio es grande.
+3. **Sherlock** reproduce el error, si se trata de una corrección.
+4. Implementación.
+5. **Especialistas:** B.A. si se toca el stock, Decker si se tocan reglas o datos que llegan a la pantalla, Frankie si afecta el funcionamiento sin internet, Face si cambia la interfaz y Fowler o Bernadette si toca inventario o farmacia.
+6. **Sherlock** demuestra con evidencia que lo pedido funciona.
+7. **Lestrade** da el veredicto.
+8. Publicación.
+9. **Watson** verifica en producción y entrega el acta al usuario.
+10. **Hudson** recoge las lecciones de cada bloque.
+
+Amy (Los Magníficos) sigue como revisión técnica independiente cuando Lestrade la pide.
+
+## Lista «Listo para publicar» (la revisa Lestrade)
+- [ ] Cada punto del pedido del usuario está hecho, o declarado como pendiente con su motivo.
+- [ ] La versión es igual en `sw.js`, `index.html` y `solicitar.html`, y es mayor que la de `main`.
+- [ ] La entrada en `docs/DECISIONES.md` tiene un número único; los códigos nuevos están en `nomenclaturas.js`.
+- [ ] Toda colección nueva tiene su regla. Si cambian las reglas, van las instrucciones de publicación para el usuario: primero Hosting y después las reglas.
+- [ ] Todo archivo `.js` nuevo de la app se carga en `index.html` (o `solicitar.html`) y está en el precache de `sw.js`.
+- [ ] Todo dato de Firestore que llega a `innerHTML` está escapado.
+- [ ] `node tools/guardian.js` termina sin FALLA (los AVISO heredados de `main` se informan en el PR).
+- [ ] El stock y su movimiento se escriben en la misma transacción, mediante `SAR_Mov.registrar`.
+- [ ] Hay pruebas nuevas que fallan sin el cambio; `node --check` y todas las suites `tests/*.js` están en verde.
+- [ ] Sherlock entregó evidencia (capturas) y declaró lo que no se pudo verificar.
+- [ ] Los especialistas que correspondían dieron su OK.
+- [ ] La rama está rebasada sobre `main`, con commit y push hechos (no queda trabajo solo en el contenedor).
+
+## Reglas que salen del taller
+- **La verificación va primero.** Cada pantalla se puede abrir y recorrer con `tools/verificar.js` (app servida localmente con Firebase simulado), así ningún agente vuelve a armar su propio simulador.
+- **Corregir el sistema, no al agente.** Si un error aparece dos veces en las revisiones, se convierte en un chequeo de `tools/guardian.js`, en una prueba o en una función común (lo propone Hudson).
+- **Reproducir antes de corregir; medir antes de optimizar.** Un error que no se reprodujo no se da por corregido.
+- **Lo mecánico va en scripts.** Subir la versión, revisar la numeración de DECISIONES y comparar el sitio publicado no se hace a mano.
+- **Guardar seguido.** Commit y push después de cada paso, para que un corte de sesión o del límite de uso no se lleve el trabajo (ya se perdió una vez: lotes en Actas, 27-11).

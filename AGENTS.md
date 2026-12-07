@@ -100,6 +100,30 @@ firebase emulators:start --only firestore,auth
 firebase hosting:channel:deploy prueba
 ```
 
+### Herramientas del equipo fiscalizador (Baker Street, `docs/EQUIPO_AGENTES.md`)
+No se publican (`tools/**` y `tests/**` están en `hosting.ignore`). Requieren Playwright (`require('playwright')`); no usan red salvo `verificar.js --prod` y el `git fetch` de `guardian.js` (se evita con `--sin-fetch`).
+
+**`tools/guardian.js`** — la lista «Listo para publicar» en automático, sobre la rama actual contra `origin/main`:
+```bash
+node tools/guardian.js                 # todos los chequeos (hace git fetch y corre las suites)
+node tools/guardian.js --sin-pruebas   # rápido, sin correr tests/*.js
+node tools/guardian.js --json          # para otro agente
+```
+Chequea: (a) versión igual en `sw.js`, `index.html` (`APP_VERSION` y todos los `?v=`) y `solicitar.html`, y mayor que `main` si cambió algún archivo que publica Hosting (una diferencia que ya venía de `main` sale como AVISO); (b) `### 4.NNN` repetidos en `docs/DECISIONES.md`; (c) `${…}` sin `esc(`/`escapeHTML(`/`__esc(`/`num(`/`Number(` que llega a `innerHTML`/`insertAdjacentHTML` en líneas agregadas; (d) `updateDoc`/`setDoc`/`addDoc`/`deleteDoc` sobre `Insumos` o `Historial_Movimientos` fuera de transacción, y `addDoc` directo al historial en vez de `SAR_Mov.registrar`; (e) todo `.js` nuevo de la app cargado en `index.html`/`solicitar.html` y en el precache de `sw.js`; (f) `node --check` de los `.js` tocados; (g) las suites `tests/*.js` sin red; (h) nada sin commit ni sin push; (i) rama al día con `main`. Cada hallazgo trae `archivo:línea`; sale con código 1 si algo FALLA. Si (c) o (d) marcan una línea que se revisó y está bien, se acepta con el comentario `guardian-ok` en esa línea (y se explica en el PR).
+
+**`tools/verificar.js`** — abre una pantalla real con Firebase simulado y deja evidencia (Sherlock la usa antes y después de corregir):
+```bash
+node tools/verificar.js --listar                                     # vistas disponibles
+node tools/verificar.js --vista historial --ancho 390 --rol operador --salida /tmp/ev
+node tools/verificar.js --vista "#view-bultos" --ancho 1280 --pasos tests/fixtures/pasos/bultos-pistola.json --salida /tmp/ev
+node tools/verificar.js --prod --salida /tmp/prod                    # Watson: producción, solo lectura
+```
+- Sirve el repo con las mismas exclusiones que Hosting (un archivo excluido o inexistente da 404 y se informa) y bloquea los CDN externos (íconos y fuentes no se ven en las capturas).
+- Firebase simulado en el navegador (`tools/apoyo/firebase-falso.js` sobre `tests/apoyo/fsmem.js`): consultas, `onSnapshot`, transacciones, `Timestamp`, sesión con el rol de `--rol` (`superadmin`, `operador`, `enfermero`, `contador`). Datos de ejemplo en `tests/fixtures/verificar-datos.json` (bodegas, insumos con lotes, OC en varios estados, bultos BUL/UNI, actas, solicitudes, historial); otro juego con `--datos`.
+- `--pasos` acepta `click`, `escribir`, `enter`, `pistola` (folio + Enter), `touch-scroll` (dedo real a ≤500 px de ancho), `esperar`, `vista` y `captura`; ejemplos en `tests/fixtures/pasos/`. `@anio` se reemplaza por el año actual.
+- Deja una captura por paso, `consola.log` y `resumen.json` (errores de página y consola, recursos 404, scroll horizontal y su culpable, escrituras hechas en el Firebase simulado). Sale con 1 si hubo problemas y con 2 si no pudo correr (p. ej. `--prod` sin red hacia `sarinventario.web.app`, que lo dice explícitamente).
+- Con `--prod` compara la versión servida (`sw.js`, `APP_VERSION`, `?v=`) con `origin/main`, junta 404 y errores de consola de la pantalla de ingreso, y comprueba que `reset-pwd.js`, `tools/`, `tests/`, `docs/` y la configuración NO se sirvan.
+
 **Flujo de trabajo:**
 1. Crear rama: `git checkout -b feat/<tema>`.
 2. Commits pequeños y descriptivos; abrir Pull Request hacia `main`.

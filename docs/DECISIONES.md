@@ -2129,3 +2129,11 @@ Pedido del usuario: un submenú «Regularización» dentro de Ingresos para cont
 
 ### 4.329 Regularización: el formulario queda en blanco después de guardar (v21.287)
 Pedido del usuario (07-12): después de guardar una regularización el formulario seguía con el producto, el lote, el vencimiento y los datos comerciales, y había que borrarlos a mano para ingresar el siguiente. Ahora `limpiarFormulario()` deja todo en blanco (producto, lote, vencimiento, «sin lote»/«sin vencimiento», cantidad, unidades por interior = 1, talla, ID Mercado Público, proveedor, tipo de compra, OC, observaciones, categoría General, caja cerrada y los avisos de lote) y pone el cursor en Producto. **Se conserva la bodega elegida**, porque lo normal es seguir contando en la misma bodega. La ventana de impresión de la caja recién guardada se abre igual. Prueba en `tests/regularizacion.js`.
+
+### 4.330 Regularización: «Unidades sueltas (sin caja)» (v21.288)
+Pedido del usuario (07-12): en bodega aparecen productos que están dentro de otra caja y no tienen caja propia; «caja cerrada» y «caja abierta» no los describen. Se agrega una tercera opción junto a esas dos:
+- **Unidades sueltas (sin caja):** se cuenta por unidad y se genera **una etiqueta de UNIDAD por unidad** (`UNI-AAAA-NNNNNN`, mismo contador que BUL), **sin Caja Principal ni interiores**. La etiqueta usa la plantilla de la UNI y dice «Unidad suelta (sin caja)». Se oculta «Unidades por etiqueta interior».
+- Documento: `nivel: 'unidad'`, `suelta: true`, sin `padre`, `n/de` dentro del grupo, `contenido 1`, `estado ETIQUETADA`, `regularizacionId`. El espejo `Contadores/reg-…` queda con `bultoPadre: ''`, las UNI en `bultosInteriores` y `unidadesSueltas: true`; el movimiento lleva `estadoCaja: 'SUELTA'`. Ratificado/excedente, transacción, sello por lote y anulación funcionan igual.
+- Al guardar se ofrece «Imprimir ahora / después» (no hay caja que elegir); desde «Regularizaciones recientes» se reimprimen.
+- **«Ya etiquetado» ahora cuenta las etiquetas de unidad** (también las sacadas de una caja: esa caja ya bajó su contenido) y deja fuera las que ya salieron (`ENTREGADA`). Una unidad entregada impide anular su regularización.
+- Pruebas en `tests/regularizacion.js` (16).

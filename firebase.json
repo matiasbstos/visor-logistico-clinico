@@ -27,6 +27,7 @@
       "functions/**",
       "docs/**",
       "tests/**",
+      "tools/**",
       "*.md",
       "*.py",
       "*.mjs",

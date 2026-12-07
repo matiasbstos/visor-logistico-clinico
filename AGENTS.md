@@ -101,7 +101,7 @@ firebase hosting:channel:deploy prueba
 ```
 
 ### Herramientas del equipo fiscalizador (Baker Street, `docs/EQUIPO_AGENTES.md`)
-No se publican (`tools/**` y `tests/**` están en `hosting.ignore`). Requieren Playwright (`require('playwright')`); no usan red salvo `--prod`.
+No se publican (`tools/**` y `tests/**` están en `hosting.ignore`). Requieren Playwright (`require('playwright')`); no usan red salvo `verificar.js --prod` y el `git fetch` de `guardian.js` (se evita con `--sin-fetch`).
 
 **`tools/guardian.js`** — la lista «Listo para publicar» en automático, sobre la rama actual contra `origin/main`:
 ```bash

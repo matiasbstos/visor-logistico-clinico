@@ -62,7 +62,9 @@ Amy (Los Magníficos) sigue como revisión técnica independiente cuando Lestrad
 - [ ] La versión es igual en `sw.js`, `index.html` y `solicitar.html`, y es mayor que la de `main`.
 - [ ] La entrada en `docs/DECISIONES.md` tiene un número único; los códigos nuevos están en `nomenclaturas.js`.
 - [ ] Toda colección nueva tiene su regla. Si cambian las reglas, van las instrucciones de publicación para el usuario: primero Hosting y después las reglas.
+- [ ] Todo archivo `.js` nuevo de la app se carga en `index.html` (o `solicitar.html`) y está en el precache de `sw.js`.
 - [ ] Todo dato de Firestore que llega a `innerHTML` está escapado.
+- [ ] `node tools/guardian.js` termina sin FALLA (los AVISO heredados de `main` se informan en el PR).
 - [ ] El stock y su movimiento se escriben en la misma transacción, mediante `SAR_Mov.registrar`.
 - [ ] Hay pruebas nuevas que fallan sin el cambio; `node --check` y todas las suites `tests/*.js` están en verde.
 - [ ] Sherlock entregó evidencia (capturas) y declaró lo que no se pudo verificar.

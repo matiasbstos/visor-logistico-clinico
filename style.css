@@ -7341,3 +7341,152 @@ body[data-user-role="enfermero"] .solo-personal, body[data-user-role="transitori
 @keyframes lcEntra { from { opacity: 0; transform: translate(-50%, -50%) scale(.9); } to { opacity: 1; transform: translate(-50%, -50%) scale(1); } }
 @keyframes lcBorde { 0% { opacity: 0; } 15% { opacity: 1; } 70% { opacity: 1; } 100% { opacity: 0; } }
 @media (prefers-reduced-motion: reduce) { .lc-ok-centro, .lc-ok-borde { animation: none; transition: none; } }
+
+
+/* ==========================================================================
+   ANIMACIÓN INSTITUCIONAL DE CARGA EN PEDIR INSUMOS / MÓVIL Y WEB (v21.292)
+   Geometría --shape-card: 8px 8px 8px 0px · Identidad visual SAR sin emojis
+   ========================================================================== */
+.sp-carga {
+    max-width: 688px;
+    margin: 22px auto;
+    padding: 20px 18px;
+    background: #FFFFFF;
+    border: 1px solid #E2E8F0;
+    border-top: 3px solid var(--brand-green, #8CC63F);
+    border-radius: var(--shape-card, 8px 8px 8px 0px);
+    box-shadow: 0 8px 24px rgba(26, 54, 104, 0.07);
+    box-sizing: border-box;
+}
+.sp-carga__cab {
+    display: flex;
+    align-items: center;
+    gap: 14px;
+}
+.sp-carga__emblema {
+    width: 58px;
+    height: 58px;
+    flex: none;
+    display: grid;
+    place-items: center;
+}
+.sp-carga__svg {
+    width: 58px;
+    height: 58px;
+    display: block;
+}
+.sp-carga__orb-bg {
+    fill: none;
+    stroke: #E2E8F0;
+    stroke-width: 6;
+}
+.sp-carga__orb {
+    fill: none;
+    stroke: var(--brand-green, #8CC63F);
+    stroke-width: 6.5;
+    stroke-linecap: round;
+    stroke-dasharray: 145 440;
+    transform-origin: 100px 100px;
+    animation: spOrbGiro 1.5s linear infinite;
+}
+.sp-carga__hex {
+    fill: var(--primary, #1A3668);
+}
+.sp-carga__cruz {
+    fill: #FFFFFF;
+}
+.sp-carga__pt {
+    fill: var(--brand-green, #8CC63F);
+    transform-origin: 140px 140px;
+    animation: spPulsoPt 1.8s ease-in-out infinite;
+}
+.sp-carga__txt {
+    display: flex;
+    flex-direction: column;
+    gap: 3px;
+    min-width: 0;
+}
+.sp-carga__t {
+    color: var(--primary, #1A3668);
+    font-size: 1.02rem;
+    font-weight: 700;
+    line-height: 1.25;
+}
+.sp-carga__s {
+    color: #64748B;
+    font-size: 0.83rem;
+    line-height: 1.35;
+}
+.sp-carga__bar {
+    height: 4px;
+    border-radius: 4px;
+    background: #EEF2F8;
+    overflow: hidden;
+    margin: 16px 0 14px;
+}
+.sp-carga__bar i {
+    display: block;
+    width: 42%;
+    height: 100%;
+    border-radius: 4px;
+    background: linear-gradient(90deg, var(--primary, #1A3668), var(--brand-green, #8CC63F));
+    animation: spBarMove 1.35s ease-in-out infinite;
+}
+.sp-carga__esq {
+    display: flex;
+    flex-direction: column;
+    gap: 10px;
+}
+.sp-carga__grid {
+    display: grid;
+    grid-template-columns: 1fr 1fr;
+    gap: 10px;
+}
+.sp-carga__grid i {
+    display: block;
+    height: 54px;
+    border-radius: var(--shape-card, 8px 8px 8px 0px);
+    background: #EEF2F8;
+    position: relative;
+    overflow: hidden;
+}
+.sp-carga__lin {
+    height: 15px;
+    border-radius: 6px;
+    background: #EEF2F8;
+    position: relative;
+    overflow: hidden;
+}
+.sp-carga__lin--m {
+    width: 64%;
+}
+.sp-carga__grid i::after,
+.sp-carga__lin::after {
+    content: '';
+    position: absolute;
+    inset: 0;
+    transform: translateX(-100%);
+    background: linear-gradient(90deg, transparent, rgba(255, 255, 255, 0.75), transparent);
+    animation: spShimmer 1.5s infinite;
+}
+@keyframes spOrbGiro {
+    to { transform: rotate(360deg); }
+}
+@keyframes spBarMove {
+    0% { transform: translateX(-110%); }
+    100% { transform: translateX(250%); }
+}
+@keyframes spPulsoPt {
+    0%, 100% { transform: scale(1); opacity: 1; }
+    50% { transform: scale(1.22); opacity: 0.82; }
+}
+@keyframes spShimmer {
+    100% { transform: translateX(100%); }
+}
+@media (prefers-reduced-motion: reduce) {
+    .sp-carga * {
+        animation-duration: 0.01s !important;
+        animation-iteration-count: 1 !important;
+        animation-delay: 0s !important;
+    }
+}

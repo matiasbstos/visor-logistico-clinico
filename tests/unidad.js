@@ -1539,3 +1539,21 @@ t('OC por categorías (4.326, revisión): motivo en por aceptar, sin fecha de en
   o.lineas[0].recibido = { sar: 1 }; o.actualizadoEn = { seconds: 2 }; const m2 = S.clasificarOC(o, hoy); assert.notStrictEqual(m2, m1); assert.strictEqual(m2.cat, 'parcial');
   assert.notStrictEqual(S.clasificarOC(o, '2026-12-08'), m2, 'otro día: recalcula');
 });
+
+t('animación institucional de carga en Pedir insumos / móvil y web (4.334, v21.292)', () => {
+  const fs = require('fs');
+  const path = require('path');
+  const P = require('../progreso.js');
+  const htmlMarca = P.cargandoMarca('Cargando <catálogo>…', 'SAR "Elsa Romo"');
+  assert.ok(htmlMarca.includes('class="sp-carga"'), 'debe incluir contenedor .sp-carga');
+  assert.ok(htmlMarca.includes('sp-carga__orb') && htmlMarca.includes('sp-carga__hex') && htmlMarca.includes('sp-carga__cruz') && htmlMarca.includes('sp-carga__pt'), 'debe incluir emblema animado SAR');
+  assert.ok(htmlMarca.includes('Cargando &lt;catálogo&gt;…') && !htmlMarca.includes('<catálogo>'), 'debe escapar HTML en título');
+  assert.ok(htmlMarca.includes('SAR &quot;Elsa Romo&quot;'), 'debe escapar HTML en subtítulo');
+  assert.ok(P.cargando('Probando', { marca: true }).includes('class="sp-carga"'), 'opc.marca activa cargandoMarca');
+  assert.ok(P.cargando('Panel interno').includes('sar-esq'), 'sin body.sp mantiene esqueleto en paneles internos');
+
+  const solHtml = fs.readFileSync(path.join(__dirname, '..', 'solicitar.html'), 'utf8');
+  assert.ok(!solHtml.includes('<p class="si-v">Cargando…</p>'), 'solicitar.html ya no muestra texto suelto Cargando…');
+  assert.ok(solHtml.includes('body.sp .sar-splash') && solHtml.includes('class="sp-carga"'), 'solicitar.html incluye CSS crítico inline y tarjeta animada .sp-carga');
+  assert.ok(solHtml.includes('CONTEO E INGRESO · SAR ELSA ROMO'), 'solicitar.html adapta el splash para ?modo=contar');
+});

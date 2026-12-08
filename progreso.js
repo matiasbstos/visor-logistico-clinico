@@ -38,9 +38,16 @@
     async function correr(titulo, fn, okTxt, opc) {
         const prog = iniciar(titulo); try { const r = await fn(prog); prog.listo(typeof okTxt === 'function' ? okTxt(r) : (okTxt || 'Listo'), opc); return r; } catch (e) { prog.error(); throw e; }
     }
-    /** Bloque de carga para dentro de una pantalla (no tapa nada): logo con anillo girando + texto. */
-    function cargando(texto) {
-        // Carga de pantalla (v21.68): esqueleto con barrido de luz. El logo con anillo queda para guardar, crear y subir (iniciar/correr).
+    /** Bloque de carga con identidad visual institucional SAR (emblema hexagonal + anillo orbital + barra + esqueleto). */
+    function cargandoMarca(texto, subtitulo) {
+        const tit = texto || 'Cargando catálogo de insumos…';
+        const sub = subtitulo || 'Sincronizando con bodega · SAR Elsa Romo';
+        return `<div class="sp-carga" role="status" aria-live="polite" aria-label="${esc(tit)}"><div class="sp-carga__cab"><div class="sp-carga__emblema" aria-hidden="true"><svg class="sp-carga__svg" viewBox="0 0 200 200"><circle class="sp-carga__orb-bg" cx="100" cy="100" r="92"/><circle class="sp-carga__orb" cx="100" cy="100" r="92"/><polygon class="sp-carga__hex" points="100,24 165.8,62 165.8,138 100,176 34.2,138 34.2,62"/><path class="sp-carga__cruz" d="M90 68h20v22h22v20h-22v22H90v-22H68V90h22z"/><circle class="sp-carga__pt" cx="140" cy="140" r="10"/></svg></div><div class="sp-carga__txt"><strong class="sp-carga__t">${esc(tit)}</strong><span class="sp-carga__s">${esc(sub)}</span></div></div><div class="sp-carga__bar" aria-hidden="true"><i></i></div><div class="sp-carga__esq" aria-hidden="true"><div class="sp-carga__grid"><i></i><i></i></div><div class="sp-carga__lin"></div><div class="sp-carga__lin sp-carga__lin--m"></div></div></div>`;
+    }
+    /** Bloque de carga para dentro de una pantalla (no tapa nada): en Pedir insumos / móvil usa la animación de marca; en paneles internos usa el esqueleto. */
+    function cargando(texto, opc) {
+        const enMovil = (opc && opc.marca) || !!(document && document.body && document.body.classList && document.body.classList.contains('sp'));
+        if (enMovil) return cargandoMarca(texto, opc && opc.subtitulo);
         const t = esc(texto || 'Cargando…');
         return `<div class="sar-cargando sar-esq" role="status" aria-live="polite" aria-label="${t}"><span class="sar-esq__t">${t}</span><div class="sar-esq__fila"><i></i><i></i><i></i></div><div class="sar-esq__lin"></div><div class="sar-esq__lin"></div><div class="sar-esq__lin sar-esq__lin--c"></div></div>`;
     }
@@ -137,8 +144,9 @@
         try { if (window.SAR_Sonidos) window.SAR_Sonidos.tocar('ok'); } catch (e) { /* sin sonido */ }
         setTimeout(fin, o.ms || 8000); return d;
     }
-    window.SAR_Progreso = { exito, confirmar, pedir, avisar, iniciar, correr, cargando, segundoPlano, aviso };
+    window.SAR_Progreso = { exito, confirmar, pedir, avisar, iniciar, correr, cargando, cargandoMarca, segundoPlano, aviso };
+    if (typeof module !== 'undefined' && module.exports) module.exports = window.SAR_Progreso;
     /* v21.233: los alert() que queden en el sitio se muestran con la ventana de la marca, al centro.
        OJO: ya no detiene la ejecución (no es bloqueante): no escribir alert(...) seguido de una acción que el usuario deba leer antes. */
-    try { window.alert = (m) => { avisar(String(m == null ? '' : m)); }; } catch (e) { /* navegador sin reemplazo */ }
-})(window, document);
+    try { if (typeof window.alert === 'function') window.alert = (m) => { avisar(String(m == null ? '' : m)); }; } catch (e) { /* navegador sin reemplazo */ }
+})(typeof window !== 'undefined' ? window : globalThis, typeof document !== 'undefined' ? document : {});

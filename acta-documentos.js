@@ -29,15 +29,42 @@
         return `Acta_${lim(acta.numero)}${centro ? '_' + centro : ''}.${ext}`;
     }
     const fechaCorta2 = (iso) => { const m = String(iso || '').match(/^(\d{4})-(\d{2})-(\d{2})/); return m ? `${m[3]}/${m[2]}/${m[1].slice(2)}` : ''; };
-    // Modelo: "PILA ALCALINA BLISTER AAA 2 UN — Entregado: 24 unidades con fecha del 03/11/26"
+    /** v21.281: arma sufijo con cajas y lote cuando el ítem del acta los registra (retrocompatible si no vienen). */
+    function detalleCajasYLote(it) {
+        const partes = [];
+        const detCj = lim(it && it.detalleCajas);
+        if (detCj) {
+            partes.push(detCj);
+        } else {
+            const q = Number(it && it.cantidad) || 0, uc = Math.floor(Number(it && it.porCaja) || 0), cjDir = Math.floor(Number(it && it.cajas) || 0);
+            if (q > 0 && uc > 0) {
+                const cj = Math.floor(q / uc), rest = q % uc;
+                if (cj > 0 && rest === 0) partes.push(`${cj} ${cj === 1 ? 'caja' : 'cajas'} de ${uc} u.`);
+                else if (cj > 0) partes.push(`${cj} ${cj === 1 ? 'caja' : 'cajas'} de ${uc} u. + ${rest} u.`);
+            } else if (cjDir > 0) {
+                partes.push(`${cjDir} ${cjDir === 1 ? 'caja' : 'cajas'}`);
+            }
+        }
+        const lotesArr = Array.isArray(it && it.lotes) && it.lotes.length ? it.lotes
+            : (it && it.loteElegido && it.loteElegido.batch ? [{ batch: it.loteElegido.batch, used: Number(it.cantidad) || 0 }] : []);
+        if (lotesArr.length === 1 && lim(lotesArr[0].batch)) {
+            partes.push(`Lote: ${lim(lotesArr[0].batch)}`);
+        } else if (lotesArr.length > 1) {
+            const tx = lotesArr.filter(l => lim(l.batch)).map(l => `${lim(l.batch)}${Number(l.used) > 0 ? ' (' + Number(l.used) + ')' : ''}`).join(', ');
+            if (tx) partes.push(`Lotes: ${tx}`);
+        }
+        return partes.length ? ` (${partes.join(' · ')})` : '';
+    }
+    // Modelo: "PILA ALCALINA BLISTER AAA 2 UN — Entregado: 24 unidades (2 cajas de 12 u. · Lote: L2405) con fecha del 03/11/26"
     const lineaItem = (it, acta) => {
+        const extra = detalleCajasYLote(it);
         // Entrega parcial de una orden (modelo ANIDES): "— Solicitado: 10 | Entregado: 4 | Pendiente: 6"
         const sol = Number(it.solicitado) || 0, ent = Number(it.entregadoTotal) || 0;
-        if (sol > 0 && ent > 0 && ent < sol) return `${lim(it.nombre)} — Solicitado: ${sol} | Entregado: ${ent} | Pendiente: ${sol - ent}`;
-        if (sol > 0 && ent >= sol) return `${lim(it.nombre)} — Cantidad: ${Number(it.cantidad) || 0}`;   // modelo ANIDES: entrega completa de lo solicitado
+        if (sol > 0 && ent > 0 && ent < sol) return `${lim(it.nombre)} — Solicitado: ${sol} | Entregado: ${ent}${extra} | Pendiente: ${sol - ent}`;
+        if (sol > 0 && ent >= sol) return `${lim(it.nombre)} — Cantidad: ${Number(it.cantidad) || 0}${extra}`;   // modelo ANIDES: entrega completa de lo solicitado
         return lineaItemSimple(it, acta);
     };
-    const lineaItemSimple = (it, acta) => `${lim(it.nombre)} — Entregado: ${it.cantidad} ${Number(it.cantidad) === 1 ? 'unidad' : 'unidades'}${acta && acta.fecha ? ' con fecha del ' + fechaCorta2(acta.fecha) : ''}`;
+    const lineaItemSimple = (it, acta) => `${lim(it.nombre)} — Entregado: ${it.cantidad} ${Number(it.cantidad) === 1 ? 'unidad' : 'unidades'}${detalleCajasYLote(it)}${acta && acta.fecha ? ' con fecha del ' + fechaCorta2(acta.fecha) : ''}`;
     const lineaPend = (it) => `${lim(it.nombre)} — Pendiente: ${it.cantidad}`;
     const lineaDoc = (d) => `${lim(d.tipo)}${d.numero ? ' N° ' + lim(d.numero) : ''}${d.detalle ? ' — ' + lim(d.detalle) : ''}`;
     const docsValidos = (acta) => (acta.documentos || []).filter(d => lim(d.tipo) || lim(d.numero));
@@ -222,6 +249,6 @@
         return zip(archivos);
     }
 
-    window.SAR_ActaDoc = { empaquetar, run, par, celda, borde, x, generarPDF, generarDOCX, fechaLarga, nombreArchivo, lineaItem, lineaPend, lineaDoc };
+    window.SAR_ActaDoc = { empaquetar, run, par, celda, borde, x, generarPDF, generarDOCX, fechaLarga, nombreArchivo, lineaItem, lineaPend, lineaDoc, detalleCajasYLote };
     if (typeof module !== 'undefined') module.exports = window.SAR_ActaDoc;
 })(typeof window !== 'undefined' ? window : globalThis);

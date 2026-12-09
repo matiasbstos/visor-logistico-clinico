@@ -1170,8 +1170,10 @@ t('v21.273: fecha de elaboración opcional en levantamiento-movil y plan/contado
 
   // 3) armarBultosDeConteo: 1 caja grande conservando el correlativo del tag + 10 interiores con sus unidades exactas
   const foliosHijos = Array.from({ length: 10 }, (_, i) => `BUL-2026-${String(2930 + i).padStart(6, '0')}`);
-  const bultos = T.armarBultosDeConteo(doc1, foliosHijos, { ahora: '2026-11-26T12:30:00Z', por: 'admin@cormumel.cl' });
+  const bultos = T.armarBultosDeConteo(doc1, foliosHijos, { ahora: '2026-11-26T12:30:00Z', por: 'admin@cormumel.cl', bodega: 'Bodega Satélite Vestidor', bodegaId: 'bod-sat-vestidor' });
   assert.strictEqual(bultos.length, 11);
+  assert.strictEqual(bultos[0].bodega, 'Bodega Satélite Vestidor');
+  assert.strictEqual(bultos[1].bodega, 'Bodega Satélite Vestidor');
   assert.strictEqual(bultos[0].folio, 'BUL-2026-002928');
   assert.strictEqual(bultos[0].tipo, 'bulto');
   assert.strictEqual(bultos[0].elaboracion, '2026-05-15');
@@ -1557,3 +1559,330 @@ t('animación institucional de carga en Pedir insumos / móvil y web (4.334, v21
   assert.ok(solHtml.includes('body.sp .sar-splash') && solHtml.includes('class="sp-carga"'), 'solicitar.html incluye CSS crítico inline y tarjeta animada .sp-carga');
   assert.ok(solHtml.includes('CONTEO E INGRESO · SAR ELSA ROMO'), 'solicitar.html adapta el splash para ?modo=contar');
 });
+
+t('v21.276: actas multi-bodega — cada producto conserva y reserva/descuenta desde su propia bodega', () => {
+  const A = (require('../actas-entrega.js'), (global.window || global).SAR_ActasEntrega);
+  const items = [
+    { id: 'doc-p1', nombre: 'PARCHE OCULAR ADULTO', bodega: 'Bodega Central', cantidad: 200, stock: 200 },
+    { id: 'doc-p2', nombre: 'PARCHE OCULAR PEDIATRICO', bodega: 'Bodega Central', cantidad: 700, stock: 700 },
+    { id: 'doc-j1', nombre: 'JERINGA TUBERCULINA 1 ML', bodega: 'Bodega CAM', cantidad: 7200, stock: 7291 }
+  ];
+  // 1) Resumen de bodegas (una sola vs múltiples)
+  const rMulti = A.resumenBodegas(items, 'Bodega Central');
+  assert.deepStrictEqual(rMulti.lista, ['Bodega Central', 'Bodega CAM']);
+  assert.strictEqual(rMulti.texto, 'Bodega Central + Bodega CAM');
+  assert.strictEqual(A.resumenBodegas([items[0]], 'Bodega Central').texto, 'Bodega Central');
+  assert.strictEqual(A.bodegaDe({ nombre: 'LEGADO' }, 'Bodega Central'), 'Bodega Central');
+  // 2) Validación del borrador multi-bodega
+  assert.deepStrictEqual(A.validarBorrador({ origen: 'Bodega Central', centro: 'BODEGA CENTRAL CORPO', items }), []);
+  // 3) planReserva valida y reserva cada producto contra SU bodega (sin mezclar)
+  const rs = new Map([
+    ['doc-p1', { d: { name: 'PARCHE OCULAR ADULTO', location: 'Bodega Central', quantity: 200, batches: [{ batch: 'L1', quantity: 200, expirationDate: '2028-01-01' }] } }],
+    ['doc-p2', { d: { name: 'PARCHE OCULAR PEDIATRICO', location: 'Bodega Central', quantity: 700, batches: [{ batch: 'L2', quantity: 700, expirationDate: '2028-02-01' }] } }],
+    ['doc-j1', { d: { name: 'JERINGA TUBERCULINA 1 ML', location: 'Bodega CAM', quantity: 7291, batches: [{ batch: 'L3', quantity: 7291, expirationDate: '2028-03-01' }] } }]
+  ]);
+  const plan = A.planReserva(rs, items, 'Bodega Central', 'AE-2026-0999', null);
+  assert.strictEqual(plan.porItem[0].qty, 200);
+  assert.strictEqual(plan.porItem[1].qty, 700);
+  assert.strictEqual(plan.porItem[2].qty, 7200);
+  assert.strictEqual(plan.vivo.get('doc-p1').quantity, 0);
+  assert.strictEqual(plan.vivo.get('doc-j1').quantity, 91);
+  // 4) Si un producto realmente cambió de bodega respecto a la suya, debe fallar
+  const rsMal = new Map([['doc-j1', { d: { name: 'JERINGA TUBERCULINA 1 ML', location: 'Bodega Central', quantity: 7291 } }]]);
+  assert.throws(() => A.planReserva(rsMal, [items[2]], 'Bodega Central', 'AE-2026-0999', null), /Bodega CAM/);
+});
+
+t('v21.277: histórico por centro — agrupa variantes de nombre, consolida productos, filtra anuladas y exporta CSV', () => {
+  const H = require('../actas-historico-centro.js');
+  const actas = [
+    { numero: 'AE-2026-0010', fecha: '2026-10-05', centro: 'Pomaire', bodegaOrigen: 'Bodega Central', estado: 'EMITIDA', respaldo: { nombre: 'f.pdf' }, items: [{ nombre: 'JERINGA 1 ML', codigoMP: '2231604', cantidad: 100, bodega: 'Bodega Central' }] },
+    { numero: 'AE-2026-0022', fecha: '2026-11-20', centro: 'POMAIRE ', bodegaOrigen: 'Bodega Central + Bodega CAM', estado: 'EMITIDA', confirmacion: { estado: 'PENDIENTE' }, items: [{ nombre: 'JERINGA 1 ML', codigoMP: '2231604', cantidad: 250, bodega: 'Bodega CAM' }, { nombre: 'PARCHE OCULAR', codigoMP: '2232611', cantidad: 50, bodega: 'Bodega Central' }] },
+    { numero: 'AE-2026-0023', fecha: '2026-11-21', centro: 'Pomaire', bodegaOrigen: 'Bodega Central', estado: 'ANULADA', items: [{ nombre: 'JERINGA 1 ML', codigoMP: '2231604', cantidad: 999 }] },
+    { numero: 'AE-2026-0025', fecha: '2026-11-22', centro: 'Bollenar', bodegaOrigen: 'Bodega Central', estado: 'EMITIDA', items: [{ nombre: 'GUANTE N° M', cantidad: 500 }] }
+  ];
+  const centros = H.listarCentrosDeActas(actas);
+  assert.strictEqual(centros.length, 2);
+  const pom = centros.find(c => c.clave === 'pomaire');
+  assert.strictEqual(pom.actasValidas, 2);
+  assert.strictEqual(pom.actasAnuladas, 1);
+  assert.strictEqual(pom.unidades, 400);
+  assert.strictEqual(pom.productosUnicos, 2);
+  // Resumen consolidado por centro (excluye anuladas de totales, suma Jeringa de ambas bodegas)
+  const res = H.resumenCentro(actas, 'Pomaire', {});
+  assert.strictEqual(res.kpis.actasValidas, 2);
+  assert.strictEqual(res.kpis.unidades, 400);
+  assert.strictEqual(res.kpis.anuladas, 1);
+  assert.strictEqual(res.productos.length, 2);
+  assert.strictEqual(res.productos[0].nombre, 'JERINGA 1 ML');
+  assert.strictEqual(res.productos[0].total, 350);
+  assert.strictEqual(res.productos[0].actas, 2);
+  assert.deepStrictEqual(res.productos[0].bodegas, ['Bodega CAM', 'Bodega Central']);
+  // Filtro sin por confirmar + rango de fecha
+  const soloConf = H.resumenCentro(actas, 'Pomaire', { incluirPorConfirmar: false });
+  assert.strictEqual(soloConf.kpis.actasValidas, 1);
+  assert.strictEqual(soloConf.kpis.unidades, 100);
+  const nov = H.resumenCentro(actas, 'Pomaire', { desde: '2026-11-01' });
+  assert.strictEqual(nov.kpis.actasValidas, 1);
+  assert.strictEqual(nov.kpis.unidades, 300);
+  // CSV con BOM UTF-8 y separador ;
+  const csv = H.generarCSV('Pomaire', res);
+  assert.ok(csv.startsWith('\uFEFFFecha;N° Acta;Estado;Centro;'));
+  assert.ok(csv.includes('AE-2026-0022'));
+  assert.ok(csv.includes('Bodega CAM'));
+});
+
+t('v21.278: últimos 15 ingresos en etiquetas + causal de Acta de Merma y etiqueta MERMADO/VENCIDO', () => {
+  const B = require('../bultos.js');
+  const AM = require('../actas-merma.js');
+  // 1) ultimosIngresosDe: filtra solo ingresos con cantidad > 0, ordena desc y limita a 15
+  const movs = [];
+  for (let i = 1; i <= 20; i++) {
+    movs.push({ id: 'm' + i, type: 'INGRESO_PROVEEDOR', insumoName: 'INSUMO ' + i, batch: 'L' + i, expirationDate: '2028-05-01', quantity: i * 10, destination: 'Bodega Central', date: new Date(2026, 10, i) });
+  }
+  movs.push({ id: 'sal1', type: 'ENTREGA_ACTA', insumoName: 'NO DEBE SALIR', quantity: 50, date: new Date(2026, 10, 28) });
+  movs.push({ id: 'oc1', type: 'INGRESO_OC', insumoName: 'JERINGA OC', batch: 'LOC1', expirationDate: '2029-01-15', quantity: 500, destination: 'Bodega CAM', document: 'REC-2026-00010 · OC 1298355-999-AG26', date: new Date(2026, 10, 29) });
+  const ult = B.ultimosIngresosDe(movs, 15);
+  assert.strictEqual(ult.length, 15);
+  assert.strictEqual(ult[0].nombre, 'JERINGA OC');
+  assert.strictEqual(ult[0].oc, '1298355-999-AG26');
+  assert.strictEqual(ult[0].rec, 'REC-2026-00010');
+  assert.strictEqual(ult[0].bodega, 'Bodega CAM');
+  assert.strictEqual(ult.some(x => x.nombre === 'NO DEBE SALIR'), false);
+
+  // 2) evaluarCausalAjuste: dispara en salidas por Merma, Dañado o Vencido (o lote expirado) y NO en conteo/positivas
+  const ref = '2026-11-27';
+  const rMerma = AM.evaluarCausalAjuste({ motivo: 'Merma o daño', cantidad: -10, vence: '2028-06-01', fechaRef: ref });
+  assert.strictEqual(rMerma.aplica, true); assert.strictEqual(rMerma.causal, 'MERMA'); assert.strictEqual(rMerma.etiqueta, 'MERMADO');
+  const rVencMot = AM.evaluarCausalAjuste({ motivo: 'Vencido', cantidad: -5, vence: '2028-06-01', fechaRef: ref });
+  assert.strictEqual(rVencMot.aplica, true); assert.strictEqual(rVencMot.causal, 'VENCIDO'); assert.strictEqual(rVencMot.etiqueta, 'VENCIDO');
+  const rVencLote = AM.evaluarCausalAjuste({ motivo: 'Merma o daño', cantidad: -3, vence: '2026-10-01', fechaRef: ref });
+  assert.strictEqual(rVencLote.aplica, true); assert.strictEqual(rVencLote.causal, 'VENCIDO'); assert.strictEqual(rVencLote.etiqueta, 'VENCIDO');
+  const rConteo = AM.evaluarCausalAjuste({ motivo: 'Conteo físico (toma de inventario)', cantidad: -4, vence: '2026-01-01', fechaRef: ref });
+  assert.strictEqual(rConteo.aplica, false);
+  const rPos = AM.evaluarCausalAjuste({ motivo: 'Merma o daño', cantidad: 10, vence: '2026-01-01', fechaRef: ref });
+  assert.strictEqual(rPos.aplica, false);
+
+  // 3) Franja térmica y folio correlativo AM-AAAA-NNNN
+  assert.strictEqual(AM.textoFranjaEtiqueta('MERMADO'), 'MERMADO - BAJA');
+  assert.strictEqual(AM.textoFranjaEtiqueta('VENCIDO'), 'VENCIDO - NO USAR');
+  assert.strictEqual(AM.folioMerma(2026, 7), 'AM-2026-0007');
+  assert.strictEqual(AM.codigoBarrasDe({ folio: 'AM-2026-0007', lote: 'L1' }), 'AM-2026-0007');
+});
+
+t('v21.279: sistema de nombres coloquiales (alias por frecuencia >= 3, gestión manual y búsqueda en memoria)', () => {
+  const A = require('../alias-insumos.js');
+  const S = require('../solicitudes-insumos.js');
+  A._limpiarIndicePrueba();
+
+  // 1) Retrocompatibilidad: documento antiguo sin campos de alias no falla ni altera el nombre oficial
+  const docAntiguo = { name: 'QUITASARRO LÍQUIDO BAÑO 500 ML DESTRUCTOR SARRO', code: 'SAR-9010' };
+  const m0 = A.asegurarModeloAlias(docAntiguo);
+  assert.deepStrictEqual(m0, { aliases: [], alias_candidatos: {}, alias_principal: '' });
+  assert.strictEqual(docAntiguo.name, 'QUITASARRO LÍQUIDO BAÑO 500 ML DESTRUCTOR SARRO');
+
+  // 2) normalizarTexto: minúsculas, sin diacríticos (NFD) y sin espacios extra
+  assert.strictEqual(A.normalizarTexto('  Bránula   Rosáda  20G '), 'branula rosada 20g');
+
+  // 3) Validaciones: rechaza < 3 caracteres o idéntico al nombre oficial
+  assert.strictEqual(A.evaluarCandidato(docAntiguo, 'ab').valido, false);
+  assert.strictEqual(A.evaluarCandidato(docAntiguo, '  quitasarro liquido bano 500 ml destructor sarro ').valido, false);
+
+  // 4) Motor de promoción por frecuencia (>= 3 menciones promueve a `aliases` y actualiza `alias_principal`)
+  let estado = { ...docAntiguo };
+  const c1 = A.evaluarCandidato(estado, 'Pato');
+  assert.strictEqual(c1.valido, true); assert.strictEqual(c1.conteo, 1); assert.strictEqual(c1.promovido, false);
+  assert.deepStrictEqual(c1.aliases, []);
+  estado = { ...estado, ...c1 };
+
+  const c2 = A.evaluarCandidato(estado, '  pátó ');
+  assert.strictEqual(c2.conteo, 2); assert.strictEqual(c2.promovido, false);
+  assert.strictEqual(A.candidatosPendientes(c2).length, 1);
+  assert.strictEqual(A.candidatosPendientes(c2)[0].conteo, 2);
+  estado = { ...estado, ...c2 };
+
+  const c3 = A.evaluarCandidato(estado, 'PATO');
+  assert.strictEqual(c3.conteo, 3); assert.strictEqual(c3.promovido, true);
+  assert.deepStrictEqual(c3.aliases, ['pato']);
+  assert.strictEqual(c3.alias_principal, 'pato');
+  estado = { ...estado, ...c3 };
+
+  // Segundo alias que supera en frecuencia pasa a ser `alias_principal` sin duplicados
+  for (let i = 0; i < 4; i++) estado = { ...estado, ...A.evaluarCandidato(estado, 'Limpiador WC') };
+  assert.deepStrictEqual(estado.aliases, ['pato', 'limpiador wc']);
+  assert.strictEqual(estado.alias_principal, 'limpiador wc');
+  assert.strictEqual(A.textoEtiqueta(estado), 'limpiador wc, pato');
+
+  // 5) Gestión manual: agregar directo sin esperar frecuencia, aprobar/descartar candidato y quitar chip
+  let man = A.agregarManual(docAntiguo, 'Quitasarro azul', docAntiguo.name);
+  assert.strictEqual(man.ok, true);
+  assert.deepStrictEqual(man.aliases, ['Quitasarro azul']);
+  assert.strictEqual(man.alias_principal, 'Quitasarro azul');
+  man = A.evaluarCandidato({ ...man, name: docAntiguo.name }, 'pato purific');
+  assert.strictEqual(A.candidatosPendientes(man).length, 1);
+  const apr = A.aprobarCandidato(man, 'pato purific', docAntiguo.name);
+  assert.ok(apr.aliases.includes('pato purific'));
+  assert.strictEqual(A.candidatosPendientes(apr).length, 0);
+  const desc = A.descartarCandidato(man, 'pato purific', docAntiguo.name);
+  assert.strictEqual(A.candidatosPendientes(desc).length, 0);
+  const sinAzul = A.quitarActivo(apr, 'Quitasarro azul', docAntiguo.name);
+  assert.deepStrictEqual(sinAzul.aliases, ['pato purific']);
+
+  // 6) Búsqueda en memoria en Solicitudes: encuentra por alias aunque el nombre oficial NO contenga la palabra "pato"
+  const catalogoPrueba = [
+    { nombre: 'Desincrustante Ácido Marina 500 ml Destructor Sarro Baño', id: 'ins-1', codigo: '229001', aliases: ['pato', 'limpiador bano'], alias_principal: 'pato' },
+    { nombre: 'Catéter Venoso Periférico 20G', id: 'ins-2', codigo: '229002', aliases: ['branula rosada'], alias_principal: 'branula rosada' }
+  ];
+  const resPato = S._prueba.buscarEn(catalogoPrueba, 'pato');
+  assert.strictEqual(resPato.length, 1);
+  assert.strictEqual(resPato[0].id, 'ins-1');
+  const resBranula = S._prueba.buscarEn(catalogoPrueba, 'bránula');
+  assert.strictEqual(resBranula.length, 1);
+  assert.strictEqual(resBranula[0].id, 'ins-2');
+});
+
+t('v21.280: destino dinámico de bodega, trazabilidad de reasignación y regularización de solicitudes de Aseo', () => {
+  const S = require('../solicitudes-insumos.js');
+  const T = require('../traspaso-bodegas.js');
+
+  // 1) Infiere Bodega de Aseo, Transitoria y Oficina aunque no sean type === 'transitoria'
+  const bods = [
+    { id: 'b-central', name: 'Bodega Central', type: 'central' },
+    { id: 'b-cam', name: 'Bodega CAM', type: 'externa' },
+    { id: 'b-aseo', name: 'Bodega de Aseo', type: 'central' },
+    { id: 'b-trans', name: 'Bodega Transitoria', type: 'transitoria' },
+    { id: 'b-ofi', name: 'Bodega Oficina', type: 'central' }
+  ];
+  const dest = S._prueba.inferirDestinosPorDefecto(bods, {});
+  assert.strictEqual(dest.aseo, 'Bodega de Aseo');
+  assert.strictEqual(dest.medico, 'Bodega Transitoria');
+  assert.strictEqual(dest.oficina, 'Bodega Oficina');
+
+  // 2) Solicitud histórica tipo SOL-2026-0032 (categoría aseo donde bodegaAuto puso Bodega Central) resuelve a Bodega de Aseo
+  const sol32 = {
+    numero: 'SI-20261130-1713-000032',
+    correlativo: 'SOL-2026-0032',
+    estado: 'LISTA',
+    categoria: 'aseo',
+    bodega: 'Bodega Central',
+    creadoEn: '2026-11-30T20:13:58Z',
+    lineas: [
+      { nombre: 'BOLSA DE BASURA IMPEKE 70X90', cantidad: 20, entregar: 9, estado: 'parcial', seleccion: [{ insumoId: 'i1', bodega: 'Bodega CAM', clave: 'S/L|', lote: 'S/L', qty: 9 }], movidos: ['i1|S/L|'] },
+      { nombre: 'PAÑOS VIRUTEX MULTIUSO', cantidad: 10, entregar: 5, estado: 'parcial', seleccion: [{ insumoId: 'i2', bodega: 'Bodega Central', clave: 'S/L|', lote: 'S/L', qty: 5 }], movidos: ['i2|S/L|'] },
+      { nombre: 'LIMPIADOR LIQUIDO IGENIX', cantidad: 2, entregar: 2, estado: 'ok', seleccion: [{ insumoId: 'i3', bodega: 'Bodega CAM', clave: 'S/L|', lote: 'S/L', qty: 2 }] }
+    ]
+  };
+  assert.strictEqual(S._prueba.resolverBodegaSolicitada(sol32, dest), 'Bodega de Aseo');
+
+  // 3) Lotes candidatos multibodega: excluye la propia Bodega de Aseo y ofrece Bodega Central, Bodega CAM y Bodega Corp
+  const stockMulti = [
+    { id: 's1', name: 'CLORO GEL 900 ML', location: 'Bodega de Aseo', quantity: 4, batches: [{ batch: 'LA', quantity: 4, expirationDate: '2027-05-01' }] },
+    { id: 's2', name: 'CLORO GEL 900 ML', location: 'Bodega CAM', quantity: 10, batches: [{ batch: 'LC', quantity: 10, expirationDate: '2027-02-01' }] },
+    { id: 's3', name: 'CLORO GEL 900 ML', location: 'Bodega Corp', quantity: 8, batches: [{ batch: 'LP', quantity: 8, expirationDate: '2027-04-01' }] }
+  ];
+  const cands = S.lotesCandidatos({ nombre: 'CLORO GEL 900 ML' }, stockMulti, 'Bodega de Aseo', true);
+  assert.strictEqual(cands.some(c => c.bodega === 'Bodega de Aseo'), false);
+  assert.deepStrictEqual(cands.map(c => c.bodega), ['Bodega CAM', 'Bodega Corp']);
+
+  // 4) Planificación de compuerta y detección de Aseo ya descontado sin ingreso
+  const tareas = S._prueba.planificarTareasCierre(sol32);
+  assert.strictEqual(tareas.length, 3);
+  assert.strictEqual(tareas[0].modo, 'ya_descontado');
+  assert.strictEqual(tareas[1].modo, 'ya_descontado');
+  assert.strictEqual(tareas[2].modo, 'directo_origen');
+
+  const diagAseo = S._prueba.detectarSolicitudesAseoSinIngreso([sol32]);
+  assert.strictEqual(diagAseo.casos.length, 1);
+  assert.strictEqual(diagAseo.totalUnidades, 14); // 9 + 5 ya descontadas; la línea 3 aún no descontada va por directo_origen
+
+  // Una vez marcadas en `recibidos`, no vuelve a detectarlas (idempotencia)
+  const sol32Cerrada = {
+    ...sol32,
+    estado: 'ENTREGADA',
+    lineas: sol32.lineas.map(l => ({ ...l, movidos: ['x'], recibidos: l.seleccion.map(z => `${z.insumoId}|${z.clave}`) }))
+  };
+  assert.strictEqual(S._prueba.detectarSolicitudesAseoSinIngreso([sol32Cerrada]).casos.length, 0);
+
+  // 5) Metadatos de trazabilidad en Historial_Movimientos (confirmación igual vs reasignación de bodega)
+  const metaIgual = T.armarMetaDestino('Bodega CAM', 'Bodega de Aseo', 'Solicitud SOL-2026-0032', { bodegaSolicitada: 'Bodega de Aseo', destinoBodegaId: 'b-aseo' });
+  assert.strictEqual(metaIgual.reasignadaBodega, false);
+  assert.strictEqual(metaIgual.bodegaSolicitada, 'Bodega de Aseo');
+  assert.strictEqual(metaIgual.bodegaConfirmada, 'Bodega de Aseo');
+  assert.strictEqual(metaIgual.destinoId, 'b-aseo');
+
+  const metaReasig = T.armarMetaDestino('Bodega Central', 'Bodega Transitoria', 'Solicitud SOL-2026-0035', { bodegaSolicitada: 'Bodega de Aseo', destinoBodegaId: 'b-trans' });
+  assert.strictEqual(metaReasig.reasignadaBodega, true);
+  assert.strictEqual(metaReasig.bodegaSolicitada, 'Bodega de Aseo');
+  assert.strictEqual(metaReasig.bodegaConfirmada, 'Bodega Transitoria');
+  assert.ok(metaReasig.nota.includes('Solicitada: Bodega de Aseo → Ingresada en: Bodega Transitoria'));
+});
+
+t('v21.281: edición de lote/cajas en Ajustes de Stock y selección de lote + cajas en Actas de entrega y PDF/Word', () => {
+  const AJ = require('../ajuste-ui.js');
+  const A = (require('../actas-entrega.js'), (global.window || global).SAR_ActasEntrega);
+  const D = require('../acta-documentos.js');
+
+  // 1) Ajustes de Stock: pasar de S/L (500 u.) a lote real + 5 cajas de 100 u. con delta 0
+  const metaAj = AJ.calcularMetaLote(
+    { lote: 'S/L', vence: '', porCaja: 0, q: 500 },
+    { lote: '4600002756', vence: '2031-05-01', porCaja: 100 },
+    0
+  );
+  assert.strictEqual(metaAj.cambioMeta, true);
+  assert.strictEqual(metaAj.cambioLote, true);
+  assert.strictEqual(metaAj.cambioVence, true);
+  assert.strictEqual(metaAj.cambioPorCaja, true);
+  assert.strictEqual(metaAj.loteFinal, '4600002756');
+  assert.strictEqual(metaAj.cajasFinal, 5);
+  assert.strictEqual(metaAj.textoCajas, '5 cajas de 100 u.');
+
+  // 2) Actas de entrega: reservar y descontar exactamente del lote elegido (no forzado a FEFO)
+  const prodMultiLote = {
+    name: 'BATA QUIRURGICA ESTERIL TALLA M',
+    quantity: 650,
+    sobregiro: 0,
+    batches: [
+      { batch: 'L-ANTIGUO', quantity: 150, expirationDate: '2027-01-01', porCaja: 50 },
+      { batch: '4600002756', quantity: 500, expirationDate: '2031-05-01', porCaja: 100 }
+    ]
+  };
+  const resPref = A.reservarEn(prodMultiLote, 200, 0, { batch: '4600002756', expirationDate: '2031-05-01' });
+  assert.strictEqual(resPref.r, 200);
+  assert.strictEqual(resPref.usados.length, 1);
+  assert.strictEqual(resPref.usados[0].batch, '4600002756');
+  assert.strictEqual(resPref.usados[0].used, 200);
+  assert.strictEqual(resPref.batches.find(b => b.batch === '4600002756').quantity, 300);
+  assert.strictEqual(resPref.batches.find(b => b.batch === 'L-ANTIGUO').quantity, 150);
+
+  const planPref = A.planificar(prodMultiLote, 100, 'AE-2026-0099', { batch: '4600002756', expirationDate: '2031-05-01' });
+  assert.strictEqual(planPref.usados[0].batch, '4600002756');
+  assert.strictEqual(planPref.usados[0].used, 100);
+
+  // 3) Cálculo de cajas exactas y con sueltas
+  assert.strictEqual(A.calcularCajas(200, 100).cajasExactas, 2);
+  assert.strictEqual(A.calcularCajas(200, 100).texto, '2 cajas de 100 u.');
+  assert.strictEqual(A.calcularCajas(250, 100).cajasExactas, '');
+  assert.strictEqual(A.calcularCajas(250, 100).texto, '2 cajas de 100 u. + 50 u.');
+
+  // 4) Detalle del Acta (PDF/Word): incluye unidades, cajas y lote cuando están presentes; retrocompatible cuando no
+  const lineaConCajas = D.lineaItem(
+    { nombre: 'BATA QUIRURGICA TALLA M', cantidad: 200, porCaja: 100, lotes: [{ batch: '4600002756', used: 200 }] },
+    { fecha: '2026-12-01' }
+  );
+  assert.ok(lineaConCajas.includes('200 unidades'));
+  assert.ok(lineaConCajas.includes('2 cajas de 100 u.'));
+  assert.ok(lineaConCajas.includes('Lote: 4600002756'));
+
+  const lineaLegacy = D.lineaItem({ nombre: 'GASA ESTERIL', cantidad: 10 }, { fecha: '2026-12-01' });
+  assert.strictEqual(lineaLegacy, 'GASA ESTERIL — Entregado: 10 unidades con fecha del 01/12/26');
+});
+(async () => {
+  const A = require('../alias-insumos.js');
+  A._limpiarIndicePrueba();
+  await A.registrarAliasCandidato('ins-99', 'suero chico', { nombreOficial: 'CLORURO DE SODIO 0.9% 100 ML' });
+  await A.registrarAliasCandidato('ins-99', 'suero chico', { nombreOficial: 'CLORURO DE SODIO 0.9% 100 ML' });
+  const rFin = await A.registrarAliasCandidato('ins-99', 'Suero Chico', { nombreOficial: 'CLORURO DE SODIO 0.9% 100 ML' });
+  assert.strictEqual(rFin.ok, true);
+  assert.strictEqual(rFin.promovido, true);
+  assert.strictEqual(A.coincideBusqueda({ name: 'CLORURO DE SODIO 0.9% 100 ML', code: 'SAR-100' }, 'suero chico'), true);
+  console.log('OK   v21.279: registrarAliasCandidato promueve en memoria al 3er envío (asíncrona)');
+})().catch(e => { console.error('FALLA registrarAliasCandidato:', e); process.exitCode = 1; });

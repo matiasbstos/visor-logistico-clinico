@@ -110,6 +110,16 @@ t('volver a leer la misma UNI suma 1 u. más del mismo lote (sin ligar otra vez 
   const r3 = await L.interpretar('UNI-2026-000020', ctx); assert.strictEqual(r3.qty, 1); assert.strictEqual(r3.lote, 'L1');
 });
 
+t('sin colisión global: oc-lector.js conserva window.SAR_Lector y lector-codigos.js expone window.SAR_LectorCodigos', () => {
+  delete require.cache[require.resolve(R + 'oc-lector.js')];
+  delete require.cache[require.resolve(R + 'lector-codigos.js')];
+  require(R + 'oc-lector.js');
+  require(R + 'lector-codigos.js');
+  assert.strictEqual(typeof window.SAR_Lector.leerArchivo, 'function', 'oc-lector mantiene window.SAR_Lector.leerArchivo');
+  assert.strictEqual(typeof window.SAR_Lector.cargarPdfJs, 'function', 'oc-lector mantiene window.SAR_Lector.cargarPdfJs');
+  assert.strictEqual(typeof window.SAR_LectorCodigos.montar, 'function', 'lector-codigos expone window.SAR_LectorCodigos.montar');
+});
+
 (async () => {
   for (const [nombre, f] of pruebas) { try { await f(); n++; console.log('OK    ' + nombre); } catch (e) { mal++; console.log('FALLA ' + nombre + ' → ' + (e && e.stack || e)); } }
   console.log(`\n${n} OK · ${mal} con falla`); process.exit(mal ? 1 : 0);

@@ -9,11 +9,14 @@
         const prods = new Map();
         (d.insumos || []).forEach(x => {
             const nombre = String(x.name || x.nombre || '').trim(); if (!nombre) return;
-            const k = norm(x.codigoMP || nombre), p = prods.get(k) || { tipo: 'producto', titulo: nombre, codigo: x.codigoMP ? String(x.codigoMP) : '', total: 0, ubic: new Set() };
-            p.total += num(x.quantity); if (x.location) p.ubic.add(String(x.location)); prods.set(k, p);
+            const k = norm(x.codigoMP || nombre), p = prods.get(k) || { tipo: 'producto', titulo: nombre, codigo: x.codigoMP ? String(x.codigoMP) : '', total: 0, ubic: new Set(), aliases: new Set() };
+            p.total += num(x.quantity); if (x.location) p.ubic.add(String(x.location));
+            if (x.alias_principal) p.aliases.add(String(x.alias_principal));
+            if (Array.isArray(x.aliases)) x.aliases.forEach(a => { if (a) p.aliases.add(String(a)); });
+            prods.set(k, p);
         });
         const filas = [];
-        prods.forEach(p => filas.push({ tipo: 'producto', titulo: p.titulo, sub: `${p.codigo ? p.codigo + ' · ' : ''}${p.total} un. · ${p.ubic.size} ${p.ubic.size === 1 ? 'ubicación' : 'ubicaciones'}`, texto: norm(p.titulo + ' ' + p.codigo), accion: { nombre: p.titulo } }));
+        prods.forEach(p => filas.push({ tipo: 'producto', titulo: p.titulo, sub: `${p.codigo ? p.codigo + ' · ' : ''}${p.total} un. · ${p.ubic.size} ${p.ubic.size === 1 ? 'ubicación' : 'ubicaciones'}`, texto: norm(p.titulo + ' ' + p.codigo + ' ' + [...p.aliases].join(' ')), accion: { nombre: p.titulo } }));
         (d.ocs || []).forEach(o => filas.push({ tipo: 'oc', titulo: 'OC ' + (o.numeroOC || o.id), sub: String(o.proveedor || '').trim() || 'Sin proveedor', texto: norm([o.numeroOC, o.proveedor, ...(o.lineas || []).map(l => l.descripcion)].join(' ')), accion: { id: o.id } }));
         (d.actas || []).forEach(a => filas.push({ tipo: 'acta', titulo: 'Acta ' + (a.numero || ''), sub: `${a.centro || ''}${a.estado ? ' · ' + String(a.estado).toLowerCase() : ''}`, texto: norm([a.numero, a.centro, ...(a.items || []).map(i => i.nombre), ...(a.documentos || []).map(x => x.numero)].join(' ')), accion: { numero: a.numero } }));
         (d.bodegas || []).forEach(b => { if (b.name) filas.push({ tipo: 'bodega', titulo: String(b.name), sub: 'Bodega', texto: norm(b.name), accion: { nombre: b.name } }); });
@@ -84,7 +87,7 @@
             }, 220);
         });
         inp.addEventListener('keydown', e => { if (e.key === 'Enter' && inp.value.trim() && !inp.__primero && ultimo[0]) { e.preventDefault(); ir(ultimo[0]); } });
-        inp.addEventListener('focus', () => { if (!indice) cargar().catch(() => {}); }, { once: true });
+        inp.addEventListener('focus', () => { if (!indice) cargar().catch(() => { }); }, { once: true });
         document.addEventListener('visibilitychange', () => { if (document.hidden) cuando = 0; });
     }
     const intentar = (n) => { if (document.getElementById('ml-buscar')) montar(); else if (n < 40) setTimeout(() => intentar(n + 1), 250); };

@@ -224,7 +224,8 @@ service cloud.firestore {
         || (request.auth != null && (id == 'catalogo-publico' || resource.data.uid == request.auth.uid));
       allow create: if isStaff()
         || (request.auth != null
-            && request.resource.data.keys().hasOnly(['tipo', 'numero', 'estado', 'uid', 'requester', 'solicitante', 'correo', 'servicio', 'bodega', 'destino', 'categoria', 'nota', 'lineas', 'creadoEn', 'historial', 'origen', 'conteo', 'correlativo', 'correlativoN', 'correlativoAnio'])
+            && request.resource.data.keys().hasOnly(['tipo', 'numero', 'estado', 'uid', 'requester', 'solicitante', 'correo', 'servicio', 'bodega', 'bodegaSolicitada', 'destino', 'categoria', 'nota', 'lineas', 'creadoEn', 'historial', 'origen', 'conteo', 'correlativo', 'correlativoN', 'correlativoAnio'])
+            && (!('bodegaSolicitada' in request.resource.data) || (request.resource.data.bodegaSolicitada is string && request.resource.data.bodegaSolicitada.size() <= 120))
             // N° SOL al enviar (v21.219): solo si el contador del año queda apuntando a esta solicitud con ese mismo número
             && (!('correlativo' in request.resource.data)
                 || (request.resource.data.correlativoAnio is string && request.resource.data.correlativoAnio.matches('^[0-9]{4}$')
@@ -253,7 +254,7 @@ service cloud.firestore {
             && resource.data.estado == 'NUEVA' && request.resource.data.estado == 'NUEVA'
             && request.resource.data.uid == resource.data.uid
             && !('conteo' in resource.data)
-            && request.resource.data.diff(resource.data).affectedKeys().hasOnly(['lineas', 'nota', 'servicio', 'solicitante', 'correo', 'bodega', 'destino', 'editadoEn', 'historial'])
+            && request.resource.data.diff(resource.data).affectedKeys().hasOnly(['lineas', 'nota', 'servicio', 'solicitante', 'correo', 'bodega', 'bodegaSolicitada', 'destino', 'editadoEn', 'historial'])
             && request.resource.data.lineas is list && request.resource.data.lineas.size() > 0 && request.resource.data.lineas.size() <= 80
             && request.resource.data.historial.size() == resource.data.historial.size() + 1)
         // Reconteo pedido por bodega: la encargada reenvía SOLO el conteo (bodega vuelve a revisar y acepta)

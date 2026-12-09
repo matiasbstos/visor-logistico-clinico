@@ -1875,6 +1875,24 @@ t('v21.281: edición de lote/cajas en Ajustes de Stock y selección de lote + ca
   const lineaLegacy = D.lineaItem({ nombre: 'GASA ESTERIL', cantidad: 10 }, { fecha: '2026-12-01' });
   assert.strictEqual(lineaLegacy, 'GASA ESTERIL — Entregado: 10 unidades con fecha del 01/12/26');
 });
+t('v21.294: enviar() en solicitudes-insumos.js solo envía campos permitidos por firestore.rules para solicitantes', () => {
+  const fsNode = require('fs'), pathNode = require('path');
+  const rulesSrc = fsNode.readFileSync(pathNode.join(__dirname, '..', 'firestore.rules'), 'utf8');
+  const solSrc = fsNode.readFileSync(pathNode.join(__dirname, '..', 'solicitudes-insumos.js'), 'utf8');
+  const mRule = /match\s+\/Solicitudes_Insumos\/\{id\}[\s\S]*?allow\s+create:[\s\S]*?hasOnly\(\[([^\]]+)\]\)/.exec(rulesSrc);
+  assert.ok(mRule, 'debe encontrar hasOnly de allow create en Solicitudes_Insumos');
+  const permitidos = new Set([...mRule[1].matchAll(/'([^']+)'/g)].map(x => x[1]));
+  const mData = /const\s+au\s*=\s*window\.firebaseAuth[\s\S]*?,\s*data\s*=\s*\{([^\n]+)\};/.exec(solSrc);
+  assert.ok(mData, 'debe encontrar el objeto data en enviar() de solicitudes-insumos.js');
+  // Todas las claves del objeto data (incluyendo categoria opcional y correlativo*) deben existir en hasOnly y sin bodegaSolicitada
+  const topLevel = mData[1].replace(/\[[^\]]*\]/g, '[]');
+  const clavesData = [...topLevel.matchAll(/(?:^|[,{]\s*)([a-zA-Z_]\w*)\s*(?::|,|\})/g)].map(x => x[1]);
+  assert.ok(clavesData.includes('bodega') && clavesData.includes('destino'), 'data incluye bodega y destino');
+  assert.ok(!clavesData.includes('bodegaSolicitada'), 'data no envía bodegaSolicitada desde sesión anónima');
+  clavesData.concat(['categoria', 'correlativo', 'correlativoN', 'correlativoAnio']).forEach(k => {
+    assert.ok(permitidos.has(k), `clave "${k}" debe estar permitida en firestore.rules Solicitudes_Insumos create`);
+  });
+});
 (async () => {
   const A = require('../alias-insumos.js');
   A._limpiarIndicePrueba();

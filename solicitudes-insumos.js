@@ -503,7 +503,7 @@
       return;
     }
     const ahora = new Date(), numero = numeroSolicitud(ahora), f = fs(); bodegaSel = bodElegida;
-    const au = window.firebaseAuth && window.firebaseAuth.currentUser, data = { tipo: TIPO, numero, estado: 'NUEVA', uid: (au && au.uid) || '', requester: (au && au.email) || form.correo.trim().toLowerCase(), solicitante: form.solicitante.trim(), correo: form.correo.trim().toLowerCase(), servicio: form.servicio.trim(), bodega: bodegaSel, bodegaSolicitada: bodegaSel, destino: 'bodega', ...(catDe(catSel) ? { categoria: catSel } : {}), nota: form.nota.trim(), lineas: lineasEnvio, creadoEn: ahora.toISOString(), historial: [{ estado: 'NUEVA', por: usuario(), en: ahora.toISOString() }] };
+    const au = window.firebaseAuth && window.firebaseAuth.currentUser, data = { tipo: TIPO, numero, estado: 'NUEVA', uid: (au && au.uid) || '', requester: (au && au.email) || form.correo.trim().toLowerCase(), solicitante: form.solicitante.trim(), correo: form.correo.trim().toLowerCase(), servicio: form.servicio.trim(), bodega: bodegaSel, destino: 'bodega', ...(catDe(catSel) ? { categoria: catSel } : {}), nota: form.nota.trim(), lineas: lineasEnvio, creadoEn: ahora.toISOString(), historial: [{ estado: 'NUEVA', por: usuario(), en: ahora.toISOString() }] };
     // v21.219: con internet, el N° oficial SOL sale al tiro (contador + solicitud en una sola transacción, validada por las reglas);
     // sin internet (o si las reglas aún no se publican) se guarda como antes y bodega le asigna el N° al recibirla.
     let p, r, corr = '';

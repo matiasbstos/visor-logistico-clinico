@@ -866,8 +866,9 @@ document.addEventListener('DOMContentLoaded', () => {
                                     option.dataset.stock = data.quantity || 0;
                                     option.dataset.nombre = data.name;
                                     option.dataset.reservado = Number(data.reservado) || 0;   /* v21.235 */
-                                    /* v21.239: lotes, bodega y código para la tarjeta y para elegir el lote a ajustar */
-                                    { const m = new Map(); (Array.isArray(data.batches) && data.batches.length ? data.batches : [{ batch: data.batch || 'S/L', quantity: data.quantity, expirationDate: data.expirationDate || '' }]).forEach(b => { const k = b.batch || 'S/L', e = m.get(k) || { lote: k, q: 0, vence: b.expirationDate || '' }; e.q += Number(b.quantity) || 0; if (!e.vence && b.expirationDate) e.vence = b.expirationDate; m.set(k, e); }); option.dataset.lotes = JSON.stringify([...m.values()]); }
+                                    /* v21.239 / v21.281: lotes (incluye porCaja), bodega y código para la tarjeta y para elegir/editar el lote a ajustar */
+                                    { const m = new Map(); (Array.isArray(data.batches) && data.batches.length ? data.batches : [{ batch: data.batch || 'S/L', quantity: data.quantity, expirationDate: data.expirationDate || '', porCaja: data.unidadesPorCaja || 0 }]).forEach(b => { const k = b.batch || 'S/L', e = m.get(k) || { lote: k, q: 0, vence: b.expirationDate || '', porCaja: Number(b.porCaja) || 0 }; e.q += Number(b.quantity) || 0; if (!e.vence && b.expirationDate) e.vence = b.expirationDate; if (!e.porCaja && Number(b.porCaja) > 0) e.porCaja = Number(b.porCaja); m.set(k, e); }); option.dataset.lotes = JSON.stringify([...m.values()]); }
+                                    option.dataset.porCaja = Number(data.unidadesPorCaja) || 0;
                                     option.dataset.bodega = data.location || ''; option.dataset.codigo = data.codigoMP || '';
                                     option.textContent = `[Stock: ${data.quantity || 0}${Number(data.reservado) > 0 ? ' + ' + Number(data.reservado) + ' reservado' : ''}] - ${data.name}`;
                                     selectInsumo.appendChild(option);
@@ -926,7 +927,12 @@ document.addEventListener('DOMContentLoaded', () => {
                     const cantidadAbs = Math.abs(cantidadParsed);
 
                     if (cantidadParsed === 0) {
-                        accionDetallada = `Cuadre de deuda por conteo físico (stock sin cambio: ${stockActual})`;
+                        if (opts && opts.editarLote) {
+                            const el = opts.editarLote;
+                            accionDetallada = `Corrección de lote/cajas (${el.loteOriginal || 'S/L'} -> ${el.nuevoLote || el.loteOriginal || 'S/L'}${el.porCaja > 0 ? `, ${el.porCaja} u./caja` : ''}; stock sin cambio: ${stockActual})`;
+                        } else {
+                            accionDetallada = `Cuadre de deuda por conteo físico (stock sin cambio: ${stockActual})`;
+                        }
                     } else if (tipoAjuste === 'sumar') {
                         accionDetallada = `Suma de stock: ${stockActual} -> ${nuevoStock} (+${cantidadAbs})`;
                     } else if (tipoAjuste === 'restar') {
@@ -934,6 +940,16 @@ document.addEventListener('DOMContentLoaded', () => {
                     }
 
                     let sinCambio = false;
+                    const AM = window.SAR_ActasMerma;
+                    let fechaIngresoFallback = '';
+                    if (AM && cantidadParsed < 0) {
+                        const preEv = AM.evaluarCausalAjuste({ motivo: opts && opts.motivo, cantidad: cantidadParsed, vence: (opts && opts.vence) || '' });
+                        if (preEv.aplica || !(opts && opts.motivo)) {
+                            fechaIngresoFallback = await AM.buscarFechaIngresoLote(insumoNombre, docId, (opts && opts.lote) || '').catch(() => '');
+                        }
+                    }
+                    let movIdFinal = '';
+                    let actaMermaGenerada = null;
                     await runTransaction(db, async (transaction) => {
                         sinCambio = false;
                         const insumoRef = doc(db, 'Insumos', docId);
@@ -945,7 +961,12 @@ document.addEventListener('DOMContentLoaded', () => {
                         const solRef = opts && opts.solicitudId ? doc(db, 'Solicitudes_Ajuste', opts.solicitudId) : null;
                         if (solRef) { const ss = await transaction.get(solRef); if (!ss.exists()) throw new Error('La solicitud no existe.'); if (ss.data().status !== 'pendiente') { const e = new Error('Esta solicitud ya fue procesada.'); e.ya = true; throw e; } if (ss.data().tipo === 'SOLICITUD_INSUMOS') throw new Error('Esto es una solicitud de insumos, no un ajuste.'); if (opts.cantidadVista != null && Number(ss.data().cantidad) !== Number(opts.cantidadVista)) throw new Error('La solicitud cambió mientras la revisabas: vuelve a abrirla.'); }   /* v21.247 */
                         const movRef = opts && opts.idMov ? doc(db, 'Historial_Movimientos', 'aju-' + opts.idMov) : doc(collection(db, 'Historial_Movimientos'));
+                        movIdFinal = movRef.id;
                         if (opts && opts.idMov) { const ms = await transaction.get(movRef); if (ms.exists()) { const e = new Error('Este ajuste ya estaba aplicado.'); e.ya = true; throw e; } }
+                        /* v21.278: leer contador AM-AAAA antes de escribir (requisito de transacciones Firestore) */
+                        const anioAm = new Date().getFullYear();
+                        const ctrAmRef = (AM && cantidadParsed < 0) ? doc(collection(db, 'Contadores'), 'acta-merma-' + anioAm) : null;
+                        const ctrAmSnap = ctrAmRef ? await transaction.get(ctrAmRef) : null;
 
                         const dataActual = insumoSnap.data();
                         const stockReal = Number(dataActual.quantity) || 0;   /* v21.281 (B.A. #9): «"10"» o null no rompen la suma */
@@ -985,6 +1006,9 @@ document.addEventListener('DOMContentLoaded', () => {
                             if (hay !== Number(opts.esperadoLote)) throw new Error(`El lote ${opts.lote} cambió desde el conteo (tenía ${opts.esperadoLote}, ahora ${hay}).${opts.solicitudId ? ' Rechaza esta solicitud y vuelve a contar el lote.' : ' Vuelve a contarlo.'}`);
                         }
 
+                        let loteAfectado = (opts && opts.lote) || '';
+                        let venceAfectado = (opts && opts.vence) || '';
+                        let fechaIngAfectada = '';
                         if (cantidadParsed < 0) {
                             // RESTA - FEFO (v21.238: con opts.lote, solo de ese lote)
                             let qtyToReduce = Math.abs(cantidadParsed);
@@ -994,6 +1018,9 @@ document.addEventListener('DOMContentLoaded', () => {
                             for (let i = 0; i < currentBatches.length && qtyToReduce > 0; i++) {
                                 if (opts && opts.lote && !esLote(currentBatches[i])) continue;
                                 if (currentBatches[i].quantity > 0) {
+                                    if (!loteAfectado) loteAfectado = currentBatches[i].batch || 'S/L';
+                                    if (!venceAfectado && currentBatches[i].expirationDate) venceAfectado = currentBatches[i].expirationDate;
+                                    if (!fechaIngAfectada && (currentBatches[i].fechaIngreso || currentBatches[i].fechaRecepcion)) fechaIngAfectada = currentBatches[i].fechaIngreso || currentBatches[i].fechaRecepcion;
                                     const available = currentBatches[i].quantity;
                                     if (available >= qtyToReduce) {
                                         currentBatches[i].quantity -= qtyToReduce;
@@ -1006,19 +1033,55 @@ document.addEventListener('DOMContentLoaded', () => {
                             }
                             currentBatches = currentBatches.filter(b => b.quantity > 0);
                         } else if (cantidadParsed > 0) {   /* v21.246: 0 = solo saldar deuda (toma), sin tocar lotes */
-                            // SUMA (v21.238: opts.lote = al lote contado; si no existe, se crea)
+                            // SUMA (v21.238: opts.lote = al lote contado; si no existe, se crea · v21.281: guarda porCaja)
                             const iLote = opts && opts.lote ? currentBatches.findIndex(esLote) : -1;
+                            const pcNuevo = Math.floor(Number((opts && opts.porCaja) || (opts && opts.editarLote && opts.editarLote.porCaja)) || 0);
                             if (opts && opts.lote && iLote < 0) {
-                                currentBatches.push({ batch: opts.lote, quantity: cantidadParsed, expirationDate: opts.vence || '' });
+                                currentBatches.push({ batch: opts.lote, quantity: cantidadParsed, expirationDate: opts.vence || '', ...(pcNuevo > 0 ? { porCaja: pcNuevo } : {}) });
                             } else if (currentBatches.length > 0) {
-                                currentBatches[iLote >= 0 ? iLote : 0].quantity += cantidadParsed;
+                                const idxS = iLote >= 0 ? iLote : 0;
+                                currentBatches[idxS].quantity += cantidadParsed;
+                                if (pcNuevo > 0) currentBatches[idxS].porCaja = pcNuevo;
                             } else {
                                 currentBatches.push({
                                     batch: "AJUSTE",
                                     quantity: cantidadParsed,
-                                    expirationDate: ""
+                                    expirationDate: "",
+                                    ...(pcNuevo > 0 ? { porCaja: pcNuevo } : {})
                                 });
                             }
+                        }
+
+                        /* v21.281: corrección directa de lote, vencimiento y cajas (p. ej. pasar S/L al lote real tras cerrar ventana de ingreso) */
+                        let extraCamposRaiz = {};
+                        if (opts && opts.editarLote) {
+                            const ed = opts.editarLote;
+                            const origKey = String(ed.loteOriginal || opts.lote || 'S/L').trim().toUpperCase();
+                            const nuevoNom = String(ed.nuevoLote || origKey).trim().toUpperCase() || 'S/L';
+                            const nuevoV = ed.nuevoVence != null ? String(ed.nuevoVence).trim() : null;
+                            const pcEd = ed.porCaja != null ? Math.max(0, Math.floor(Number(ed.porCaja) || 0)) : null;
+                            currentBatches.forEach(b => {
+                                if (String(b.batch || 'S/L').trim().toUpperCase() === origKey) {
+                                    b.batch = nuevoNom;
+                                    if (nuevoV !== null) b.expirationDate = nuevoV;
+                                    if (pcEd !== null) {
+                                        if (pcEd > 0) b.porCaja = pcEd; else delete b.porCaja;
+                                    }
+                                }
+                            });
+                            loteAfectado = nuevoNom;
+                            if (nuevoV !== null) venceAfectado = nuevoV;
+                        }
+                        if (currentBatches.length > 0) {
+                            const ordFefo = currentBatches.slice().sort(window.fefoCompare || (() => 0));
+                            const primero = ordFefo[0];
+                            if (primero) {
+                                extraCamposRaiz.batch = primero.batch || 'S/L';
+                                extraCamposRaiz.expirationDate = primero.expirationDate || '';
+                            }
+                            const conUc = currentBatches.find(b => Number(b.porCaja) > 0);
+                            if (conUc) extraCamposRaiz.unidadesPorCaja = Math.floor(Number(conUc.porCaja));
+                            else if (opts && opts.editarLote && Number(opts.editarLote.porCaja) === 0 && Number(dataActual.unidadesPorCaja) > 0) extraCamposRaiz.unidadesPorCaja = 0;
                         }
 
                         /* v21.238: conteo físico con deuda (sobregiro): lo contado YA no incluye lo entregado sin stock, así que el stock queda igual
@@ -1036,22 +1099,51 @@ document.addEventListener('DOMContentLoaded', () => {
                         transaction.update(insumoRef, {
                             quantity: nuevoStockTransaccion,   /* v21.281: valor absoluto calculado en la transacción */
                             batches: currentBatches,
+                            ...extraCamposRaiz,
                             ...(sd ? { sobregiro: sd.sobregiro, sobregiroDetalle: sd.sobregiroDetalle } : {}),
                             lastUpdated: serverTimestamp()
                         });
 
-                        if (solRef) transaction.update(solRef, { status: 'aprobado', dateActioned: serverTimestamp(), actioner: auth.currentUser.email });
+                        /* v21.278: generación atómica de Acta de Merma (AM-AAAA-NNNN) cuando la salida corresponde a Merma, Dañado o Vencido */
+                        const evMerma = (AM && cantidadParsed < 0) ? AM.evaluarCausalAjuste({ motivo: opts && opts.motivo, cantidad: cantidadParsed, vence: venceAfectado || dataActual.expirationDate || '' }) : { aplica: false };
+                        let camposMerma = {};
+                        if (evMerma.aplica && ctrAmRef) {
+                            const nAm = (ctrAmSnap && ctrAmSnap.exists() ? (Number(ctrAmSnap.data().ultimo) || 0) : 0) + 1;
+                            const folioAm = AM.folioMerma(anioAm, nAm);
+                            const ahoraAm = new Date();
+                            const fechaIsoAm = ahoraAm.toISOString();
+                            const fechaYmd = `${ahoraAm.getFullYear()}-${String(ahoraAm.getMonth() + 1).padStart(2, '0')}-${String(ahoraAm.getDate()).padStart(2, '0')}`;
+                            const horaAm = ahoraAm.toLocaleTimeString('es-CL', { hour: '2-digit', minute: '2-digit' });
+                            const fechaIngFinal = fechaIngAfectada || fechaIngresoFallback || (dataActual.createdAt && typeof dataActual.createdAt.toDate === 'function' ? dataActual.createdAt.toDate().toISOString().slice(0, 10) : '');
+                            const codigoProd = String(dataActual.codigoMP || dataActual.codigoSAR || dataActual.code || '').trim();
+                            actaMermaGenerada = {
+                                tipo: 'acta-merma', folio: folioAm, numero: folioAm, movimientoId: movRef.id, codigoAjuste,
+                                fecha: fechaYmd, hora: horaAm, fechaISO: fechaIsoAm, bodega: dataActual.location || 'Bodega Central',
+                                responsable: auth.currentUser.email, causal: evMerma.causal, textoCausal: evMerma.textoCausal, etiqueta: evMerma.etiqueta,
+                                observacion: (opts && opts.observacion) || justificacion || '', codigo: codigoProd, codigoMP: String(dataActual.codigoMP || '').trim(),
+                                descripcion: insumoNombre, insumoName: insumoNombre, insumoId: docId,
+                                lote: loteAfectado || dataActual.batch || 'S/L',
+                                vence: venceAfectado || (dataActual.expirationDate && dataActual.expirationDate !== 'N/A' ? dataActual.expirationDate : ''),
+                                fechaIngreso: fechaIngFinal, cantidad: Math.abs(cantidadParsed), stockAntes: stockReal, stockDespues: nuevoStockTransaccion
+                            };
+                            transaction.set(ctrAmRef, { ultimo: nAm, anio: anioAm, tipo: 'contador-acta-merma', updatedAt: serverTimestamp() }, { merge: true });
+                            transaction.set(doc(collection(db, 'Contadores'), 'acta-merma-' + folioAm), { ...actaMermaGenerada, creadoEn: serverTimestamp() });
+                            camposMerma = { actaMermaFolio: folioAm, causalMerma: evMerma.causal, etiquetaMerma: evMerma.etiqueta, venceLote: actaMermaGenerada.vence, fechaIngresoLote: fechaIngFinal, ...(codigoProd ? { codigoMP: codigoProd } : {}) };
+                        }
+
+                        if (solRef) transaction.update(solRef, { status: 'aprobado', dateActioned: serverTimestamp(), actioner: auth.currentUser.email, ...(actaMermaGenerada ? { actaMermaFolio: actaMermaGenerada.folio, causalMerma: actaMermaGenerada.causal } : {}) });
                         /* 4.325: registro único. Bodega real (nunca 'N/A'); la otra punta es la bodega ficticia AJUSTE. quantity = |delta|. */
                         const bodegaAju = String(dataActual.location || dataActual.bodegaNombre || dataActual.ubicacion || '').trim() || 'Bodega Central';
+                        const batchFinalMov = String(loteAfectado || (opts && opts.lote) || '');
                         window.SAR_Mov.registrar(transaction, {
                             ref: movRef, type: 'AJUSTE_CRITICO', efecto: 'STOCK',
                             insumoName: insumoNombre || dataActual.name || dataActual.code || 'S/N', insumoId: docId, idInsumoOrigen: docId, document: codigoAjuste, documento: codigoAjuste, codigoAJU: codigoAjuste, bodega: bodegaAju,
                             delta: cantidadParsed, quantity: Math.abs(cantidadParsed), ...window.SAR_Mov.extremos(cantidadParsed, bodegaAju, 'AJUSTE'),
                             saldoAntes: stockReal, saldoDespues: nuevoStockTransaccion, ...(dataActual.codigoSAR ? { codigoSAR: dataActual.codigoSAR } : {}),
-                            /* v21.233: código AJU y motivo visibles en el kárdex y el informe contable */
-                            codigoSeguimiento: codigoAjuste, ...(opts && opts.lote ? { batch: opts.lote, lotes: [{ lote: String(opts.lote), vence: opts.vence || '', q: Math.abs(cantidadParsed) }] } : {}),
+                            codigoSeguimiento: codigoAjuste, ...(batchFinalMov ? { batch: batchFinalMov, lotes: [{ lote: batchFinalMov, vence: venceAfectado || (opts && opts.vence) || '', q: Math.abs(cantidadParsed) }] } : {}),
                             ...(justificacion ? { justificacion: String(justificacion).slice(0, 3000) } : {}),
-                            ...(opts && opts.motivo ? { motivo: opts.motivo } : {}), ...(opts && opts.observacion ? { observacion: opts.observacion } : {}), ...(opts && opts.idMov ? { idMov: opts.idMov } : {})
+                            ...(opts && opts.motivo ? { motivo: opts.motivo } : {}), ...(opts && opts.observacion ? { observacion: opts.observacion } : {}), ...(opts && opts.idMov ? { idMov: opts.idMov } : {}),
+                            ...camposMerma
                         });
 
                         const newAuditRef = doc(collection(db, 'Auditoria'));
@@ -1061,11 +1153,13 @@ document.addEventListener('DOMContentLoaded', () => {
                             item: insumoNombre,
                             action: accionDetallada,
                             justification: justificacion,
+                            ...(actaMermaGenerada ? { actaMermaFolio: actaMermaGenerada.folio } : {}),
                             date: serverTimestamp()
                         });
                     });
 
-                    return { codigoAjuste, accionDetallada, delta: cantidadParsed, sinCambio };
+                    if (actaMermaGenerada && AM) { AM.espejarEnColeccion(actaMermaGenerada).catch(() => {}); }
+                    return { codigoAjuste, accionDetallada, delta: cantidadParsed, sinCambio, movimientoId: movIdFinal, actaMerma: actaMermaGenerada };
                 };
 
                 if (btnEjecutarAjuste) {
@@ -1082,9 +1176,13 @@ document.addEventListener('DOMContentLoaded', () => {
                             return window.showAlertCenter("Notificación", 'Debe seleccionar un insumo.');
                         }
 
-                        const cantidadParsed = Number(cantidadInputStr);
-                        if (!cantidadInputStr || isNaN(cantidadParsed) || cantidadParsed === 0) {
-                            return window.showAlertCenter("Notificación", 'Ingrese una cantidad válida (+ o -). No puede ser cero.');
+                        /* v21.239 / v21.281: el ajuste va a un lote específico y puede corregir lote/vencimiento/cajas incluso con 0 u. */
+                        const loteAj = window.SAR_AjusteUI ? window.SAR_AjusteUI.elegido() : null;
+                        if (window.SAR_AjusteUI && !loteAj) return window.showAlertCenter("Notificación", 'Elige el lote al que va el ajuste. Si escribiste un código de lote, no puede repetir uno que ya existe.');
+
+                        const cantidadParsed = (cantidadInputStr === "" && loteAj && loteAj.cambioMeta) ? 0 : Number(cantidadInputStr);
+                        if (isNaN(cantidadParsed) || (cantidadParsed === 0 && !(loteAj && loteAj.cambioMeta))) {
+                            return window.showAlertCenter("Notificación", 'Ingrese una cantidad válida (+ o -), o edite el lote / vencimiento / cajas del lote seleccionado.');
                         }
 
                         if (!motivoSel) {
@@ -1102,20 +1200,26 @@ document.addEventListener('DOMContentLoaded', () => {
                         if (nuevoStock < 0) {
                             return window.showAlertCenter("Notificación", 'El stock resultante no puede ser negativo.');
                         }
-                        /* v21.239: el ajuste va a un lote específico (se ve en pantalla cuál) */
-                        const loteAj = window.SAR_AjusteUI ? window.SAR_AjusteUI.elegido() : null;
-                        if (window.SAR_AjusteUI && !loteAj) return window.showAlertCenter("Notificación", 'Elige el lote al que va el ajuste. Si escribiste un lote nuevo, no puede repetir el nombre de uno que ya existe.');
                         if (loteAj && !loteAj.fefo && cantidadParsed < 0 && -cantidadParsed > loteAj.q) return window.showAlertCenter("Notificación", `El lote ${loteAj.lote} tiene ${loteAj.q} u.: no se pueden restar ${-cantidadParsed}.`);
-                        if (loteAj && loteAj.nuevo && cantidadParsed < 0) return window.showAlertCenter("Notificación", 'A un lote nuevo solo se le puede sumar.');
-                        const optLote = loteAj && !loteAj.fefo ? { lote: loteAj.lote, vence: loteAj.vence || '' } : {};
+                        if (loteAj && loteAj.nuevo && cantidadParsed <= 0) return window.showAlertCenter("Notificación", 'A un lote nuevo debes sumarle unidades (puedes indicar cajas × u./caja).');
+                        const optLote = loteAj && !loteAj.fefo ? {
+                            lote: loteAj.lote,
+                            vence: loteAj.vence || '',
+                            ...(Number(loteAj.porCaja) > 0 ? { porCaja: Number(loteAj.porCaja) } : {}),
+                            ...(loteAj.editarLote ? { editarLote: loteAj.editarLote } : {})
+                        } : {};
 
                         const isSuperAdmin = userRole === 'superadmin';
 
                         let codigoGob = null, justificacionFinal = `[${motivoSel}] ${justificacion}`;
-                        /* v21.233: una sola confirmación, con la ventana del sitio: resumen + código AJU que se asignará */
+                        /* v21.233 / v21.281: una sola confirmación, con la ventana del sitio: resumen + código AJU que se asignará */
                         {
                             const P = window.SAR_Progreso, e = window.escapeHTML;
-                            const ok = P && P.confirmar ? await P.confirmar({ titulo: '¿Confirmar el ajuste?', texto: `<b>${e(insumoNombre)}</b>: ${stockActual} → <b>${nuevoStock}</b> (${cantidadParsed > 0 ? '+' : ''}${cantidadParsed}).`, lineas: [...(loteAj && loteAj.fefo ? ['Lote: <b>el sistema elige</b> (primero el que vence antes)'] : []), ...(loteAj && !loteAj.fefo ? [`Lote: <b>${e(loteAj.lote)}</b>${loteAj.nuevo ? ' (nuevo)' : ` · ${loteAj.q} → ${loteAj.q + cantidadParsed}`}${loteAj.vence ? ' · vence ' + e(loteAj.vence) : ''}`] : []), `Motivo: <b>${e(motivoSel)}</b>`, `Observación: ${e(justificacion)}`, isSuperAdmin ? 'Se aplica ahora y recibe un código <b>AJU</b>.' : 'Queda como solicitud con código <b>AJU</b> para que la apruebe el superadministrador.'], si: isSuperAdmin ? 'Confirmar ajuste' : 'Enviar solicitud', no: 'Revisar' }) : true;
+                            const edL = loteAj && loteAj.editarLote;
+                            const lineaLote = loteAj && !loteAj.fefo
+                                ? `Lote: <b>${e(edL ? `${edL.loteOriginal} → ${edL.nuevoLote}` : loteAj.lote)}</b>${loteAj.nuevo ? ' (nuevo)' : ` · ${loteAj.q} → ${loteAj.q + cantidadParsed} u.`}${loteAj.textoCajas ? ` (${e(loteAj.textoCajas)})` : ''}${loteAj.vence ? ' · vence ' + e(loteAj.vence) : ''}`
+                                : '';
+                            const ok = P && P.confirmar ? await P.confirmar({ titulo: '¿Confirmar el ajuste?', texto: `<b>${e(insumoNombre)}</b>: ${stockActual} → <b>${nuevoStock}</b> (${cantidadParsed > 0 ? '+' : ''}${cantidadParsed} u.).`, lineas: [...(loteAj && loteAj.fefo ? ['Lote: <b>el sistema elige</b> (primero el que vence antes)'] : []), ...(lineaLote ? [lineaLote] : []), `Motivo: <b>${e(motivoSel)}</b>`, `Observación: ${e(justificacion)}`, isSuperAdmin ? 'Se aplica ahora y recibe un código <b>AJU</b>.' : 'Queda como solicitud con código <b>AJU</b> para que la apruebe el superadministrador.'], si: isSuperAdmin ? 'Confirmar ajuste' : 'Enviar solicitud', no: 'Revisar' }) : true;
                             if (!ok) return;
                         }
                         if (window.SAR_Gobernanza) {
@@ -1134,7 +1238,11 @@ document.addEventListener('DOMContentLoaded', () => {
                                 // Ejecutar directamente
                                 const res = await window.ejecutarAjusteDirecto(docId, stockActual, insumoNombre, cantidadParsed, justificacionFinal, codigoGob, { motivo: motivoSel, observacion: justificacion, ...optLote });
                                 cacheInsumosParaAjuste = null;   /* v21.239: la próxima búsqueda trae el stock nuevo */
-                                window.showAlertCenter("Ajuste realizado", `Código: ${res.codigoAjuste}\nQueda en el historial y en el informe contable del producto.`);
+                                if (res && res.actaMerma && window.SAR_ActasMerma) {
+                                    window.SAR_ActasMerma.mostrarCierre(res.actaMerma);
+                                } else {
+                                    window.showAlertCenter("Ajuste realizado", `Código: ${res.codigoAjuste}\nQueda en el historial y en el informe contable del producto.`);
+                                }
                                 
                                 /* v21.233: se quitó el correo a visor@tudominio.com (dirección de ejemplo que abría el programa de correo tras cada ajuste) */
                             } else {
@@ -1174,12 +1282,14 @@ document.addEventListener('DOMContentLoaded', () => {
                 const subtabBtns = {
                     crear: document.getElementById('btn-subtab-crear-ajuste'),
                     solicitudes: document.getElementById('btn-subtab-mis-solicitudes'),
-                    aprobaciones: document.getElementById('btn-subtab-aprobaciones')
+                    aprobaciones: document.getElementById('btn-subtab-aprobaciones'),
+                    actasMerma: document.getElementById('btn-subtab-actas-merma')
                 };
                 const subtabPanels = {
                     crear: document.getElementById('panel-crear-ajuste'),
                     solicitudes: document.getElementById('panel-mis-solicitudes'),
-                    aprobaciones: document.getElementById('panel-aprobaciones')
+                    aprobaciones: document.getElementById('panel-aprobaciones'),
+                    actasMerma: document.getElementById('panel-actas-merma')
                 };
 
                 function switchSubtab(activeKey) {
@@ -1198,11 +1308,15 @@ document.addEventListener('DOMContentLoaded', () => {
                             }
                         }
                     });
+                    if (activeKey === 'actasMerma' && window.SAR_ActasMerma) {
+                        window.SAR_ActasMerma.renderListado(document.getElementById('actas-merma-root'));
+                    }
                 }
 
                 if (subtabBtns.crear) subtabBtns.crear.onclick = () => switchSubtab('crear');
                 if (subtabBtns.solicitudes) subtabBtns.solicitudes.onclick = () => switchSubtab('solicitudes');
                 if (subtabBtns.aprobaciones) subtabBtns.aprobaciones.onclick = () => switchSubtab('aprobaciones');
+                if (subtabBtns.actasMerma) subtabBtns.actasMerma.onclick = () => switchSubtab('actasMerma');
 
                 // Asegurar que el Superadmin vea el botón de aprobaciones
                 if (userRole === 'superadmin' && subtabBtns.aprobaciones) {
@@ -1269,14 +1383,22 @@ document.addEventListener('DOMContentLoaded', () => {
                         }
 
                         row.innerHTML = `
-                            <td><strong>${window.escapeHTML(data.code || 'N/A')}</strong></td>
+                            <td><strong>${window.escapeHTML(data.code || 'N/A')}</strong>${data.actaMermaFolio ? `<br><span class="am-badge am-badge--folio" style="margin-top:4px;">${window.escapeHTML(data.actaMermaFolio)}</span>` : ''}</td>
                             <td>${window.escapeHTML(data.insumoName || 'Desconocido')}</td>
                             <td>${dateStr}</td>
                             <td>${variation}</td>
                             <td>${data.previousStock} &rarr; ${data.projectedStock}</td>
                             <td>${statusBadge}</td>
-                            <td style="font-size: 11px;">${window.escapeHTML(data.justificacion || '')} <br> <span class="text-muted">${detalles}</span></td>
+                            <td style="font-size: 11px;">${window.escapeHTML(data.justificacion || '')} <br> <span class="text-muted">${/* guardian-ok: detalles armado con window.escapeHTML */ detalles}</span>${data.status === 'aprobado' && data.actaMermaFolio ? `<div style="display:flex;gap:6px;margin-top:6px;"><button type="button" class="btn btn-outline btn-sm btn-am-reimp-acta" data-am-folio="${window.escapeHTML(data.actaMermaFolio)}"><i class="ph-bold ph-file-pdf"></i> Acta Merma</button><button type="button" class="btn btn-outline btn-sm btn-am-reimp-etq" data-am-folio="${window.escapeHTML(data.actaMermaFolio)}"><i class="ph-bold ph-barcode"></i> Etiqueta</button></div>` : ''}</td>
                         `;
+                        row.querySelector('.btn-am-reimp-acta')?.addEventListener('click', (ev) => {
+                            const f = ev.currentTarget.getAttribute('data-am-folio') || '';
+                            if (f && window.SAR_ActasMerma) window.SAR_ActasMerma.reimprimirActa(f);
+                        });
+                        row.querySelector('.btn-am-reimp-etq')?.addEventListener('click', (ev) => {
+                            const f = ev.currentTarget.getAttribute('data-am-folio') || '';
+                            if (f && window.SAR_ActasMerma) window.SAR_ActasMerma.reimprimirEtiqueta(f);
+                        });
                         tbody.appendChild(row);
                     });
                 }, (error) => {
@@ -1370,9 +1492,12 @@ document.addEventListener('DOMContentLoaded', () => {
                             reqData.cantidad,
                             reqData.justificacion,
                             reqData.code,
-                            { solicitudId: docId, cantidadVista: cantidadMostrada != null ? cantidadMostrada : reqData.cantidad, motivo: reqData.motivo || '', observacion: reqData.observacion || '', ...(reqData.lote ? { lote: reqData.lote, vence: reqData.vence || '', saldarDeuda: !!reqData.conteo, ...(reqData.mesLote ? { mesLote: reqData.mesLote } : {}), ...(reqData.loteSistema != null ? { esperadoLote: reqData.loteSistema } : {}) } : {}), ...(reqData.deudaTotal ? { saldarDeuda: true, saldarDeudaConteoTotal: true } : {}), ...(reqData.conteo && reqData.esperadoDeuda != null ? { esperadoDeuda: reqData.esperadoDeuda } : {}) }   // v21.230: se marca aprobada en la misma transacción del ajuste
+                            { solicitudId: docId, cantidadVista: cantidadMostrada != null ? cantidadMostrada : reqData.cantidad, motivo: reqData.motivo || '', observacion: reqData.observacion || '', ...(reqData.lote ? { lote: reqData.lote, vence: reqData.vence || '', saldarDeuda: !!reqData.conteo, ...(reqData.mesLote ? { mesLote: reqData.mesLote } : {}), ...(reqData.loteSistema != null ? { esperadoLote: reqData.loteSistema } : {}) } : {}), ...(Number(reqData.porCaja) > 0 ? { porCaja: Number(reqData.porCaja) } : {}), ...(reqData.editarLote ? { editarLote: reqData.editarLote } : {}), ...(reqData.deudaTotal ? { saldarDeuda: true, saldarDeudaConteoTotal: true } : {}), ...(reqData.conteo && reqData.esperadoDeuda != null ? { esperadoDeuda: reqData.esperadoDeuda } : {}) }   // v21.230 / v21.281: se marca aprobada en la misma transacción del ajuste
                         );
 
+                        if (res && res.actaMerma && window.SAR_ActasMerma) {
+                            window.SAR_ActasMerma.mostrarCierre(res.actaMerma);
+                        }
                         window.showToast("Solicitud Aprobada", `El ajuste ${reqData.code} fue ejecutado con éxito.`, "success");
                     } catch (error) {
                         if (error && error.ya) { window.showToast("Solicitud ya procesada", "Esta solicitud ya quedó aprobada (no se aplicó dos veces).", "info"); return; }   // v21.230
@@ -3200,6 +3325,8 @@ document.addEventListener('DOMContentLoaded', () => {
                 }
 
                 globalInventorySnapshots = snapshot.docs;
+                window.globalInventorySnapshots = globalInventorySnapshots;
+                if (window.SAR_AliasInsumos) window.SAR_AliasInsumos.hidratarLista(globalInventorySnapshots);
                 applyInventoryFilters();
 
             } catch (error) {
@@ -3288,8 +3415,11 @@ document.addEventListener('DOMContentLoaded', () => {
                 }
                 if (searchText.length >= 2) {
                     const name = (data.name || data.nombre || data.descripcion || '').toLowerCase();
-                    const code = (data.code || data.codigo || '').toLowerCase();
-                    if (!name.includes(searchText) && !code.includes(searchText) && !String(data.codigoMP || '').includes(searchText) && !(window.SAR_IdProducto && window.SAR_IdProducto.coincide(name, searchText))) return false;
+                    const code = (data.code || data.codigo || data.codigoSAR || '').toLowerCase();
+                    const coincideAlias = window.SAR_AliasInsumos
+                        ? window.SAR_AliasInsumos.coincideBusqueda({ ...data, name: data.name || data.nombre || data.descripcion || '', code: data.code || data.codigo || data.codigoSAR || '' }, searchText)
+                        : false;
+                    if (!coincideAlias && !name.includes(searchText) && !code.includes(searchText) && !String(data.codigoMP || '').includes(searchText) && !(window.SAR_IdProducto && window.SAR_IdProducto.coincide(name, searchText))) return false;
                 }
                 return true;
             });
@@ -3355,9 +3485,15 @@ document.addEventListener('DOMContentLoaded', () => {
 
             snapshot.forEach(docSnapshot => {
                 const _data = docSnapshot.data();
+                const _aliasInfo = window.SAR_AliasInsumos
+                    ? window.SAR_AliasInsumos.obtener(_data)
+                    : { aliases: Array.isArray(_data.aliases) ? _data.aliases : [], alias_candidatos: (_data.alias_candidatos && typeof _data.alias_candidatos === 'object') ? _data.alias_candidatos : {}, alias_principal: String(_data.alias_principal || '') };
                 const item = {
                     ..._data,
                     name: _data.descripcion || _data.nombre || _data.name || 'Sin nombre',
+                    aliases: _aliasInfo.aliases,
+                    alias_candidatos: _aliasInfo.alias_candidatos,
+                    alias_principal: _aliasInfo.alias_principal,
                     quantity: _data.quantity !== undefined ? Number(_data.quantity || 0) : Number(_data.cantidad || 0),   /* v21.235: quantity es el dato vivo (cantidad podía quedar desfasada) */
                     unitPrice: _data.costo_unitario !== undefined ? Number(_data.costo_unitario) : Number(_data.precio || _data.unitPrice || 0),
                     location: _data.ubicacion || _data.location || 'Bodega Central',
@@ -3421,9 +3557,10 @@ document.addEventListener('DOMContentLoaded', () => {
                 const categoryClass = isCritical ? "item-category text-danger" : "item-category";
                 const isQuarantined = item.status === 'CUARENTENA';
                 const rowStyle = isQuarantined ? 'background-color: rgba(239, 68, 68, 0.1); border-left: 4px solid var(--danger);' : '';
+                const aliasSubMarkup = window.SAR_AliasInsumos ? window.SAR_AliasInsumos.htmlEtiqueta(item, 'div') : '';
                 const nameMarkup = isQuarantined ?
-                    `<div class="item-name text-danger"><i class="ph-fill ph-warning"></i> ${window.escapeHTML(item.name) || 'Sin Nombre'} (CUARENTENA)</div>` :
-                    `<div class="item-name">${window.SAR_Imagenes ? window.SAR_Imagenes.thumb(item.name, { codigo: item.codigoMP }) : ''}${window.escapeHTML(item.name) || 'Sin Nombre'}${item.codigoMP ? ` <small class="soc-id">ID ${window.escapeHTML(String(item.codigoMP))}</small>` : ''}</div>`;
+                    `<div class="item-name text-danger"><i class="ph-fill ph-warning"></i> ${window.escapeHTML(item.name) || 'Sin Nombre'} (CUARENTENA)</div>${aliasSubMarkup}` :
+                    `<div class="item-name">${window.SAR_Imagenes ? window.SAR_Imagenes.thumb(item.name, { codigo: item.codigoMP }) : ''}${window.escapeHTML(item.name) || 'Sin Nombre'}${item.codigoMP ? ` <small class="soc-id">ID ${window.escapeHTML(String(item.codigoMP))}</small>` : ''}</div>${aliasSubMarkup}`;
 
                 // ==============================
                 // MULTI-LOTE RENDERING (FEFO)
@@ -4405,6 +4542,11 @@ document.addEventListener('DOMContentLoaded', () => {
                             document.getElementById('edit-code').value = data.codigoSAR || '';
                             { const mp = document.getElementById('edit-codigoMP'); if (mp) mp.value = data.codigoMP || ''; }
                             document.getElementById('edit-name').value = data.name || '';
+                            window.__editAliases = window.SAR_AliasInsumos
+                                ? window.SAR_AliasInsumos.obtener(data)
+                                : { aliases: Array.isArray(data.aliases) ? data.aliases.slice() : [], alias_candidatos: (data.alias_candidatos && typeof data.alias_candidatos === 'object') ? { ...data.alias_candidatos } : {}, alias_principal: String(data.alias_principal || '') };
+                            { const ai = document.getElementById('edit-alias-input'); if (ai) ai.value = ''; }
+                            if (window.__pintarEditAliases) window.__pintarEditAliases();
                             if (window.SAR_Categorias) await window.SAR_Categorias.llenar(document.getElementById('edit-category'), data.category || data.categoria || 'General', {});
                             document.getElementById('edit-quantity').value = data.quantity || 0;
                             document.getElementById('edit-unitPrice').value = data.unitPrice || 0;
@@ -4501,6 +4643,74 @@ document.addEventListener('DOMContentLoaded', () => {
             window.__pintarEditLotes();
         });
 
+        // Gestión manual de Nombres Comunes / Alias en Modal de Edición (v21.279)
+        window.__pintarEditAliases = function () {
+            const chipsEl = document.getElementById('edit-aliases-chips');
+            const candsEl = document.getElementById('edit-aliases-candidatos');
+            if (!chipsEl || !candsEl) return;
+            const A = window.SAR_AliasInsumos;
+            const est = window.__editAliases || { aliases: [], alias_candidatos: {}, alias_principal: '' };
+            const activos = Array.isArray(est.aliases) ? est.aliases : [];
+            const princNorm = A ? A.normalizarTexto(est.alias_principal) : String(est.alias_principal || '').toLowerCase();
+
+            chipsEl.innerHTML = activos.length
+                ? activos.map((al, idx) => {
+                    const esPrinc = A ? A.normalizarTexto(al) === princNorm : al.toLowerCase() === princNorm;
+                    return `<span class="sar-alias-chip${esPrinc ? ' sar-alias-chip--main' : ''}">
+                        <button type="button" class="sar-alias-chip__lbl" data-alias-main="${idx}" title="${esPrinc ? 'Alias principal actual' : 'Marcar como alias principal'}">${window.escapeHTML(al)}${esPrinc ? ' <small>(principal)</small>' : ''}</button>
+                        <button type="button" class="sar-alias-chip__rm" data-alias-rm="${idx}" aria-label="Quitar alias ${window.escapeHTML(al)}" title="Quitar alias">×</button>
+                    </span>`;
+                }).join('')
+                : '<span class="sar-alias-empty">Sin alias activos registrados.</span>';
+
+            const pendientes = A ? A.candidatosPendientes(est) : [];
+            candsEl.innerHTML = pendientes.length
+                ? `<div class="sar-alias-cands__title">Candidatos sugeridos en solicitudes (pendientes de 3 menciones):</div>` +
+                  pendientes.map((c, idx) => `<div class="sar-alias-cand">
+                      <span class="sar-alias-cand__term"><strong>${window.escapeHTML(c.termino)}</strong> <small>${c.conteo} ${c.conteo === 1 ? 'mención' : 'menciones'}</small></span>
+                      <span class="sar-alias-cand__actions">
+                          <button type="button" class="btn btn-outline btn-sm sar-alias-btn-ok" data-cand-ok="${idx}" data-term="${window.escapeHTML(c.termino)}">Aprobar</button>
+                          <button type="button" class="btn btn-outline btn-sm sar-alias-btn-no" data-cand-no="${idx}" data-term="${window.escapeHTML(c.termino)}">Descartar</button>
+                      </span>
+                  </div>`).join('')
+                : '';
+        };
+        document.addEventListener('click', (e) => {
+            const btn = e.target && e.target.closest ? e.target.closest('#btn-edit-alias-add, [data-alias-rm], [data-alias-main], [data-cand-ok], [data-cand-no]') : null;
+            if (!btn || !window.SAR_AliasInsumos) return;
+            const A = window.SAR_AliasInsumos;
+            const nomOficial = (document.getElementById('edit-name') || {}).value || (window.__editOriginal && window.__editOriginal.name) || '';
+            const est = window.__editAliases || { aliases: [], alias_candidatos: {}, alias_principal: '' };
+            if (btn.id === 'btn-edit-alias-add') {
+                const inp = document.getElementById('edit-alias-input');
+                const val = inp ? inp.value : '';
+                const r = A.agregarManual(est, val, nomOficial);
+                if (!r.ok) { showToast('Alias', r.motivo || 'Alias no válido.', 'warning'); return; }
+                window.__editAliases = { aliases: r.aliases, alias_candidatos: r.alias_candidatos, alias_principal: r.alias_principal };
+                if (inp) { inp.value = ''; inp.focus(); }
+                window.__pintarEditAliases();
+            } else if (btn.dataset.aliasRm !== undefined) {
+                const al = (est.aliases || [])[Number(btn.dataset.aliasRm)];
+                if (al !== undefined) { window.__editAliases = A.quitarActivo(est, al, nomOficial); window.__pintarEditAliases(); }
+            } else if (btn.dataset.aliasMain !== undefined) {
+                const al = (est.aliases || [])[Number(btn.dataset.aliasMain)];
+                if (al !== undefined) { window.__editAliases = A.marcarPrincipal(est, al, nomOficial); window.__pintarEditAliases(); }
+            } else if (btn.dataset.candOk !== undefined) {
+                window.__editAliases = A.aprobarCandidato(est, btn.dataset.term || '', nomOficial);
+                window.__pintarEditAliases();
+            } else if (btn.dataset.candNo !== undefined) {
+                window.__editAliases = A.descartarCandidato(est, btn.dataset.term || '', nomOficial);
+                window.__pintarEditAliases();
+            }
+        });
+        document.addEventListener('keydown', (e) => {
+            if (e.target && e.target.id === 'edit-alias-input' && e.key === 'Enter') {
+                e.preventDefault();
+                const b = document.getElementById('btn-edit-alias-add');
+                if (b) b.click();
+            }
+        });
+
         const formEditInsumo = document.getElementById('form-edit-insumo');
         if (formEditInsumo) {
             formEditInsumo.addEventListener('submit', async (e) => {
@@ -4538,6 +4748,16 @@ document.addEventListener('DOMContentLoaded', () => {
                     ubicacion: rawData.location.trim() || "Sin asignar",
                     bodegaNombre: rawData.location.trim() || "Sin asignar",
                     ...(['medico', 'aseo', 'oficina'].includes(rawData.tipoInsumo) ? { tipoInsumo: rawData.tipoInsumo } : {}),
+                    ...((() => {
+                        const A = window.SAR_AliasInsumos;
+                        let est = window.__editAliases || (window.__editOriginal ? { aliases: window.__editOriginal.aliases, alias_candidatos: window.__editOriginal.alias_candidatos, alias_principal: window.__editOriginal.alias_principal } : {});
+                        const pendInp = document.getElementById('edit-alias-input');
+                        if (A && pendInp && pendInp.value.trim().length >= 3) {
+                            const r = A.agregarManual(est, pendInp.value, rawData.name.trim());
+                            if (r.ok) { est = r; pendInp.value = ''; }
+                        }
+                        return A ? A.asegurarModeloAlias({ ...est, name: rawData.name.trim() }) : { aliases: Array.isArray(est.aliases) ? est.aliases : [], alias_candidatos: est.alias_candidatos || {}, alias_principal: String(est.alias_principal || '') };
+                    })()),
                     status: rawData.status || "ACTIVO"
                 };
                 { const so = document.getElementById('edit-location'), op = so && so.selectedOptions[0]; if (op && op.dataset.id) updatedData.bodegaId = op.dataset.id; }
@@ -4595,6 +4815,16 @@ document.addEventListener('DOMContentLoaded', () => {
                             await setDoc(doc(db, 'Catalogo_Productos', idC), { descripcion: updatedData.name, descripcion_lower: updatedData.name.toLowerCase(), codigoMP: mpC, insumoName: updatedData.name, imagen: img, ...(mpC ? {} : { sinOrden: true, origen: 'INGRESO' }), actualizado: serverTimestamp() }, { merge: true });
                         }
                     } catch (eF) { showToast('Foto', 'Se guardó el insumo, pero no la foto: ' + (eF.message || eF), 'warning'); }
+
+                    if (window.SAR_AliasInsumos) {
+                        await window.SAR_AliasInsumos.propagarHermanosYCatalogo(
+                            updatedData.name,
+                            updatedData.codigoMP || (window.__editOriginal && window.__editOriginal.codigoMP) || '',
+                            { aliases: updatedData.aliases, alias_candidatos: updatedData.alias_candidatos, alias_principal: updatedData.alias_principal },
+                            docId
+                        );
+                        window.SAR_AliasInsumos.invalidarCatalogoPublico();
+                    }
 
                     showToast('Éxito', gob ? `Insumo actualizado. Código de seguimiento: ${gob.codigo}` : 'Insumo actualizado y auditoría registrada.', 'success');
 
@@ -4952,6 +5182,10 @@ document.addEventListener('DOMContentLoaded', () => {
                     location: destinoNombre,
                     bodegaNombre: destinoNombre,
                     ...(destinoId ? { bodegaId: destinoId } : {}),
+                    ...((() => {
+                        const A = window.SAR_AliasInsumos;
+                        return A ? A.obtener({ name: nombreInput.trim() }) : { aliases: [], alias_candidatos: {}, alias_principal: '' };
+                    })()),
                     createdAt: serverTimestamp(),
                     updatedAt: serverTimestamp()
                 });
@@ -5138,6 +5372,28 @@ document.addEventListener('DOMContentLoaded', () => {
                         throw eChk;
                     }
                     showToast('Éxito', 'Movimiento registrado y auditado correctamente.', 'success');
+                    /* v21.278: registrar último ingreso para preselección y carga rápida en Impresión de etiquetas */
+                    if (window.SAR_Bultos && window.SAR_Bultos.registrarUltimoIngreso) {
+                        const ult = window.SAR_Bultos.registrarUltimoIngreso({
+                            nombre: nombreInput.trim(), insumoId, codigoMP: pIng.codigoMP || '',
+                            lote: cleanBatch, vence: formattedDate === 'N/A' ? '' : formattedDate,
+                            fechaIngreso: new Date().toISOString().slice(0, 10),
+                            cantidad: quantity, bodega: pIng.destinoNombre,
+                            proveedor: data.providerId || '', documento: data.documentNumber || ''
+                        });
+                        let bar = document.getElementById('ing-post-etq-bar');
+                        if (!bar && moveForm.parentNode) { bar = document.createElement('div'); bar.id = 'ing-post-etq-bar'; bar.className = 'bu-rec-banner'; bar.style.marginTop = '12px'; moveForm.parentNode.insertBefore(bar, moveForm.nextSibling); }
+                        if (bar && ult) {
+                            bar.innerHTML = `<span class="bu-tag bu-tag--new">RECIÉN INGRESADO</span><span><b>${window.escapeHTML(ult.nombre)}</b> · lote ${window.escapeHTML(ult.lote)} · ${ult.cantidad} u. (${window.escapeHTML(ult.bodega)})</span><button type="button" class="btn btn-primary btn-sm" id="ing-post-etq-btn"><i class="ph-bold ph-barcode"></i> Imprimir etiqueta</button>`;
+                            const bEtq = bar.querySelector('#ing-post-etq-btn');
+                            if (bEtq) bEtq.onclick = () => window.SAR_Bultos.etiquetar({
+                                nombre: ult.nombre, insumoId: ult.insumoId, codigoMP: ult.codigoMP,
+                                bodega: ult.bodega, lote: ult.lote, vence: ult.vence,
+                                total: ult.cantidad, proveedor: ult.proveedor, fechaRecepcion: ult.fechaIngreso,
+                                _ingresoKey: ult.key, recienIngresado: true
+                            });
+                        }
+                    }
                     moveForm.reset();
                     populateInsumosSelect(); // Refrescar lista con nuevos stocks
                     if (typeof window.loadFirstPage === 'function') window.loadFirstPage(); // Refrescar tabla de inventario
@@ -5486,6 +5742,9 @@ document.addEventListener('DOMContentLoaded', () => {
 
                 const patientInfo = ''; // sin datos de pacientes (docs/DECISIONES.md §2)
 
+                const esMermaMov = Boolean(m.actaMermaFolio) || baseType === 'merma_inventario' || (baseType === 'ajuste_critico' && (Number(m.delta) < 0 || Number(m.quantity) < 0) && /merma|da[ñn]|vencid/i.test(String(m.motivo || '')));
+                const btnsMerma = esMermaMov ? `<button type="button" class="btn btn-icon btn-reimp-acta-merma" data-mid="${window.escapeHTML(m.id || '')}" data-am="${window.escapeHTML(m.actaMermaFolio || '')}" title="Reimprimir Acta de Merma (PDF)" aria-label="Reimprimir Acta de Merma"><i class="ph-bold ph-file-pdf"></i></button><button type="button" class="btn btn-icon btn-reimp-etq-merma" data-mid="${window.escapeHTML(m.id || '')}" data-am="${window.escapeHTML(m.actaMermaFolio || '')}" title="Reimprimir etiqueta MERMADO / VENCIDO" aria-label="Reimprimir etiqueta de baja"><i class="ph-bold ph-barcode"></i></button>` : '';
+
                 tr.innerHTML = `
                 <td><div class="item-name">${dateFmt}</div><div class="item-category">${timeFmt}</div></td>
                 <td><span class="action-badge ${typeClass}">${window.escapeHTML(typeText)}</span></td>
@@ -5500,9 +5759,9 @@ document.addEventListener('DOMContentLoaded', () => {
                     </div>
                 </td>
                 <td><div class="item-name">L: ${window.escapeHTML(m.batch || m.lote || 'S/L')}</div><div class="${qtyClass} font-bold">${qtySign} ${Number(m.quantity) || 0} uds</div></td>
-                <td><div class="item-category">Doc: ${window.escapeHTML(m.document || m.supportDocument || 'S/N')}</div>${m.codigoIngreso ? `<div class="item-category"><b>${window.escapeHTML(m.codigoIngreso)}</b></div>` : ''}</td>
+                <td><div class="item-category">Doc: ${window.escapeHTML(m.document || m.supportDocument || 'S/N')}</div>${m.codigoIngreso ? `<div class="item-category"><b>${window.escapeHTML(m.codigoIngreso)}</b></div>` : ''}${m.actaMermaFolio ? `<div class="item-category"><span class="am-badge am-badge--folio">${window.escapeHTML(m.actaMermaFolio)}</span></div>` : ''}</td>
                 <td><span class="doc-badge">${window.escapeHTML(m.document || m.supportDocument || 'FACT-000')}</span></td>
-                <td><button type="button" class="btn btn-icon btn-ver-mov" data-id="${window.escapeHTML(m.id || '')}" title="Ver detalle" aria-label="Ver detalle"><i class="ph ph-eye"></i></button>${m.type === 'INGRESO_PROVEEDOR' ? `<button type="button" class="btn btn-icon btn-edit-mov admin-only" data-id="${window.escapeHTML(m.id || '')}" title="Editar ingreso" aria-label="Editar ingreso"><i class="ph ph-pencil-simple"></i></button>` : ''}${m.editado ? '<div class="item-category" title="Este ingreso fue corregido">editado</div>' : ''}</td>
+                <td><button type="button" class="btn btn-icon btn-ver-mov" data-id="${window.escapeHTML(m.id || '')}" title="Ver detalle" aria-label="Ver detalle"><i class="ph ph-eye"></i></button>${btnsMerma /* guardian-ok: escapado con window.escapeHTML */}${m.type === 'INGRESO_PROVEEDOR' ? `<button type="button" class="btn btn-icon btn-edit-mov admin-only" data-id="${window.escapeHTML(m.id || '')}" title="Editar ingreso" aria-label="Editar ingreso"><i class="ph ph-pencil-simple"></i></button>` : ''}${m.editado ? '<div class="item-category" title="Este ingreso fue corregido">editado</div>' : ''}</td>
             `;
                 // v21.281: el detalle se arma como texto (showAlertCenter usa textContent); nada del movimiento entra a un atributo onclick.
                 const btnVer = tr.querySelector('.btn-ver-mov');
@@ -5510,6 +5769,19 @@ document.addEventListener('DOMContentLoaded', () => {
                     'Detalle:\nProducto: ' + String(m.insumoName || m.articleName || 'Insumo') + '\nFecha: ' + dateFmt + ' ' + timeFmt + '\nUsuario: ' + String(m.user || m.operatorUid || m.usuario || 'S/I')));
                 tbody.appendChild(tr);
             });
+            if (!tbody.dataset.mermaBound) {
+                tbody.dataset.mermaBound = '1';
+                tbody.addEventListener('click', (e) => {
+                    const bActa = e.target.closest('.btn-reimp-acta-merma');
+                    const bEtq = e.target.closest('.btn-reimp-etq-merma');
+                    if (!bActa && !bEtq) return;
+                    const btn = bActa || bEtq;
+                    const mov = globalHistoryData.find(x => x.id === btn.dataset.mid) || null;
+                    if (!window.SAR_ActasMerma) return;
+                    if (bActa) window.SAR_ActasMerma.reimprimirActa(btn.dataset.am, mov).catch(er => showToast('Acta de Merma', er.message || String(er), 'error'));
+                    else window.SAR_ActasMerma.reimprimirEtiqueta(btn.dataset.am, mov).catch(er => showToast('Etiqueta de Merma', er.message || String(er), 'error'));
+                });
+            }
         }
 
         // EXPORTACIÓN DE HISTORIAL (ADMIN ONLY)
@@ -10536,14 +10808,16 @@ window.firebaseStorageSdk = { ref: storageRef, uploadBytes, getDownloadURL };
 window.firebaseAuth = auth;
 
 /** v21.273: Crea una cuenta de usuario (Auth secundario + perfil en /Usuarios) reutilizable desde Usuarios y Tags de conteo. */
-window.SAR_CrearUsuario = async function ({ nombre, prefijo, rol }) {
+window.SAR_CrearUsuario = async function ({ nombre, prefijo, rol, password }) {
     let p = String(prefijo || '').trim().toLowerCase();
     if (p.includes('@')) p = p.split('@')[0].trim();
     p = p.replace(/\.cormumel\.cl$/, '').replace(/[^a-z0-9._-]/g, '').trim();
     const n = String(nombre || '').trim();
     const r = String(rol || 'contador').trim().toLowerCase();
+    const passManual = String(password || '').trim();
     if (!p) throw new Error('Ingresa un nombre de usuario válido (sin espacios).');
     if (!n) throw new Error('Ingresa el nombre completo del usuario.');
+    if (passManual && passManual.length < 6) throw new Error('La clave debe tener al menos 6 caracteres (o déjala vacía para generarla automáticamente).');
     const correoCompleto = p + '@cormumel.cl';
     const yo = (auth && auth.currentUser && auth.currentUser.email || '').trim().toLowerCase();
     const ROLES_ALTOS = ['superadmin', 'admin', 'administrador', 'global'];
@@ -10557,7 +10831,7 @@ window.SAR_CrearUsuario = async function ({ nombre, prefijo, rol }) {
             throw new Error(`La cuenta ${correoCompleto} ya es ${rolActual.toUpperCase()} y ya tiene permiso para contar desde el teléfono sin cambiarle el rol. Usa otro correo para crear un contador nuevo.`);
         }
     }
-    const tempPass = 'Cormu' + Math.floor(1000 + Math.random() * 9000) + '*';
+    const tempPass = passManual || ('Cormu' + Math.floor(1000 + Math.random() * 9000) + '*');
     const secondaryApp = getApps().find(a => a.name === 'SecondaryApp') || initializeApp(firebaseConfig, 'SecondaryApp');
     const secondaryAuth = getAuth(secondaryApp);
     let yaExistia = false;
@@ -10578,7 +10852,7 @@ window.SAR_CrearUsuario = async function ({ nombre, prefijo, rol }) {
         fechaRegistro: serverTimestamp(),
         activo: true
     }, { merge: true });
-    return { nombre: n, email: correoCompleto, password: yaExistia ? '' : tempPass, rol: r, yaExistia };
+    return { nombre: n, email: correoCompleto, password: yaExistia ? '' : tempPass, rol: r, yaExistia, claveManual: Boolean(passManual) };
 };
 
 

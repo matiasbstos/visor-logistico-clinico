@@ -252,6 +252,7 @@
                 .toLowerCase()
                 .normalize('NFD')
                 .replace(/[\u0300-\u036f]/g, '')
+                .replace(/\s+/g, ' ')
                 .trim();
         }
 
@@ -263,6 +264,16 @@
                 indices.catalogoSearchTokens = [];
 
                 catalogoList.forEach(prod => {
+                    if (!Array.isArray(prod.aliases)) prod.aliases = [];
+                    if (!prod.alias_candidatos || typeof prod.alias_candidatos !== 'object' || Array.isArray(prod.alias_candidatos)) prod.alias_candidatos = {};
+                    if (typeof prod.alias_principal !== 'string') prod.alias_principal = '';
+                    if (window.SAR_AliasInsumos) {
+                        const al = window.SAR_AliasInsumos.obtener({ ...prod, name: prod.nombre || prod.descripcion });
+                        prod.aliases = al.aliases;
+                        prod.alias_candidatos = al.alias_candidatos;
+                        prod.alias_principal = al.alias_principal;
+                    }
+
                     indices.catalogoBySku.set(prod.sku, prod);
 
                     if (!indices.catalogoByCategory.has(prod.categoria)) {
@@ -276,7 +287,7 @@
                     indices.catalogoByStatus.get(prod.estadoStock).push(prod);
 
                     const searchBlob = normalizarTexto(
-                        `${prod.sku} ${prod.nombre} ${prod.descripcion} ${prod.lote} ${prod.ubicacion} ${prod.categoriaLabel}`
+                        `${prod.sku} ${prod.nombre} ${prod.descripcion} ${prod.lote} ${prod.ubicacion} ${prod.categoriaLabel} ${prod.alias_principal || ''} ${(prod.aliases || []).join(' ')}`
                     );
                     indices.catalogoSearchTokens.push({
                         sku: prod.sku,
@@ -1068,6 +1079,12 @@
                         assetUrl: resolveStaticAsset('catalog/sar-1088-metamizol.svg')
                     }
                 ];
+                catalogoList = catalogoList.map(p => ({
+                    aliases: Array.isArray(p.aliases) ? p.aliases : [],
+                    alias_candidatos: (p.alias_candidatos && typeof p.alias_candidatos === 'object') ? p.alias_candidatos : {},
+                    alias_principal: typeof p.alias_principal === 'string' ? p.alias_principal : '',
+                    ...p
+                }));
                 ERPCacheManager.set('ERP_CATALOGO_MAESTRO', catalogoList);
             }
 
@@ -2675,8 +2692,9 @@
 
                         <div class="erp-catalog-card__body">
                             <div>
-                                <h4 style="margin:0; font-size:14px; font-weight:800; color:#0F172A; line-height:1.3;">${prod.nombre}</h4>
-                                <p style="margin:4px 0 0 0; font-size:12px; color:#64748B; line-height:1.4;">${prod.descripcion}</p>
+                                <h4 style="margin:0; font-size:14px; font-weight:800; color:#0F172A; line-height:1.3;">${window.escapeHTML ? window.escapeHTML(prod.nombre) : prod.nombre}</h4>
+                                ${window.SAR_AliasInsumos ? window.SAR_AliasInsumos.htmlEtiqueta({ ...prod, name: prod.nombre }, 'div') : ''}
+                                <p style="margin:4px 0 0 0; font-size:12px; color:#64748B; line-height:1.4;">${window.escapeHTML ? window.escapeHTML(prod.descripcion) : prod.descripcion}</p>
                             </div>
 
                             <div class="erp-catalog-card__stock-box">

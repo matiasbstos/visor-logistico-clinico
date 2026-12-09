@@ -1,6 +1,6 @@
 /* ==========================================================================
    LECTOR DE CÓDIGOS (v21.289, DECISIONES 4.331) — pistola y cámara en Transferencias, Actas de entrega y Solicitudes.
-   window.SAR_Lector = { montar(contenedor, opc), interpretar(texto, ctx), elegirCantidadCaja, … }
+   window.SAR_LectorCodigos = { montar(contenedor, opc), interpretar(texto, ctx), elegirCantidadCaja, … }
 
    · Una barra por pantalla: campo para la pistola (lee con Enter, Tab o solo, cuando llega un folio completo) y botón de cámara
      (QR o código de barras, con SAR_Bultos.leerConCamara).
@@ -258,6 +258,6 @@
   }
 
   const api = { montar, agregado, interpretar, clasificar, buscarPorCodigo, rechazo, otraBodega, elegirCantidadCaja, pedirCantidad, corregirUbicacion, reubicarEtiqueta };
-  window.SAR_Lector = api;
+  window.SAR_LectorCodigos = api;
   if (typeof module !== 'undefined' && module.exports) module.exports = api;
 })(typeof window !== 'undefined' ? window : globalThis, typeof document !== 'undefined' ? document : {});

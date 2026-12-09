@@ -45,25 +45,31 @@
   // decisiones de bodega (estado de línea, lotes, movido…) en una solicitud aún «Enviada» se descartan: solo bodega las escribe.
   const FOTO_OK = /^data:image\/(jpeg|png|webp);base64,[A-Za-z0-9+/=]+$/;
   const ent = (v, max) => Math.max(0, Math.min(max || 1e6, Math.floor(num(v))));
-  const CAMPOS_BODEGA = ['estado', 'entregar', 'seleccion', 'movido', 'movidos', 'recibido', 'recibidos', 'transito', 'asociado', 'asociadoPor', 'insumoIdOrig', 'revisadoPor', 'revisadoEn', 'grupos'];
+  const CAMPOS_BODEGA = ['estado', 'entregar', 'seleccion', 'movido', 'movidos', 'recibido', 'recibidos', 'transito', 'asociado', 'asociadoPor', 'insumoIdOrig', 'revisadoPor', 'revisadoEn', 'grupos', 'aliasContado'];
   function limpiarSol(x, id) {
     if (!x || typeof x !== 'object') return x; const s = { ...x }; if (id) s.numero = id;
     const nueva = s.estado === 'NUEVA';
-    s.lineas = (Array.isArray(s.lineas) ? s.lineas : []).slice(0, 200).map(l0 => { const l = { ...(l0 && typeof l0 === 'object' ? l0 : {}) };
+    s.lineas = (Array.isArray(s.lineas) ? s.lineas : []).slice(0, 200).map(l0 => {
+      const l = { ...(l0 && typeof l0 === 'object' ? l0 : {}) };
       if (nueva && !l.soloConteo) CAMPOS_BODEGA.forEach(k => { delete l[k]; });
       l.nombre = String(l.nombre || '').slice(0, 300); l.cantidad = ent(l.cantidad); if ('entregar' in l) l.entregar = ent(l.entregar); if ('reiterado' in l) l.reiterado = ent(l.reiterado, 365);
+      if ('aliasComun' in l) { l.aliasComun = String(l.aliasComun || '').replace(/\s+/g, ' ').trim().slice(0, 90); if (!l.aliasComun) delete l.aliasComun; }
       l.foto = FOTO_OK.test(String(l.foto || '')) ? l.foto : ''; if (!l.foto) delete l.foto;
       if (l.estado && !['pendiente', 'ok', 'parcial', 'no_hay'].includes(l.estado)) delete l.estado;
       if (Array.isArray(l.seleccion)) l.seleccion = l.seleccion.map(z => ({ ...z, qty: ent(z.qty), lote: String(z.lote || ''), bodega: String(z.bodega || ''), clave: String(z.clave || ''), vence: String(z.vence || ''), insumoId: String(z.insumoId || ''), ...(Array.isArray(z.bultos) ? { bultos: z.bultos.slice(0, 50).map(c => ({ folio: String(c.folio || '').slice(0, 20), qty: ent(c.qty), sub: ent(c.sub) })) } : {}) })); else delete l.seleccion;
-      return l; });
-    ['solicitante', 'correo', 'servicio', 'nota', 'bodega', 'requester'].forEach(k => { if (k in s) s[k] = String(s[k] == null ? '' : s[k]).slice(0, 300); });
+      return l;
+    });
+    ['solicitante', 'correo', 'servicio', 'nota', 'bodega', 'bodegaSolicitada', 'bodegaConfirmada', 'bodegaConfirmadaId', 'destino', 'requester'].forEach(k => { if (k in s) s[k] = String(s[k] == null ? '' : s[k]).slice(0, 300); });
+    if (nueva) { delete s.bodegaConfirmada; delete s.bodegaConfirmadaId; delete s.reasignadaBodega; }
     if (s.correlativo && !/^SOL-\d{4}-\d{4,6}$/.test(String(s.correlativo))) delete s.correlativo;
     if (!ESTADOS[s.estado]) s.estado = 'NUEVA';
-    if (s.conteo && typeof s.conteo === 'object') { const c = { ...s.conteo };
+    if (s.conteo && typeof s.conteo === 'object') {
+      const c = { ...s.conteo };
       c.items = (Array.isArray(c.items) ? c.items : []).slice(0, 500).map(i => ({ k: String(i.k || ''), n: String(i.n || '').slice(0, 300), sis: ent(i.sis), obj: ent(i.obj), contado: ent(i.contado), ...(i.recontado !== undefined ? { recontado: ent(i.recontado) } : {}) }));
       ['descontado', 'sobrantes'].forEach(k => { c[k] = (Array.isArray(c[k]) ? c[k] : []).map(z => ({ nombre: String(z.nombre || ''), sistema: ent(z.sistema), contado: ent(z.contado), usado: ent(z.usado), sobrante: ent(z.sobrante) })); });
       if (nueva && c.estado && !['reconteo', 'recontado', 'aplicado'].includes(c.estado)) delete c.estado;
-      c.reconteo = (Array.isArray(c.reconteo) ? c.reconteo : []).map(String); s.conteo = c; }
+      c.reconteo = (Array.isArray(c.reconteo) ? c.reconteo : []).map(String); s.conteo = c;
+    }
     return s;
   }
 
@@ -73,7 +79,14 @@
   /** 6 dígitos al azar (antes 3: dos teléfonos en el mismo minuto podían chocar y la segunda se perdía). */
   function azarSeguro() { try { const a = new Uint32Array(1); crypto.getRandomValues(a); return a[0] % 1000000; } catch (e) { return Math.floor(Math.random() * 1000000); } }
   /** Agrega o suma una línea; las líneas manuales se juntan por nombre. */
-  function agregarLinea(lineas, n) { const k = norm(n.nombre); if (!k) return lineas; const x = lineas.find(l => norm(l.nombre) === k && !!l.manual === !!n.manual); if (x) x.cantidad += Math.max(1, Math.floor(num(n.cantidad) || 1)); else lineas.push({ nombre: String(n.nombre).trim(), cantidad: Math.max(1, Math.floor(num(n.cantidad) || 1)), manual: !!n.manual }); return lineas; }
+  function agregarLinea(lineas, n) {
+    const k = norm(n.nombre); if (!k) return lineas;
+    const al = String(n.aliasComun || '').replace(/\s+/g, ' ').trim().slice(0, 90);
+    const x = lineas.find(l => norm(l.nombre) === k && !!l.manual === !!n.manual);
+    if (x) { x.cantidad += Math.max(1, Math.floor(num(n.cantidad) || 1)); if (al) x.aliasComun = al; }
+    else lineas.push({ nombre: String(n.nombre).trim(), cantidad: Math.max(1, Math.floor(num(n.cantidad) || 1)), manual: !!n.manual, ...(al ? { aliasComun: al } : {}) });
+    return lineas;
+  }
   /** Texto para pegar en WhatsApp / picking. */
   function textoPicking(s, info) {
     const L = (s.lineas || []).map((l, i) => { if (l.soloConteo) return null; const x = info && info[i]; return `${i + 1}. ${l.nombre} × ${l.cantidad}${x && x.ubicacion ? ` · ${x.ubicacion}` : ''}${x && x.stock != null ? ` (hay ${x.stock})` : ''}`; });
@@ -90,25 +103,71 @@
   }
 
   // ---------------- datos ----------------
-  let insumos = [], bodegas = [], cargado = false;
+  let insumos = [], bodegas = [], bodegasActivas = [], cargado = false;
+  /** v21.280: infiere bodega destino sugerida por categoría (aseo, oficina, médico) sobre todas las bodegas activas. */
+  function inferirDestinosPorDefecto(listaBodegas, explicito) {
+    const out = { ...(explicito || {}) };
+    const activas = (Array.isArray(listaBodegas) ? listaBodegas : []).filter(b => b && b.isActive !== false && !b.archivada && String(b.name || b.nombre || '').trim());
+    const nomDe = (b) => String(b.name || b.nombre || '').trim().replace(/\s+/g, ' ');
+    if (!out.aseo) { const b = activas.find(x => /\baseo\b/.test(norm(nomDe(x)))); if (b) out.aseo = nomDe(b); }
+    if (!out.oficina) { const b = activas.find(x => /\boficina\b/.test(norm(nomDe(x)))); if (b) out.oficina = nomDe(b); }
+    if (!out.medico) { const b = activas.find(x => x.type === 'transitoria' || /\btransitoria\b/.test(norm(nomDe(x)))); if (b) out.medico = nomDe(b); }
+    return out;
+  }
   /** v21.227: si no se pudo leer el inventario, avisarlo (antes se callaba y todo aparecía sin stock). */
   function errorBase(e) { console.error('[Solicitudes] inventario no leído', e); toast('No pude leer el inventario', 'El stock que ves puede no estar al día: ' + ((e && e.message) || e) + '. Recarga la página.', 'error'); }
   async function cargarBase() {
     if (publica()) {
       const f = fs(), d = await f.getDoc(f.doc(f.collection(db(), COL), ID_PUB)); if (!d.exists()) throw new Error('Bodega aún no publica la lista de productos.');
-      const x = d.data(); window.SAR_CatalogoPublico = x; bodegas = x.bodegas || []; insumos = []; Object.keys(x.productos || {}).forEach(b => (x.productos[b] || []).forEach(p => insumos.push({ id: p.i || '', name: p.n, location: b, codigoMP: p.c || '', ...(p.t ? { tipoInsumo: p.t } : {}) })));
+      const x = d.data(); window.SAR_CatalogoPublico = x; bodegas = x.bodegas || []; insumos = [];
+      const rawDest = Array.isArray(x.bodegasDestino) && x.bodegasDestino.length ? x.bodegasDestino : bodegas.map(nm => ({ id: '', name: nm }));
+      bodegasActivas = rawDest.map(b => (typeof b === 'string' ? { id: '', name: b } : { id: String(b.id || ''), name: String(b.name || b.nombre || '').trim().replace(/\s+/g, ' '), type: String(b.type || '') })).filter(b => b.name && b.name !== 'En tránsito').sort((a, b) => a.name.localeCompare(b.name, 'es'));
+      destinosStaff = inferirDestinosPorDefecto(bodegasActivas, x.destinos || {});
+      Object.keys(x.productos || {}).forEach(b => (x.productos[b] || []).forEach(p => insumos.push({
+        id: p.i || '', name: p.n, location: b, codigoMP: p.c || '',
+        ...(p.t ? { tipoInsumo: p.t } : {}),
+        ...(Array.isArray(p.al) && p.al.length ? { aliases: p.al } : {}),
+        ...(p.ap ? { alias_principal: p.ap } : {})
+      })));
+      if (window.SAR_AliasInsumos) window.SAR_AliasInsumos.hidratarLista(insumos);
       if (window.SAR_Imagenes && window.SAR_Imagenes.sumarIndice && x.fotos) window.SAR_Imagenes.sumarIndice(x.fotos);
       cargado = true; return;
     }
     // todos los productos y la ubicación aunque venga solo como bodegaNombre (v21.214). v21.227: Firestore admite máximo 10.000 por consulta
     // (con 20.000 la lectura fallaba y la bandeja veía todo «sin stock» y el catálogo público no se actualizaba)
     const f = fs(), a = await f.getDocs(f.query(f.collection(db(), 'Insumos'), f.limit(10000))), l = []; a.forEach(d => { const x = d.data(); l.push({ id: d.id, ...x, location: String(x.location || x.bodegaNombre || '').trim().replace(/\s+/g, ' ') }); }); insumos = l;   /* v21.228: nombre de bodega sin espacios de más */
-    try { const b = await f.getDocs(f.collection(db(), 'Bodegas')), n = []; destinosStaff = {}; b.forEach(d => { const x = d.data(), nm = String(x.nombre || x.name || d.id).trim().replace(/\s+/g, ' '); n.push(nm); if (x.type === 'transitoria') { const ped = x.pedidos !== undefined ? x.pedidos : 'medico'; if (ped && !destinosStaff[ped]) destinosStaff[ped] = nm; } }); bodegas = n.filter(Boolean).sort(); } catch (e) { bodegas = []; }
+    if (window.SAR_AliasInsumos) window.SAR_AliasInsumos.hidratarLista(insumos);
+    try {
+      const b = await f.getDocs(f.collection(db(), 'Bodegas')), n = [], act = [], exp = {};
+      b.forEach(d => {
+        const x = d.data(), nm = String(x.nombre || x.name || d.id).trim().replace(/\s+/g, ' ');
+        if (!nm) return;
+        n.push(nm);
+        if (x.isActive !== false && !x.archivada && nm !== 'En tránsito') {
+          act.push({ id: d.id, name: nm, type: String(x.type || ''), pedidos: x.pedidos });
+          if (x.pedidos === 'medico' || x.pedidos === 'aseo' || x.pedidos === 'oficina') { if (!exp[x.pedidos]) exp[x.pedidos] = nm; }
+          else if (x.type === 'transitoria' && x.pedidos !== '' && x.pedidos !== false && !exp.medico) exp.medico = nm;
+        }
+      });
+      bodegasActivas = act.sort((x, y) => x.name.localeCompare(y.name, 'es'));
+      destinosStaff = inferirDestinosPorDefecto(bodegasActivas, exp);
+      bodegas = n.filter(Boolean).sort();
+    } catch (e) { bodegas = []; bodegasActivas = []; destinosStaff = {}; }
     // también las ubicaciones que tienen productos aunque no estén en Bodegas (antes esos productos no salían en la lista pública)
     bodegas = [...new Set(bodegas.concat(insumos.map(i => i.location)).filter(b => b && b !== 'En tránsito'))].sort();
     cargado = true;
   }
-  const listaDe = (bodega, cat) => { const m = new Map(); insumos.filter(i => i.location === bodega && i.status !== 'CUARENTENA').forEach(i => { const k = norm(i.name), t = tipoDe(i); if (k && !m.has(k) && (!cat || cat === '*' || t === cat)) m.set(k, { nombre: i.name, id: i.id, codigo: i.codigoMP || '', tipo: t }); }); return [...m.values()].sort((a, b) => a.nombre.localeCompare(b.nombre, 'es')); };
+  const aliasDeItem = (i) => {
+    if (window.SAR_AliasInsumos) return window.SAR_AliasInsumos.obtener(i);
+    return { aliases: Array.isArray(i && i.aliases) ? i.aliases : [], alias_principal: String((i && i.alias_principal) || '') };
+  };
+  const subAliasHTML = (x) => {
+    const A = window.SAR_AliasInsumos;
+    const txt = A ? A.textoEtiqueta({ name: x.nombre || x.name, aliases: x.aliases, alias_principal: x.alias_principal })
+      : [x.alias_principal, ...(Array.isArray(x.aliases) ? x.aliases : [])].filter(Boolean).filter((v, i, a) => a.indexOf(v) === i).join(', ');
+    return txt ? `<small class="sar-alias-sub">También conocido como: ${esc(txt)}</small>` : '';
+  };
+  const listaDe = (bodega, cat) => { const m = new Map(); insumos.filter(i => i.location === bodega && i.status !== 'CUARENTENA').forEach(i => { const k = norm(i.name), t = tipoDe(i); if (!k || (!(!cat || cat === '*' || t === cat))) return; const al = aliasDeItem(i); if (!m.has(k)) m.set(k, { nombre: i.name, id: i.id, codigo: i.codigoMP || i.codigoSAR || i.code || '', tipo: t, aliases: al.aliases, alias_principal: al.alias_principal }); else { const ex = m.get(k); if ((!ex.aliases || !ex.aliases.length) && al.aliases && al.aliases.length) { ex.aliases = al.aliases; ex.alias_principal = al.alias_principal; } } }); return [...m.values()].sort((a, b) => a.nombre.localeCompare(b.nombre, 'es')); };
 
   // ---------------- catálogo público para quien pide ----------------
   // Quien pide sin cuenta no puede leer Insumos ni el Catálogo. Al abrir la bandeja (cada 6 h) o «Descargar para usar sin internet»,
@@ -117,18 +176,22 @@
     try { const ult = Number(localStorage.getItem('si-pub') || 0); if (!forzar && Date.now() - ult < 3600e3) return; /* cada 1 h (antes 6): lo recién ingresado aparece pronto */ } catch (e) { /* sigue */ }
     const f = fs(); if (!cargado || forzar) await cargarBase();   // forzar: relee Bodegas (destinos por tipo recién cambiados)
     const c = {}, n = {};
-    try { const sn = await f.getDocs(f.query(f.collection(db(), 'Catalogo_Productos'), f.limit(3000)));
+    try {
+      const sn = await f.getDocs(f.query(f.collection(db(), 'Catalogo_Productos'), f.limit(3000)));
       const mini = (src) => new Promise(ok => { const im = new Image(); im.onload = () => { const k = Math.min(1, 96 / Math.max(im.width, im.height)), cv = document.createElement('canvas'); cv.width = Math.round(im.width * k); cv.height = Math.round(im.height * k); cv.getContext('2d').drawImage(im, 0, 0, cv.width, cv.height); try { ok(cv.toDataURL('image/jpeg', 0.6)); } catch (e) { ok(''); } }; im.onerror = () => ok(''); im.src = src; });
-    let peso = 0; const docs = []; sn.forEach(d => docs.push(d.data()));
-    for (const x of docs) { if (x.fotoEstado === 'descartada') continue;
+      let peso = 0; const docs = []; sn.forEach(d => docs.push(d.data()));
+      for (const x of docs) {
+        if (x.fotoEstado === 'descartada') continue;
         const propia = x.imagen || x.imagenWeb || '', arch = x.imagenMP || ''; if (!propia && !arch) continue;
         if (x.codigoMP && arch && !x.imagen) { c[String(x.codigoMP)] = arch; continue; }
         // foto propia o de internet (guardada en el producto): miniatura de 96 px para que la lista pública no pase el límite de tamaño
         let v = null; if (x.imagen && /^https?:/.test(x.imagen)) v = { i: x.imagen }; else if (propia && peso < 700000) { const m = await mini(propia); if (m) { v = { i: m }; peso += m.length; } } else if (arch) v = { a: arch };
-        if (v) [x.descripcion, x.insumoName].forEach(t => { const k = norm(t); if (k) n[k] = v; }); }
+        if (v) [x.descripcion, x.insumoName].forEach(t => { const k = norm(t); if (k) n[k] = v; });
+      }
     } catch (e) { /* sin fotos */ }
-    const productos = {}; bodegas.forEach(b => { const l = listaDe(b); if (l.length) productos[b] = l.map(p => ({ n: p.nombre, i: p.id, ...(p.codigo ? { c: String(p.codigo) } : {}), ...(p.tipo !== 'medico' ? { t: p.tipo } : {}) })); });
-    await f.setDoc(f.doc(f.collection(db(), COL), ID_PUB), { tipo: 'CATALOGO_PUBLICO', bodegas: Object.keys(productos).sort(), productos, fotos: { c, n }, destinos: destinosStaff, actualizado: new Date().toISOString() });
+    const productos = {}; bodegas.forEach(b => { const l = listaDe(b); if (l.length) productos[b] = l.map(p => ({ n: p.nombre, i: p.id, ...(p.codigo ? { c: String(p.codigo) } : {}), ...(p.tipo !== 'medico' ? { t: p.tipo } : {}), ...(Array.isArray(p.aliases) && p.aliases.length ? { al: p.aliases.slice(0, 8) } : {}), ...(p.alias_principal ? { ap: p.alias_principal } : {}) })); });
+    const bodegasDestino = bodegasActivas.map(b => ({ id: b.id, name: b.name, ...(b.type ? { type: b.type } : {}) }));
+    await f.setDoc(f.doc(f.collection(db(), COL), ID_PUB), { tipo: 'CATALOGO_PUBLICO', bodegas: Object.keys(productos).sort(), bodegasDestino, productos, fotos: { c, n }, destinos: destinosStaff, actualizado: new Date().toISOString() });
     try { localStorage.setItem('si-pub', String(Date.now())); } catch (e) { /* sin almacenamiento */ }
   }
 
@@ -200,19 +263,83 @@
   // Búsqueda tolerante (v21.218): sin tildes ni guiones, letras repetidas cuentan como una («D-DIMMER» = «d dimer»)
   // y cada palabra acepta una letra de diferencia («dímero» encuentra «DIMMER»; dos si la palabra es larga).
   const plano = (t) => norm(t).replace(/[^a-z0-9]+/g, ' ').replace(/([a-z])\1+/g, '$1').trim();
-  function dist(a, b, max) { if (Math.abs(a.length - b.length) > max) return max + 1; let prev = Array.from({ length: b.length + 1 }, (_, j) => j);
-    for (let i = 1; i <= a.length; i++) { const cur = [i]; let min = i; for (let j = 1; j <= b.length; j++) { cur[j] = Math.min(prev[j] + 1, cur[j - 1] + 1, prev[j - 1] + (a[i - 1] === b[j - 1] ? 0 : 1)); if (cur[j] < min) min = cur[j]; } if (min > max) return max + 1; prev = cur; } return prev[b.length]; }
+  function dist(a, b, max) {
+    if (Math.abs(a.length - b.length) > max) return max + 1; let prev = Array.from({ length: b.length + 1 }, (_, j) => j);
+    for (let i = 1; i <= a.length; i++) { const cur = [i]; let min = i; for (let j = 1; j <= b.length; j++) { cur[j] = Math.min(prev[j] + 1, cur[j - 1] + 1, prev[j - 1] + (a[i - 1] === b[j - 1] ? 0 : 1)); if (cur[j] < min) min = cur[j]; } if (min > max) return max + 1; prev = cur; } return prev[b.length];
+  }
   function calzaPalabra(w, nombrePlano, palabras) {
     if (nombrePlano.includes(w)) return true; if (w.length < 4) return false; const max = w.length >= 8 ? 2 : 1;
     return palabras.some(p => dist(w, p, max) <= max || (p.length > w.length && dist(w, p.slice(0, w.length), max) <= max));
   }
   function coincide(nombre, texto) { const n = plano(nombre), ps = n.split(' '), t = plano(texto).split(' ').filter(Boolean); return t.length > 0 && t.every(w => calzaPalabra(w, n, ps)); }
-  function buscarEn(lista, texto) { const t = norm(texto).split(' ').filter(Boolean); if (!t.length) return []; return lista.filter(p => coincide(p.nombre, texto)).sort((x, y) => (norm(y.nombre).startsWith(t[0]) ? 1 : 0) - (norm(x.nombre).startsWith(t[0]) ? 1 : 0)); }
+  function coincideProducto(p, texto) {
+    const nz = (window.SAR_AliasInsumos && window.SAR_AliasInsumos.normalizarTexto) || norm;
+    const q = nz(texto); if (!q) return false;
+    const ws = q.split(' ').filter(Boolean);
+    const cod = nz(p && (p.codigo || p.sku || p.codigoMP || p.code || ''));
+    const al = aliasDeItem({ name: p && p.nombre, aliases: p && p.aliases, alias_principal: p && p.alias_principal });
+    const listaAl = [al.alias_principal, ...(al.aliases || [])].filter(Boolean);
+    const blobExacto = `${nz(p && p.nombre)} ${cod} ${listaAl.map(nz).join(' ')}`.trim();
+    if (ws.every(w => blobExacto.includes(w))) return true;
+    if (coincide(p && p.nombre, texto)) return true;
+    return listaAl.some(a => coincide(a, texto));
+  }
+  function puntajeBusqueda(p, q0) {
+    const nz = (window.SAR_AliasInsumos && window.SAR_AliasInsumos.normalizarTexto) || norm;
+    const al = aliasDeItem({ name: p && p.nombre, aliases: p && p.aliases, alias_principal: p && p.alias_principal });
+    const als = [al.alias_principal, ...(al.aliases || [])].filter(Boolean).map(nz);
+    if (als.some(a => a === q0)) return 4;
+    if (als.some(a => a.startsWith(q0))) return 3;
+    if (nz(p && p.nombre).startsWith(q0)) return 2;
+    if (nz(p && p.codigo).startsWith(q0)) return 1;
+    return 0;
+  }
+  function buscarEn(lista, texto) { const nz = (window.SAR_AliasInsumos && window.SAR_AliasInsumos.normalizarTexto) || norm; const t = nz(texto).split(' ').filter(Boolean); if (!t.length) return []; return lista.filter(p => coincideProducto(p, texto)).sort((x, y) => puntajeBusqueda(y, t[0]) - puntajeBusqueda(x, t[0]) || String(x.nombre || '').localeCompare(String(y.nombre || ''), 'es')); }
   /** Bodega a la que va la solicitud: la que tiene más de los productos pedidos; si son todos a mano, la que tiene más productos de ese tipo. */
-  /** Bodega transitoria (destino de los insumos médicos que se piden): del catálogo público o de Bodegas. */
+  /** Bodegas destino sugeridas por categoría (v21.280): infiere sobre todas las bodegas activas de Firestore. */
   let destinosStaff = {};
-  /** Bodega de uso que recibe los pedidos de ese tipo (transitoria → médicos, bodega de aseo, de oficina). Vacío = se entrega como salida. */
-  function destinoDe(cat) { const d = (window.SAR_CatalogoPublico && window.SAR_CatalogoPublico.destinos) || destinosStaff; return (d && d[cat]) || ''; }
+  function destinoDe(cat) {
+    const d = inferirDestinosPorDefecto(bodegasActivas, (window.SAR_CatalogoPublico && window.SAR_CatalogoPublico.destinos) || destinosStaff);
+    return (d && d[cat]) || '';
+  }
+  function opcionesBodegasDestino(extra) {
+    const mapa = new Map();
+    (bodegasActivas.length ? bodegasActivas : bodegas.map(nm => ({ id: '', name: nm }))).forEach(b => {
+      const nm = String((b && (b.name || b.nombre)) || b || '').trim().replace(/\s+/g, ' ');
+      if (!nm || nm === 'En tránsito') return;
+      const k = norm(nm);
+      if (!mapa.has(k)) mapa.set(k, { id: String((b && b.id) || ''), name: nm, type: String((b && b.type) || '') });
+    });
+    if (extra) {
+      const nm = String(extra).trim().replace(/\s+/g, ' ');
+      if (nm && nm !== 'En tránsito' && !mapa.has(norm(nm))) mapa.set(norm(nm), { id: '', name: nm, type: '' });
+    }
+    return [...mapa.values()].sort((a, b) => a.name.localeCompare(b.name, 'es'));
+  }
+  function buscarIdBodega(nombre) {
+    const k = norm(nombre); if (!k) return '';
+    const f = bodegasActivas.find(b => norm(b.name) === k);
+    return f ? String(f.id || '') : '';
+  }
+  /** Resuelve la bodega destino solicitada de forma retrocompatible (v21.280), corrigiendo pedidos de Aseo históricos asignados a Bodega Central. */
+  function resolverBodegaSolicitada(s, mapaCustom) {
+    if (!s || typeof s !== 'object') return '';
+    const map = mapaCustom || inferirDestinosPorDefecto(bodegasActivas, destinosStaff);
+    const explicita = String(s.bodegaSolicitada || '').trim().replace(/\s+/g, ' ');
+    if (explicita) return explicita;
+    const bod = String(s.bodega || '').trim().replace(/\s+/g, ' ');
+    if (s.destino === 'bodega' || s.destino === 'transitoria' || s.origen === 'transitoria') {
+      if (bod) return bod;
+      return (s.categoria && map[s.categoria]) || '';
+    }
+    if (s.categoria === 'aseo') {
+      if (!bod || norm(bod) === 'bodega central' || !/\baseo\b/.test(norm(bod))) return map.aseo || 'Bodega de Aseo';
+      return bod;
+    }
+    if (s.categoria === 'oficina' && (!bod || norm(bod) === 'bodega central')) return map.oficina || bod;
+    if (s.categoria === 'medico' && (!bod || norm(bod) === 'bodega central')) return map.medico || bod;
+    return bod || (s.categoria && map[s.categoria]) || '';
+  }
   function bodegaAuto() {
     const c = {}; lineas.forEach(l => { const i = l.insumoId && insumos.find(x => x.id === l.insumoId) || insumos.find(x => norm(x.name) === norm(l.nombre)); if (i && i.location) c[i.location] = (c[i.location] || 0) + 1; });
     const top = Object.keys(c).sort((x, y) => c[y] - c[x])[0]; if (top) return top;
@@ -225,11 +352,15 @@
     if (!catSel && !editando) { if (window.SAR_InvMovil && window.SAR_InvMovil.enCurso()) { window.SAR_InvMovil.pintar(r); return; } pintarCategorias(r); return; }
     if (!editando && (cambiandoQuien || !form.solicitante.trim() || !correoOk(form.correo))) { pintarQuien(r); return; }
     const cat = catDe(catSel);
+    const sugBod = destinoDe(catSel);
+    if (!bodegaSel) bodegaSel = sugBod || (opcionesBodegasDestino()[0] && opcionesBodegasDestino()[0].name) || bodegaAuto();
+    const opsBod = opcionesBodegasDestino(bodegaSel);
     r.innerHTML = `<div class="si-wrap">
       ${editando ? `<div class="si-edit"><span>Modificando <b>${esc(editando.ver)}</b>: agrega, quita o cambia cantidades y guarda.</span><button type="button" class="btn btn-secondary btn-sm" id="si-edit-x">Cancelar</button></div>` : ''}
       ${cat ? `<div class="si-catsel si-cat--${cat.k}"><span class="si-cat-ic">${cat.ic}</span><span><small>Estás pidiendo</small><b>${cat.t}</b></span>${editando ? '' : '<button type="button" class="btn btn-secondary btn-sm" id="si-cat-x">Cambiar</button>'}</div>` : ''}
-      <h2 class="si-t">Solicitud de ${cat ? esc(cat.t.toLowerCase()) : 'insumos'}</h2><p class="si-s">Busca lo que necesitas, agrégalo y envía. Bodega confirmará lo que hay.</p>
+      <h2 class="si-t">Solicitud de ${cat ? esc(cat.t.toLowerCase()) : 'insumos'}</h2><p class="si-s">Busca lo que necesitas, elige la bodega destino y envía. Bodega confirmará de dónde sale el stock.</p>
       ${quienHTML()}
+      <label class="si-l">Bodega de destino solicitada<select id="si-bod-dest" class="si-in" aria-label="Bodega de destino solicitada">${opsBod.map(b => `<option value="${esc(b.name)}"${norm(b.name) === norm(bodegaSel) ? ' selected' : ''}>${esc(b.name)}</option>`).join('')}</select></label>
       <div class="si-busca">${manualAbierto ? '' : `<label class="si-l">Agregar producto<input id="si-bus" class="si-in" value="${esc(busca)}" placeholder="Escribe las primeras palabras… (${esc((cat || CATS[0]).ej.replace(/^Ej: /, 'ej: '))})" autocomplete="off" enterkeyhint="search"></label><div id="si-res"></div>`}
         ${manualAbierto ? `<div class="si-manbox"><div class="si-cab"><b>Agregar a mano</b><button type="button" class="btn btn-secondary btn-sm" id="si-man-x">Volver a buscar</button></div><small>Escribe el <b>nombre completo</b> (qué es, marca, medida o tamaño). Si puedes, <b>agrega una foto</b> (cámara o galería): de la caja, la etiqueta o uno igual. Si no tienes cómo, describe para qué se usa.</small>
           <label class="si-l">Nombre del producto<input id="si-mt" class="si-in" placeholder="${esc((cat || CATS[0]).ej)}" value="${esc(manual.nombre)}" autocomplete="off"></label>
@@ -238,7 +369,7 @@
           <div class="si-man"><label class="btn btn-secondary si-fbtn${manual.foto ? ' si-fbtn--ok' : ''}"><input type="file" accept="image/*" hidden id="si-mf">${manual.foto ? '<img src="' + manual.foto + '" alt="">Cambiar foto' : IC_CAM + 'Foto (opcional)'}</label><button type="button" class="btn btn-primary" id="si-ma">Agregar</button></div>
         </div>` : ''}</div>
       <h3 class="si-h">Tu solicitud (${lineas.length})</h3>
-      <div class="si-car">${lineas.map((l, i) => `<div class="si-fila">${l.foto ? `<img class="si-lfoto" src="${l.foto}" alt="">` : ''}<span class="si-fn">${esc(l.nombre)}${l.manual ? ' <em>escrito a mano</em>' : ''}</span><span class="si-q"><button type="button" data-m="${i}" aria-label="Uno menos">−</button><input class="si-qn" type="number" min="1" inputmode="numeric" value="${l.cantidad}" data-qn="${i}" aria-label="Cantidad de ${esc(l.nombre)}"><button type="button" data-p="${i}" aria-label="Uno más">+</button></span><button type="button" class="si-x" data-x="${i}" aria-label="Quitar">✕</button></div>`).join('') || '<p class="si-v">Aún no agregas nada.</p>'}</div>
+      <div class="si-car">${lineas.map((l, i) => `<div class="si-fila si-fila--al">${l.foto ? `<img class="si-lfoto" src="${esc(l.foto)}" alt="">` : ''}<div class="si-fn"><span>${esc(l.nombre)}${l.manual ? ' <em>escrito a mano</em>' : ''}</span>${l.manual ? '' : `<input type="text" class="si-in si-in--alias" data-al="${Number(i)}" maxlength="80" value="${esc(l.aliasComun || '')}" placeholder="Nombre común / cómo lo conoces (opcional)" autocomplete="off" aria-label="Nombre común opcional de ${esc(l.nombre)}">`}</div><span class="si-q"><button type="button" data-m="${Number(i)}" aria-label="Uno menos">−</button><input class="si-qn" type="number" min="1" inputmode="numeric" value="${num(l.cantidad)}" data-qn="${Number(i)}" aria-label="Cantidad de ${esc(l.nombre)}"><button type="button" data-p="${Number(i)}" aria-label="Uno más">+</button></span><button type="button" class="si-x" data-x="${Number(i)}" aria-label="Quitar">✕</button></div>`).join('') || '<p class="si-v">Aún no agregas nada.</p>'}</div>
       <label class="si-l">Nota (opcional)<input id="si-not" class="si-in" value="${esc(form.nota)}" placeholder="Ej: urgente para hoy"></label>
       <button type="button" class="btn btn-primary si-env" id="si-env"${enviando ? ' disabled' : ''}>${editando ? 'Guardar cambios' : 'Enviar solicitud'}</button>
       <p class="si-v" id="si-red"></p><div id="si-mias"></div></div>`;
@@ -253,31 +384,38 @@
     let exacto = buscarEn(listaCat(), q), otros = false;
     if (!exacto.length && catSel && catSel !== '*') { const o = buscarEn(listaTodos(), q); if (o.length) { exacto = o; otros = true; } }
     const res = exacto.length ? exacto : parecidos(q, listaCat(), 8), vis = res.slice(0, 12), cat = catDe(catSel);
-    const fila = (x) => { const on = eligiendo === norm(x.nombre), ot = otros && x.tipo !== catSel ? catDe(x.tipo) : null;
-      return `<div class="si-pr${on ? ' on' : ''}"><button type="button" class="si-p" data-elige="${esc(x.nombre)}" data-id="${esc(x.id)}" aria-expanded="${on}">${window.SAR_Imagenes ? window.SAR_Imagenes.thumb(x.nombre, { codigo: x.codigo }) : ''}<span>${esc(x.nombre)}${ot ? `<small class="si-otro">está en ${esc(ot.t)}</small>` : ''}</span><b>${on ? '' : '+'}</b></button>
-        ${on ? `<div class="si-pq"><span>Cantidad</span><button type="button" class="si-pqb" data-pq="-1" aria-label="Uno menos">−</button><input id="si-pq-in" class="si-qn" type="number" min="1" value="1" inputmode="numeric" enterkeyhint="done" aria-label="Cantidad de ${esc(x.nombre)}"><button type="button" class="si-pqb" data-pq="1" aria-label="Uno más">+</button><button type="button" class="btn btn-primary" data-add="${esc(x.nombre)}" data-id="${esc(x.id)}">Agregar</button></div>` : ''}</div>`; };
+    const fila = (x) => {
+      const on = eligiendo === norm(x.nombre), ot = otros && x.tipo !== catSel ? catDe(x.tipo) : null;
+      return `<div class="si-pr${on ? ' on' : ''}"><button type="button" class="si-p" data-elige="${esc(x.nombre)}" data-id="${esc(x.id)}" aria-expanded="${on}">${window.SAR_Imagenes ? window.SAR_Imagenes.thumb(x.nombre, { codigo: x.codigo }) : ''}<span class="si-p-txt"><span>${esc(x.nombre)}</span>${subAliasHTML(x)}${ot ? `<small class="si-otro">está en ${esc(ot.t)}</small>` : ''}</span><b>${on ? '' : '+'}</b></button>
+        ${on ? `<div class="si-pq-box"><div class="si-pq"><span>Cantidad</span><button type="button" class="si-pqb" data-pq="-1" aria-label="Uno menos">−</button><input id="si-pq-in" class="si-qn" type="number" min="1" value="1" inputmode="numeric" enterkeyhint="done" aria-label="Cantidad de ${esc(x.nombre)}"><button type="button" class="si-pqb" data-pq="1" aria-label="Uno más">+</button><button type="button" class="btn btn-primary" data-add="${esc(x.nombre)}" data-id="${esc(x.id)}">Agregar</button></div><label class="si-alias-opt"><span>Nombre común / cómo lo conoces (opcional)</span><input id="si-pq-alias" class="si-in si-in--alias" type="text" maxlength="80" placeholder="Ej: pato, bránula rosada…" autocomplete="off"></label></div>` : ''}</div>`;
+    };
     el.innerHTML = `<div class="si-drop">${otros ? `<p class="si-v">No está en ${esc(cat ? cat.t : 'este tipo')}, pero sí en otro tipo:</p>` : !exacto.length && vis.length ? '<p class="si-v">No hay uno exacto. ¿Es alguno de estos?</p>' : ''}${vis.map(fila).join('')}
       ${res.length > vis.length ? `<p class="si-v">Hay ${res.length - vis.length} más: escribe otra palabra para afinar.</p>` : ''}
       ${vis.length ? '' : '<p class="si-v">No encontré productos con esas palabras.</p>'}
       <button type="button" class="si-noesta" id="si-noesta"><span>${IC_CAM}</span><span><b>No está en la lista</b><small>Agrégalo a mano (foto opcional)</small></span><i aria-hidden="true">›</i></button></div>`;
     if (window.SAR_Imagenes) window.SAR_Imagenes.rellenar(el);
-    const qi = el.querySelector('#si-pq-in'); if (qi) qi.addEventListener('keydown', (e) => { if (e.key === 'Enter') { e.preventDefault(); const b = el.querySelector('.si-pr.on [data-add]'); if (b) b.click(); } });
+    const dispararAdd = (e) => { if (e.key === 'Enter') { e.preventDefault(); const b = el.querySelector('.si-pr.on [data-add]'); if (b) b.click(); } };
+    const qi = el.querySelector('#si-pq-in'); if (qi) qi.addEventListener('keydown', dispararAdd);
+    const ai = el.querySelector('#si-pq-alias'); if (ai) ai.addEventListener('keydown', dispararAdd);
   }
   /** «¿Es alguno de estos?»: productos de la lista parecidos a lo que se escribe a mano. */
   function parecidos(texto, lista, max) {
-    const t = norm(texto).split(' ').filter(w => w.length > 2); if (!t.length) return [];
-    return lista.map(p => { const n = norm(p.nombre); return { p, sc: t.filter(w => n.includes(w)).length / t.length }; }).filter(x => x.sc >= 0.5).sort((a, b) => b.sc - a.sc).slice(0, max || 5).map(x => x.p);
+    const nz = (window.SAR_AliasInsumos && window.SAR_AliasInsumos.normalizarTexto) || norm;
+    const t = nz(texto).split(' ').filter(w => w.length > 2); if (!t.length) return [];
+    return lista.map(p => { const al = aliasDeItem({ name: p.nombre, aliases: p.aliases, alias_principal: p.alias_principal }); const n = `${nz(p.nombre)} ${nz([al.alias_principal, ...(al.aliases || [])].filter(Boolean).join(' '))}`; return { p, sc: t.filter(w => n.includes(w)).length / t.length }; }).filter(x => x.sc >= 0.5).sort((a, b) => b.sc - a.sc).slice(0, max || 5).map(x => x.p);
   }
   function pintarSug() {
     const el = document.getElementById('si-sug'); if (!el) return; const txt = manual.nombre || '';
     const l = txt.trim().length >= 3 ? parecidos(txt, listaCat(), 5) : [];
-    el.innerHTML = l.length ? `<p class="si-v">¿Es alguno de estos? Tócalo para agregarlo:</p><div class="si-lista si-lista--sug">${l.map(x => `<button type="button" class="si-p" data-sug="${esc(x.nombre)}" data-id="${esc(x.id)}">${window.SAR_Imagenes ? window.SAR_Imagenes.thumb(x.nombre, { codigo: x.codigo }) : ''}<span>${esc(x.nombre)}</span><b>+</b></button>`).join('')}</div>` : '';
+    el.innerHTML = l.length ? `<p class="si-v">¿Es alguno de estos? Tócalo para agregarlo:</p><div class="si-lista si-lista--sug">${l.map(x => `<button type="button" class="si-p" data-sug="${esc(x.nombre)}" data-id="${esc(x.id)}">${/* guardian-ok: thumb y subAliasHTML usan esc() */ window.SAR_Imagenes ? window.SAR_Imagenes.thumb(x.nombre, { codigo: x.codigo }) : ''}<span class="si-p-txt"><span>${esc(x.nombre)}</span>${subAliasHTML(x)}</span><b>+</b></button>`).join('')}</div>` : '';
     if (window.SAR_Imagenes) window.SAR_Imagenes.rellenar(el);
   }
   function reducirFoto(file, max) {
-    return new Promise((ok, mal) => { const img = new Image(), url = URL.createObjectURL(file);
+    return new Promise((ok, mal) => {
+      const img = new Image(), url = URL.createObjectURL(file);
       img.onload = () => { const k = Math.min(1, max / Math.max(img.width, img.height)), c = document.createElement('canvas'); c.width = Math.round(img.width * k); c.height = Math.round(img.height * k); c.getContext('2d').drawImage(img, 0, 0, c.width, c.height); URL.revokeObjectURL(url); ok(c.toDataURL('image/jpeg', 0.7)); };
-      img.onerror = () => { URL.revokeObjectURL(url); mal(new Error('No se pudo leer la foto.')); }; img.src = url; });
+      img.onerror = () => { URL.revokeObjectURL(url); mal(new Error('No se pudo leer la foto.')); }; img.src = url;
+    });
   }
   /** Las últimas solicitudes hechas desde este teléfono y en qué estado van (bodega las va moviendo). */
   /** Lo que bodega no tenía (no hay / parcial), para que quien pidió lo vea de un vistazo. */
@@ -313,8 +451,10 @@
     const l = misLista.filter(x => coincideSol(x, misQ)).slice(0, misQ ? 30 : 8);
     const c = el.querySelector('#si-mias-l'); c.innerHTML = l.map((x, k) => miaHTML(x, misQ ? 0 : k)).join('') || '<p class="si-v">No encontré solicitudes con eso.</p>';
     c.querySelectorAll('[data-mod]').forEach(b => b.onclick = () => editar(b.dataset.mod));
-    c.querySelectorAll('[data-recibi]').forEach(b => b.onclick = async () => { const x = misDatos[b.dataset.recibi]; if (!x) return; const P = window.SAR_Progreso, ok = P && P.confirmar ? await P.confirmar({ titulo: '¿Llegó todo?', texto: `${esc(x.correlativo || x.numero)} a ${esc(x.bodega)}.`, lineas: (x.lineas || []).filter(l => !l.soloConteo && num(l.entregar) > 0).map(l => `${esc(l.asociado || l.nombre)} · <b>${num(l.entregar)}</b>`), si: 'Recibido' }) : confirm('¿Recibido?'); if (!ok) return;
-      b.disabled = true; const f = fs(), ahora = new Date().toISOString(), yo = (window.firebaseAuth && window.firebaseAuth.currentUser && window.firebaseAuth.currentUser.email) || form.correo; try { const sn = await f.getDoc(f.doc(f.collection(db(), COL), x.numero)); await f.updateDoc(f.doc(f.collection(db(), COL), x.numero), { recibidoSolicitado: { por: yo, en: ahora }, historial: (sn.data().historial || []).concat([{ estado: 'LISTA', por: yo, en: ahora, nota: 'Recibido en ' + x.bodega }]) }); avisar({ titulo: 'Recibido', texto: 'Bodega lo registra en tu bodega en un momento.', estado: 'cerrada' }); } catch (e) { b.disabled = false; toast('No se pudo', esc(e.message || e), 'error'); } });
+    c.querySelectorAll('[data-recibi]').forEach(b => b.onclick = async () => {
+      const x = misDatos[b.dataset.recibi]; if (!x) return; const P = window.SAR_Progreso, ok = P && P.confirmar ? await P.confirmar({ titulo: '¿Llegó todo?', texto: `${esc(x.correlativo || x.numero)} a ${esc(x.bodega)}.`, lineas: (x.lineas || []).filter(l => !l.soloConteo && num(l.entregar) > 0).map(l => `${esc(l.asociado || l.nombre)} · <b>${num(l.entregar)}</b>`), si: 'Recibido' }) : confirm('¿Recibido?'); if (!ok) return;
+      b.disabled = true; const f = fs(), ahora = new Date().toISOString(), yo = (window.firebaseAuth && window.firebaseAuth.currentUser && window.firebaseAuth.currentUser.email) || form.correo; try { const sn = await f.getDoc(f.doc(f.collection(db(), COL), x.numero)); await f.updateDoc(f.doc(f.collection(db(), COL), x.numero), { recibidoSolicitado: { por: yo, en: ahora }, historial: (sn.data().historial || []).concat([{ estado: 'LISTA', por: yo, en: ahora, nota: 'Recibido en ' + x.bodega }]) }); avisar({ titulo: 'Recibido', texto: 'Bodega lo registra en tu bodega en un momento.', estado: 'cerrada' }); } catch (e) { b.disabled = false; toast('No se pudo', esc(e.message || e), 'error'); }
+    });
   }
   async function pintarMias() {
     const el = document.getElementById('si-mias'); if (!el) return;
@@ -330,30 +470,40 @@
   function editar(n) {
     const x = misDatos[n]; if (!x || x.estado !== 'NUEVA') { toast('Solicitud', 'Bodega ya empezó a prepararla: no se puede cambiar.', 'warning'); return; }
     editando = { numero: n, col: x._col || COL, ver: x.correlativo || n, historial: x.historial || [] };
-    catSel = x.categoria || '*'; bodegaSel = x.bodega || ''; lineas = (x.lineas || []).map(l => ({ nombre: l.nombre, cantidad: l.cantidad, manual: !!l.manual, ...(l.insumoId ? { insumoId: l.insumoId } : {}), ...(l.foto ? { foto: l.foto } : {}) }));
+    catSel = x.categoria || '*'; bodegaSel = resolverBodegaSolicitada(x) || x.bodega || ''; lineas = (x.lineas || []).map(l => ({ nombre: l.nombre, cantidad: l.cantidad, manual: !!l.manual, ...(l.insumoId ? { insumoId: l.insumoId } : {}), ...(l.foto ? { foto: l.foto } : {}), ...(l.aliasComun ? { aliasComun: l.aliasComun } : {}) }));
     form.nota = x.nota || ''; form.servicio = x.servicio || form.servicio; busca = ''; pintarPide(); window.scrollTo && window.scrollTo(0, 0);
   }
+  function registrarAliasesDeLineas(ls) {
+    if (typeof window.registrarAliasCandidato !== 'function') return;
+    (ls || []).forEach(l => {
+      const ac = String(l && l.aliasComun || '').trim();
+      if (!ac || l.manual || l.soloConteo) return;
+      window.registrarAliasCandidato(l.insumoId || l.nombre, ac, { nombreOficial: l.nombre }).catch(() => { });
+    });
+  }
   function estadoRed() { const e = document.getElementById('si-red'); if (e) e.textContent = navigator.onLine === false ? 'Sin internet: se guardará en este teléfono y se enviará sola al volver la conexión.' : ''; }
-  function leerCampos() { const g = (id) => { const e = document.getElementById(id); return e ? e.value : null; }; const n = g('si-nom'), s = g('si-ser'), o = g('si-not'), c = g('si-cor'); if (c !== null) form.correo = c; if (n !== null) form.solicitante = n; if (s !== null) form.servicio = s; if (o !== null) form.nota = o; }
+  function leerCampos() { const g = (id) => { const e = document.getElementById(id); return e ? e.value : null; }; const n = g('si-nom'), s = g('si-ser'), o = g('si-not'), c = g('si-cor'), bd = g('si-bod-dest'); if (c !== null) form.correo = c; if (n !== null) form.solicitante = n; if (s !== null) form.servicio = s; if (o !== null) form.nota = o; if (bd !== null && bd.trim()) bodegaSel = bd.trim(); }
   async function enviar() {
     leerCampos();
     if (!lineas.length) { toast('Solicitud', 'Agrega al menos un producto.', 'warning'); return; }
     if (!form.solicitante.trim()) { toast('Solicitud', 'Escribe tu nombre.', 'warning'); return; }
     if (!/^[^@\s]+@[^@\s]+\.[^@\s]+$/.test(form.correo.trim())) { toast('Solicitud', 'Escribe tu correo (ej: nombre@cormumel.cl).', 'warning'); return; }
     try { localStorage.setItem('si-yo', JSON.stringify({ n: form.solicitante.trim(), c: form.correo.trim(), s: form.servicio.trim() })); } catch (e) { /* sin almacenamiento */ }
+    const lineasEnvio = lineas.map(l => { const copia = { ...l }; if (copia.aliasComun) copia.aliasComun = String(copia.aliasComun).replace(/\s+/g, ' ').trim().slice(0, 90); if (!copia.aliasComun) delete copia.aliasComun; return copia; });
+    const bodElegida = String(bodegaSel || destinoDe(catSel) || bodegaAuto() || '').trim().replace(/\s+/g, ' ');
     enviando = true; pintarPide();
     if (editando) {   // guardar cambios de una solicitud propia aún «Nueva»
-      const f = fs(), ed = editando, cambios = { lineas: lineas.map(l => ({ ...l })), nota: form.nota.trim(), servicio: form.servicio.trim(), solicitante: form.solicitante.trim(), correo: form.correo.trim().toLowerCase(), editadoEn: new Date().toISOString(), historial: ed.historial.concat([{ estado: 'MODIFICADA', por: form.correo.trim().toLowerCase(), en: new Date().toISOString() }]) };
+      const f = fs(), ed = editando, cambios = { lineas: lineasEnvio, nota: form.nota.trim(), servicio: form.servicio.trim(), solicitante: form.solicitante.trim(), correo: form.correo.trim().toLowerCase(), ...(bodElegida ? { bodega: bodElegida, destino: 'bodega' } : {}), editadoEn: new Date().toISOString(), historial: ed.historial.concat([{ estado: 'MODIFICADA', por: form.correo.trim().toLowerCase(), en: new Date().toISOString() }]) };
       const p = f.updateDoc(f.doc(f.collection(db(), ed.col), ed.numero), cambios);
       const r = await Promise.race([p.then(() => 'ok'), new Promise(res => setTimeout(() => res('cola'), 2500))]).catch(e => 'error:' + (e.message || e));
       enviando = false;
       if (String(r).startsWith('error')) { toast('No se guardó', /permission/i.test(r) ? 'Bodega ya empezó a prepararla: no se puede cambiar.' : String(r).slice(6), 'error'); pintarPide(); return; }
-      p.catch(() => {}); editando = null; lineas = []; busca = ''; form.nota = ''; bodegaSel = ''; catSel = ''; manualAbierto = false; pintarPide();
+      p.catch(() => { }); editando = null; lineas = []; busca = ''; form.nota = ''; bodegaSel = ''; catSel = ''; manualAbierto = false; pintarPide();
       if (window.SAR_Progreso && window.SAR_Progreso.exito) window.SAR_Progreso.exito({ titulo: r === 'ok' ? 'Cambios guardados' : 'Guardado en el teléfono', texto: esc(ed.ver) + (r === 'ok' ? '' : '<br>Se enviará solo al volver internet.') });
       return;
     }
-    const ahora = new Date(), numero = numeroSolicitud(ahora), f = fs(); const bt = destinoDe(catSel); bodegaSel = bt || bodegaAuto();
-    const au = window.firebaseAuth && window.firebaseAuth.currentUser, data = { tipo: TIPO, numero, estado: 'NUEVA', uid: (au && au.uid) || '', requester: (au && au.email) || form.correo.trim().toLowerCase(), solicitante: form.solicitante.trim(), correo: form.correo.trim().toLowerCase(), servicio: form.servicio.trim(), bodega: bodegaSel, ...(bt ? { destino: 'transitoria' } : {}), ...(catDe(catSel) ? { categoria: catSel } : {}), nota: form.nota.trim(), lineas: lineas.map(l => ({ ...l })), creadoEn: ahora.toISOString(), historial: [{ estado: 'NUEVA', por: usuario(), en: ahora.toISOString() }] };
+    const ahora = new Date(), numero = numeroSolicitud(ahora), f = fs(); bodegaSel = bodElegida;
+    const au = window.firebaseAuth && window.firebaseAuth.currentUser, data = { tipo: TIPO, numero, estado: 'NUEVA', uid: (au && au.uid) || '', requester: (au && au.email) || form.correo.trim().toLowerCase(), solicitante: form.solicitante.trim(), correo: form.correo.trim().toLowerCase(), servicio: form.servicio.trim(), bodega: bodegaSel, bodegaSolicitada: bodegaSel, destino: 'bodega', ...(catDe(catSel) ? { categoria: catSel } : {}), nota: form.nota.trim(), lineas: lineasEnvio, creadoEn: ahora.toISOString(), historial: [{ estado: 'NUEVA', por: usuario(), en: ahora.toISOString() }] };
     // v21.219: con internet, el N° oficial SOL sale al tiro (contador + solicitud en una sola transacción, validada por las reglas);
     // sin internet (o si las reglas aún no se publican) se guarda como antes y bodega le asigna el N° al recibirla.
     let p, r, corr = '';
@@ -362,6 +512,7 @@
     enviando = false;
     if (String(r).startsWith('error')) { toast('No se envió', String(r).slice(6) || 'Revisa tu conexión e intenta de nuevo.', 'error'); pintarPide(); return; }
     if (p) p.catch(() => { /* se reintenta sola al volver internet */ });
+    registrarAliasesDeLineas(lineasEnvio);
     try { const m = JSON.parse(localStorage.getItem('si-mias') || '[]'); m.unshift(numero); localStorage.setItem('si-mias', JSON.stringify(m.slice(0, 20))); } catch (e) { /* sin almacenamiento */ }
     lineas = []; busca = ''; form.nota = ''; bodegaSel = ''; catSel = ''; manualAbierto = false; pintarPide();
     if (window.SAR_Progreso && window.SAR_Progreso.exito) window.SAR_Progreso.exito({ titulo: r === 'ok' ? 'Solicitud enviada' : 'Guardada en el teléfono', texto: corr ? `N° ${corr}. Bodega ya la puede ver.` : r === 'ok' ? 'Bodega ya la puede ver. Abajo verás cómo avanza.' : 'Se enviará sola cuando haya internet.' });
@@ -377,24 +528,32 @@
   }
   function enlazarPide() {
     const r = rootPide(); if (!r || r.dataset.ok) return; r.dataset.ok = '1';
-    r.addEventListener('change', async (e) => { if (e.target.id !== 'si-mf') return; const fl = e.target.files && e.target.files[0]; if (!fl) return;
+    r.addEventListener('change', async (e) => {
+      if (e.target.id === 'si-bod-dest') { bodegaSel = String(e.target.value || '').trim(); return; }
+      if (e.target.id !== 'si-mf') return; const fl = e.target.files && e.target.files[0]; if (!fl) return;
       try { manual.foto = await reducirFoto(fl, 480); const t = document.getElementById('si-mt'), c = document.getElementById('si-mc'); if (t) manual.nombre = t.value; if (c) manual.cantidad = Math.max(1, Math.floor(num(c.value) || 1)); leerCampos(); pintarPide(); }
-      catch (er) { toast('Foto', er.message || 'No se pudo leer la foto.', 'error'); } });
-    r.addEventListener('input', (e) => { if (e.target.id === 'si-mt') { manual.nombre = e.target.value; pintarSug(); return; }
+      catch (er) { toast('Foto', er.message || 'No se pudo leer la foto.', 'error'); }
+    });
+    r.addEventListener('input', (e) => {
+      if (e.target.id === 'si-mt') { manual.nombre = e.target.value; pintarSug(); return; }
       if (e.target.id === 'si-bus') { busca = e.target.value; eligiendo = ''; pintarRes(); }
       if (e.target.id === 'si-mq') { misQ = e.target.value; pintarMiasLista(); }
-      if (e.target.dataset && e.target.dataset.qn !== undefined) { const l = lineas[+e.target.dataset.qn]; if (l) l.cantidad = Math.max(1, Math.min(9999, Math.floor(num(e.target.value) || 1))); } });
-    r.addEventListener('submit', async (e) => { if (e.target.id !== 'si-ses-f') return; e.preventDefault(); const c = document.getElementById('si-ses-c'), p = document.getElementById('si-ses-p'); if (!window.SAR_Sesion || sesEntrando) return;
+      if (e.target.dataset && e.target.dataset.qn !== undefined) { const l = lineas[+e.target.dataset.qn]; if (l) l.cantidad = Math.max(1, Math.min(9999, Math.floor(num(e.target.value) || 1))); }
+      if (e.target.dataset && e.target.dataset.al !== undefined) { const l = lineas[+e.target.dataset.al]; if (l) { const v = String(e.target.value || '').slice(0, 90); if (v.trim()) l.aliasComun = v; else delete l.aliasComun; } }
+    });
+    r.addEventListener('submit', async (e) => {
+      if (e.target.id !== 'si-ses-f') return; e.preventDefault(); const c = document.getElementById('si-ses-c'), p = document.getElementById('si-ses-p'); if (!window.SAR_Sesion || sesEntrando) return;
       sesEntrando = true; const correo = c.value, clave = p.value; const btn = e.target.querySelector('[type=submit]'); if (btn) { btn.disabled = true; btn.textContent = 'Ingresando…'; }
       try { await window.SAR_Sesion.entrar(correo, clave); sesForm = false; if (vista === 'login') { vista = ''; window.__abrirInvTrasLogin = true; } toast('Sesión iniciada', 'Abriendo el inventario…', 'success'); }
       catch (er) { const m = String(er && er.code || ''); toast('No se pudo ingresar', /wrong-password|invalid-credential|user-not-found|invalid-email/.test(m) ? 'Correo o contraseña incorrectos.' : /network/.test(m) ? 'Sin internet: para ingresar se necesita conexión.' : m === 'pendientes' ? esc(er.message) : 'Intenta de nuevo (' + esc(m) + ').', 'error'); }
-      sesEntrando = false; pintarPide(); });
+      sesEntrando = false; pintarPide();
+    });
     r.addEventListener('click', (e) => {
       const b = e.target.closest('button'); if (!b) return; leerCampos();
       if (b.dataset.elige) { const k = norm(b.dataset.elige); eligiendo = eligiendo === k ? '' : k; pintarRes(); const i = document.getElementById('si-pq-in'); if (i) { i.focus({ preventScroll: true }); i.select(); i.closest('.si-pr').scrollIntoView({ block: 'nearest', behavior: 'smooth' }); } return; }
       if (b.dataset.mq) { const i = document.getElementById('si-mc'); if (i) { i.value = Math.max(1, Math.floor(num(i.value) || 1) + Number(b.dataset.mq)); manual.cantidad = Number(i.value); } return; }
       if (b.dataset.pq) { const i = document.getElementById('si-pq-in'); if (i) i.value = Math.max(1, Math.floor(num(i.value) || 1) + Number(b.dataset.pq)); return; }
-      if (b.dataset.add) { const qi = document.getElementById('si-pq-in'), cant = Math.max(1, Math.min(9999, Math.floor(num(qi && qi.value) || 1))); eligiendo = ''; agregarLinea(lineas, { nombre: b.dataset.add, cantidad: cant }); if (lineas.length) { const l = lineas.find(x => norm(x.nombre) === norm(b.dataset.add)); if (l && b.dataset.id) l.insumoId = b.dataset.id; } busca = ''; pintarPide(); const sb = document.getElementById('si-bus'); if (sb) sb.focus({ preventScroll: true }); toast('Agregado', `${cant} × ${esc(b.dataset.add)}`, 'success'); }
+      if (b.dataset.add) { const qi = document.getElementById('si-pq-in'), ai = document.getElementById('si-pq-alias'), cant = Math.max(1, Math.min(9999, Math.floor(num(qi && qi.value) || 1))), alTxt = String((ai && ai.value) || '').replace(/\s+/g, ' ').trim(); eligiendo = ''; agregarLinea(lineas, { nombre: b.dataset.add, cantidad: cant, ...(alTxt ? { aliasComun: alTxt } : {}) }); if (lineas.length) { const l = lineas.find(x => norm(x.nombre) === norm(b.dataset.add)); if (l && b.dataset.id) l.insumoId = b.dataset.id; } busca = ''; pintarPide(); const sb = document.getElementById('si-bus'); if (sb) sb.focus({ preventScroll: true }); toast('Agregado', `${cant} × ${esc(b.dataset.add)}`, 'success'); }
       else if (b.id === 'si-noesta') { manualAbierto = true; manual.nombre = manual.nombre || busca.trim(); busca = ''; pintarPide(); const t = document.getElementById('si-mt'); if (t) { t.focus(); t.setSelectionRange(t.value.length, t.value.length); } }
       else if (b.id === 'si-man-x') { manualAbierto = false; manual = { nombre: '', cantidad: 1, foto: '' }; pintarPide(); const t = document.getElementById('si-bus'); if (t) t.focus(); }
       else if (b.id === 'si-ma') {
@@ -409,9 +568,11 @@
       else if (b.dataset.m !== undefined) { const l = lineas[+b.dataset.m]; l.cantidad = Math.max(1, l.cantidad - 1); pintarPide(); }
       else if (b.dataset.x !== undefined) { lineas.splice(+b.dataset.x, 1); pintarPide(); }
       else if (b.id === 'si-env') enviar();
-      else if (b.id === 'si-q-ok') { const n = document.getElementById('si-q-nom'), c = document.getElementById('si-q-cor'); const nn = n ? n.value.trim() : '', cc = c ? c.value.trim() : '';
+      else if (b.id === 'si-q-ok') {
+        const n = document.getElementById('si-q-nom'), c = document.getElementById('si-q-cor'); const nn = n ? n.value.trim() : '', cc = c ? c.value.trim() : '';
         if (nn.split(/\s+/).length < 2) { toast('Tu nombre', 'Escribe tu nombre y apellido.', 'warning'); return; } if (!correoOk(cc)) { toast('Tu correo', 'Escribe un correo válido (ej: nombre@cormumel.cl).', 'warning'); return; }
-        form.solicitante = nn; form.correo = cc; cambiandoQuien = false; try { const y = JSON.parse(localStorage.getItem('si-yo') || '{}'); localStorage.setItem('si-yo', JSON.stringify({ ...y, n: nn, c: cc })); } catch (e) { /* sin almacenamiento */ } pintarPide(); }
+        form.solicitante = nn; form.correo = cc; cambiandoQuien = false; try { const y = JSON.parse(localStorage.getItem('si-yo') || '{}'); localStorage.setItem('si-yo', JSON.stringify({ ...y, n: nn, c: cc })); } catch (e) { /* sin almacenamiento */ } pintarPide();
+      }
       else if (b.id === 'si-q-x') { cambiandoQuien = true; pintarPide(); }
       else if (b.id === 'si-h-pedir') { pedirAbierto = !pedirAbierto; pintarPide(); }
       else if (b.id === 'si-h-inv') abrirInventario();
@@ -424,7 +585,7 @@
       else if (b.dataset.cat) { catSel = b.dataset.cat; bodegaSel = ''; busca = ''; pintarPide(); window.scrollTo && window.scrollTo(0, 0); }
       else if (b.id === 'si-cat-x') { cambiarCategoria(); }
     });
-    window.addEventListener('online', () => { estadoRed(); if (publica()) { cargado = false; cargarBase().then(() => { const a = document.activeElement; if (a && /INPUT|TEXTAREA/.test(a.tagName)) return; leerCampos(); pintarPide(); }).catch(() => {}); } });   // no borra lo que se está escribiendo   // al volver internet: lista y estados al día
+    window.addEventListener('online', () => { estadoRed(); if (publica()) { cargado = false; cargarBase().then(() => { const a = document.activeElement; if (a && /INPUT|TEXTAREA/.test(a.tagName)) return; leerCampos(); pintarPide(); }).catch(() => { }); } });   // no borra lo que se está escribiendo   // al volver internet: lista y estados al día
     window.addEventListener('offline', estadoRed);
   }
   async function abrirPide() {
@@ -450,8 +611,10 @@
     const f = fs(); if (!f.runTransaction) throw new Error('sin transacciones');
     const anio = String(new Date(data.creadoEn || Date.now()).getFullYear()), refC = f.doc(f.collection(db(), 'Contadores'), 'correlativo-solicitudes-' + anio), refS = f.doc(f.collection(db(), COL), numero);
     let corr = '';
-    await f.runTransaction(db(), async (tx) => { const c = await tx.get(refC), v = (c.exists() ? num(c.data().valor) : 0) + 1; corr = window.SAR_Folio ? window.SAR_Folio.formato('SOL', anio, v, data.creadoEn) : `SOL-${anio}-${String(v).padStart(4, '0')}`;
-      tx.set(refC, { valor: v, actualizado: new Date().toISOString(), ultima: numero }); tx.set(refS, { ...data, correlativo: corr, correlativoN: v, correlativoAnio: anio }); });
+    await f.runTransaction(db(), async (tx) => {
+      const c = await tx.get(refC), v = (c.exists() ? num(c.data().valor) : 0) + 1; corr = window.SAR_Folio ? window.SAR_Folio.formato('SOL', anio, v, data.creadoEn) : `SOL-${anio}-${String(v).padStart(4, '0')}`;
+      tx.set(refC, { valor: v, actualizado: new Date().toISOString(), ultima: numero }); tx.set(refS, { ...data, correlativo: corr, correlativoN: v, correlativoAnio: anio });
+    });
     return corr;
   }
   async function asignarCorrelativos(lista) {
@@ -460,8 +623,10 @@
     try {
       for (const x of sin) {
         const anio = new Date(x.creadoEn || Date.now()).getFullYear(), refC = f.doc(f.collection(db(), 'Contadores'), 'correlativo-solicitudes-' + anio), refS = f.doc(f.collection(db(), COL), x.numero);
-        await f.runTransaction(db(), async (tx) => { const s1 = await tx.get(refS); if (!s1.exists() || s1.data().correlativo) return; const c = await tx.get(refC), v = (c.exists() ? num(c.data().valor) : 0) + 1;
-          tx.set(refC, { valor: v, actualizado: new Date().toISOString(), ultima: x.numero }); tx.update(refS, { correlativo: window.SAR_Folio ? window.SAR_Folio.formato('SOL', anio, v, x.creadoEn) : `SOL-${anio}-${String(v).padStart(4, '0')}`, correlativoN: v, correlativoAnio: String(anio) }); });
+        await f.runTransaction(db(), async (tx) => {
+          const s1 = await tx.get(refS); if (!s1.exists() || s1.data().correlativo) return; const c = await tx.get(refC), v = (c.exists() ? num(c.data().valor) : 0) + 1;
+          tx.set(refC, { valor: v, actualizado: new Date().toISOString(), ultima: x.numero }); tx.update(refS, { correlativo: window.SAR_Folio ? window.SAR_Folio.formato('SOL', anio, v, x.creadoEn) : `SOL-${anio}-${String(v).padStart(4, '0')}`, correlativoN: v, correlativoAnio: String(anio) });
+        });
       }
     } catch (e) { console.warn('[Solicitudes] correlativo pendiente:', e && e.message); }
     finally { asignando = false; }
@@ -475,45 +640,76 @@
   const lotesDeDoc = (d) => (Array.isArray(d.batches) && d.batches.length ? d.batches : (num(d.quantity) > 0 ? [{ batch: d.batch || 'S/L', quantity: num(d.quantity), expirationDate: d.expirationDate || '' }] : []));
   /** Lotes con saldo de este producto en cualquier bodega. Primero la bodega a la que se pidió (no hay que mover), luego lo que vence antes. */
   function lotesCandidatos(l, lista, bodegaPedida, sinDestino) {
-    const k = norm(l.asociado || l.nombre), out = [];
-    lista.filter(i => ((l.insumoId && i.id === l.insumoId) || norm(i.name) === k) && i.status !== 'CUARENTENA' && i.location !== TRANSITO && !(sinDestino && i.location === bodegaPedida)).forEach(i => lotesDeDoc(i).forEach(b => { const disp = num(b.quantity); if (disp > 0) out.push({ insumoId: i.id, bodega: i.location || '', estante: i.ubicacionEstante || '', clave: String(b.batch || 'S/L') + '|' + String(b.expirationDate || ''), lote: b.batch || 'S/L', vence: b.expirationDate || '', disp }); }));
-    return out.sort((a, b) => ((a.bodega === bodegaPedida ? 0 : 1) - (b.bodega === bodegaPedida ? 0 : 1)) || (a.vence || '9999').localeCompare(b.vence || '9999'));
+    const k = norm(l.asociado || l.nombre), bp = norm(bodegaPedida), out = [];
+    lista.filter(i => ((l.insumoId && i.id === l.insumoId) || norm(i.name) === k) && i.status !== 'CUARENTENA' && i.location !== TRANSITO && !(sinDestino && bp && norm(i.location) === bp)).forEach(i => lotesDeDoc(i).forEach(b => { const disp = num(b.quantity); if (disp > 0) out.push({ insumoId: i.id, bodega: i.location || '', estante: i.ubicacionEstante || '', clave: String(b.batch || 'S/L') + '|' + String(b.expirationDate || ''), lote: b.batch || 'S/L', vence: b.expirationDate || '', disp }); }));
+    return out.sort((a, b) => ((bp && norm(a.bodega) === bp ? 0 : 1) - (bp && norm(b.bodega) === bp ? 0 : 1)) || (a.vence || '9999').localeCompare(b.vence || '9999'));
   }
   /** Reparte lo pedido entre los lotes en ese orden. Devuelve [cantidad por lote]. */
   function repartir(cands, pide) { let falta = Math.max(0, num(pide)); return cands.map(c => { const q = Math.min(c.disp, falta); falta -= q; return q; }); }
   /** Estado de una línea según lo que bodega confirmó. */
   function estadoLinea(pide, entregar, noHay) { if (noHay) return 'no_hay'; const e = num(entregar); return e <= 0 ? 'pendiente' : e >= num(pide) ? 'ok' : 'parcial'; }
-  /** Reposición de una bodega de uso (transitoria, aseo, oficina): el stock sale de las OTRAS bodegas, pasa por «En tránsito»
-   *  al procesar y entra a la bodega cuando se marca «Recibido» (v21.212). Lo demás se entrega como salida por lote. */
-  const esRepo = (s) => s.origen === 'transitoria' || s.destino === 'transitoria';
+  /** v21.280: Todas las solicitudes se estandarizan como traspaso entre bodegas (origen multibodega → En tránsito → bodega destino confirmada). */
+  const esRepo = (s) => s.origen === 'transitoria' || s.destino === 'transitoria' || s.destino === 'bodega' || s.categoria === 'aseo' || !!resolverBodegaSolicitada(s);
   const TRANSITO = 'En tránsito';
   const grupoDe = (x) => `${x.insumoId}|${x.clave}`;
   const gruposDe = (l) => (l.seleccion || []).filter(x => num(x.qty) > 0).map(grupoDe);
   // l.movido === true: solicitud de una versión anterior (v21.211 o antes) ya traída a su bodega: cuenta como movida y recibida
   const tocadaL = (l) => l.movido === true || (l.movidos || []).length > 0;
   const movidaL = (l) => l.movido === true || l.estado === 'no_hay' || l.soloConteo || (gruposDe(l).length > 0 && gruposDe(l).every(k => (l.movidos || []).includes(k)));
-  const recibidaL = (l) => l.movido === true || !(l.movidos || []).length || (l.movidos || []).every(k => (l.recibidos || []).includes(k));
+  const recibidaL = (l) => l.movido === true || l.estado === 'no_hay' || l.soloConteo || !(l.movidos || []).length || (l.movidos || []).every(k => (l.recibidos || []).includes(k));
   /** Solicitudes ya procesadas antes de v21.212 (sin marcas por lote): no se vuelve a mover nada; solo se pueden cerrar. */
   const legado = (s) => (s.estado === 'LISTA' || s.estado === 'ENTREGADA') && !(s.lineas || []).some(l => Array.isArray(l.movidos)) && String(s.creadoEn || '') < '2026-11-16';
   const ocupado = new Set();   // solicitudes procesándose en esta sesión: el botón queda bloqueado
-  const candDe = (l, s) => lotesCandidatos(l, insumos, s.bodega, esRepo(s));
+  const candDe = (l, s) => lotesCandidatos(l, insumos, resolverBodegaSolicitada(s), esRepo(s));
+  /** Planifica cada lote pendiente de ingresar a la bodega destino confirmada en la compuerta de cierre (v21.280). */
+  function planificarTareasCierre(s) {
+    const out = [];
+    if (!s || legado(s)) return out;
+    (s.lineas || []).forEach((l, i) => {
+      if (!l || l.soloConteo || l.estado === 'no_hay' || l.movido === true) return;
+      (l.seleccion || []).filter(x => num(x.qty) > 0).forEach(x => {
+        const g = grupoDe(x);
+        if ((l.recibidos || []).includes(g)) return;
+        const yaMov = (l.movidos || []).includes(g);
+        const tid = (l.transito && l.transito[g]) || '';
+        const modo = yaMov ? (tid ? 'desde_transito' : 'ya_descontado') : 'directo_origen';
+        out.push({ l, i, g, x, tid, modo });
+      });
+    });
+    return out;
+  }
+  /** Detecta solicitudes bajo categoría Aseo cuyos lotes fueron descontados en origen sin haber sido acreditados en Bodega de Aseo (dry-run). */
+  function detectarSolicitudesAseoSinIngreso(lista) {
+    const casos = [];
+    let totalUnidades = 0, totalLotes = 0;
+    (Array.isArray(lista) ? lista : []).forEach(s => {
+      if (!s || s.categoria !== 'aseo' || s.estado === 'ANULADA' || legado(s)) return;
+      const tareas = planificarTareasCierre(s).filter(t => t.modo === 'ya_descontado');
+      if (!tareas.length) return;
+      const unidades = tareas.reduce((acc, t) => acc + num(t.x.qty), 0);
+      totalUnidades += unidades;
+      totalLotes += tareas.length;
+      casos.push({ solicitud: s, tareas, unidades });
+    });
+    return { casos, totalUnidades, totalLotes };
+  }
   const EST_L = { pendiente: 'Pendiente', ok: 'Confirmado', parcial: 'Parcial', no_hay: 'No hay' };
   const chipL = (l) => { const e = l.estado || 'pendiente'; return (l.enCola ? '<span class="si-le si-le-cola" title="Guardado en este teléfono: se sube solo al volver internet"><i class="ph-bold ph-cloud-slash" aria-hidden="true"></i> en cola</span> ' : '') + `<span class="si-le si-le-${e}">${e === 'ok' ? '✔ ' + num(l.entregar) + ' confirmado' + (num(l.entregar) === 1 ? '' : 's') : e === 'parcial' ? `Parcial: ${num(l.entregar)} de ${l.cantidad}` : EST_L[e]}</span>`; };
   const fmtV = (v) => { const m = /^(\d{4})-(\d{2})-(\d{2})/.exec(v || ''); return m ? `${m[3]}-${m[2]}-${m[1]}` : (v || '—'); };
   // ---- asociar lo pedido (nombre escrito por quien pide) a un producto del inventario (v21.210) ----
   let asoc = null, alias = {}; const ALIAS_ID = 'solicitudes-alias';
   const aliasDe = (l) => { const a = alias[norm(l.nombre)]; return a && insumos.some(i => norm(i.name) === norm(a)) ? a : ''; };
-  function productosInv(q) { const t = norm(q).split(' ').filter(Boolean); if (!t.length) return []; const m = new Map(); insumos.forEach(i => { if (i.status === 'CUARENTENA') return; const k = norm(i.name); if (!coincide(i.name, q)) return; const e = m.get(k) || { nombre: i.name, id: i.id, total: 0, bods: new Set() }; e.total += num(i.quantity); if (num(i.quantity) > 0 && i.location) e.bods.add(i.location); m.set(k, e); }); return [...m.values()].sort((a, b) => b.total - a.total).slice(0, 10); }
-  function resAsoc(q) { if (norm(q).length < 2) return '<p class="si-v">Escribe parte del nombre como está en el inventario.</p>'; const l = productosInv(q); return l.length ? l.map(p => `<button type="button" class="si-p" data-asocsi="${asoc ? asoc.i : ''}" data-nom="${esc(p.nombre)}"><span>${esc(p.nombre)}<br><small>${p.total} u. · ${esc([...p.bods].join(', ') || 'sin stock')}</small></span><b>✓</b></button>`).join('') : '<p class="si-v">Sin coincidencias.</p>'; }
+  function productosInv(q) { const t = norm(q).split(' ').filter(Boolean); if (!t.length) return []; const m = new Map(); insumos.forEach(i => { if (i.status === 'CUARENTENA') return; const k = norm(i.name); const al = aliasDeItem(i); if (!coincideProducto({ nombre: i.name, codigo: i.codigoMP || i.codigoSAR || i.code || '', aliases: al.aliases, alias_principal: al.alias_principal }, q)) return; const e = m.get(k) || { nombre: i.name, id: i.id, total: 0, bods: new Set(), aliases: al.aliases, alias_principal: al.alias_principal }; e.total += num(i.quantity); if (num(i.quantity) > 0 && i.location) e.bods.add(i.location); m.set(k, e); }); return [...m.values()].sort((a, b) => b.total - a.total).slice(0, 10); }
+  function resAsoc(q) { if (norm(q).length < 2) return '<p class="si-v">Escribe parte del nombre como está en el inventario.</p>'; const l = productosInv(q); return l.length ? l.map(p => `<button type="button" class="si-p" data-asocsi="${asoc ? asoc.i : ''}" data-nom="${esc(p.nombre)}"><span class="si-p-txt"><span>${esc(p.nombre)}</span>${subAliasHTML(p)}<small>${p.total} u. · ${esc([...p.bods].join(', ') || 'sin stock')}</small></span><b>✓</b></button>`).join('') : '<p class="si-v">Sin coincidencias.</p>'; }
   async function cargarAlias() { try { const d = await fs().getDoc(fs().doc(fs().collection(db(), 'Contadores'), ALIAS_ID)); alias = d.exists() ? (d.data().items || {}) : {}; } catch (e) { alias = {}; } }
   async function asociar(n, i, nombreInv) {
     const s = solicitudes.find(x => x.numero === n); if (!s) return; const f = fs(), lin = (s.lineas || []).map(x => ({ ...x })), l = lin[i];
     if (tocadaL(l)) { toast('Ya movido', 'Este producto ya salió de su bodega: no se puede cambiar la asociación.', 'warning'); return; }
-    if (nombreInv) { const d = insumos.find(x => norm(x.name) === norm(nombreInv) && x.location !== s.bodega && x.location !== TRANSITO) || insumos.find(x => norm(x.name) === norm(nombreInv)); lin[i] = { ...l, asociado: nombreInv, ...(d ? { insumoId: d.id } : {}), insumoIdOrig: l.insumoIdOrig !== undefined ? l.insumoIdOrig : (l.insumoId || ''), asociadoPor: usuario() }; delete lin[i].estado; delete lin[i].seleccion; delete lin[i].entregar; }
+    if (nombreInv) { const destS = resolverBodegaSolicitada(s); const d = insumos.find(x => norm(x.name) === norm(nombreInv) && x.location !== destS && x.location !== TRANSITO) || insumos.find(x => norm(x.name) === norm(nombreInv)); lin[i] = { ...l, asociado: nombreInv, ...(d ? { insumoId: d.id } : {}), insumoIdOrig: l.insumoIdOrig !== undefined ? l.insumoIdOrig : (l.insumoId || ''), asociadoPor: usuario() }; delete lin[i].estado; delete lin[i].seleccion; delete lin[i].entregar; }
     else { const x = { ...l }; delete x.asociado; delete x.asociadoPor; if (x.insumoIdOrig) x.insumoId = x.insumoIdOrig; else delete x.insumoId; delete x.insumoIdOrig; delete x.estado; delete x.seleccion; delete x.entregar; lin[i] = x; }
     asoc = null; s.lineas = lin; pintarBandeja();
     try { const c = await guardarLinea(s, i, lin[i], { nombreOrig: l.nombre }); Object.assign(s, c); pintarBandeja(); } catch (e) { toast('No se guardó', esc(e.message || String(e)), 'error'); return; }
-    if (nombreInv && norm(l.nombre) !== norm(nombreInv)) { alias[norm(l.nombre)] = nombreInv; f.setDoc(f.doc(f.collection(db(), 'Contadores'), ALIAS_ID), { tipo: 'alias-solicitudes', items: alias, actualizado: new Date().toISOString() }).catch(() => {}); }
+    if (nombreInv && norm(l.nombre) !== norm(nombreInv)) { alias[norm(l.nombre)] = nombreInv; f.setDoc(f.doc(f.collection(db(), 'Contadores'), ALIAS_ID), { tipo: 'alias-solicitudes', items: alias, actualizado: new Date().toISOString() }).catch(() => { }); }
     toast('Asociado', nombreInv ? `Se moverá y descontará como «${esc(nombreInv)}».` : 'Asociación quitada.', 'success');
   }
   const escritas = {};   // lo que bodega va escribiendo en «Sacar»: sobrevive a las actualizaciones en vivo
@@ -535,10 +731,10 @@
       const cand = delProd(b.insumoId, b.nombre);
       if (!cand.length) { toast('No está en la solicitud', `${b.folio} es de «${b.nombre}», que no se pide (o ya está confirmado) en esta solicitud.`, 'warning'); return; }
       const ya = (x) => (cajasL[keyL(n, x.i)] || []).reduce((t, c) => t + c.qty, 0), elegida = cand.find(x => ya(x) < num(x.l.cantidad)) || cand[0];
-      try { if (window.SAR_Sonidos) window.SAR_Sonidos.tocar('leido'); } catch (e) { /* sin sonido */ }   /* v21.291: «leído» del lector */
+      try { if (window.SAR_Sonidos) window.SAR_Sonidos.tocar('leido'); } catch (e) { /* sin sonido */ }
       return leerCaja(n, elegida.i, txt);
     }
-    const P = window.SAR_Lector, k = String(txt).trim();
+    const P = window.SAR_LectorCodigos, k = String(txt).trim();
     const ins = P ? P.buscarPorCodigo(k, insumos.map(x => ({ id: x.id, nombre: x.name, codigoSAR: x.codigoSAR, codigoMP: x.codigoMP, codigo: x.code }))) : null;
     const cand = ins ? delProd(ins.id, ins.nombre) : [];
     if (!cand.length) { toast('No reconozco el código', `«${k.slice(0, 40)}» no es una etiqueta de caja/unidad ni un producto pendiente de esta solicitud.`, 'warning'); return; }
@@ -562,7 +758,7 @@
       const suelta = yaCs.find(x => !x.folio && x.insumoId === x0.insumoId && x.clave === x0.clave);
       if (suelta) { suelta.qty += 1; suelta.txt = `${suelta.qty} u. más del mismo lote (sin etiqueta)`; }
       else yaCs.push({ folio: '', insumoId: x0.insumoId, clave: x0.clave, lote: x0.lote, qty: 1, sub: 0, txt: '1 u. más del mismo lote (sin etiqueta)' });
-      cajasL[keyL(n, i)] = yaCs; aplicarCajas(n, i, candDe(l, s)); pist = null; if (window.SAR_Lector) window.SAR_Lector.agregado({ modo: 'unidad', texto: `${b.nombre} · lote ${x0.lote} · +1 u.` }); else toast('+1 unidad', `Lote ${x0.lote}: sumada 1 u. más.`, 'info'); return pintarBandeja();
+      cajasL[keyL(n, i)] = yaCs; aplicarCajas(n, i, candDe(l, s)); pist = null; if (window.SAR_LectorCodigos) window.SAR_LectorCodigos.agregado({ modo: 'unidad', texto: `${b.nombre} · lote ${x0.lote} · +1 u.` }); else toast('+1 unidad', `Lote ${x0.lote}: sumada 1 u. más.`, 'info'); return pintarBandeja();
     }
     if (b && yaCs.some(x => x.folio === folio)) { pist.msg = `${folio} ya está pistoleada en este producto.`; return pintarBandeja(); }
     if (!b) { pist.msg = `${folio} no existe en el sistema.`; return pintarBandeja(); }
@@ -583,7 +779,7 @@
     if (b.estado === 'VACIA' || b.estado === 'ENTREGADA' || num(b.contenido) <= 0) { pist.msg = `${folio} ${b.estado === 'ENTREGADA' ? 'ya se entregó' : 'figura vacía'}.`; return pintarBandeja(); }
     const mismos = delProd.filter(c => String(c.lote) === lote && (!b.vence || !c.vence || String(c.vence).slice(0, 7) === String(b.vence).slice(0, 7)));
     const c = mismos.find(x => !b.bodega || x.bodega === b.bodega);   /* no se adivina: la caja está en una bodega concreta */
-    if (!c && mismos.length && new Set(mismos.map(x => x.bodega)).size === 1 && window.SAR_Lector && window.SAR_Lector.reubicarEtiqueta) { pist.msg = `La caja dice ${b.bodega}, pero el lote ${lote} tiene su stock en ${mismos[0].bodega}. Si la caja está físicamente ahí, corrige la etiqueta y sigue.`; pist.corrige = { folio, a: mismos[0].bodega, txt }; return pintarBandeja(); }
+    if (!c && mismos.length && new Set(mismos.map(x => x.bodega)).size === 1 && window.SAR_LectorCodigos && window.SAR_LectorCodigos.reubicarEtiqueta) { pist.msg = `La caja dice ${b.bodega}, pero el lote ${lote} tiene su stock en ${mismos[0].bodega}. Si la caja está físicamente ahí, corrige la etiqueta y sigue.`; pist.corrige = { folio, a: mismos[0].bodega, txt }; return pintarBandeja(); }
     if (!c && mismos.length) { pist.msg = `La caja dice ${b.bodega}, pero el lote ${lote} tiene stock en ${[...new Set(mismos.map(x => x.bodega))].join(', ')}. Corrige la bodega de la caja (Escanear bulto) o mueve el stock.`; return pintarBandeja(); }
     if (!c) { pist.msg = `El lote ${lote} de esta caja no tiene stock en el sistema${b.bodega ? ' en ' + b.bodega : ''}. Revisa el lote o haz un ajuste.`; return pintarBandeja(); }
     pist = { n, i, caja: b, insumoId: c.insumoId, clave: c.clave }; pintarBandeja();
@@ -620,7 +816,7 @@
     const k = keyL(n, i), cs = cajasL[k] || (cajasL[k] = []), usado = cs.filter(x => x.insumoId === c.insumoId && x.clave === c.clave).reduce((t, x) => t + x.qty, 0);
     if (usado + qty > c.disp) { toast('Cantidad', `Al lote ${c.lote} le quedan ${c.disp - usado} u. en el sistema.`, 'warning'); return; }
     cs.push({ folio: b.folio, insumoId: c.insumoId, clave: c.clave, lote: c.lote, qty, sub, txt: grandeB ? `caja grande completa = ${qty} u.` : modo === 'entera' ? `caja completa = ${qty} u.` : `${qty} u. sueltas` });
-    if (window.SAR_Lector) window.SAR_Lector.agregado({ modo: qty === 1 && !!(window.SAR_Bultos && window.SAR_Bultos.esUnidad && window.SAR_Bultos.esUnidad(b)) ? 'unidad' : 'cantidad', texto: `${b.nombre} · lote ${c.lote} · +${qty} u.` });   /* v21.291: confirmación visual */
+    if (window.SAR_LectorCodigos) window.SAR_LectorCodigos.agregado({ modo: qty === 1 && !!(window.SAR_Bultos && window.SAR_Bultos.esUnidad && window.SAR_Bultos.esUnidad(b)) ? 'unidad' : 'cantidad', texto: `${b.nombre} · lote ${c.lote} · +${qty} u.` });   /* v21.291: confirmación visual */
     aplicarCajas(n, i, cands); pist = { n, i }; pintarBandeja();
   }
   const revs = {};   // revisión de inventarios por solicitud
@@ -646,8 +842,10 @@
       const ali = aliasDe(l), abierto = asoc && asoc.n === s.numero && asoc.i === i;
       if (!l.manual && !abierto && candDe(l, s).length) return '';
       return `<div class="si-asoc">${ali ? `<button type="button" class="btn btn-primary btn-sm" data-asocsi="${i}" data-nom="${esc(ali)}">¿Es «${esc(ali)}»? Asociar (ya lo asociaste antes)</button>` : ''}
-        ${abierto ? `<input class="si-in si-asoc-in" data-i="${i}" value="${esc(asoc.q)}" placeholder="Buscar en el inventario (nombre del fabricante)…" autocomplete="off" aria-label="Buscar producto para asociar"><div class="si-asoc-res">${resAsoc(asoc.q)}</div>` : `<button type="button" class="btn btn-secondary btn-sm" data-asoc="${i}">Asociar a producto del inventario</button>`}</div>`; };
-    const cuadreHTML = (s) => { const c = s.conteo, us = (c.descontado || []).reduce((t, x) => t + num(x.usado), 0);
+        ${abierto ? `<input class="si-in si-asoc-in" data-i="${i}" value="${esc(asoc.q)}" placeholder="Buscar en el inventario (nombre del fabricante)…" autocomplete="off" aria-label="Buscar producto para asociar"><div class="si-asoc-res">${resAsoc(asoc.q)}</div>` : `<button type="button" class="btn btn-secondary btn-sm" data-asoc="${i}">Asociar a producto del inventario</button>`}</div>`;
+    };
+    const cuadreHTML = (s) => {
+      const c = s.conteo, us = (c.descontado || []).reduce((t, x) => t + num(x.usado), 0);
       if (c.estado === 'aplicado') return `<div class="si-cuadre si-cuadre--ok"><b>Inventario aceptado</b> · se descontaron <b>${us}</b> u. usadas en ${(c.descontado || []).length} producto(s)${c.aplicadoPor ? ' · ' + esc(c.aplicadoPor) : ''}${(c.sobrantes || []).length ? ` · sobran: ${c.sobrantes.map(x => esc(x.nombre) + ' +' + x.sobrante).join(', ')} (no se suman solos)` : ''}<details><summary>Ver detalle</summary>${(c.descontado || []).map(x => `<div>${esc(x.nombre)}: sistema ${x.sistema} · contado ${x.contado} · <b>usado ${x.usado}</b></div>`).join('') || 'Sin diferencias.'}</details></div>`;
       if (c.estado === 'reconteo') return `<div class="si-cuadre si-cuadre--esp"><b>Reconteo pedido</b> de ${(c.reconteo || []).length} producto(s)${c.reconteoPedidoEn ? ' · ' + esc(new Date(c.reconteoPedidoEn).toLocaleString('es-CL')) : ''}. Cuando lo envíen, lo revisas aquí.</div>`;
       const ver = String(c.recontadoEn || c.fin || ''); let rv = revs[s.numero]; if (rv && rv.ver !== ver) { delete revs[s.numero]; rv = null; }
@@ -656,33 +854,58 @@
       const F = rv.filas, us2 = F.reduce((t, x) => t + x.usado, 0), dif = F.filter(x => x.usado > 0 || x.sobra > 0).length;
       return `<div class="si-cuadre si-cuadre--rev"><b>Inventario por revisar${c.estado === 'recontado' ? ' · ya recontado' : ''}</b><small>Usado = lo que había al contar − lo contado. Lo que entró o salió de ${esc(s.bodega)} después del conteo ya está descontado del cálculo.</small>
         <div class="fp-tw"><table class="si-tb si-rv"><thead><tr><th><span class="sr-only">Recontar</span></th><th>Producto</th><th title="Lo que había según el sistema al momento de contar">Sistema</th><th>Contó</th><th>Usado</th></tr></thead><tbody>${F.map(x => `<tr class="${x.usado > 0 ? 'si-rv-u' : x.sobra > 0 ? 'si-rv-s' : ''}"><td><input type="checkbox" class="si-rc" data-k="${esc(x.k)}"${rv.sel.has(x.k) ? ' checked' : ''} aria-label="Pedir reconteo de ${esc(x.nombre)}"></td><td>${esc(x.nombre)}${x.recontado ? ' <em class="si-tag">recontado</em>' : ''}${x.movPost ? ` <small>(${x.movPost > 0 ? '+' : ''}${x.movPost} movido después)</small>` : ''}</td><td>${x.alContar}</td><td>${x.contado}</td><td><b>${x.usado}</b>${x.sobra ? ` <small>sobran ${x.sobra}</small>` : ''}</td></tr>`).join('')}</tbody></table></div>
-        <div class="si-lb"><small>${us2} u. usadas · ${dif} con diferencia</small><button type="button" class="btn btn-secondary btn-sm" data-reconteo="1">Pedir reconteo (${rv.sel.size})</button><button type="button" class="btn btn-primary btn-sm" data-aceptar="1">Aceptar y descontar</button></div></div>`; };
+        <div class="si-lb"><small>${us2} u. usadas · ${dif} con diferencia</small><button type="button" class="btn btn-secondary btn-sm" data-reconteo="1">Pedir reconteo (${rv.sel.size})</button><button type="button" class="btn btn-primary btn-sm" data-aceptar="1">Aceptar y descontar</button></div></div>`;
+    };
+    const esAdmin = ['admin', 'superadmin'].includes(rolActual());
+    const regAseo = esAdmin ? detectarSolicitudesAseoSinIngreso(solicitudes) : { casos: [], totalUnidades: 0, totalLotes: 0 };
     const cardHTML = (s) => {
-        return `<article class="si-card" data-n="${esc(s.numero)}"><header><b>${esc(s.correlativo || s.numero)}</b>${s.correlativo ? '' : ' <small>(asignando N°…)</small>'}<span class="si-est si-e-${esc(s.estado)}">${esc(ESTADOS[s.estado] || s.estado)}</span></header>
-        <p class="si-m">${esc(s.solicitante || s.requester)}${s.correo ? ` (<a href="mailto:${esc(s.correo)}">${esc(s.correo)}</a>)` : ''}${s.servicio ? ' · ' + esc(s.servicio) : ''}${catDe(s.categoria) ? ' · <b>' + esc(catDe(s.categoria).t) + '</b>' : ''}${esRepo(s) ? ' · reponer <b>' + esc(s.bodega) + '</b>' : ' · pide a <b>' + esc(s.bodega) + '</b>'} · ${esc(new Date(s.creadoEn).toLocaleString('es-CL'))}</p>
+      const destSol = resolverBodegaSolicitada(s), destConf = String(s.bodegaConfirmada || '').trim();
+      const reasig = !!s.reasignadaBodega || (!!destConf && !!destSol && norm(destConf) !== norm(destSol));
+      const destLabel = destConf
+        ? ` · ingresada en <b>${esc(destConf)}</b>${reasig ? ` (solicitada: ${esc(destSol)})<span class="si-chip-reasig">Reasignada</span>` : ''}`
+        : ` · destino solicitado: <b>${esc(destSol || s.bodega)}</b>`;
+      return `<article class="si-card" data-n="${esc(s.numero)}"><header><b>${esc(s.correlativo || s.numero)}</b>${s.correlativo ? '' : ' <small>(asignando N°…)</small>'}<span class="si-est si-e-${esc(s.estado)}">${esc(ESTADOS[s.estado] || s.estado)}</span></header>
+        <p class="si-m">${esc(s.solicitante || s.requester)}${s.correo ? ` (<a href="mailto:${esc(s.correo)}">${esc(s.correo)}</a>)` : ''}${s.servicio ? ' · ' + esc(s.servicio) : ''}${catDe(s.categoria) ? ' · <b>' + esc(catDe(s.categoria).t) + '</b>' : ''}${destLabel} · ${esc(new Date(s.creadoEn).toLocaleString('es-CL'))}</p>
         ${s.nota ? `<p class="si-m">Nota: ${esc(s.nota)}</p>` : ''}${s.conteo ? cuadreHTML(s) : ''}
         ${ab(s) && window.SAR_Bultos && window.SAR_Bultos.leer && !(s.conteo && s.conteo.estado !== 'aplicado') && (s.lineas || []).some(l => !l.soloConteo && (!l.estado || l.estado === 'pendiente')) ? `<div class="lc-barra si-lec"><i class="ph-bold ph-barcode lc-ico" aria-hidden="true"></i><input type="text" class="form-control lc-in si-lec-in" placeholder="Pistolea la caja o la unidad: se ubica sola en su producto…" autocomplete="off" aria-label="Lectura con pistola para esta solicitud">${window.SAR_Bultos.leerConCamara ? '<button type="button" class="btn btn-outline lc-cam" data-lcam="1" aria-label="Leer con la cámara"><i class="ph-bold ph-camera" aria-hidden="true"></i><span>Cámara</span></button>' : ''}</div>` : ''}
-        <div class="si-lns">${(s.lineas || []).map((l, i) => { if (l.soloConteo) return ''; const cands = candDe(l, s), decid = l.estado && l.estado !== 'pendiente', ver = (!decid || abiertoL[s.numero + '|' + i]) && !tocadaL(l) && !(s.conteo && s.conteo.estado !== 'aplicado');
-          const pre = (l.seleccion && l.seleccion.length) ? cands.map(c => { const x = l.seleccion.find(y => y.insumoId === c.insumoId && y.clave === c.clave); return x ? x.qty : 0; }) : repartir(cands, l.cantidad), hay = cands.reduce((t, c) => t + c.disp, 0);
-          return `<div class="si-ln${decid ? ' si-ln--ok' : ''}" data-i="${i}"><div class="si-lh">${l.foto ? `<span class="prod-img"><img src="${l.foto}" alt="${esc(l.nombre)}"></span>` : IM ? IM.thumb(l.nombre, { codigo: (insumos.find(x => x.id === l.insumoId) || {}).codigoMP || '' }) : ''}<div class="si-ln-t"><b>${esc(l.nombre)}</b>${l.manual ? ' <em>escrito a mano</em>' : ''}${num(l.reiterado) > 1 ? ` <em class="si-reit">Sigue faltando · ${num(l.reiterado)}.º día</em>` : ''}<small>Pide <b>${l.cantidad}</b> · hay ${hay} en otras bodegas${tocadaL(l) ? (esRepo(s) ? (recibidaL(l) ? ' · <b>recibido en ' + esc(s.bodega) + '</b>' : ' · <b>en camino</b>') : ' · <b>entregado</b>') : ''}</small></div>${chipL(l)}</div>
-            ${ab(s) && ver ? (cands.length ? `<table class="si-tb si-lt"><thead><tr><th>Dónde</th><th>Lote</th><th>Vence</th><th>Hay</th><th>Sacar</th></tr></thead><tbody>${cands.map((c, j) => `<tr${(cajasL[keyL(s.numero, i)] || []).some(x => x.insumoId === c.insumoId && x.clave === c.clave) ? ' class="si-tr-caja" title="Lote de la caja pistoleada"' : ''}><td>${esc(c.bodega)}${c.estante ? ' · ' + esc(c.estante) : ''}</td><td>${esc(c.lote)}<small class="si-vm"> · vence ${esc(fmtV(c.vence))}</small></td><td>${esc(fmtV(c.vence))}</td><td>${c.disp}</td><td><input type="number" min="0" max="${c.disp}" value="${escritas[s.numero + '|' + i + '|' + c.insumoId + '|' + c.clave] !== undefined ? esc(escritas[s.numero + '|' + i + '|' + c.insumoId + '|' + c.clave]) : pre[j]}" class="si-q-in" data-j="${j}" data-g="${esc(s.numero + '|' + i + '|' + c.insumoId + '|' + c.clave)}" inputmode="numeric" aria-label="Cantidad a sacar del lote ${esc(c.lote)}"></td></tr>`).join('')}</tbody></table>` : '<p class="si-v">No está en el inventario con ese nombre: asócialo al producto que corresponde.</p>') + asocHTML(s, l, i)
-              + (window.SAR_Bultos && window.SAR_Bultos.leer && window.SAR_Bultos.sacar && cands.length ? pistHTML(s, l, i, cands) : '')
-              + `<div class="si-lb"><button type="button" class="btn btn-primary btn-sm" data-ok="${i}"${cands.length ? '' : ' disabled'}>Confirmar</button><button type="button" class="btn btn-secondary btn-sm" data-nh="${i}">No hay</button></div>`
-              : (ab(s) && !(s.conteo && s.conteo.estado !== 'aplicado') ? `<div class="si-lb"><small>${(l.seleccion || []).filter(x => x.qty > 0).map(x => `${esc(x.lote)} · ${esc(x.bodega)}: ${x.qty}`).join(' · ')}</small>${tocadaL(l) ? (movidaL(l) ? '' : `<button type="button" class="btn btn-secondary btn-sm" data-solomov="${i}" title="Un lote no se pudo mover: deja la línea solo con lo que sí salió">Quedarse con lo movido</button>`) : `<button type="button" class="btn btn-secondary btn-sm" data-ver="${i}">Cambiar</button>`}</div>` : '')}</div>`; }).join('')}</div>
-        ${recorridoHTML(s.estado)}<footer>${(() => { const L = (s.lineas || []).filter(l => !l.soloConteo), faltan = L.filter(l => !l.estado || l.estado === 'pendiente').length, inv = s.conteo && s.conteo.estado !== 'aplicado', busy = ocupado.has(s.numero), repo = esRepo(s);
-          const tocada = L.some(tocadaL), viejo = legado(s), todoMov = viejo || L.every(movidaL), todoRec = viejo || L.every(recibidaL); let h = '';
+        <div class="si-lns">${(s.lineas || []).map((l, i) => {
+        if (l.soloConteo) return ''; const cands = candDe(l, s), decid = l.estado && l.estado !== 'pendiente', ver = (!decid || abiertoL[s.numero + '|' + i]) && !tocadaL(l) && !(s.conteo && s.conteo.estado !== 'aplicado');
+        const pre = (l.seleccion && l.seleccion.length) ? cands.map(c => { const x = l.seleccion.find(y => y.insumoId === c.insumoId && y.clave === c.clave); return x ? x.qty : 0; }) : repartir(cands, l.cantidad), hay = cands.reduce((t, c) => t + c.disp, 0);
+        const tieneTransito = l.transito && Object.keys(l.transito).length > 0;
+        const estadoMovTxt = tocadaL(l)
+          ? (recibidaL(l)
+            ? ` · <b>ingresado en ${esc(destConf || destSol || s.bodega)}</b>`
+            : (tieneTransito
+              ? ` · <b>en camino a ${esc(destSol || s.bodega)}</b>`
+              : ` · <b>descontado en origen · pendiente ingreso a ${esc(destSol || s.bodega)}</b>`))
+          : '';
+        return `<div class="si-ln${decid ? ' si-ln--ok' : ''}" data-i="${num(i)}"><div class="si-lh">${l.foto ? `<span class="prod-img"><img src="${esc(l.foto)}" alt="${esc(l.nombre)}"></span>` : IM ? IM.thumb(l.nombre, { codigo: (insumos.find(x => x.id === l.insumoId) || {}).codigoMP || '' }) : ''}<div class="si-ln-t"><b>${esc(l.nombre)}</b>${l.manual ? ' <em>escrito a mano</em>' : ''}${num(l.reiterado) > 1 ? ` <em class="si-reit">Sigue faltando · ${num(l.reiterado)}.º día</em>` : ''}<small>Pide <b>${num(l.cantidad)}</b> · hay ${num(hay)} en otras bodegas${estadoMovTxt /* guardian-ok: escapado */}</small></div>${chipL(l) /* guardian-ok: chipL escapa */}</div>
+            ${ab(s) && ver ? (cands.length ? `<table class="si-tb si-lt"><thead><tr><th>Sale de (origen)</th><th>Lote</th><th>Vence</th><th>Hay</th><th>Sacar</th></tr></thead><tbody>${cands.map((c, j) => `<tr${(cajasL[keyL(s.numero, i)] || []).some(x => x.insumoId === c.insumoId && x.clave === c.clave) ? ' class="si-tr-caja" title="Lote de la caja pistoleada"' : ''}><td>${esc(c.bodega)}${c.estante ? ' · ' + esc(c.estante) : ''}</td><td>${esc(c.lote)}<small class="si-vm"> · vence ${esc(fmtV(c.vence))}</small></td><td>${esc(fmtV(c.vence))}</td><td>${num(c.disp)}</td><td><input type="number" min="0" max="${num(c.disp)}" value="${escritas[s.numero + '|' + i + '|' + c.insumoId + '|' + c.clave] !== undefined ? esc(escritas[s.numero + '|' + i + '|' + c.insumoId + '|' + c.clave]) : num(pre[j])}" class="si-q-in" data-j="${num(j)}" data-g="${esc(s.numero + '|' + i + '|' + c.insumoId + '|' + c.clave)}" inputmode="numeric" aria-label="Cantidad a sacar del lote ${esc(c.lote)}"></td></tr>`).join('')}</tbody></table>` : '<p class="si-v">No está en el inventario con ese nombre: asócialo al producto que corresponde.</p>') + asocHTML(s, l, i)
+            + (window.SAR_Bultos && window.SAR_Bultos.leer && window.SAR_Bultos.sacar && cands.length ? pistHTML(s, l, i, cands) : '')
+            + `<div class="si-lb"><button type="button" class="btn btn-primary btn-sm" data-ok="${num(i)}"${cands.length ? '' : ' disabled'}>Confirmar</button><button type="button" class="btn btn-secondary btn-sm" data-nh="${num(i)}">No hay</button></div>`
+            : (ab(s) && !(s.conteo && s.conteo.estado !== 'aplicado') ? `<div class="si-lb"><small>${(l.seleccion || []).filter(x => x.qty > 0).map(x => `Sale de ${esc(x.bodega)} · ${esc(x.lote)}: ${num(x.qty)}`).join(' · ')}</small>${tocadaL(l) ? (movidaL(l) ? '' : `<button type="button" class="btn btn-secondary btn-sm" data-solomov="${num(i)}" title="Un lote no se pudo mover: deja la línea solo con lo que sí salió">Quedarse con lo movido</button>`) : `<button type="button" class="btn btn-secondary btn-sm" data-ver="${num(i)}">Cambiar</button>`}</div>` : '')}</div>`;
+      }).join('')}</div>
+        ${recorridoHTML(s.estado)}<footer>${(() => {
+          const L = (s.lineas || []).filter(l => !l.soloConteo), faltan = L.filter(l => !l.estado || l.estado === 'pendiente').length, inv = s.conteo && s.conteo.estado !== 'aplicado', busy = ocupado.has(s.numero), repo = esRepo(s);
+          const tocada = L.some(tocadaL), viejo = legado(s), todoMov = viejo || L.every(movidaL), todoRec = viejo || L.every(recibidaL), pendCierre = planificarTareasCierre(s); let h = '';
           const colaS = enColaSol('solicitud-procesar', s.numero) || enColaSol('solicitud-recibir', s.numero);
           if (colaS) h += '<span class="si-cola"><i class="ph-bold ph-cloud-slash" aria-hidden="true"></i> En cola: se hará solo al volver internet</span>';
-          else if (s.estado === 'NUEVA' || s.estado === 'PREPARACION') h += `<button class="btn btn-primary" data-procesar="1"${faltan || inv || busy ? ' disabled' : ''} title="${inv ? 'Primero acepta el inventario' : faltan ? 'Confirma o marca «No hay» en cada producto' : ''}">${busy ? 'Procesando…' : inv ? 'Procesar (acepta el inventario)' : faltan ? `Procesar (faltan ${faltan})` : repo ? `Procesar: enviar a ${esc(s.bodega)}` : 'Procesar: entregar'}</button>`;
+          else if (s.estado === 'NUEVA' || s.estado === 'PREPARACION') h += `<button class="btn btn-primary" data-procesar="1"${faltan || inv || busy ? ' disabled' : ''} title="${inv ? 'Primero acepta el inventario' : faltan ? 'Confirma o marca «No hay» en cada producto' : ''}">${busy ? 'Procesando…' : inv ? 'Procesar (acepta el inventario)' : faltan ? `Procesar (faltan ${faltan})` : repo ? `Procesar: enviar a ${esc(destSol || s.bodega)}` : 'Procesar: entregar'}</button>`;
           if (!colaS && s.estado === 'LISTA' && !todoMov) h += `<button class="btn btn-primary" data-procesar="1"${busy ? ' disabled' : ''}>Reintentar lo que no se movió</button>`;
-          if (!colaS && s.estado === 'LISTA' && repo && todoMov && !todoRec) h += `<button class="btn btn-primary" data-recibir="1"${busy ? ' disabled' : ''}>${s.recibidoSolicitado ? 'Confirmar recibido (lo marcó ' + esc(s.recibidoSolicitado.por || 'la encargada') + ')' : `Marcar recibido en ${esc(s.bodega)}`}</button>`;
-          if (!colaS && s.estado === 'LISTA' && (!repo || todoRec) && todoMov) h += '<button class="btn btn-primary" data-e="ENTREGADA">Cerrar solicitud (entregada)</button>';
+          if (!colaS && s.estado === 'LISTA' && todoMov && (pendCierre.length > 0 || !todoRec || (!viejo && !s.bodegaConfirmada))) {
+            h += `<button class="btn btn-primary" data-compuerta="1"${busy ? ' disabled' : ''}>${s.recibidoSolicitado ? 'Confirmar entrega y bodega destino (marcado por ' + esc(s.recibidoSolicitado.por || 'la encargada') + ')' : 'Confirmar entrega y bodega destino'}</button>`;
+          } else if (!colaS && s.estado === 'LISTA' && todoMov && todoRec) {
+            h += '<button class="btn btn-primary" data-e="ENTREGADA">Cerrar solicitud (entregada)</button>';
+          }
           h += '<button class="btn btn-secondary" data-c="1">Copiar para WhatsApp</button>';
           if (ab(s) && !tocada && !colaS) h += '<button class="btn btn-secondary si-peligro" data-e="ANULADA">Anular</button>';
-          return h; })()}</footer></article>`; };
-    r.innerHTML = `<div class="si-wrap si-ancho${costado ? ' si-wrap--costado' : ''}"><div class="si-cab"><div><h2 class="si-t">Solicitudes de insumos</h2><p class="si-s">Revisa cada producto: foto, dónde hay y de qué lote sacar. Confirma o marca «No hay»; quien pidió lo ve en su teléfono.</p></div>
+          return h;
+        })()}</footer></article>`;
+    };
+    const bannerRegHTML = regAseo.casos.length ? `<div class="si-reg-banner"><div><b>Regularización pendiente de Aseo (${regAseo.casos.length} solicitud(es) · ${regAseo.totalUnidades} u.)</b><small>Stock descontado en bodega de origen sin ingreso acreditado en ${esc(destinoDe('aseo') || 'Bodega de Aseo')}. Revisa la vista previa antes de acreditar.</small></div><button type="button" class="btn btn-primary btn-sm" id="si-btn-reg-aseo">Revisar y acreditar a ${esc(destinoDe('aseo') || 'Bodega de Aseo')}</button></div>` : '';
+    r.innerHTML = `<div class="si-wrap si-ancho${costado ? ' si-wrap--costado' : ''}"><div class="si-cab"><div><h2 class="si-t">Solicitudes de insumos</h2><p class="si-s">Revisa cada producto: foto, dónde hay y de qué lote sacar. Al confirmar entrega se valida la bodega de destino y se registra la trazabilidad completa.</p></div>
       <div class="si-acc"><input id="si-bq" class="si-in si-bq" type="search" value="${esc(bq)}" placeholder="Buscar N° (SOL-…), nombre, correo o producto" autocomplete="off" aria-label="Buscar solicitud"><select id="si-fil" class="si-in">${[['ABIERTAS', 'Abiertas'], ['NUEVA', 'Enviadas'], ['PREPARACION', 'Procesando'], ['LISTA', 'Procesadas'], ['ENTREGADA', 'Cerradas'], ['TODAS', 'Todas']].map(([v, t]) => `<option value="${v}"${v === filtro ? ' selected' : ''}>${t}</option>`).join('')}</select>
-</div></div><p class="si-v" id="si-offm">${esc(estadoCopia())}</p>
+</div></div><p class="si-v" id="si-offm">${esc(estadoCopia())}</p>${/* guardian-ok: bannerRegHTML escapa sus textos con esc() */ bannerRegHTML}
       ${costado ? `<div class="si-costado"><div class="si-lsol" role="listbox" aria-label="Solicitudes">${vis.map(s => `<button type="button" role="option" class="si-fsol${s.numero === sel ? ' on' : ''}" data-sel="${esc(s.numero)}" aria-selected="${s.numero === sel}"><span><b>${esc(s.correlativo || s.numero)}</b><small>${esc(s.solicitante || '')}${s.servicio ? ' · ' + esc(s.servicio) : ''} · ${(s.lineas || []).length} prod.</small></span><span class="si-est si-e-${esc(s.estado)}">${esc(ESTADOS[s.estado] || s.estado)}</span></button>`).join('') || '<div class="home-empty">No hay solicitudes en este filtro.</div>'}</div>
         <section class="si-panel" aria-live="polite">${vis.find(s => s.numero === sel) ? `<div class="si-pcab"><small>↑ ↓ recorre · Esc cierra</small><button type="button" class="si-pnav" data-nav="-1" aria-label="Anterior">▲</button><button type="button" class="si-pnav" data-nav="1" aria-label="Siguiente">▼</button><button type="button" class="si-pnav" data-cerrar="1" aria-label="Cerrar">✕</button></div>` + cardHTML(vis.find(s => s.numero === sel)) : '<div class="si-pvacio">Elige una solicitud de la lista para ver el detalle.</div>'}</section></div>`
         : vis.map(cardHTML).join('') || '<div class="home-empty">No hay solicitudes en este filtro.</div>'}</div>`;
@@ -698,15 +921,19 @@
       const L = (s.lineas || []).map(y => ({ ...y })); L[i] = { ...L[i], ...nueva, enCola: true }; toast('Sin internet: quedó en cola', 'Se guardará solo al volver la conexión. Mantén el Visor abierto cuando tengas internet.', 'info'); return { lineas: L, ...(s.estado === 'NUEVA' ? { estado: 'PREPARACION' } : {}) };
     }
     const f = fs(), ref = f.doc(f.collection(db(), s._col || COL), s.numero), ahora = new Date().toISOString();
-    const aplicar = (x) => { const L = (x.lineas || []).map(y => ({ ...y })), act = L[i]; if (!act || norm(act.nombre) !== norm((opc && opc.nombreOrig) || nueva.nombre)) throw new Error('La solicitud cambió: actualiza y vuelve a intentar.');
+    const aplicar = (x) => {
+      const L = (x.lineas || []).map(y => ({ ...y })), act = L[i]; if (!act || norm(act.nombre) !== norm((opc && opc.nombreOrig) || nueva.nombre)) throw new Error('La solicitud cambió: actualiza y vuelve a intentar.');
       if (tocadaL(act) && !(opc && opc.permitirTocada)) throw new Error('Este producto ya salió de su bodega: no se puede cambiar.');
       L[i] = { ...nueva, ...(act.movidos ? { movidos: act.movidos } : {}), ...(act.recibidos ? { recibidos: act.recibidos } : {}), ...(act.transito ? { transito: act.transito } : {}) };
-      const cambios = { lineas: L }; if (x.estado === 'NUEVA') { cambios.estado = 'PREPARACION'; cambios.historial = (x.historial || []).concat([{ estado: 'PREPARACION', por: usuario(), en: ahora }]); } return cambios; };
+      const cambios = { lineas: L }; if (x.estado === 'NUEVA') { cambios.estado = 'PREPARACION'; cambios.historial = (x.historial || []).concat([{ estado: 'PREPARACION', por: usuario(), en: ahora }]); } return cambios;
+    };
     try { let c; await f.runTransaction(db(), async (tx) => { const sn = await tx.get(ref); if (!sn.exists()) throw new Error('La solicitud ya no existe.'); c = aplicar(sn.data()); tx.update(ref, c); }); return c; }
-    catch (e) { if (opc && opc.desdeCola) throw e; if (!/offline|unavailable|network|failed to get/i.test(String(e && (e.code || '') + ' ' + (e.message || '')))) throw e;
+    catch (e) {
+      if (opc && opc.desdeCola) throw e; if (!/offline|unavailable|network|failed to get/i.test(String(e && (e.code || '') + ' ' + (e.message || '')))) throw e;
       /* v21.230: sin conexión NO se guarda con la copia local: al volver internet reemplazaría las líneas y borraría las marcas de lo ya movido
          (y el stock podría moverse dos veces). */
-      throw new Error('Sin conexión: no se guardó el cambio. Vuelve a intentarlo cuando haya internet.'); }
+      throw new Error('Sin conexión: no se guardó el cambio. Vuelve a intentarlo cuando haya internet.');
+    }
   }
   /** Guarda el resultado de una línea (y pasa la solicitud a «Procesando»). */
   async function decidirLinea(n, i, noHay, cards) {
@@ -743,47 +970,242 @@
     if (!T || !T.moverUno || !T.salidaUno) { if (!desdeCola) toast('Procesar', 'El módulo de traspasos aún no carga. Espera un momento.', 'warning'); return { reintentar: 'módulo sin cargar' }; }
     if (s.conteo && s.conteo.estado !== 'aplicado') { toast('Inventario', 'Primero acepta el inventario (o espera el reconteo).', 'warning'); return { mal: 'Falta aceptar el inventario de la solicitud.' }; }
     if (!desdeCola && window.SAR_Cola && !(await window.SAR_Cola.hayConexion())) { if (!sDoc) encolarSol('solicitud-procesar', n, `Procesar ${s.correlativo || n}`); return; }   /* v21.244: sin internet queda en cola y se procesa sola al volver */
-    const repo = esRepo(s), tareas = [];
+    const repo = esRepo(s), destSol = resolverBodegaSolicitada(s) || String(s.bodega || '').trim(), tareas = [];
     if (legado(s)) { toast('Procesar', 'Esta solicitud se procesó con la versión anterior: ciérrala directamente.', 'info'); return { hecho: true }; }
     (s.lineas || []).forEach((l, i) => { if (l.soloConteo || l.estado === 'no_hay' || l.movido === true) return; (l.seleccion || []).filter(x => num(x.qty) > 0 && !(l.movidos || []).includes(grupoDe(x))).forEach(x => tareas.push({ l, i, x })); });
     const L = (s.lineas || []).filter(l => !l.soloConteo), ok = L.filter(l => l.estado === 'ok').length, par = L.filter(l => l.estado === 'parcial').length, nh = L.filter(l => l.estado === 'no_hay').length, u = tareas.reduce((t, z) => t + num(z.x.qty), 0);
-    if (!sDoc) { const si = P && P.confirmar ? await P.confirmar({ titulo: `¿Procesar ${esc(s.correlativo || n)}?`, texto: `Para <b>${esc(s.solicitante || s.requester)}</b>${s.servicio ? ' · ' + esc(s.servicio) : ''}.`, lineas: [`${ok} completo(s)${par ? ` · ${par} parcial(es)` : ''}${nh ? ` · ${nh} sin stock (quedan avisados)` : ''}`, u ? (repo ? `Salen <b>${u}</b> u. de su bodega y quedan <b>en camino</b> a ${esc(s.bodega)} hasta que se marquen recibidas.` : `Se entregan <b>${u}</b> u.: salen del stock por lote.`) : 'No hay nada que mover.', 'Quien pidió verá la solicitud como «Procesada».'], si: 'Procesar' }) : confirm('¿Procesar?'); if (!si) return; }
+    if (!sDoc) { const si = P && P.confirmar ? await P.confirmar({ titulo: `¿Procesar ${esc(s.correlativo || n)}?`, texto: `Para <b>${esc(s.solicitante || s.requester)}</b>${s.servicio ? ' · ' + esc(s.servicio) : ''}.`, lineas: [`${ok} completo(s)${par ? ` · ${par} parcial(es)` : ''}${nh ? ` · ${nh} sin stock (quedan avisados)` : ''}`, u ? (repo ? `Salen <b>${u}</b> u. de sus bodegas de origen y quedan <b>en camino</b> hacia <b>${esc(destSol)}</b> hasta confirmar entrega y bodega destino.` : `Se entregan <b>${u}</b> u.: salen del stock por lote.`) : 'No hay nada que mover.', 'Quien pidió verá la solicitud como «Procesada».'], si: 'Procesar' }) : confirm('¿Procesar?'); if (!si) return; }
     let deRed = 0; ocupado.add(n); pintarBandeja(); const folioTra = repo && tareas.length && window.SAR_Folio ? await window.SAR_Folio.siguiente('TRA') : ''; const nota = `Solicitud ${s.correlativo || n}`, prog = P && tareas.length ? P.iniciar('Procesando la solicitud…', []) : null; let mal = 0; const errs = [];
     for (const [k, t] of tareas.entries()) {
       if (prog) prog.paso(`${k + 1} de ${tareas.length}: ${t.l.asociado || t.l.nombre}`);
-      const marca = { numero: n, i: t.i, grupo: grupoDe(t.x), campo: 'movidos', nombre: t.l.nombre, transito: repo, ...(folioTra ? { folio: folioTra } : {}), ...(Array.isArray(t.x.bultos) && t.x.bultos.length ? { cajas: t.x.bultos.map(bx => ({ folio: bx.folio, qty: num(bx.qty) })), ...(repo ? { destinoCaja: s.bodega } : {}) } : {}) };   /* v21.243: cajas en la misma transacción */
+      const marca = { numero: n, i: t.i, grupo: grupoDe(t.x), campo: 'movidos', nombre: t.l.nombre, transito: repo, ...(destSol ? { bodegaSolicitada: destSol } : {}), ...(folioTra ? { folio: folioTra } : {}), ...(Array.isArray(t.x.bultos) && t.x.bultos.length ? { cajas: t.x.bultos.map(bx => ({ folio: bx.folio, qty: num(bx.qty) })), ...(repo ? { destinoCaja: destSol } : {}) } : {}) };   /* v21.243: cajas en la misma transacción */
       let movido = false;
-      try { if (repo) await T.moverUno(t.x.insumoId, t.x.bodega, TRANSITO, [{ clave: t.x.clave, qty: num(t.x.qty) }], nota + ' · en camino a ' + s.bodega, marca); else await T.salidaUno(t.x.insumoId, t.x.bodega, [{ clave: t.x.clave, qty: num(t.x.qty) }], nota + ' · entregado a ' + (s.solicitante || '') + (s.servicio ? ' (' + s.servicio + ')' : ''), marca); movido = true; }
+      try { if (repo) await T.moverUno(t.x.insumoId, t.x.bodega, TRANSITO, [{ clave: t.x.clave, qty: num(t.x.qty) }], nota + ' · en camino a ' + destSol, marca); else await T.salidaUno(t.x.insumoId, t.x.bodega, [{ clave: t.x.clave, qty: num(t.x.qty) }], nota + ' · entregado a ' + (s.solicitante || '') + (s.servicio ? ' (' + s.servicio + ')' : ''), marca); movido = true; }
       catch (e) { if (!e.ya) { mal++; errs.push(`${t.l.nombre}: ${e.message || e}`); if (/unavailable|offline|network|failed to fetch|deadline|timeout|sin conexi/i.test(String((e && (e.code || '')) + ' ' + (e && e.message)))) deRed++; } }
       void movido;
     }
-    try { const f = fs(), sn = await f.getDoc(f.doc(f.collection(db(), COL), n)), x = sn.exists() ? limpiarSol(sn.data(), n) : null;
-      if (x && (x.lineas || []).filter(l => !l.soloConteo).every(movidaL) && x.estado !== 'LISTA' && x.estado !== 'ENTREGADA') { const ahora = new Date().toISOString(); await f.updateDoc(f.doc(f.collection(db(), COL), n), { estado: 'LISTA', historial: (x.historial || []).concat([{ estado: 'LISTA', por: usuario(), en: ahora }]) }); } } catch (e) { mal++; errs.push(e.message || String(e)); }
-    ocupado.delete(n); if (prog) { if (mal) prog.error(); else prog.listo(repo ? `En camino a ${s.bodega}` : 'Entregado', { aviso: false }); }
+    try {
+      const f = fs(), sn = await f.getDoc(f.doc(f.collection(db(), COL), n)), x = sn.exists() ? limpiarSol(sn.data(), n) : null;
+      if (x && (x.lineas || []).filter(l => !l.soloConteo).every(movidaL) && x.estado !== 'LISTA' && x.estado !== 'ENTREGADA') { const ahora = new Date().toISOString(); await f.updateDoc(f.doc(f.collection(db(), COL), n), { estado: 'LISTA', ...(destSol && !x.bodegaSolicitada ? { bodegaSolicitada: destSol } : {}), historial: (x.historial || []).concat([{ estado: 'LISTA', por: usuario(), en: ahora }]) }); }
+    } catch (e) { mal++; errs.push(e.message || String(e)); }
+    ocupado.delete(n); if (prog) { if (mal) prog.error(); else prog.listo(repo ? `En camino a ${destSol}` : 'Entregado', { aviso: false }); }
     try { await cargarBase(); } catch (e) { errorBase(e); } pintarBandeja();
     if (mal) { if (deRed === mal && desdeCola) return { reintentar: 'sin conexión' }; toast('Procesar', `${mal} lote(s) no se movieron: ${esc(errs.slice(0, 2).join(' · '))}. Revisa y toca «Reintentar».`, 'error'); return { mal: errs.slice(0, 3).join(' · ') }; }
     try { const f = fs(), sn = await f.getDoc(f.doc(f.collection(db(), COL), n)); if (sn.exists() && sn.data().estado === 'LISTA') correoSolicitud(limpiarSol(sn.data(), n), 'procesada'); } catch (e) { /* el correo es secundario */ }
-    avisar({ titulo: `Solicitud ${s.correlativo || n} procesada`, texto: repo ? `${u} u. en camino a ${esc(s.bodega)}.` : `${esc(s.solicitante || '')} ya lo ve.`, estado: 'procesada' });
+    avisar({ titulo: `Solicitud ${s.correlativo || n} procesada`, texto: repo ? `${u} u. en camino a ${esc(destSol)}.` : `${esc(s.solicitante || '')} ya lo ve.`, estado: 'procesada' });
     return { hecho: true };
   }
-  /** Recibido: lo que está «En tránsito» de esta solicitud entra a la bodega de uso; con todo recibido, se cierra. */
+  /** Compuerta de Confirmación obligatoria al cierre / entrega (v21.280): elige o reasigna la bodega destino entre todas las activas. */
+  function pedirBodegaConfirmacionModal({ titulo, subtitulo, bodegaSolicitada, tareas, textoBoton }) {
+    return new Promise((resolve) => {
+      const ops = opcionesBodegasDestino(bodegaSolicitada);
+      const porOrigen = new Map();
+      (tareas || []).forEach(t => {
+        const b = String((t.x && t.x.bodega) || 'Origen').trim();
+        porOrigen.set(b, (porOrigen.get(b) || 0) + num(t.x && t.x.qty));
+      });
+      const txtModo = (m) => m === 'desde_transito' ? 'Desde tránsito → destino' : m === 'ya_descontado' ? 'Ya descontado en origen → acreditar destino' : 'Descontar origen → destino';
+      const ov = document.createElement('div');
+      ov.className = 'fp-ov si-gate-ov';
+      ov.setAttribute('role', 'dialog');
+      ov.setAttribute('aria-modal', 'true');
+      ov.innerHTML = `<div class="fp-card si-gate-card">
+        <div class="si-gate-head">
+          <div><h3>${esc(titulo || 'Confirmar entrega y bodega de destino')}</h3><small>${esc(subtitulo || '')}</small></div>
+          <button type="button" class="fp-x" data-g-cancel="1" aria-label="Cerrar">✕</button>
+        </div>
+        ${porOrigen.size ? `<div class="si-gate-sec"><span class="si-gate-lbl">Descuento por bodega de origen</span><div class="si-gate-origs">${[...porOrigen.entries()].map(([b, q]) => `<span class="si-gate-orig-chip"><b>${esc(b)}</b>: ${num(q)} u.</span>`).join('')}</div></div>` : ''}
+        ${(tareas || []).length ? `<div class="si-gate-sec"><span class="si-gate-lbl">Detalle de lotes a ingresar (${tareas.length})</span><div class="si-gate-tw"><table class="si-tb"><thead><tr><th>Producto</th><th>Origen</th><th>Lote</th><th>Cant.</th><th>Operación</th></tr></thead><tbody>${tareas.map(t => `<tr><td>${esc((t.l && (t.l.asociado || t.l.nombre)) || '')}</td><td>${esc((t.x && t.x.bodega) || '—')}</td><td>${esc((t.x && t.x.lote) || 'S/L')}</td><td><b>${num(t.x && t.x.qty)}</b></td><td><small>${esc(txtModo(t.modo))}</small></td></tr>`).join('')}</tbody></table></div></div>` : '<p class="si-v">Esta solicitud no tiene lotes pendientes de ingreso; solo se registrará la bodega destino confirmada y se cerrará.</p>'}
+        <div class="si-gate-sec si-gate-dest-box">
+          <label class="si-l" for="si-gate-dest">Bodega destino donde ingresarán los insumos <span class="si-req">*</span>
+            <select id="si-gate-dest" class="si-in" required>
+              <option value="">Selecciona una bodega activa…</option>
+              ${ops.map(b => `<option value="${esc(b.name)}" data-bid="${esc(b.id)}"${bodegaSolicitada && norm(b.name) === norm(bodegaSolicitada) ? ' selected' : ''}>${esc(b.name)}</option>`).join('')}
+            </select>
+          </label>
+          <small>Solicitada originalmente: <b>${esc(bodegaSolicitada || 'Sin especificar')}</b>. Puedes mantenerla o reasignarla libremente.</small>
+          <div id="si-gate-reasig" class="si-gate-reasig" hidden></div>
+        </div>
+        <div class="si-gate-foot">
+          <button type="button" class="btn btn-secondary" data-g-cancel="1">Cancelar</button>
+          <button type="button" class="btn btn-primary" id="si-gate-ok">${esc(textoBoton || 'Confirmar movimiento y cerrar')}</button>
+        </div>
+      </div>`;
+      document.body.appendChild(ov);
+      const selEl = ov.querySelector('#si-gate-dest'), okBtn = ov.querySelector('#si-gate-ok'), reasigEl = ov.querySelector('#si-gate-reasig');
+      const actualizar = () => {
+        const val = String((selEl && selEl.value) || '').trim();
+        if (okBtn) okBtn.disabled = !val;
+        const cambia = !!val && !!bodegaSolicitada && norm(val) !== norm(bodegaSolicitada);
+        if (reasigEl) {
+          reasigEl.hidden = !cambia;
+          if (cambia) reasigEl.innerHTML = `Reasignación de bodega: el historial registrará <b>Solicitada: ${esc(bodegaSolicitada)} → Ingresada en: ${esc(val)}</b>.`;
+        }
+      };
+      const cerrar = (res) => { document.removeEventListener('keydown', onKey); ov.remove(); resolve(res); };
+      const onKey = (e) => { if (e.key === 'Escape') cerrar(null); };
+      document.addEventListener('keydown', onKey);
+      if (selEl) selEl.addEventListener('change', actualizar);
+      ov.addEventListener('click', (e) => {
+        if (e.target === ov || e.target.closest('[data-g-cancel]')) { cerrar(null); return; }
+        if (e.target.closest('#si-gate-ok')) {
+          const destino = String((selEl && selEl.value) || '').trim();
+          if (!destino) { toast('Bodega obligatoria', 'Selecciona la bodega destino antes de confirmar.', 'warning'); return; }
+          const opt = selEl.options[selEl.selectedIndex];
+          const destinoId = (opt && opt.dataset && opt.dataset.bid) || buscarIdBodega(destino);
+          cerrar({ destino, destinoId, reasignada: !!bodegaSolicitada && norm(destino) !== norm(bodegaSolicitada) });
+        }
+      });
+      actualizar();
+      if (selEl) selEl.focus();
+    });
+  }
+  async function ejecutarTareasHaciaDestino(s, tareas, destinoConfirmado, destinoId, bodegaSolicitada, opc) {
+    const T = window.SAR_Traspaso, n = s.numero, notaBase = (opc && opc.nota) || `Solicitud ${s.correlativo || n} · ingreso confirmado`;
+    const folioOp = tareas.length && window.SAR_Folio ? await window.SAR_Folio.siguiente('TRA') : '';
+    let mal = 0, deRed = 0; const errs = [];
+    for (const t of tareas) {
+      const marcaBase = {
+        numero: n, i: t.i, grupo: t.g, nombre: t.l.nombre,
+        bodegaSolicitada: bodegaSolicitada || destinoConfirmado,
+        ...(destinoId ? { destinoBodegaId: destinoId } : {}),
+        ...(folioOp ? { folio: folioOp } : {}),
+        ...(Array.isArray(t.x.bultos) && t.x.bultos.length ? { cajas: t.x.bultos.map(bx => ({ folio: bx.folio, qty: num(bx.qty) })), destinoCaja: destinoConfirmado, soloTraslado: t.modo === 'desde_transito' } : {})
+      };
+      try {
+        if (t.modo === 'desde_transito') {
+          await T.moverUno(t.tid, TRANSITO, destinoConfirmado, [{ clave: t.x.clave, qty: num(t.x.qty) }], notaBase, { ...marcaBase, campo: 'recibidos' });
+        } else if (t.modo === 'ya_descontado') {
+          const catFallback = s.categoria === 'aseo' ? 'ASEO' : s.categoria === 'oficina' ? 'OFICINA' : 'GENERAL';
+          await T.acreditarDestinoYaDescontado(t.x.insumoId, { name: t.l.asociado || t.l.nombre, category: catFallback, tipoInsumo: s.categoria || 'aseo' }, destinoConfirmado, t.x, notaBase, { ...marcaBase, campo: 'recibidos' });
+        } else {
+          await T.moverUno(t.x.insumoId, t.x.bodega, destinoConfirmado, [{ clave: t.x.clave, qty: num(t.x.qty) }], notaBase, { ...marcaBase, campos: ['movidos', 'recibidos'] });
+        }
+      } catch (e) {
+        if (!e.ya) {
+          mal++;
+          errs.push(`${t.l.nombre}: ${e.message || e}`);
+          if (/unavailable|offline|network|failed to fetch|deadline|timeout|sin conexi/i.test(String((e && (e.code || '')) + ' ' + (e && e.message)))) deRed++;
+        }
+      }
+    }
+    return { mal, deRed, errs };
+  }
+  /** Compuerta de cierre/entrega: valida bodega destino obligatoria, mueve/acredita stock y cierra la solicitud con trazabilidad completa. */
+  async function abrirCompuertaDestino(n) {
+    const s = solicitudes.find(x => x.numero === n); if (!s) return;
+    if (ocupado.has(n)) return;
+    const T = window.SAR_Traspaso, P = window.SAR_Progreso;
+    if (!T || !T.moverUno || !T.acreditarDestinoYaDescontado) { toast('Traspasos', 'El módulo de traspasos aún no carga. Intenta nuevamente.', 'warning'); return; }
+    if (!bodegasActivas.length) { try { await cargarBase(); } catch (e) { /* sigue con lo que haya */ } }
+    const bodegaSolicitada = resolverBodegaSolicitada(s) || String(s.bodega || '').trim();
+    const tareas = planificarTareasCierre(s);
+    const eleccion = await pedirBodegaConfirmacionModal({
+      titulo: `Confirmar entrega · ${s.correlativo || n}`,
+      subtitulo: `${s.solicitante || s.requester || ''}${catDe(s.categoria) ? ' · ' + catDe(s.categoria).t : ''}`,
+      bodegaSolicitada,
+      tareas,
+      textoBoton: 'Confirmar ingreso y cerrar solicitud'
+    });
+    if (!eleccion) return;
+    ocupado.add(n); pintarBandeja();
+    const prog = P && tareas.length ? P.iniciar(`Ingresando en ${eleccion.destino}…`, []) : null;
+    const { mal, errs } = await ejecutarTareasHaciaDestino(s, tareas, eleccion.destino, eleccion.destinoId, bodegaSolicitada, { nota: `Solicitud ${s.correlativo || n} · entrega confirmada` });
+    try {
+      const f = fs(), refS = f.doc(f.collection(db(), s._col || COL), n), sn = await f.getDoc(refS), x = sn.exists() ? limpiarSol(sn.data(), n) : null;
+      const pendRest = x ? planificarTareasCierre(x) : [];
+      if (x && !pendRest.length && x.estado !== 'ENTREGADA') {
+        const ahora = new Date().toISOString();
+        const notaHist = eleccion.reasignada
+          ? `Ingresada en ${eleccion.destino} (solicitada originalmente: ${bodegaSolicitada})`
+          : `Ingresada en ${eleccion.destino}`;
+        await f.updateDoc(refS, {
+          estado: 'ENTREGADA',
+          recibidoEn: ahora,
+          bodegaSolicitada: bodegaSolicitada || eleccion.destino,
+          bodegaConfirmada: eleccion.destino,
+          ...(eleccion.destinoId ? { bodegaConfirmadaId: eleccion.destinoId } : {}),
+          reasignadaBodega: !!eleccion.reasignada,
+          historial: (x.historial || []).concat([{ estado: 'ENTREGADA', por: usuario(), en: ahora, bodegaSolicitada: bodegaSolicitada || eleccion.destino, bodegaConfirmada: eleccion.destino, reasignadaBodega: !!eleccion.reasignada, nota: notaHist }])
+        });
+      }
+    } catch (e) { errs.push(e.message || String(e)); }
+    ocupado.delete(n);
+    if (prog) { if (mal) prog.error(); else prog.listo(`Ingresado en ${eleccion.destino}`, { aviso: false }); }
+    try { await cargarBase(); } catch (e) { errorBase(e); }
+    pintarBandeja();
+    if (mal || errs.length) { toast('Cierre incompleto', `${errs.slice(0, 2).join(' · ')}. Puedes reintentar sin duplicar lotes ya ingresados.`, 'error'); return; }
+    try { const f = fs(), sn = await f.getDoc(f.doc(f.collection(db(), s._col || COL), n)); if (sn.exists() && sn.data().estado === 'ENTREGADA') correoSolicitud(limpiarSol(sn.data(), n), 'cerrada'); } catch (e) { /* secundario */ }
+    avisar({ titulo: `Solicitud ${s.correlativo || n} cerrada`, texto: eleccion.reasignada ? `Ingresada en ${esc(eleccion.destino)} (solicitada: ${esc(bodegaSolicitada)}).` : `Ingresada en ${esc(eleccion.destino)}.`, estado: 'cerrada' });
+  }
+  /** Vista previa (Dry-Run) y regularización idempotente de solicitudes de Aseo ya descontadas en origen sin ingreso a Bodega de Aseo (v21.280). */
+  async function abrirModalRegularizarAseo() {
+    if (!['admin', 'superadmin'].includes(rolActual())) { toast('Permisos', 'Solo administradores pueden regularizar solicitudes de Aseo.', 'warning'); return; }
+    const diag = detectarSolicitudesAseoSinIngreso(solicitudes);
+    if (!diag.casos.length) { toast('Regularización Aseo', 'No hay solicitudes de Aseo pendientes de acreditar.', 'info'); return; }
+    const destSug = destinoDe('aseo') || 'Bodega de Aseo';
+    const tareasVista = diag.casos.flatMap(c => c.tareas.map(t => ({ ...t, l: { ...t.l, nombre: `${c.solicitud.correlativo || c.solicitud.numero} · ${t.l.asociado || t.l.nombre}`, asociado: `${c.solicitud.correlativo || c.solicitud.numero} · ${t.l.asociado || t.l.nombre}` } })));
+    const eleccion = await pedirBodegaConfirmacionModal({
+      titulo: `Regularización Aseo (vista previa · ${diag.casos.length} solicitud(es))`,
+      subtitulo: `Se acreditarán ${diag.totalUnidades} u. (${diag.totalLotes} lote(s)) ya descontados en origen sin volver a descontar el stock de origen.`,
+      bodegaSolicitada: destSug,
+      tareas: tareasVista,
+      textoBoton: `Acreditar ${diag.totalUnidades} u. en bodega seleccionada`
+    });
+    if (!eleccion) return;
+    const P = window.SAR_Progreso, prog = P ? P.iniciar(`Acreditando en ${eleccion.destino}…`, []) : null;
+    let totalOk = 0, totalErr = 0; const errs = [];
+    for (const c of diag.casos) {
+      const s = c.solicitud;
+      const bodSol = resolverBodegaSolicitada(s) || destSug;
+      const { mal, errs: eCas } = await ejecutarTareasHaciaDestino(s, c.tareas, eleccion.destino, eleccion.destinoId, bodSol, { nota: `Regularización Aseo · ${s.correlativo || s.numero}` });
+      if (mal) { totalErr += mal; errs.push(...eCas); } else totalOk += c.tareas.length;
+      try {
+        const f = fs(), refS = f.doc(f.collection(db(), s._col || COL), s.numero), sn = await f.getDoc(refS);
+        if (sn.exists()) {
+          const x = limpiarSol(sn.data(), s.numero), ahora = new Date().toISOString();
+          await f.updateDoc(refS, {
+            bodegaSolicitada: bodSol,
+            bodegaConfirmada: eleccion.destino,
+            ...(eleccion.destinoId ? { bodegaConfirmadaId: eleccion.destinoId } : {}),
+            reasignadaBodega: norm(bodSol) !== norm(eleccion.destino),
+            historial: (x.historial || []).concat([{ estado: x.estado, por: usuario(), en: ahora, bodegaSolicitada: bodSol, bodegaConfirmada: eleccion.destino, nota: `Regularización Aseo: ${c.unidades} u. acreditadas en ${eleccion.destino}` }])
+          });
+        }
+      } catch (e) { errs.push(e.message || String(e)); }
+    }
+    if (prog) { if (totalErr) prog.error(); else prog.listo(`Acreditado en ${eleccion.destino}`, { aviso: false }); }
+    try { await cargarBase(); } catch (e) { errorBase(e); }
+    pintarBandeja();
+    if (totalErr || errs.length) toast('Regularización parcial', `${totalOk} lote(s) acreditados · ${totalErr} con error: ${errs.slice(0, 2).join(' · ')}`, 'warning');
+    else toast('Regularización completada', `${diag.totalUnidades} u. acreditadas en ${esc(eleccion.destino)} con trazabilidad en historial.`, 'success');
+  }
+  /** Recibido (automático cuando la encargada marca «Recibido» en móvil): ingresa lo que está «En tránsito» a la bodega solicitada y cierra. */
   async function recibir(n, sDoc, opc) {
     const desdeCola = !!(opc && opc.desdeCola);
     const s = sDoc || solicitudes.find(x => x.numero === n); if (!s) return { hecho: true }; if (ocupado.has(n)) return { reintentar: 'ocupada' }; const T = window.SAR_Traspaso, P = window.SAR_Progreso;
-    if (!T || !T.moverUno) return { reintentar: 'módulo sin cargar' }; if (!desdeCola && window.SAR_Cola && !(await window.SAR_Cola.hayConexion())) { if (!sDoc) encolarSol('solicitud-recibir', n, `Recibir ${s.correlativo || n} en ${s.bodega}`); return; }
-    const tareas = []; (s.lineas || []).forEach((l, i) => (l.movidos || []).filter(g => !(l.recibidos || []).includes(g)).forEach(g => { const x = (l.seleccion || []).find(y => grupoDe(y) === g), tid = (l.transito || {})[g]; if (x && tid) tareas.push({ l, i, g, x, tid }); }));
-    if (!sDoc) { const si = P && P.confirmar ? await P.confirmar({ titulo: `¿Recibido en ${esc(s.bodega)}?`, texto: `${esc(s.correlativo || n)}: entra a ${esc(s.bodega)} lo que estaba en camino.`, lineas: tareas.map(t => `${esc(t.l.asociado || t.l.nombre)} · <b>${num(t.x.qty)}</b> u. · lote ${esc(t.x.lote)}`), si: 'Recibido' }) : confirm('¿Recibido?'); if (!si) return; }
-    ocupado.add(n); pintarBandeja(); let mal = 0, deRed = 0; const nota = `Solicitud ${s.correlativo || n} · recibido`, folioRec = tareas.length && window.SAR_Folio ? await window.SAR_Folio.siguiente('TRA') : '';
-    for (const t of tareas) { try { await T.moverUno(t.tid, TRANSITO, String(s.bodega || '').trim().replace(/\s+/g, ' '), [{ clave: t.x.clave, qty: num(t.x.qty) }], nota, { numero: n, i: t.i, grupo: t.g, campo: 'recibidos', nombre: t.l.nombre, ...(folioRec ? { folio: folioRec } : {}), ...(Array.isArray(t.x.bultos) && t.x.bultos.length ? { cajas: t.x.bultos.map(bx => ({ folio: bx.folio, qty: num(bx.qty) })), destinoCaja: String(s.bodega || '').trim(), soloTraslado: true } : {}) }); } catch (e) { if (!e.ya) { mal++; if (/unavailable|offline|network|failed to fetch|deadline|timeout|sin conexi/i.test(String((e && (e.code || '')) + ' ' + (e && e.message)))) deRed++; toast('No se recibió', `${esc(t.l.nombre)}: ${esc(e.message || e)}`, 'error'); } } }
-    try { const f = fs(), sn = await f.getDoc(f.doc(f.collection(db(), COL), n)), x = sn.exists() ? limpiarSol(sn.data(), n) : null;
-      if (x && (x.lineas || []).every(recibidaL) && x.estado === 'LISTA') { const ahora = new Date().toISOString(); await f.updateDoc(f.doc(f.collection(db(), COL), n), { estado: 'ENTREGADA', recibidoEn: ahora, historial: (x.historial || []).concat([{ estado: 'ENTREGADA', por: usuario(), en: ahora, nota: 'Recibido en ' + s.bodega }]) }); } } catch (e) { mal++; }
+    if (!T || !T.moverUno) return { reintentar: 'módulo sin cargar' };
+    const destSol = resolverBodegaSolicitada(s) || String(s.bodega || '').trim().replace(/\s+/g, ' ');
+    if (!desdeCola && window.SAR_Cola && !(await window.SAR_Cola.hayConexion())) { if (!sDoc) encolarSol('solicitud-recibir', n, `Recibir ${s.correlativo || n} en ${destSol}`); return; }
+    if (!sDoc && !desdeCola) { await abrirCompuertaDestino(n); return { hecho: true }; }
+    const tareas = []; (s.lineas || []).forEach((l, i) => (l.movidos || []).filter(g => !(l.recibidos || []).includes(g)).forEach(g => { const x = (l.seleccion || []).find(y => grupoDe(y) === g), tid = (l.transito || {})[g]; if (x && tid) tareas.push({ l, i, g, x, tid, modo: 'desde_transito' }); }));
+    ocupado.add(n); pintarBandeja();
+    const destId = buscarIdBodega(destSol);
+    const { mal, deRed } = await ejecutarTareasHaciaDestino(s, tareas, destSol, destId, destSol, { nota: `Solicitud ${s.correlativo || n} · recibido` });
+    try {
+      const f = fs(), sn = await f.getDoc(f.doc(f.collection(db(), COL), n)), x = sn.exists() ? limpiarSol(sn.data(), n) : null;
+      if (x && (x.lineas || []).every(recibidaL) && x.estado === 'LISTA') { const ahora = new Date().toISOString(); await f.updateDoc(f.doc(f.collection(db(), COL), n), { estado: 'ENTREGADA', recibidoEn: ahora, bodegaSolicitada: destSol, bodegaConfirmada: destSol, ...(destId ? { bodegaConfirmadaId: destId } : {}), reasignadaBodega: false, historial: (x.historial || []).concat([{ estado: 'ENTREGADA', por: usuario(), en: ahora, bodegaSolicitada: destSol, bodegaConfirmada: destSol, reasignadaBodega: false, nota: 'Recibido en ' + destSol }]) }); }
+    } catch (e) { /* reintento */ }
     ocupado.delete(n); try { await cargarBase(); } catch (e) { errorBase(e); } pintarBandeja();
-    if (!mal) { try { const f = fs(), sn = await f.getDoc(f.doc(f.collection(db(), COL), n)); if (sn.exists() && sn.data().estado === 'ENTREGADA') correoSolicitud(limpiarSol(sn.data(), n), 'cerrada'); } catch (e) { /* secundario */ } avisar({ titulo: `Solicitud ${s.correlativo || n} cerrada`, texto: `Recibido en ${esc(s.bodega)}.`, estado: 'cerrada' }); }
+    if (!mal) { try { const f = fs(), sn = await f.getDoc(f.doc(f.collection(db(), COL), n)); if (sn.exists() && sn.data().estado === 'ENTREGADA') correoSolicitud(limpiarSol(sn.data(), n), 'cerrada'); } catch (e) { /* secundario */ } avisar({ titulo: `Solicitud ${s.correlativo || n} cerrada`, texto: `Recibido en ${esc(destSol)}.`, estado: 'cerrada' }); }
     if (mal) return deRed === mal && desdeCola ? { reintentar: 'sin conexión' } : { mal: mal + ' lote(s) no se recibieron' };
     return { hecho: true };
   }
   async function cambiarEstado(n, e, callado) {
     const f = fs(), s = solicitudes.find(x => x.numero === n); if (!s) return;
+    if (e === 'ENTREGADA' && !legado(s) && (planificarTareasCierre(s).length > 0 || !s.bodegaConfirmada)) {
+      return abrirCompuertaDestino(n);
+    }
     if (e === 'ANULADA') { if ((s.lineas || []).some(tocadaL)) { toast('Anular', 'Ya se movió stock de esta solicitud: no se puede anular.', 'warning'); return; } const P = window.SAR_Progreso, ok = P && P.confirmar ? await P.confirmar({ titulo: `¿Anular ${esc(s.correlativo || n)}?`, texto: 'Quien pidió la verá como «Anulada».', si: 'Anular' }) : confirm('¿Anular esta solicitud?'); if (!ok) return; }
     const hist = (s.historial || []).concat([{ estado: e, por: usuario(), en: new Date().toISOString() }]);
     try { await Promise.race([f.updateDoc(f.doc(f.collection(db(), s._col || COL), n), { estado: e, historial: hist }), new Promise(res => setTimeout(res, 2500))]); if (e === 'ENTREGADA' || e === 'ANULADA') correoSolicitud({ ...s, estado: e }, e === 'ENTREGADA' ? 'cerrada' : 'anulada'); if (!callado) avisar({ titulo: `Solicitud ${s.correlativo || n} ${String(ESTADOS[e]).toLowerCase()}`, texto: esc(s.solicitante || ''), estado: AV_EST[e] }); } catch (err) { toast('No se pudo', err.message || String(err), 'error'); }
@@ -803,8 +1225,10 @@
     window.SAR_Cola.registrar('solicitud-recibir', async (d) => { if (!cargado) await cargarBase(); const s = await leerSolDoc(d.numero); if (!s || s.estado === 'ANULADA' || s.estado === 'ENTREGADA') return; resultado(await recibir(d.numero, s, { desdeCola: true })); });
     window.SAR_Cola.registrar('solicitud-linea', async (d) => { const s = await leerSolDoc(d.numero); if (!s) return; await guardarLinea(s, d.i, d.nueva, { ...(d.opc || {}), desdeCola: true }); });
   }
-  function estadoCopia() { let u = ''; try { u = localStorage.getItem('sar-sync-ult') || ''; } catch (e) { /* sin almacenamiento */ } const en = window.SAR_Cola ? window.SAR_Cola.pendientes().length : 0;
-    return `${navigator.onLine === false ? 'Sin internet: trabajas con la copia de este equipo' : 'Copia para trabajar sin internet: se actualiza sola'}${u ? ' · última ' + new Date(u).toLocaleString('es-CL', { day: '2-digit', month: '2-digit', hour: '2-digit', minute: '2-digit' }) : ''}${en ? ` · ${en} cambio(s) esperando internet` : ''}`; }
+  function estadoCopia() {
+    let u = ''; try { u = localStorage.getItem('sar-sync-ult') || ''; } catch (e) { /* sin almacenamiento */ } const en = window.SAR_Cola ? window.SAR_Cola.pendientes().length : 0;
+    return `${navigator.onLine === false ? 'Sin internet: trabajas con la copia de este equipo' : 'Copia para trabajar sin internet: se actualiza sola'}${u ? ' · última ' + new Date(u).toLocaleString('es-CL', { day: '2-digit', month: '2-digit', hour: '2-digit', minute: '2-digit' }) : ''}${en ? ` · ${en} cambio(s) esperando internet` : ''}`;
+  }
 
   function moverSel(d) {
     const ab = (x) => x.estado !== 'ENTREGADA' && x.estado !== 'ANULADA', vis = solicitudes.filter(x => filtro === 'TODAS' ? true : filtro === 'ABIERTAS' ? ab(x) : x.estado === filtro);
@@ -848,31 +1272,36 @@
       if (x.classList && x.classList.contains('si-pist-in') && (e.key === 'Enter' || (e.key === 'Tab' && x.value.trim()))) { e.preventDefault(); tomarP(x); }
       else if (x.classList && x.classList.contains('si-pq-n') && e.key === 'Enter') { e.preventDefault(); const c = x.closest('.si-card'), ln = x.closest('.si-ln'); if (c && ln && pist) usarCaja(c.dataset.n, pist.i, ln); }
       else if (e.key === 'Escape' && pist) { pist = null; pintarBandeja(); } });
-    r.addEventListener('change', (e) => { if (e.target.name === 'si-pq') { if (pist) { pist.modo = e.target.value; pist.v = null; }  const ln = e.target.closest('.si-ln'), u = ln && ln.querySelector('.si-pq-u'), q = ln && ln.querySelector('.si-pq-n'); if (u) u.textContent = e.target.value === 'chicas' ? 'cajas pequeñas' : 'unidades'; if (q) { q.disabled = e.target.value === 'entera'; if (e.target.value === 'entera' && pist && pist.caja) q.value = num(pist.caja.contenido); } } });
+    r.addEventListener('change', (e) => { if (e.target.name === 'si-pq') { if (pist) { pist.modo = e.target.value; pist.v = null; } const ln = e.target.closest('.si-ln'), u = ln && ln.querySelector('.si-pq-u'), q = ln && ln.querySelector('.si-pq-n'); if (u) u.textContent = e.target.value === 'chicas' ? 'cajas pequeñas' : 'unidades'; if (q) { q.disabled = e.target.value === 'entera'; if (e.target.value === 'entera' && pist && pist.caja) q.value = num(pist.caja.contenido); } } });
     r.addEventListener('input', (e) => { if (e.target.classList.contains('si-pq-n')) { if (pist) pist.v = e.target.value; return; }
       if (e.target.classList.contains('si-lec-in')) { clearTimeout(tmP); const x = e.target; if (window.SAR_Bultos && window.SAR_Bultos.folioDe(x.value)) tmP = setTimeout(() => { const t = x.value; x.value = ''; const card = x.closest('.si-card'); if (card) lectorGeneral(card.dataset.n, t); }, 300); return; }
       if (e.target.classList.contains('si-pist-in')) { clearTimeout(tmP); const x = e.target; if (window.SAR_Bultos && window.SAR_Bultos.folioDe(x.value)) tmP = setTimeout(() => tomarP(x), 300); return; }
-      if (e.target.classList.contains('si-q-in') && e.target.dataset.g) { escritas[e.target.dataset.g] = e.target.value; return; } if (e.target.id === 'si-bq') { bq = e.target.value; clearTimeout(window.__siBq); window.__siBq = setTimeout(pintarBandeja, 150); return; } if (!e.target.classList.contains('si-asoc-in') || !asoc) return; asoc.q = e.target.value; const res = e.target.parentElement.querySelector('.si-asoc-res'); if (res) res.innerHTML = resAsoc(asoc.q); });
+      if (e.target.classList.contains('si-q-in') && e.target.dataset.g) { escritas[e.target.dataset.g] = e.target.value; return; } if (e.target.id === 'si-bq') { bq = e.target.value; clearTimeout(window.__siBq); window.__siBq = setTimeout(pintarBandeja, 150); return; } if (!e.target.classList.contains('si-asoc-in') || !asoc) return; asoc.q = e.target.value; const res = e.target.parentElement.querySelector('.si-asoc-res'); if (res) res.innerHTML = resAsoc(asoc.q);
+    });
     r.addEventListener('click', async (e) => {
       const b = e.target.closest('button'); if (!b) return; const card = b.closest('.si-card');
+      if (b.id === 'si-btn-reg-aseo') return abrirModalRegularizarAseo();
       if (b.dataset.sel) { sel = b.dataset.sel; return pintarBandeja(); }
       if (b.dataset.cerrar) { sel = null; return pintarBandeja(); }
       if (b.dataset.nav) return moverSel(+b.dataset.nav);
       if (!card) return; const n = card.dataset.n;
       if (b.dataset.pist !== undefined) { pist = { n, i: +b.dataset.pist }; return pintarBandeja(); }
       if (b.dataset.pcan) { pist = null; return pintarBandeja(); }
-      if (b.dataset.pcorr !== undefined && pist && pist.corrige) { const cg = pist.corrige, i = +b.dataset.pcorr; b.disabled = true; try { await window.SAR_Lector.reubicarEtiqueta(cg.folio, cg.a, `Corrección al despachar la solicitud ${n}: la caja está en ${cg.a}`); toast('Etiqueta corregida', `${cg.folio} ahora figura en ${cg.a}.`, 'success'); return leerCaja(n, i, cg.txt); } catch (e2) { b.disabled = false; toast('No se pudo corregir', (e2 && e2.message) || String(e2), 'error'); return; } }
+      if (b.dataset.pcorr !== undefined && pist && pist.corrige) { const cg = pist.corrige, i = +b.dataset.pcorr; b.disabled = true; try { await window.SAR_LectorCodigos.reubicarEtiqueta(cg.folio, cg.a, `Corrección al despachar la solicitud ${n}: la caja está en ${cg.a}`); toast('Etiqueta corregida', `${cg.folio} ahora figura en ${cg.a}.`, 'success'); return leerCaja(n, i, cg.txt); } catch (e2) { b.disabled = false; toast('No se pudo corregir', (e2 && e2.message) || String(e2), 'error'); return; } }
       if (b.dataset.lcam !== undefined) { const t = await window.SAR_Bultos.leerConCamara('Leer la etiqueta'); if (t) return lectorGeneral(n, t); return; }
       if (b.dataset.pcam !== undefined) { const i = +b.dataset.pcam, t = await window.SAR_Bultos.leerConCamara('Leer la caja con la cámara'); if (t) return leerCaja(n, i, t); const x = r.querySelector('.si-pist-in'); if (x) x.focus(); return; }
       if (b.dataset.pusar !== undefined) return usarCaja(n, +b.dataset.pusar, b.closest('.si-ln'));
       if (b.dataset.pquita !== undefined) { const i = +b.dataset.pquita, s = solicitudes.find(x => x.numero === n), l = s && s.lineas[i], cs = cajasL[keyL(n, i)] || []; cs.splice(+b.dataset.q, 1); if (l) aplicarCajas(n, i, candDe(l, s)); return pintarBandeja(); }
       if (b.dataset.ok !== undefined) return decidirLinea(n, +b.dataset.ok, false, b.closest('.si-ln'));
       if (b.dataset.nh !== undefined) return decidirLinea(n, +b.dataset.nh, true, null);
-      if (b.dataset.ver !== undefined) { const i = +b.dataset.ver, s = solicitudes.find(x => x.numero === n), l = s && s.lineas[i]; abiertoL[n + '|' + i] = true;
+      if (b.dataset.ver !== undefined) {
+        const i = +b.dataset.ver, s = solicitudes.find(x => x.numero === n), l = s && s.lineas[i]; abiertoL[n + '|' + i] = true;
         if (l && !cajasL[keyL(n, i)]) { const cs = (l.seleccion || []).flatMap(z => (z.bultos || []).map(bx => ({ folio: bx.folio, insumoId: z.insumoId, clave: z.clave, lote: z.lote, qty: num(bx.qty), sub: 0, txt: `${num(bx.qty)} u.` }))); if (cs.length) { cajasL[keyL(n, i)] = cs; (l.seleccion || []).forEach(z => { escritas[`${n}|${i}|${z.insumoId}|${z.clave}`] = String(z.qty); }); } }   /* «Cambiar» vuelve a mostrar las cajas */
-        return pintarBandeja(); }
+        return pintarBandeja();
+      }
       if (b.dataset.procesar) return procesar(n);
       if (b.dataset.solomov !== undefined) return soloMovido(n, +b.dataset.solomov);
+      if (b.dataset.compuerta) return abrirCompuertaDestino(n);
       if (b.dataset.recibir) return recibir(n);
       if (b.dataset.rev) { const s = solicitudes.find(x => x.numero === n); if (s) cargarRevision(s); return; }
       if (b.dataset.aceptar || b.dataset.reconteo) return revisarAccion(n, !!b.dataset.aceptar, b);
@@ -886,7 +1315,7 @@
   async function abrirBandeja() {
     const r = rootBandeja(); if (!r) return; enlazarBandeja();
     if (!cargado) { r.innerHTML = window.SAR_Progreso ? window.SAR_Progreso.cargando('Cargando solicitudes…') : 'Cargando…'; try { await cargarBase(); } catch (e) { errorBase(e); } }
-    cargarAlias().then(() => pintarBandeja()).catch(() => {});
+    cargarAlias().then(() => pintarBandeja()).catch(() => { });
     publicarCatalogo().catch((e) => console.warn('[Solicitudes] catálogo público no publicado:', e && e.message));
     if (desuscribir) { try { desuscribir(); } catch (e) { /* ya cerradas */ } }
     const f = fs(), por = { [COL]: [], [COL_ANT]: [] };
@@ -952,7 +1381,38 @@
     else if (evento === 'aceptado') { intro = `Bodega aceptó el inventario de ${s.bodega}: se descontó lo usado (por lote, el que vence primero).`; filas = ((extra && extra.filas) || []).filter(x => x.usado > 0).map(x => ({ nombre: x.nombre, cantidad: x.usado, extra: `usado · había ${x.alContar}, contado ${x.contado}` })); notas.push((extra && extra.pedidos) ? `Quedan ${extra.pedidos} producto(s) para reponer.` : 'No hay nada que reponer.'); }
     else if (evento === 'reconteo') { intro = `Bodega pidió volver a contar ${((extra && extra.filas) || []).length} producto(s) del inventario de ${s.bodega}. Ábrelo en «Pedir insumos» → Inventario.`; filas = ((extra && extra.filas) || []).map(x => ({ nombre: x.nombre, cantidad: x.contado, extra: `contado · el sistema decía ${x.alContar}` })); }
     const destinos = [...new Set([...(correoPermitido(s.correo) ? [String(s.correo).toLowerCase()] : []), ...A.DESTINOS])];
-    await A.avisar({ id, evento: 'solicitud-' + evento, titulo: TIT_CORREO[evento] || 'Solicitud', sujeto: `${N}${cat ? ' · ' + cat.t : ''}`, asunto: `[Visor SAR] ${TIT_CORREO[evento] || 'Solicitud'} · ${N}${s.bodega ? ' · ' + s.bodega : ''}`, intro, filas, notas, destinos }).catch(() => {});
+    await A.avisar({ id, evento: 'solicitud-' + evento, titulo: TIT_CORREO[evento] || 'Solicitud', sujeto: `${N}${cat ? ' · ' + cat.t : ''}`, asunto: `[Visor SAR] ${TIT_CORREO[evento] || 'Solicitud'} · ${N}${s.bodega ? ' · ' + s.bodega : ''}`, intro, filas, notas, destinos }).catch(() => { });
+  }
+  const ingiriendoAlias = new Set();
+  async function ingerirAliasesPendientes(lista) {
+    if (!esGestor() || typeof window.registrarAliasCandidato !== 'function') return;
+    const f = fs(); if (!f || !f.runTransaction) return;
+    for (const s of (lista || [])) {
+      if (!s || s._col !== COL || ingiriendoAlias.has(s.numero)) continue;
+      const pend = (s.lineas || []).some(l => l && l.aliasComun && !l.aliasContado && !l.manual && !l.soloConteo);
+      if (!pend) continue;
+      ingiriendoAlias.add(s.numero);
+      try {
+        const refS = f.doc(f.collection(db(), COL), s.numero);
+        let aRegistrar = [];
+        await f.runTransaction(db(), async (tx) => {
+          const sn = await tx.get(refS); if (!sn.exists()) return;
+          const d = sn.data(), ls = Array.isArray(d.lineas) ? d.lineas.map(x => ({ ...x })) : [];
+          const lote = [];
+          ls.forEach(l => {
+            if (l && l.aliasComun && !l.aliasContado && !l.manual && !l.soloConteo) {
+              lote.push({ id: l.insumoId || l.asociado || l.nombre, texto: l.aliasComun, oficial: l.asociado || l.nombre });
+              l.aliasContado = true;
+            }
+          });
+          if (lote.length) { aRegistrar = lote; tx.update(refS, { lineas: ls }); }
+        });
+        for (const item of aRegistrar) {
+          await window.registrarAliasCandidato(item.id, item.texto, { nombreOficial: item.oficial }).catch(() => { });
+        }
+      } catch (e) { /* secundario */ }
+      finally { setTimeout(() => ingiriendoAlias.delete(s.numero), 30000); }
+    }
   }
   function correosLlegados(l) { l.filter(x => x.correlativo && String(x.creadoEn || '') >= CORREO_DESDE).forEach(x => correoSolicitud(x, x.conteo ? 'inventario' : 'enviada')); }
   // ---------------- «Recibido» marcado por la encargada en su teléfono: la sesión de bodega mueve lo que estaba en camino (v21.212) ----------------
@@ -960,15 +1420,21 @@
   function recibirMarcados(l) { l.filter(x => x.recibidoSolicitado && x.estado === 'LISTA' && !recibiendo.has(x.numero) && (x.lineas || []).every(movidaL) && !(x.lineas || []).every(recibidaL)).forEach(x => { recibiendo.add(x.numero); recibir(x.numero, x).finally(() => setTimeout(() => recibiendo.delete(x.numero), 60000)); }); }
   // ---------------- aviso en la campana: solicitudes nuevas (solo bodega) ----------------
   if (typeof module === 'undefined' && typeof document.addEventListener === 'function' && !window.SAR_SOLICITUD_PUBLICA) {
-    let n = 0; const t = setInterval(() => { n++; const u = usuario(); if (!(u && esGestor() && fs() && db()) && n < 90) return; clearInterval(t); if (!(u && esGestor())) return;
-      try { const f = fs(); f.onSnapshot(f.query(f.collection(db(), COL), f.where('estado', '==', 'NUEVA')), (sn) => { const l = []; sn.forEach(d => { if (d.data().tipo === TIPO) l.push({ ...limpiarSol(d.data(), d.id), _col: COL }); }); asignarCorrelativos(l); correosLlegados(l); window.SAR_SolicitudesNuevas = l.sort((a, b) => String(b.creadoEn).localeCompare(String(a.creadoEn)));
-        const b = document.getElementById('si-badge'); if (b) { b.textContent = l.length || ''; b.style.display = l.length ? '' : 'none'; }
-        if (l.length > (window.__solNuevasAntes || 0) && window.__solNuevasAntes !== undefined) avisar({ titulo: l[0].conteo ? `Inventario por revisar · ${esc(l[0].bodega || '')}` : `Solicitud enviada${l[0].correlativo ? ' · ' + l[0].correlativo : ''}`, texto: `${esc(l[0].solicitante || '')}${l[0].servicio ? ' · ' + esc(l[0].servicio) : ''}: ${(l[0].lineas || []).filter(x => !x.soloConteo).length} producto(s).`, estado: 'enviada', boton: 'Ver solicitud', alTocar: () => { location.hash = 'view-solicitudes-insumos'; } });
-        window.__solNuevasAntes = l.length; window.dispatchEvent(new Event('sar-avisos')); }, () => { /* sin permiso */ });
-        f.onSnapshot(f.query(f.collection(db(), COL), f.where('estado', '==', 'LISTA')), (sn) => { const l = []; sn.forEach(d => { if (d.data().tipo === TIPO) l.push({ ...limpiarSol(d.data(), d.id), _col: COL }); }); recibirMarcados(l); }, () => { /* sin permiso */ }); } catch (e) { /* sin conexión */ } }, 2000);
+    let n = 0; const t = setInterval(() => {
+      n++; const u = usuario(); if (!(u && esGestor() && fs() && db()) && n < 90) return; clearInterval(t); if (!(u && esGestor())) return;
+      try {
+        const f = fs(); f.onSnapshot(f.query(f.collection(db(), COL), f.where('estado', '==', 'NUEVA')), (sn) => {
+          const l = []; sn.forEach(d => { if (d.data().tipo === TIPO) l.push({ ...limpiarSol(d.data(), d.id), _col: COL }); }); asignarCorrelativos(l); correosLlegados(l); ingerirAliasesPendientes(l); window.SAR_SolicitudesNuevas = l.sort((a, b) => String(b.creadoEn).localeCompare(String(a.creadoEn)));
+          const b = document.getElementById('si-badge'); if (b) { b.textContent = l.length || ''; b.style.display = l.length ? '' : 'none'; }
+          if (l.length > (window.__solNuevasAntes || 0) && window.__solNuevasAntes !== undefined) avisar({ titulo: l[0].conteo ? `Inventario por revisar · ${esc(l[0].bodega || '')}` : `Solicitud enviada${l[0].correlativo ? ' · ' + l[0].correlativo : ''}`, texto: `${esc(l[0].solicitante || '')}${l[0].servicio ? ' · ' + esc(l[0].servicio) : ''}: ${(l[0].lineas || []).filter(x => !x.soloConteo).length} producto(s).`, estado: 'enviada', boton: 'Ver solicitud', alTocar: () => { location.hash = 'view-solicitudes-insumos'; } });
+          window.__solNuevasAntes = l.length; window.dispatchEvent(new Event('sar-avisos'));
+        }, () => { /* sin permiso */ });
+        f.onSnapshot(f.query(f.collection(db(), COL), f.where('estado', '==', 'LISTA')), (sn) => { const l = []; sn.forEach(d => { if (d.data().tipo === TIPO) l.push({ ...limpiarSol(d.data(), d.id), _col: COL }); }); recibirMarcados(l); }, () => { /* sin permiso */ });
+      } catch (e) { /* sin conexión */ }
+    }, 2000);
   }
 
   function recordarMia(n) { try { const m = JSON.parse(localStorage.getItem('si-mias') || '[]'); m.unshift(n); localStorage.setItem('si-mias', JSON.stringify(m.slice(0, 20))); } catch (e) { /* sin almacenamiento */ } }
-  window.SAR_Solicitudes = { _prueba: { procesar, recibir, correoSolicitud, coincide, limpiarSol, movidaL, recibidaL, set solicitudes(v) { solicitudes = v; } }, repintar: () => pintarPide(), recordarMia, misSolicitudes: () => misLista.slice(), limpiarSol, TIPO, COL, abrirPide, abrirBandeja, publicarCatalogo, numeroSolicitud, agregarLinea, textoPicking, infoLinea, lotesCandidatos, repartir, estadoLinea, comprometido, filasInforme, parecidos, CAB_INFORME, leerTodas, pintarAuditoria };
+  window.SAR_Solicitudes = { _prueba: { procesar, recibir, correoSolicitud, coincide, coincideProducto, buscarEn, limpiarSol, movidaL, recibidaL, inferirDestinosPorDefecto, resolverBodegaSolicitada, planificarTareasCierre, detectarSolicitudesAseoSinIngreso, set solicitudes(v) { solicitudes = v; } }, repintar: () => pintarPide(), recordarMia, misSolicitudes: () => misLista.slice(), limpiarSol, TIPO, COL, abrirPide, abrirBandeja, publicarCatalogo, numeroSolicitud, agregarLinea, textoPicking, infoLinea, lotesCandidatos, repartir, estadoLinea, comprometido, filasInforme, parecidos, CAB_INFORME, leerTodas, pintarAuditoria };
   if (typeof module !== 'undefined' && module.exports) module.exports = window.SAR_Solicitudes;
 })(typeof window !== 'undefined' ? window : globalThis, typeof document !== 'undefined' ? document : { body: null });

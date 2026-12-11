@@ -123,6 +123,9 @@ t('modo OC: «1030» encuentra los productos y lotes que llegaron con 1298355-10
   assert.strictEqual(r.get('ins-gasa')[0].proveedor, 'Proveedor Sur SpA');
   assert.strictEqual(E.textoCoincidencia({ modo: 'oc', llegadas: r.get('ins-gasa') }), 'OC 1298355-1030-AG26 · llegó 03-12-2026 · lote L1');
   assert.strictEqual(E.textoCoincidencia({ modo: 'oc', llegadas: r.get('ins-suero') }), 'OC 1298355-1030-AG26');
+  regs.push({ insumoId: '', nombre: 'JERINGA', lote: '', oc: '1298355-1030-AG26', fecha: new Date('2026-12-02T15:00:00Z'), proveedor: '', cantidad: 5, fuente: 'oc' });
+  regs.push({ insumoId: 'ins-jer', nombre: 'JERINGA', lote: 'J1', oc: '1298355-1030-AG26', fecha: new Date('2026-12-03T15:00:00Z'), proveedor: '', cantidad: 5, fuente: 'mov' });
+  assert.deepStrictEqual(E.buscarPorOC('1030', regs, FICHAS).get('ins-jer').map(x => x.lote), ['J1'], 'la recepción sin lote no se repite');
   assert.strictEqual(E.buscarPorOC('5510', regs, FICHAS).size, 0);
   assert.strictEqual(E.buscarPorOC('', regs, FICHAS).size, 0);
 });

@@ -8122,13 +8122,13 @@ body[data-user-role="enfermero"] .solo-personal, body[data-user-role="transitori
 }
 
 /* ==========================================================================
-   Existencias: buscar por Nombre · Lote · Orden de compra (v21.297, DECISIONES 4.339)
+   Existencias: buscar por Nombre · Lote · Orden de compra (v21.301, DECISIONES 4.339)
    Mismo patrón de segmento que Seguimiento de OC (.soc-seg): 40 px en escritorio, 44 px en el teléfono.
    ========================================================================== */
-.exb-buscar { display: flex; flex-direction: column; gap: 8px; width: 380px; max-width: 100%; min-width: 0; }
+.exb-buscar { display: flex; flex-direction: column; gap: 8px; width: 420px; max-width: 100%; min-width: 0; }
 .exb-buscar .search-input-wrapper { width: 100%; box-sizing: border-box; }
 .exb-seg { display: flex; gap: 6px; min-width: 0; }
-.exb-seg button { flex: 1 1 0; min-width: 0; min-height: 40px; padding: 6px 10px; border: 1px solid var(--id-borde); border-radius: var(--id-r-sm, 10px); background: #fff; color: var(--sar-blue); font: inherit; font-size: 13.5px; font-weight: 700; line-height: 1.15; text-align: center; cursor: pointer; transition: background-color .15s, color .15s, border-color .15s; }
+.exb-seg button { flex: 1 1 auto; white-space: nowrap; min-width: 0; min-height: 40px; padding: 6px 10px; border: 1px solid var(--id-borde); border-radius: var(--id-r-sm, 10px); background: #fff; color: var(--sar-blue); font: inherit; font-size: 13.5px; font-weight: 700; line-height: 1.15; text-align: center; cursor: pointer; transition: background-color .15s, color .15s, border-color .15s; }
 .exb-seg button:hover { border-color: color-mix(in srgb, var(--sar-blue) 35%, #fff); }
 .exb-seg button[aria-selected="true"] { background: var(--sar-blue); border-color: var(--sar-blue); color: #fff; }
 .exb-seg button:focus-visible { outline: none; box-shadow: var(--ux-ring, 0 0 0 3px rgba(26, 54, 104, .35)); }
@@ -8138,7 +8138,7 @@ body[data-user-role="enfermero"] .solo-personal, body[data-user-role="transitori
 .exb-hit small { color: var(--text-muted); font-weight: 600; }
 @media (max-width: 768px) {
     .exb-buscar { width: 100%; }
-    .exb-seg button { min-height: 44px; font-size: 14px; padding: 6px 4px; }
+    .exb-seg button { flex: 1 1 0; white-space: normal; min-height: 44px; font-size: 14px; padding: 6px 4px; }
 }
 @media (prefers-reduced-motion: reduce) { .exb-seg button { transition: none; } }
 

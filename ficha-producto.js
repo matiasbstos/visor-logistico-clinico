@@ -2,7 +2,7 @@
    FICHA DE PRODUCTO (v21.190)
    Clic en un producto del Catálogo: foto, stock total, stock por bodega/estante/lote/vencimiento,
    cuándo y cómo ingresó, último movimiento y los movimientos recientes (Historial_Movimientos).
-   v21.297 (4.339): «Llegadas por lote» = cuándo llegó cada lote y con qué OC (primer movimiento de llegada del lote, o la etiqueta
+   v21.301 (4.339): «Llegadas por lote» = cuándo llegó cada lote y con qué OC (primer movimiento de llegada del lote, o la etiqueta
    BUL si no hay movimiento); la OC abre la orden en Seguimiento de OC cuando existe. Primer y último ingreso muestran su OC.
    Se abre desde el Catálogo y desde Existencias (botón «Detalle del producto»).
    ========================================================================== */

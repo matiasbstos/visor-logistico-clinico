@@ -1,0 +1,36 @@
+                                            Documento Electrónico Recibido
+
+                                                                                      R.U.T.: 77.337.544-5
+SCM PHARMA SPA
+Giro: COMPRA Y VENTA DE PRODUCTOS FARMACEUTICOS                                      GUIA DE DESPACHO
+AV. PROVIDENCIA 1208 OFICINA 1603 - PROVIDENCIA
+                                                                                       ELECTRONICA
+SEÑOR(ES): CORPORACION MUNICIPAL DE MELIPILLA
+R.U.T.:        71.293.900-1
+GIRO:          CORPORACION
+                                                                                               Nº 6574
+DIRECCION: MERCED 1010 - GUIA ELECT                                                              S.I.I.
+COMUNA         Melipilla                       CIUDAD:   Melipilla
+CONTACTO:                                                                       Fecha Emision: 24 de Noviembre del 2026
+Tipo
+               Ventas por Efectuar
+Traslado:
+                                                                                            %Impto
+   Codigo                            Descripcion                     Cantidad     Precio           %Desc.        Valor
+                                                                                            Adic.*
+ INT1-7999     CLORURO DE SODIO 0.9% SOL INY 100ML X 20               20 UND       12.200                           244.000
+               APIROF
+               CLORURO DE SODIO 0.9% SOL INY 100ML X 20
+               APIROF
+Referencias:
+Orden de Compra - Orden Compra N° 1298355-720-AG26 del 2026-10-22
+B/L (Conocimiento de embarque) - B/L N° 880149953803 del 2026-11-24
+
+                                                                                              MONTO NETO $ 244.000
+                                                                                                  I.V.A. 19% $ 46.360
+                                                                                        IMPUESTO ADICIONAL $        0
+
+                                                                                                          TOTAL $ 290.360
+
+                      Timbre Electrónico SII
+                 Verifique documento: www.sii.cl

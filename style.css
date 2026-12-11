@@ -6614,7 +6614,9 @@ body:not([data-user-role="solicitante"]) .menu-item[data-target="view-solicitud-
 .bu-rec-banner>span:nth-child(2){flex:1 1 220px}
 .bu-lp-wrap{margin:12px 0;padding:10px 12px;border:1px solid #cbd5e1;border-radius:10px;background:#f8fafc}
 .bu-lp-head{display:flex;justify-content:space-between;align-items:center;gap:8px;font-size:.74rem;font-weight:700;color:#475569;text-transform:uppercase;letter-spacing:.03em;margin-bottom:8px}
-.bu-lp-card{max-width:340px;margin:0 auto;background:#fff;color:#000;border:1.5px solid #0f172a;border-radius:4px;padding:8px 10px;font-family:"Segoe UI",Arial,sans-serif}
+.bu-lp-card{max-width:340px;margin:0 auto;background:#fff;color:#000;border:1.5px solid #0f172a;border-radius:4px;padding:8px 10px;font-family:"Segoe UI",Arial,sans-serif;font-weight:700}
+.bu-lp-rec{font-size:.74rem;white-space:nowrap}
+.bu-lp-org{font-size:.66rem;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;margin-bottom:6px}
 .bu-lp-top{display:flex;justify-content:space-between;font-size:.68rem;border-bottom:1px solid #000;padding-bottom:4px;margin-bottom:5px}
 .bu-lp-nom{font-size:.86rem;font-weight:700;line-height:1.2;margin-bottom:5px}
 .bu-lp-meta{display:flex;flex-wrap:wrap;justify-content:space-between;gap:4px 10px;font-size:.72rem;margin-bottom:6px}

@@ -93,6 +93,10 @@
   }
 
   // ---------------- etiqueta PDF 100×60 (página completa) ----------------
+  /** 4.343: fecha que se imprime como «RECIBIDO»: la de recepción; si no hay, la de creación de la etiqueta (o hoy). */
+  const fechaEtiqueta = (b) => String((b && (b.fechaRecepcion || b.creadoEn || b.en)) || hoyISO()).slice(0, 10);
+  /** 4.343: línea de origen bajo la cantidad: OC · REC · proveedor (los identificadores antes que el nombre largo). */
+  const lineaOrigen = (b) => [b.oc ? 'OC ' + b.oc : '', b.rec, b.proveedor].filter(Boolean).join(' · ');
   async function pdf(lista, nombreArchivo, opc) {
     const J = window.jspdf && window.jspdf.jsPDF; if (!J) throw new Error('La librería de PDF aún no carga; intenta de nuevo en unos segundos.');
     await cargarQR(); const logo = await cargarLogo(), P = window.SAR_Precintos;
@@ -114,6 +118,9 @@
         : (b.estado === 'ABIERTA' ? 'CAJA · ABIERTA' : 'CAJA');
       d.text(etqTipo, 97, 4.4, { align: 'right' });
       d.setFontSize(13); d.text(`${b.n} / ${b.de}`, 97, 9.4, { align: 'right' });
+      /* 4.343: fecha de recepción SIEMPRE visible, en el hueco libre del encabezado (entre el logo y «n / N»); sin fechaRecepcion
+         usa la fecha en que se creó la etiqueta. Antes iba al final de la línea de proveedor/OC y se cortaba con «…». */
+      d.setFontSize(9); d.text(`RECIBIDO ${fechaCL(fechaEtiqueta(b))}`, 50, 8.6, { align: 'center' });
       d.setLineWidth(0.35); d.line(3, 11, 97, 11);
       // descripción grande (como etiqueta de tienda)
       const nomT = String(b.nombre || '').toUpperCase(); let tam = 12; d.setFontSize(tam); let nom = d.splitTextToSize(nomT, 94);
@@ -124,8 +131,8 @@
       d.text(izqLote, 3, y); d.text(`Vence ${b.vence ? fechaCL(b.vence) : '—'}`, 97, y, { align: 'right' }); y += 1.5;
       // cantidad grande
       const cant = `${num(b.inicial != null ? b.inicial : b.contenido)} u.`; d.setFontSize(24); d.text(cant, 3, y + 9); const finCant = 3 + d.getTextWidth(cant) + 4;
-      d.setFont('helvetica', 'normal'); d.setFontSize(7.5);
-      const ajusta = (t, ancho) => { let x = String(t); while (x.length > 4 && d.getTextWidth(x) > ancho) x = x.slice(0, -2); return x === String(t) ? x : x.replace(/\s*$/, '') + '…'; };
+      d.setFontSize(7.5);   /* 4.343: todo en negrita (el trazo normal sale cortado en la térmica de 203 dpi); nada bajo 7 pt */
+      const ajusta = (t, ancho) => { const s0 = String(t); if (d.getTextWidth(s0) <= ancho) return s0; let x = s0; while (x.length > 4 && d.getTextWidth(x.replace(/\s*$/, '') + '…') > ancho) x = x.slice(0, -1); return x.replace(/\s*$/, '') + '…'; };
       const det = unidad
         ? [b.padre ? `de ${b.padre}${num(b.padreDe) ? ` · caja ${num(b.padreN)}/${num(b.padreDe)}` : ''}` : 'Unidad suelta (sin caja)', `Emitida ${fechaCL(String(b.creadoEn || b.en || '').slice(0, 10))}${b.bodega ? ' · ' + b.bodega : ''}`]
         : interior
@@ -133,7 +140,7 @@
         : [b.estructuraTexto ? `= ${b.estructuraTexto}` : (b.subcajas ? `= ${num(b.subcajas)} cajas interiores × ${num(b.porSubcaja)} u.` : `${num(b.porCaja)} u. por caja · ${num(b.de)} caja${num(b.de) === 1 ? '' : 's'}`), `Total en cajas: ${num(b.totalGrupo)} u.${b.bodega ? ' · ' + b.bodega : ''}`];
       det.filter(Boolean).forEach((t, i) => d.text(ajusta(t, 97 - finCant), 97, y + 4.2 + i * 3.4, { align: 'right' }));
       y += 12;
-      { const inf = [b.proveedor, b.oc ? 'OC ' + b.oc : '', b.rec, b.fechaRecepcion ? 'Recibido ' + fechaCL(b.fechaRecepcion) : ''].filter(Boolean).join(' · '); if (inf) { d.setFontSize(7); d.text(ajusta(inf, 94), 3, y); } }   /* 4.324: la caja interior también lleva proveedor y OC, en la misma posición que la caja grande */
+      { const inf = lineaOrigen(b); if (inf) { d.setFontSize(7); d.text(ajusta(inf, y > 39.5 ? 77.5 : 94), 3, y); } }   /* con nombre de 3 líneas la línea baja hasta el QR (y 41,5): se recorta antes de él */   /* 4.324: la caja interior también lleva proveedor y OC, en la misma posición que la caja grande; 4.343: OC y REC primero (el proveedor largo es lo que se recorta) */
       // código de barras (pistola) + QR chico (teléfono)
       const cx = barras(b, 44, 10.5) || 40; qr(b, 81.5, 41.5, 15.5);
       d.setFont('helvetica', 'bold'); d.setFontSize(7.5); d.text(b.folio, cx, 57.6, { align: 'center' });
@@ -505,9 +512,10 @@
     return `<div class="bu-lp-wrap">
       <div class="bu-lp-head"><span>Vista previa de etiqueta (100 × 60 mm · 203 dpi)</span>${sel.recienIngresado ? '<span class="bu-tag bu-tag--new">RECIÉN INGRESADO</span>' : ''}</div>
       <div class="bu-lp-card">
-        <div class="bu-lp-top"><b>VISOR LOGÍSTICO SAR</b><span>${num(sel.total) ? num(sel.total) + ' u.' : '—'} · ${esc(sel.bodega || 'Bodega Central')}</span></div>
+        <div class="bu-lp-top"><b>VISOR LOGÍSTICO SAR</b><span class="bu-lp-rec">RECIBIDO ${esc(fechaCL(fechaEtiqueta(sel)))}</span><span>${num(sel.total) ? num(sel.total) + ' u.' : '—'} · ${esc(sel.bodega || 'Bodega Central')}</span></div>
         <div class="bu-lp-nom">${esc(String(sel.nombre).toUpperCase())}</div>
-        <div class="bu-lp-meta"><span><b>LOTE:</b> ${esc(sel.lote || 'S/L')}</span><span><b>VENC:</b> ${sel.vence ? esc(fechaCL(sel.vence)) : '—'}</span><span><b>ING:</b> ${esc(fechaCL(sel.fechaRecepcion || hoyISO()))}</span></div>
+        <div class="bu-lp-meta"><span>LOTE ${esc(sel.lote || 'S/L')}</span><span>VENCE ${sel.vence ? esc(fechaCL(sel.vence)) : '—'}</span></div>
+        ${lineaOrigen(sel) ? `<div class="bu-lp-org">${esc(lineaOrigen(sel))}</div>` : ''}
         <div class="bu-lp-bar">${svg}<small>${esc(code)}</small></div>
       </div>
     </div>`;
@@ -1669,6 +1677,6 @@
     inp.addEventListener('input', () => { clearTimeout(tm); tm = setTimeout(() => registrar('nada'), 250); });
     pintar(''); setTimeout(() => inp.focus(), 50); return ov;
   }
-  window.SAR_Bultos = { armarGrupoBultosCaja, armarUnidadesSueltas, esImpresa, anulado, resumenImpresionCaja, modalSeleccionImpresion, prefAgregar, reasignarLote, moverLote, unidadesEtiquetas, esTag, avisoTag, esUnidad, uds, foliosPosibles, leerLeido, sacarUnidades, eventoCaja, corregirQueda, marcarVacia, volverACerrada, topeCaja, rechazoSacar, fefo, vencida, armarUnidad, filaEvento, docEvento, abiertaInfo, reservarFolios, reservarTramo, quedanReservados, leerCajasTx, leerConCamara, leer, sacar, probarPistola, hojaPrueba, code39, i2de5, planCajas, registrarConteo, diferencias, enLote, porOC, abrirEtiquetas, editar, imprimir, marcarImpresas, estadoImp, estadoOC, faltantesOC, desdeRecepcion, repartirEnCajas, cargarQR, matrizQR, abrir, etiquetar, escanear, ofrecerRecepcion, pdf, crear, listar, sugerirPorCaja, repartirCajas, folioDe, digitos, resumirConteo, ultimosIngresosDe, cargarUltimosIngresos, registrarUltimoIngreso, marcarIngresoImpreso, renderBloqueUltimosIngresos };
+  window.SAR_Bultos = { armarGrupoBultosCaja, armarUnidadesSueltas, esImpresa, anulado, resumenImpresionCaja, modalSeleccionImpresion, prefAgregar, reasignarLote, moverLote, unidadesEtiquetas, esTag, avisoTag, esUnidad, uds, foliosPosibles, leerLeido, sacarUnidades, eventoCaja, corregirQueda, marcarVacia, volverACerrada, topeCaja, rechazoSacar, fefo, vencida, armarUnidad, filaEvento, docEvento, abiertaInfo, fechaEtiqueta, lineaOrigen, htmlVistaPreviaEtiqueta, reservarFolios, reservarTramo, quedanReservados, leerCajasTx, leerConCamara, leer, sacar, probarPistola, hojaPrueba, code39, i2de5, planCajas, registrarConteo, diferencias, enLote, porOC, abrirEtiquetas, editar, imprimir, marcarImpresas, estadoImp, estadoOC, faltantesOC, desdeRecepcion, repartirEnCajas, cargarQR, matrizQR, abrir, etiquetar, escanear, ofrecerRecepcion, pdf, crear, listar, sugerirPorCaja, repartirCajas, folioDe, digitos, resumirConteo, ultimosIngresosDe, cargarUltimosIngresos, registrarUltimoIngreso, marcarIngresoImpreso, renderBloqueUltimosIngresos };
   if (typeof module !== 'undefined' && module.exports) module.exports = window.SAR_Bultos;
 })(typeof window !== 'undefined' ? window : globalThis, typeof document !== 'undefined' ? document : { body: null, addEventListener() {} });

@@ -1,4 +1,4 @@
-/* Pruebas de «Ingresos sin OC» (v21.295, docs/DECISIONES.md 4.337). Uso: node tests/ingresos-sin-oc.js
+/* Pruebas de «Ingresos sin OC» (v21.299, docs/DECISIONES.md 4.337). Uso: node tests/ingresos-sin-oc.js
    Corre el CÓDIGO REAL (ingresos-sin-oc.js, lector-codigos.js, bultos.js, movimientos.js) sobre un Firestore en memoria con
    concurrencia optimista (tests/apoyo/fsmem.js, de B.A.). El auditor (tests/apoyo/auditor.js) revisa cada confirmación: todo cambio
    de `quantity` en Insumos debe venir, en la misma confirmación, con movimientos cuyo `delta` sume exactamente ese cambio.
@@ -174,7 +174,7 @@ t('Nos devuelven lo que prestamos: cierra el pendiente en la misma transacción 
   const r = rec({ motivo: 'devolucion', origen: '', lineas: [linea('GASA 10X10', 12, 'G1', '01/2029', { insumoId: 'g1', prestamoId: 'prestamo-otorgado-AE-2026-0040-0' }), linea('GASA 10X10', 8, 'G9', '03/2029', { insumoId: 'g1', prestamoId: 'prestamo-otorgado-AE-2026-0040-0' })] });
   await E.I.confirmar(r); await E.I.confirmar(r);
   const p = E.F.todos('Contadores').find(x => x.id === 'prestamo-otorgado-AE-2026-0040-0'); assert.strictEqual(p.devuelto, 20); assert.strictEqual(p.estado, 'DEVUELTO');
-  assert.strictEqual(E.stock('g1'), 100); assert.strictEqual(E.movs().filter(m => m.type === 'RETORNO_PRESTAMO').length, 2); assert.ok(!E.F.todos('Contadores').some(x => x.tipo === 'prestamo-recibido'), 'no queda como préstamo recibido');
+  assert.strictEqual(E.stock('g1'), 100); assert.strictEqual(E.movs().filter(m => m.type === 'RETORNO_PRESTAMO').length, 2); assert.ok(E.F.db.__store.has('Historial_Movimientos/ing-op1-0-prestamo-otorgado-AE-2026-0040-0'), 'movId único por préstamo'); assert.ok(!E.F.todos('Contadores').some(x => x.tipo === 'prestamo-recibido'), 'no queda como préstamo recibido');
   await assert.rejects(() => E.I.confirmar({ ...r, opId: 'op9', lineas: [r.lineas[0]] }), /pendiente|devolver/i, 'no se devuelve más de lo prestado'); assert.strictEqual(E.stock('g1'), 100); assert.deepStrictEqual(E.fallas, []);
 });
 t('Controlados: bloqueados para el operador; el administrador sí; «Producto encontrado» va a Regularización', async () => {
@@ -208,7 +208,7 @@ function PO() {
       const pend = p.cantidad - p.devuelto; if (o.cantidad > pend) throw new Error(`tiene ${pend} u. por devolver`);
       const devuelto = p.devuelto + o.cantidad, estado = devuelto >= p.cantidad ? 'DEVUELTO' : 'PARCIAL', retornos = (p.retornos || []).concat([{ op: clave, q: o.cantidad }]);
       tx.update(e.ref, { devuelto, estado, retornos }); e.datos = { ...p, devuelto, estado, retornos };
-      window.SAR_Mov.registrar(tx, { id: 'ing-' + o.opId + '-' + o.k, type: 'RETORNO_PRESTAMO', efecto: 'STOCK', insumoId: o.insumoId || p.insumoId, idInsumoDestino: o.insumoId || p.insumoId, insumoName: p.insumoName, quantity: o.cantidad, delta: o.cantidad, bodegaOrigen: window.SAR_Mov.centro(p.centro), bodegaDestino: o.bodegaDestino, user: o.user });
+      window.SAR_Mov.registrar(tx, { id: o.movId || ('ing-' + o.opId + '-' + o.k), type: 'RETORNO_PRESTAMO', efecto: 'STOCK', insumoId: o.insumoId || p.insumoId, idInsumoDestino: o.insumoId || p.insumoId, insumoName: p.insumoName, quantity: o.cantidad, delta: o.cantidad, bodegaOrigen: window.SAR_Mov.centro(p.centro), bodegaDestino: o.bodegaDestino, user: o.user });
       return { yaAplicado: false, q: o.cantidad, devuelto, estado };
     }
   };

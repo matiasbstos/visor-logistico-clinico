@@ -57,7 +57,7 @@
   /** Puro: ¿la etiqueta figura en otra bodega? (sin bodega de trabajo no se compara). */
   const otraBodega = (b, bodega) => !!(bodega && b && b.bodega && normBod(b.bodega) !== normBod(bodega));
 
-  /* ---------------- códigos del fabricante (v21.295, Ingresos sin OC, DECISIONES 4.337) ----------------
+  /* ---------------- códigos del fabricante (v21.299, Ingresos sin OC, DECISIONES 4.337) ----------------
      GTIN (EAN-8, UPC-A, EAN-13, GTIN-14) con dígito verificador, y GS1 (GS1-128 / DataMatrix / QR) con los identificadores
      (01) GTIN, (17) vencimiento AAMMDD (DD 00 = último día del mes), (10) lote y (21) serie. Puro: no lee Firestore. */
   const AIM_GS1 = /^\](?:C1|d2|Q3|e0|J1)/;
@@ -281,7 +281,7 @@
 
   // ---------------- barra ----------------
   /** Pone la barra de lectura en `contenedor`. opc = { placeholder, bodega(), productos(), leidos() → Map, alLeer(r), alCorregir(b), deshabilitada(),
-   *  id, etiqueta (aria-label), procesar(texto, clasificarCodigo(texto)) (v21.295: la pantalla procesa la lectura a su modo, sin interpretar) }.
+   *  id, etiqueta (aria-label), procesar(texto, clasificarCodigo(texto)) (v21.299: la pantalla procesa la lectura a su modo, sin interpretar) }.
    *  Devuelve { foco(), destruir() }. */
   function montar(contenedor, opc) {
     if (!contenedor) return null; const o = opc || {};
@@ -296,13 +296,13 @@
       if (o.deshabilitada && o.deshabilitada()) { toast('Lector', o.deshabilitada(), 'warning'); return; }
       ocupado = true; inp.disabled = true;
       try {
-        /* v21.295: una pantalla puede procesar la lectura a su modo (Ingresos sin OC: GTIN, GS1, folio o código del proveedor) */
+        /* v21.299: una pantalla puede procesar la lectura a su modo (Ingresos sin OC: GTIN, GS1, folio o código del proveedor) */
         if (o.procesar) { await o.procesar(t, clasificarCodigo(t)); return; }
         const r = await interpretar(t, { bodega: o.bodega, productos: o.productos, leidos: o.leidos ? o.leidos() : new Map(), alCorregir: o.alCorregir });
         if (r && o.alLeer) { const ok = await o.alLeer(r); if (ok !== false) agregado({ modo: r.modo, texto: `${r.nombre}${r.lote ? ' · lote ' + r.lote : ''} · +${r.qty} u.` }); }
       }
       catch (e) { sonar('error'); toast('Lector', (e && e.message) || String(e), 'error'); }
-      finally { ocupado = false; inp.disabled = false; inp.value = ''; try { const a = document.activeElement; if (!a || a === document.body || a === inp) inp.focus(); } catch (e) { /* sin foco */ } }   /* v21.295: si la pantalla movió el foco (Ingresos → Lote), no se lo quita */
+      finally { ocupado = false; inp.disabled = false; inp.value = ''; try { const a = document.activeElement; if (!a || a === document.body || a === inp) inp.focus(); } catch (e) { /* sin foco */ } }   /* v21.299: si la pantalla movió el foco (Ingresos → Lote), no se lo quita */
     };
     const tomar = () => { clearTimeout(tm); const t = inp.value; inp.value = ''; procesar(t); };
     inp.addEventListener('keydown', (e) => { if (e.key === 'Enter' || (e.key === 'Tab' && inp.value.trim())) { e.preventDefault(); tomar(); } });

@@ -1,5 +1,5 @@
 /* ==========================================================================
-   INGRESOS SIN OC — núcleo (v21.295, docs/DECISIONES.md 4.337)
+   INGRESOS SIN OC — núcleo (v21.299, docs/DECISIONES.md 4.337)
    window.SAR_IngresosSinOC = { MOTIVOS, confirmar(rec, ctx), validar(rec), vencimiento(texto, hoy), norm, slug, … }
    La pantalla está en ingresos-sin-oc-ui.js; este archivo no toca el DOM (se prueba en Node: tests/ingresos-sin-oc.js).
 
@@ -11,7 +11,8 @@
      · Después las escrituras: las líneas del mismo producto se agrupan (dos lotes del mismo producto no pierden unidades),
        un movimiento por línea con SAR_Mov.registrar e id fijo ing-<opId>-<k> (un reintento no duplica), el pendiente de
        devolución del préstamo recibido, la devolución del préstamo otorgado (SAR_PrestamosOtorgados.aplicarRetorno, que registra
-       su RETORNO_PRESTAMO y NO toca Insumos: el stock lo suma este módulo), el índice GTIN y el acta de la donación.
+       su RETORNO_PRESTAMO con movId ing-<opId>-<k>-<préstamo> y NO toca Insumos: el stock lo suma este módulo, y no lo suma si esa línea ya
+       figuraba en retornos[] del préstamo), el índice GTIN y el acta de la donación.
    Motivos: préstamo de otro centro (INGRESO_PRESTAMO, CENTRO:<centro> →), nos devuelven lo que prestamos (RETORNO_PRESTAMO),
    donación (INGRESO_DONACION, acta obligatoria), Cenabast o guía sin OC (INGRESO_PROVEEDOR). «Producto encontrado» NO pasa por
    aquí: es Regularización (regularizacion-ingresos.js).
@@ -218,14 +219,19 @@
         const x = s.data(), cs = codSAR.get(l.nombre) || '', mismo = (x.codigoSAR && cs) ? x.codigoSAR === cs : norm(x.nombre) === norm(l.nombre);
         if (!mismo) throw error(`El código ${l.gtin.gtin14} ya está asociado a «${x.nombre || x.codigoSAR}». No se cambia: revisa el producto o quita el código.`, 'sar/gtin-de-otro', { gtin14: l.gtin.gtin14 });
       }
+      /* devolución: la marca de idempotencia es el retorno ya anotado en el préstamo (retornos[].op = <opId>-<k>); esa línea no vuelve a sumar stock */
+      const yaRet = new Set();
       for (const l of lineas) if (rec.motivo === 'devolucion') {
         const e = retornos.get(l.prestamoId); if (!e || !e.existe) throw error('El préstamo que te devuelven ya no existe.', 'sar/sin-prestamo');
         const pid = e.datos && e.datos.insumoId; if (pid && grupos.has(pid) === false) throw error('La línea no corresponde a la ficha del préstamo.', 'sar/prestamo-ficha');
+        if ((Array.isArray(e.datos.retornos) ? e.datos.retornos : []).some(x => x && x.op === `${rec.opId}-${l.k}`)) yaRet.add(l.k);
       }
+      if (rec.motivo === 'devolucion' && yaRet.size === lineas.length) { res.repetido = true; return; }
 
       // ===== ESCRITURAS =====
       const ahora = new Date().toISOString(), cuadra = window.SAR_CuadreIngreso;
-      for (const g of grupos.values()) {
+      for (const g0 of grupos.values()) {
+        const g = { ...g0, lineas: g0.lineas.filter(l => !yaRet.has(l.k)) }; if (!g.lineas.length) continue;
         const s = snaps.get(g.id), antes = s.exists() ? s.data() : null, l0 = g.lineas[0];
         const ingresos = g.lineas.map(l => ({ q: l.q, lote: l.lote, vence: l.vence, porCaja: l.modo === 'cajas' ? Math.floor(num(l.porCaja)) : 0, codigoLote: codLote.get(l.k) || '', proveedor: origen }));
         const m = mezclar(antes, ingresos);
@@ -249,8 +255,9 @@
           const tome = Math.min(cuadPend, saldo + l.q), despues = saldo + l.q - tome; cuadPend -= tome;
           const control = l.control && l.control.conforme === false ? { conforme: false, reparo: limpio(l.control.reparo).slice(0, 500), embalaje: l.control.embalaje !== false, producto: l.control.producto !== false, ...(l.control.frio === false ? { frio: false } : {}) } : { conforme: true };
           if (rec.motivo === 'devolucion') {
-            const r = PO.aplicarRetorno(tx, retornos.get(l.prestamoId), { cantidad: l.q, lote: l.lote, venc: l.vence === 'N/A' ? '' : l.vence, bodegaDestino: bodegaReal, insumoId: g.id, insumoName: (antes && antes.name) || l.nombre, user, opId: rec.opId, k: l.k, documento: docTexto || '' }, { f, db });
-            if (!r.yaAplicado) res.movimientos++;
+            const r = PO.aplicarRetorno(tx, retornos.get(l.prestamoId), { cantidad: l.q, lote: l.lote, venc: l.vence === 'N/A' ? '' : l.vence, bodegaDestino: bodegaReal, insumoId: g.id, insumoName: (antes && antes.name) || l.nombre, user, opId: rec.opId, k: l.k, movId: `ing-${rec.opId}-${l.k}-${l.prestamoId}`, documento: docTexto || '' }, { f, db });
+            if (r && r.yaAplicado) throw error('La devolución cambió mientras se confirmaba: vuelve a intentarlo.', 'sar/retorno-cambio');   /* nunca stock sin su movimiento */
+            res.movimientos++;
           } else {
             SM.registrar(tx, {
               ref: ref('Historial_Movimientos', `ing-${rec.opId}-${l.k}`), type: M.tipo, efecto: 'STOCK', insumoId: g.id, idInsumoDestino: g.id, insumoName: (antes && antes.name) || l.nombre,

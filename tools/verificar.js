@@ -7,7 +7,7 @@
      node tools/verificar.js --vista <id | #hash | título del menú> [--ancho 1280|390] [--rol superadmin|operador|enfermero|contador]
                              [--pasos pasos.json] [--salida carpeta] [--datos tests/fixtures/otro.json] [--solo-pantalla] [--listar] [--con-internet]
    --con-internet: responde 204 a firestore.googleapis.com, así la prueba de conexión de la cola (SAR_Cola.hayConexion) da «hay internet»
-   y los flujos se aplican en el Firebase simulado en vez de quedar «en cola» (sin la opción, la app se ve como sin internet). v21.295.
+   y los flujos se aplican en el Firebase simulado en vez de quedar «en cola» (sin la opción, la app se ve como sin internet). v21.299.
    Producción (solo lectura, sin sesión):
      node tools/verificar.js --prod [--salida carpeta]
 

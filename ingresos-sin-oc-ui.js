@@ -1,5 +1,5 @@
 /* ==========================================================================
-   INGRESOS SIN OC — pantalla (#view-movimientos, v21.295, docs/DECISIONES.md 4.337)
+   INGRESOS SIN OC — pantalla (#view-movimientos, v21.299, docs/DECISIONES.md 4.337)
    Paso 1 «¿Por qué entra?» (motivo, su encabezado y el destino) → paso 2 «Agregar producto» (pistola #ingreso-pistola con
    SAR_LectorCodigos, producto, lote, vencimiento MM/AAAA, unidades o cajas, control al recibir) → paso 3 lista → UN Confirmar.
    La recepción (opId, motivo, encabezado y lista) se guarda en este equipo (localStorage) y se borra solo cuando quedó confirmada

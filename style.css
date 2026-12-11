@@ -8120,3 +8120,39 @@ body[data-user-role="enfermero"] .solo-personal, body[data-user-role="transitori
   .po-t td::before { content: attr(data-l); font-size: 11.5px; font-weight: 700; color: var(--text-muted); text-transform: uppercase; text-align: left; }
   .po-t td[data-l="Insumo"] { display: block; text-align: left; } .po-t td[data-l="Insumo"]::before { content: none; }
 }
+
+/* ==========================================================================
+   Existencias: buscar por Nombre · Lote · Orden de compra (v21.301, DECISIONES 4.339)
+   Mismo patrón de segmento que Seguimiento de OC (.soc-seg): 40 px en escritorio, 44 px en el teléfono.
+   ========================================================================== */
+.exb-buscar { display: flex; flex-direction: column; gap: 8px; width: 420px; max-width: 100%; min-width: 0; }
+.exb-buscar .search-input-wrapper { width: 100%; box-sizing: border-box; }
+.exb-seg { display: flex; gap: 6px; min-width: 0; }
+.exb-seg button { flex: 1 1 auto; white-space: nowrap; min-width: 0; min-height: 40px; padding: 6px 10px; border: 1px solid var(--id-borde); border-radius: var(--id-r-sm, 10px); background: #fff; color: var(--sar-blue); font: inherit; font-size: 13.5px; font-weight: 700; line-height: 1.15; text-align: center; cursor: pointer; transition: background-color .15s, color .15s, border-color .15s; }
+.exb-seg button:hover { border-color: color-mix(in srgb, var(--sar-blue) 35%, #fff); }
+.exb-seg button[aria-selected="true"] { background: var(--sar-blue); border-color: var(--sar-blue); color: #fff; }
+.exb-seg button:focus-visible { outline: none; box-shadow: var(--ux-ring, 0 0 0 3px rgba(26, 54, 104, .35)); }
+.exb-hit { display: flex; align-items: flex-start; gap: 6px; width: max-content; max-width: 100%; margin: 4px 0 2px; padding: 4px 8px; border-radius: var(--id-r-sm, 10px); background: var(--sar-blue-light); color: var(--sar-blue); font-size: 12px; font-weight: 600; line-height: 1.35; font-variant-numeric: tabular-nums; overflow-wrap: break-word; }
+.exb-hit i { margin-top: 2px; flex: none; }
+.exb-hit .exb-oc { white-space: nowrap; font-weight: 700; }
+.exb-hit small { color: var(--text-muted); font-weight: 600; }
+@media (max-width: 768px) {
+    .exb-buscar { width: 100%; }
+    .exb-seg button { flex: 1 1 0; white-space: normal; min-height: 44px; font-size: 14px; padding: 6px 4px; }
+}
+@media (prefers-reduced-motion: reduce) { .exb-seg button { transition: none; } }
+
+/* Detalle del producto: llegadas por lote y OC (4.339) */
+.fp-lleg { list-style: none; margin: 0 0 6px; padding: 0; display: grid; gap: 8px; }
+.fp-lleg li { background: #f5f7fb; border-radius: var(--shape-card, 8px 8px 8px 0); padding: 10px 12px; font-size: .84rem; color: #334155; min-width: 0; overflow-wrap: anywhere; }
+.fp-lleg-cab { display: flex; flex-wrap: wrap; align-items: baseline; justify-content: space-between; gap: 4px 12px; margin-bottom: 2px; }
+.fp-lleg-cab b { color: var(--sar-blue, #1a3668); }
+.fp-lleg-st { font-size: .78rem; font-weight: 700; color: var(--sar-blue, #1a3668); font-variant-numeric: tabular-nums; }
+.fp-lleg-st--0 { color: #64748b; font-weight: 600; }
+.fp-lleg-det { line-height: 1.5; }
+.fp-lleg-otras { display: block; margin-top: 2px; color: #64748b; }
+.fp-oc-l { display: block; margin-top: 2px; color: #475569; font-size: .78rem; }
+.fp-oc { font-weight: 700; font-variant-numeric: tabular-nums; }
+.fp-oc-link { display: inline; padding: 0; border: 0; background: none; font: inherit; font-weight: 700; color: var(--sar-blue, #1a3668); text-decoration: underline; text-underline-offset: 2px; cursor: pointer; font-variant-numeric: tabular-nums; overflow-wrap: anywhere; }
+.fp-oc-link:hover { color: #0f2347; }
+.fp-oc-link:focus-visible { outline: none; border-radius: 4px; box-shadow: var(--ux-ring, 0 0 0 3px rgba(26, 54, 104, .35)); }

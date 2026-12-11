@@ -3340,6 +3340,9 @@ document.addEventListener('DOMContentLoaded', () => {
             const catFilter = document.getElementById('inv-filter-category')?.value || 'all';
             const statFilter = document.getElementById('inv-filter-status')?.value || 'all';
             const searchText = (document.getElementById('inventory-search-input')?.value || '').toLowerCase().trim();
+            /* 4.339: modo del buscador (Nombre · Lote · Orden de compra, existencias-busqueda.js). La vuelta que llega tarde no pisa a la nueva. */
+            const _seqFiltro = (window.__invFiltroSeq = (window.__invFiltroSeq || 0) + 1);
+            const _EB = window.SAR_ExistBusq, _modoBus = _EB ? _EB.modo() : 'nombre';
 
             let baseSnapshots = globalInventorySnapshots;
 
@@ -3386,6 +3389,9 @@ document.addEventListener('DOMContentLoaded', () => {
                 }
             }
 
+            if (_EB) { try { await _EB.preparar(searchText, searchText.length >= 2 ? baseSnapshots : []); } catch (eBus) { console.warn('Búsqueda por lote/OC:', eBus); } }
+            if (_seqFiltro !== window.__invFiltroSeq) return;
+
             filteredInventorySnapshots = baseSnapshots.filter(docSnap => {
                 const data = docSnap.data();
                 if (locFilter !== 'all' && locFilter !== 'Bandeja') {
@@ -3413,6 +3419,7 @@ document.addEventListener('DOMContentLoaded', () => {
                     if (statFilter === 'critical' && !isCrit) return false;
                     if (statFilter === 'normal' && isCrit) return false;
                 }
+                if (searchText.length >= 2 && _EB && _modoBus !== 'nombre') return _EB.coincide(docSnap.id, data, searchText);   /* 4.339: por lote o por OC */
                 if (searchText.length >= 2) {
                     const name = (data.name || data.nombre || data.descripcion || '').toLowerCase();
                     const code = (data.code || data.codigo || data.codigoSAR || '').toLowerCase();
@@ -3561,6 +3568,7 @@ document.addEventListener('DOMContentLoaded', () => {
                 const nameMarkup = isQuarantined ?
                     `<div class="item-name text-danger"><i class="ph-fill ph-warning"></i> ${window.escapeHTML(item.name) || 'Sin Nombre'} (CUARENTENA)</div>${aliasSubMarkup}` :
                     `<div class="item-name">${window.SAR_Imagenes ? window.SAR_Imagenes.thumb(item.name, { codigo: item.codigoMP }) : ''}${window.escapeHTML(item.name) || 'Sin Nombre'}${item.codigoMP ? ` <small class="soc-id">ID ${window.escapeHTML(String(item.codigoMP))}</small>` : ''}</div>${aliasSubMarkup}`;
+                const hitMarkup = window.SAR_ExistBusq ? window.SAR_ExistBusq.htmlCoincidencia(docSnapshot.id) : '';   /* 4.339: qué lote u OC coincidió (ya escapado) */
 
                 // ==============================
                 // MULTI-LOTE RENDERING (FEFO)
@@ -3585,7 +3593,7 @@ document.addEventListener('DOMContentLoaded', () => {
                 tr.style.cssText = rowStyle;
                 tr.innerHTML = `
                 <td><div class="${codeClass} font-bold text-sm">${window.escapeHTML(item.code) || '#N/A'}</div></td>
-                <td>${nameMarkup}<div class="${categoryClass}">${window.escapeHTML(item.category) || ''}</div></td>
+                <td>${nameMarkup}${hitMarkup}<div class="${categoryClass}">${window.escapeHTML(item.category) || ''}</div></td><!-- guardian-ok: nameMarkup y hitMarkup ya vienen escapados; categoryClass es una clase fija -->
                 <td class="font-bold">${formattedPrice}</td>
                 <td>${quantityMarkup}</td>
                 <td class="font-bold">${formattedTotal}</td>
@@ -3595,6 +3603,7 @@ document.addEventListener('DOMContentLoaded', () => {
                     <div style="display:flex;gap:8px">
                         ${isCritical ? '<button class="btn btn-primary text-sm font-bold" style="background-color: #3730a3;"><i class="ph-fill ph-sparkle"></i> ALTERNATIVA</button>' : '<button class="btn btn-outline text-primary text-sm font-bold"><i class="ph-fill ph-sparkle"></i> ALTERNATIVA</button>'}
                         <button class="btn btn-icon btn-mover-bodega" title="Mover a otra bodega" aria-label="Mover a otra bodega"><i class="ph ph-arrows-left-right"></i></button>
+                        <button type="button" class="btn btn-icon btn-ficha-producto" title="Detalle del producto: lotes, cuándo llegó y con qué OC" aria-label="Detalle del producto"><i class="ph ph-info"></i></button>
                         <button class="btn btn-icon btn-kardex" title="Ver Kardex y Trazabilidad"><i class="ph ph-chart-line-up"></i></button>
                         <button class="btn btn-icon btn-edit-insumo"><i class="ph ph-pencil-simple"></i></button>
                         <button class="btn btn-icon btn-delete-insumo admin-only"><i class="ph ph-trash"></i></button>
@@ -4496,6 +4505,15 @@ document.addEventListener('DOMContentLoaded', () => {
                         window.openKardexModal(docId, itemName);
                     }
                 }
+            });
+
+            // 9d-1.55 DETALLE DEL PRODUCTO (4.339): la ficha con stock por lote, cuándo llegó cada lote y con qué OC (ficha-producto.js)
+            inventoryTableBody.addEventListener('click', (e) => {
+                const fb = (e.target && typeof e.target.closest === 'function') ? e.target.closest('.btn-ficha-producto') : null;
+                if (!fb || !window.SAR_Ficha) return;
+                e.preventDefault();
+                const tr = fb.closest('tr'), d = (window.__desgloseDatos || {})[tr && tr.dataset.id] || {};
+                window.SAR_Ficha.abrir({ nombre: d.name || d.nombre || d.descripcion || (tr.querySelector('.item-name') || {}).textContent || '', codigo: d.codigoMP || '' });
             });
 
             // 9d-1.6 MOVER UN PRODUCTO DEL STOCK A OTRA BODEGA (abre la transferencia con el producto ya elegido)

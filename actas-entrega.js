@@ -820,7 +820,7 @@
     const root = () => document.getElementById('act-root');
     let tab = 'emitir';
     let editLoteIdx = null;   // índice del ítem del borrador cuyo editor de lote/cajas está abierto
-    const TABS = [['emitir', 'ph-file-plus', 'Emitir acta'], ['emitidas', 'ph-files', 'Actas emitidas'], ['centros', 'ph-buildings', 'Histórico por centro']];
+    const TABS = [['emitir', 'ph-file-plus', 'Emitir acta'], ['emitidas', 'ph-files', 'Actas emitidas'], ['centros', 'ph-buildings', 'Histórico por centro'], ['prestamos', 'ph-handshake', 'Préstamos otorgados']];
     const pdLote = (v) => { try { return window.SAR_Utils && window.SAR_Utils.parseDate ? window.SAR_Utils.parseDate(v) : null; } catch (e) { return null; } };
     const fmtFechaLote = (v) => { const d = pdLote(v); if (d && !isNaN(d)) return `${String(d.getDate()).padStart(2, '0')}-${String(d.getMonth() + 1).padStart(2, '0')}-${d.getFullYear()}`; const m = /^(\d{4})-(\d{2})(?:-(\d{2}))?/.exec(String(v || '')); return m ? (m[3] ? `${m[3]}-${m[2]}-${m[1]}` : `${m[2]}-${m[1]}`) : ''; };
     const fechaISOLote = (v) => { const d = pdLote(v); if (d && !isNaN(d)) return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`; const m = /^(\d{4})-(\d{2})-(\d{2})/.exec(String(v || '')); return m ? `${m[1]}-${m[2]}-${m[3]}` : ''; };
@@ -1004,7 +1004,7 @@
         <div class="page-header mb-24"><div class="page-title"><h2>Actas de entrega</h2>
             <p>Arma el acta sumando productos de una o varias bodegas. Al emitirla queda con su número; el stock sale de cada bodega al subir el acta firmada.</p></div>
 </div>
-        <nav class="act-tabs" role="tablist" aria-label="Secciones de actas de entrega"${tab === 'seguimiento' ? ' hidden' : ''}>${TABS.map(t => `<button type="button" role="tab" class="act-tab${t[0] === tab ? ' active' : ''}" data-tab="${t[0]}" aria-selected="${t[0] === tab}"><i class="ph-bold ${t[1]}"></i><span>${t[2]}</span>${t[0] === 'emitidas' ? `<em>${historial.length}</em>` : ''}</button>`).join('')}</nav>
+        <nav class="act-tabs" role="tablist" aria-label="Secciones de actas de entrega"${tab === 'seguimiento' ? ' hidden' : ''}>${TABS.map(t => `<button type="button" role="tab" class="act-tab${t[0] === tab ? ' active' : ''}" data-tab="${t[0]}" aria-selected="${t[0] === tab}"><i class="ph-bold ${t[1]}"></i><span>${t[2]}</span>${t[0] === 'emitidas' ? `<em>${historial.length}</em>` : ''}${t[0] === 'prestamos' && window.SAR_PrestamosOtorgados && window.SAR_PrestamosOtorgados.cuantos() ? `<em>${num(window.SAR_PrestamosOtorgados.cuantos())}</em>` : ''}</button>`).join('')}</nav>
         <div data-act-tab="emitir"${tab === 'emitir' ? '' : ' hidden'}>
         <div id="act-dist-host" class="act-dist-host"></div>
         <div class="act-grid">
@@ -1033,7 +1033,11 @@
           </div>
           <div class="act-col">
             <h3 class="act-h">2 · Acta</h3>
-            <label class="act-l">Centro al que se entrega
+            ${(() => { const pr = borrador.motivo === 'PRESTAMO', bloq = !!(borrador.oc || (borrador.dist && borrador.dist.id)); return `<fieldset class="act-motivo"><legend class="act-l">Motivo</legend>
+              <label class="act-mot${pr ? '' : ' on'}"><input type="radio" name="act-motivo" value=""${pr ? '' : ' checked'}><span><b>Entrega</b><small>Sale del SAR y cuenta como consumo del centro</small></span></label>
+              <label class="act-mot${pr ? ' on' : ''}${bloq ? ' act-mot-off' : ''}"${bloq ? ' title="Un acta que sale de una orden de compra o de una distribución no puede ser préstamo"' : ''}><input type="radio" name="act-motivo" value="PRESTAMO"${pr ? ' checked' : ''}${bloq ? ' disabled' : ''}><span><b>Préstamo a otro centro</b><small>Cada producto queda pendiente de devolución; no es consumo</small></span></label></fieldset>
+              ${pr ? '<p class="act-hint act-mot-nota">Préstamo: solo productos con stock en sistema y sin pendientes de entrega. Al confirmar la entrega (acta firmada) cada línea queda <b>por devolver</b> en «Préstamos otorgados»; la devolución se registra en Ingresos sin OC.</p>' : ''}`; })()}
+            <label class="act-l">${borrador.motivo === 'PRESTAMO' ? 'Centro al que se presta (obligatorio)' : 'Centro al que se entrega'}
               <input id="act-centro" list="act-centros" value="${esc(borrador.centro)}" placeholder="Ej: Pomaire"><datalist id="act-fisl">${stock.slice(0, 400).map(x => `<option value="${esc(x.name)}">`).join('')}</datalist><datalist id="act-centros">${listaCentros().map(c => `<option value="${esc(c)}">`).join('')}</datalist></label>
               <div class="act-centro-acc"><button type="button" class="btn btn-outline btn-sm" id="act-centro-add">+ Guardar este centro en la lista</button>${String(borrador.centro || '').trim() ? `<button type="button" class="btn btn-outline btn-sm" id="act-centro-hist"><i class="ph-bold ph-clock-counter-clockwise"></i> Ver histórico de este centro</button>` : ''}</div>
             <h4 class="act-h4">Productos entregados (${entregan.length})</h4>
@@ -1054,7 +1058,7 @@
               <div class="act-fila act-docs"><input id="act-rn" value="${esc(borrador.recibe.nombre)}" placeholder="Recibe: nombre (opcional)"><input id="act-rc" value="${esc(borrador.recibe.cargo)}" placeholder="Recibe: cargo (opcional)"></div></details>
             ${errores.length && (borrador.items.length || borrador.centro) ? `<ul class="act-err">${errores.map(e => `<li>${esc(e)}</li>`).join('')}</ul>` : ''}
             <div class="act-acc"><button type="button" class="btn btn-outline" id="act-limpiar">Vaciar borrador</button>
-              <button type="button" class="btn btn-primary" id="act-emitir"${errores.length ? ' disabled' : ''}>${borrador.historica && borrador.historica.on ? 'Registrar acta histórica y descontar stock' : 'Emitir acta y descontar stock'}</button></div>
+              <button type="button" class="btn btn-primary" id="act-emitir"${errores.length ? ' disabled' : ''}>${borrador.historica && borrador.historica.on ? 'Registrar acta histórica y descontar stock' : (borrador.motivo === 'PRESTAMO' ? 'Emitir acta de préstamo' : 'Emitir acta y descontar stock')}</button></div>
             <div class="act-prueba"><b>Probar el formato</b><span>Genera el acta con los productos elegidos para comparar con el modelo. <u>No descuenta stock</u> ni se numera; queda registrada como "ACTA_PRUEBA" en el historial (informes contable y disponible).</span>
               <div class="act-acc"><button type="button" class="btn btn-outline" id="act-prueba-pdf"${borrador.items.length ? '' : ' disabled'}>Acta de prueba · PDF</button><button type="button" class="btn btn-outline" id="act-prueba-docx"${borrador.items.length ? '' : ' disabled'}>Acta de prueba · Word</button></div></div>
           </div>
@@ -1067,13 +1071,15 @@
         <div class="act-hist">${historial.length ? historial.map(a => {
             const pend = a.estado === 'EMITIDA' && a.tipo !== 'OXIGENO' && a.confirmacion && a.confirmacion.estado === 'PENDIENTE', n = esc(a.numero), ox = a.tipo === 'OXIGENO';
             const chip = a.estado === 'ANULADA' ? '<span class="act-chip act-c-anu">Anulada</span>' : pend ? `<span class="act-chip act-c-pen"${a.reservaStock ? ' title="El stock de esta acta está reservado: no se puede usar en otro movimiento hasta confirmar la entrega o eliminar el acta"' : ''}>${a.reservaStock ? 'Por confirmar · stock reservado' : 'Por confirmar'}</span>` : (a.respaldo ? '<span class="act-chip act-c-ok">Firmada</span>' : '<span class="act-chip act-c-sin">Sin acta firmada</span>');
-            const q = norm2([a.numero, a.centro, a.fecha, a.creadoPor, a.bodegaOrigen, pend ? 'por confirmar' : '', a.respaldo ? 'firmada' : 'sin firmar', a.estado === 'ANULADA' ? 'anulada' : '', a.conSobregiro ? 'sobregiro' : '', (a.items || []).map(i => i.nombre).join(' ')].join(' '));
-            return `<div class="act-hrow${a.estado === 'ANULADA' ? ' act-anulada' : ''}" data-ver="${n}" data-q="${esc(q)}" data-est="${estadoFirma(a)}" data-pend="${!ox && a.estado !== 'ANULADA' && pendDeActa(a).length ? 1 : 0}" role="button" tabindex="0" aria-label="Ver el acta ${n}"><div class="act-hinfo"><div class="act-htit"><strong>${n}</strong><span>${esc(a.centro)}</span>${chip}${a.conSobregiro ? '<span class="act-chip act-c-sin" title="Parte de lo entregado no tenía respaldo en el sistema">Con sobregiro</span>' : ''}</div><small>${esc(a.fecha)} · ${ox ? 'oxígeno · ' : ''}${(a.items || []).length} ${ox ? 'balones' : 'productos'} · ${esc(a.bodegaOrigen)} · ${esc(a.creadoPor || '')}</small></div>
+            const q = norm2([a.numero, a.centro, a.fecha, a.creadoPor, a.bodegaOrigen, pend ? 'por confirmar' : '', a.respaldo ? 'firmada' : 'sin firmar', a.estado === 'ANULADA' ? 'anulada' : '', a.conSobregiro ? 'sobregiro' : '', esPrestamo(a) ? 'prestamo' : '', (a.items || []).map(i => i.nombre).join(' ')].join(' '));
+            return `<div class="act-hrow${a.estado === 'ANULADA' ? ' act-anulada' : ''}" data-ver="${n}" data-q="${esc(q)}" data-est="${estadoFirma(a)}" data-pend="${!ox && a.estado !== 'ANULADA' && pendDeActa(a).length ? 1 : 0}" role="button" tabindex="0" aria-label="Ver el acta ${n}"><div class="act-hinfo"><div class="act-htit"><strong>${n}</strong><span>${esc(a.centro)}</span>${esPrestamo(a) ? '<span class="act-chip act-c-pres">Préstamo</span>' : ''}${chip}${a.conSobregiro ? '<span class="act-chip act-c-sin" title="Parte de lo entregado no tenía respaldo en el sistema">Con sobregiro</span>' : ''}</div><small>${esc(a.fecha)} · ${ox ? 'oxígeno · ' : ''}${(a.items || []).length} ${ox ? 'balones' : 'productos'} · ${esc(a.bodegaOrigen)} · ${esc(a.creadoPor || '')}</small></div>
             <div class="act-hbtns">${ox ? '' : `<button type="button" class="btn btn-outline act-pickrow" data-n="${n}" aria-label="Hoja de picking del acta ${n}"><i class="ph-bold ph-list-checks"></i> Picking</button>`}${ox || a.estado === 'ANULADA' ? '' : (pendDeActa(a).length ? `<button type="button" class="btn btn-outline act-pendrow" data-n="${n}" aria-label="Ver productos pendientes del acta ${n}"><i class="ph-bold ph-hourglass-medium"></i> Pendientes (${pendDeActa(a).length})</button>` : `<button type="button" class="btn btn-outline act-pendrow" disabled title="Este centro no tiene productos pendientes en esta acta"><i class="ph-bold ph-hourglass-medium"></i> Pendientes</button>`)}<span class="btn btn-primary act-verbtn"><i class="ph-bold ph-eye"></i> Ver acta</span></div></div>`; }).join('') : '<div class="act-hint">Todavía no hay actas emitidas. <button type="button" class="btn btn-primary act-ir-emitir">Emitir la primera acta</button></div>'}</div></div>
         <div data-act-tab="centros" id="act-centros-root"${tab === 'centros' ? '' : ' hidden'}></div>
+        <div data-act-tab="prestamos" id="po-root"${tab === 'prestamos' ? '' : ' hidden'}></div>
         <div data-act-tab="seguimiento" id="seg-root"${tab === 'seguimiento' ? '' : ' hidden'}></div>`;
         r.querySelectorAll('.act-tab').forEach(b => b.addEventListener('click', () => { tab = b.dataset.tab; pintar(); }));
         if (tab === 'centros' && window.SAR_HistoricoCentro) { const hc = r.querySelector('#act-centros-root'); if (hc) window.SAR_HistoricoCentro.render(hc); }
+        if (tab === 'prestamos' && window.SAR_PrestamosOtorgados) { const ph = r.querySelector('#po-root'); if (ph) window.SAR_PrestamosOtorgados.pintarEn(ph); }
         const irA = (t) => { tab = t; pintar(); const h = root() && root().querySelector('h2'); if (h) { h.tabIndex = -1; h.focus({ preventScroll: true }); } };
         r.querySelectorAll('.act-goseg').forEach(b => b.addEventListener('click', () => irA('seguimiento')));
         r.querySelectorAll('.act-volver').forEach(b => b.addEventListener('click', () => irA('emitidas')));
@@ -1171,6 +1177,8 @@
             tab = 'centros'; pintar();
         });
         { const dh = document.getElementById('act-dist-host'); if (dh && window.SAR_Distribucion) window.SAR_Distribucion.panelEn(dh); }
+        /* 4.329: motivo del acta (Entrega o Préstamo a otro centro) */
+        r.querySelectorAll('input[name="act-motivo"]').forEach(x => x.addEventListener('change', () => { if (!x.checked) return; leerCampos(); borrador.motivo = x.value === 'PRESTAMO' ? 'PRESTAMO' : ''; guardarBorrador(); pintar(); }));
         const hon = document.getElementById('act-hist-on'); if (hon) hon.addEventListener('change', () => { leerCampos(); borrador.historica = hon.checked ? { on: true, folio: '', fecha: '' } : null; guardarBorrador(); pintar(); });
         ['act-centro', 'act-rn', 'act-rc', 'act-en', 'act-ec', 'act-hist-folio', 'act-hist-fecha'].forEach(id => { const e = document.getElementById(id); if (e) e.addEventListener('change', () => { leerCampos(); guardarBorrador(); if (id === 'act-centro') pintar(); }); });
         /* v21.229: usar como origen la bodega donde sí hay stock; lo ya agregado se vuelve a buscar en esa bodega */
@@ -1468,7 +1476,7 @@
         const mas = (esAdmin() && a.estado === 'EMITIDA') || (esAdmin() && a.estado !== 'ANULADA' && !ox) ? `<details class="act-mas"><summary class="btn btn-outline" aria-haspopup="menu" aria-label="Más acciones">⋯</summary><div class="act-mas-m">${esAdmin() && a.estado === 'EMITIDA' ? `<button type="button" class="act-ed" data-n="${n}">Editar</button>` : ''}${esAdmin() && a.estado !== 'ANULADA' && !ox ? `<button type="button" class="act-an act-peligro" data-n="${n}">Eliminar acta</button>` : ''}</div></details>` : '';
         const o = document.createElement('div'); o.className = 'bit-modal act-vmodal'; o.setAttribute('role', 'dialog'); o.setAttribute('aria-modal', 'true'); o.setAttribute('aria-labelledby', 'act-vt');
         o.innerHTML = `<div class="act-vc" tabindex="-1">
-          <div class="act-vh"><div><h3 id="act-vt">${n} · ${esc(a.centro)}</h3><small>${esc(a.fecha)} · ${esc(a.bodegaOrigen)} · ${(a.items || []).length} ${ox ? 'balones' : 'productos'}</small> ${estado}</div>
+          <div class="act-vh"><div><h3 id="act-vt">${n} · ${esc(a.centro)}${esPrestamo(a) ? ' <span class="act-chip act-c-pres">Préstamo</span>' : ''}</h3><small>${esc(a.fecha)} · ${esc(a.bodegaOrigen)} · ${(a.items || []).length} ${ox ? 'balones' : 'productos'}</small> ${estado}</div>
             <div class="act-vb">${ox ? '' : `<button type="button" class="btn btn-outline act-pick" data-n="${n}"><i class="ph-bold ph-list-checks"></i> Hoja de picking</button>`}<details class="act-mas"><summary class="btn btn-outline" aria-haspopup="menu"><i class="ph-bold ph-download-simple"></i> Descargar ▾</summary><div class="act-mas-m"><button type="button" class="act-dl" data-n="${n}" data-f="pdf">PDF</button><button type="button" class="act-dl" data-n="${n}" data-f="docx">Word</button></div></details>${prim}${verf}${mas}<button type="button" class="btn btn-outline" id="act-vx" aria-label="Cerrar">✕</button></div></div>
           <div class="act-vcuerpo"><div class="act-vdoc"><p class="act-hint" id="act-vcarga">Preparando el acta…</p></div>
             <aside class="act-vbit"><h4>Bitácora del acta</h4><ol class="act-vtl" id="act-vtl"><li class="act-hint">Cargando…</li></ol></aside></div></div>`;
@@ -1519,7 +1527,7 @@
             } catch (e) { /* sin la orden: se arma con lo elegido */ }
         }
         const resBodP = resumenBodegas(b.items, b.origen);
-        const acta = { numero, fecha: hoy.toISOString().slice(0, 10), centro: (b.centro || '').trim() || 'CENTRO (prueba)', bodegaOrigen: resBodP.texto || '', estado: 'PRUEBA', items, pendientes,
+        const acta = { numero, fecha: hoy.toISOString().slice(0, 10), centro: (b.centro || '').trim() || 'CENTRO (prueba)', bodegaOrigen: resBodP.texto || '', estado: 'PRUEBA', ...(b.motivo === 'PRESTAMO' ? { motivo: 'PRESTAMO' } : {}), items, pendientes,
             documentos: b.documentos.map(d => ({ tipo: d.tipo, numero: d.numero, detalle: d.detalle || '' })), entrega: { nombre: firma.nombre, cargo: firma.cargo }, recibe: { nombre: (b.recibe && b.recibe.nombre) || '', cargo: (b.recibe && b.recibe.cargo) || '' } };
         const prog = window.SAR_Progreso.iniciar('Generando el acta de prueba…', [`Armando el documento ${formato.toUpperCase()}…`]);
         try { await descargar(actaParaDoc(acta), formato); }
@@ -1569,7 +1577,8 @@
         const resBodE = resumenBodegas(borrador.items, borrador.origen);
         const sin = borrador.items.map(i => ({ n: i.nombre, f: Math.max(0, num(i.cantidad) - num(i.stock)) })).filter(x => x.f > 0);
         const avisoSin = sin.length ? `<span class="sar-conf__aviso"><b>Sin respaldo en sistema</b> (${sin.length}): quedan como sobregiro hasta cuadrar con la OC/SDC.</span>` : '';
-        if (!(await preg({ titulo: '¿Emitir el acta?', texto: `Para <b>${esc(borrador.centro.trim())}</b> con ${borrador.items.length} productos (${total} unidades) desde <b>${esc(resBodE.texto)}</b>.<br>El stock <b>no se descuenta ahora</b>: queda reservado en cada bodega hasta que subas el acta firmada (en «Actas emitidas»).${avisoSin}`, lineas: sin.map(x => `${esc(x.n)}: <b>${x.f}</b> u. sin respaldo`), si: 'Emitir acta', no: 'Revisar' }))) return;
+        const prE = borrador.motivo === 'PRESTAMO', notaPr = prE ? '<br><b>Préstamo:</b> al confirmar la entrega cada producto queda pendiente de devolución (no cuenta como consumo).' : '';
+        if (!(await preg({ titulo: prE ? '¿Emitir el acta de préstamo?' : '¿Emitir el acta?', texto: `${prE ? 'Préstamo a' : 'Para'} <b>${esc(borrador.centro.trim())}</b> con ${borrador.items.length} productos (${total} unidades) desde <b>${esc(resBodE.texto)}</b>.<br>El stock <b>no se descuenta ahora</b>: queda reservado en cada bodega hasta que subas el acta firmada (en «Actas emitidas»).${notaPr}${avisoSin}`, lineas: sin.map(x => `${esc(x.n)}: <b>${x.f}</b> u. sin respaldo`), si: 'Emitir acta', no: 'Revisar' }))) return;
         /* v21.248: sin internet el acta queda en la cola del teléfono con folio provisional AE-P y PDF provisional para firmar;
            al volver la conexión se emite con su AE definitivo y reserva el stock (lo que falte queda como sobregiro, igual que con internet). */
         if (window.SAR_Cola && !(await window.SAR_Cola.hayConexion())) {
@@ -1579,7 +1588,7 @@
             try { window.SAR_Cola.encolar({ tipo: 'acta-emitir', titulo: `Acta ${fol} · ${String(borrador.centro).trim()} · ${total} u.`, datos: { b, usuario: usuarioEmail(), en: new Date().toISOString() } }); }
             catch (e) { toast('No se guardó en el teléfono', (e.message || e) + ' El borrador sigue aquí: libera espacio o espera la conexión.', 'error'); return; }
             guardarCentro(borrador.centro).catch(() => {});
-            const local = { numero: `${fol} (PROVISIONAL)`, fecha: new Date().toISOString().slice(0, 10), centro: borrador.centro.trim(), bodegaOrigen: resBodE.texto, estado: 'EMITIDA', items: borrador.items.map(i => { const cjInf = calcularCajas(i.cantidad, i.porCaja); return { id: i.id || null, nombre: i.nombre, bodega: bodegaDe(i, borrador.origen), cantidad: num(i.cantidad), ...(i.loteElegido ? { loteElegido: i.loteElegido } : {}), ...(num(i.porCaja) > 0 ? { porCaja: Math.floor(num(i.porCaja)) } : {}), ...(cjInf.texto ? { detalleCajas: cjInf.texto } : {}), ...(i.codigo ? { codigo: i.codigo } : {}), ...(i.solicitado != null ? { solicitado: num(i.solicitado) } : {}) }; }), pendientes: (borrador.pendientes || []).map(p => ({ nombre: p.nombre, cantidad: num(p.cantidad) })), documentos: (borrador.documentos || []).map(d => ({ tipo: d.tipo, numero: d.numero, detalle: d.detalle || '' })), entrega: { nombre: firma.nombre, cargo: firma.cargo }, recibe: { nombre: (borrador.recibe && borrador.recibe.nombre) || '', cargo: (borrador.recibe && borrador.recibe.cargo) || '' }, creadoEn: new Date().toISOString() };
+            const local = { numero: `${fol} (PROVISIONAL)`, fecha: new Date().toISOString().slice(0, 10), ...(borrador.motivo === 'PRESTAMO' ? { motivo: 'PRESTAMO' } : {}), centro: borrador.centro.trim(), bodegaOrigen: resBodE.texto, estado: 'EMITIDA', items: borrador.items.map(i => { const cjInf = calcularCajas(i.cantidad, i.porCaja); return { id: i.id || null, nombre: i.nombre, bodega: bodegaDe(i, borrador.origen), cantidad: num(i.cantidad), ...(i.loteElegido ? { loteElegido: i.loteElegido } : {}), ...(num(i.porCaja) > 0 ? { porCaja: Math.floor(num(i.porCaja)) } : {}), ...(cjInf.texto ? { detalleCajas: cjInf.texto } : {}), ...(i.codigo ? { codigo: i.codigo } : {}), ...(i.solicitado != null ? { solicitado: num(i.solicitado) } : {}) }; }), pendientes: (borrador.pendientes || []).map(p => ({ nombre: p.nombre, cantidad: num(p.cantidad) })), documentos: (borrador.documentos || []).map(d => ({ tipo: d.tipo, numero: d.numero, detalle: d.detalle || '' })), entrega: { nombre: firma.nombre, cargo: firma.cargo }, recibe: { nombre: (borrador.recibe && borrador.recibe.nombre) || '', cargo: (borrador.recibe && borrador.recibe.cargo) || '' }, creadoEn: new Date().toISOString() };
             borrador = { ...vacio(), origen: borrador.origen, centro: '' }; guardarBorrador(); pintar();
             toast('Sin internet: acta en cola', `${fol}: se emitirá con su número AE definitivo apenas vuelva la conexión (mantén el Visor abierto). Puedes imprimir el PDF provisional para firmar.`, 'info');
             try { await descargar(actaParaDoc(local), 'pdf'); } catch (e) { toast('PDF provisional', 'No se pudo generar sin internet: ' + (e.message || e), 'warning'); }
@@ -1620,7 +1629,7 @@
         r.innerHTML = (window.SAR_Progreso ? window.SAR_Progreso.cargando('Cargando las actas y el stock…') : 'Cargando las actas y el stock…');
         try {
             if (window.SAR_Imagenes) window.SAR_Imagenes.cargar().catch(() => {});
-            await Promise.all([cargarCatalogo(), cargarBodegas(), cargarCentros(), cargarHistorial().catch(() => { historial = []; })]);
+            await Promise.all([cargarCatalogo(), cargarBodegas(), cargarCentros(), cargarHistorial().catch(() => { historial = []; }), window.SAR_PrestamosOtorgados ? window.SAR_PrestamosOtorgados.pendientes().catch(() => []) : null]);
             if (!borrador.origen) { const c = bodegas.find(b => /central/i.test(b.name)); if (c) borrador.origen = c.name; }
             else if (!bodegas.some(b => b.name === borrador.origen)) { const c = bodegas.find(b => /central/i.test(b.name)); borrador.origen = c ? c.name : null; }
             if (borrador.origen) (borrador.items || []).forEach(i => { if (!i.bodega) i.bodega = borrador.origen; });

@@ -207,10 +207,34 @@ t('C1: la caja interior imprime la línea de proveedor y OC en la misma posició
   await B.pdf([g], 'x.pdf', { soloBlob: true }); const oG = ops.splice(0); await B.pdf([i], 'x.pdf', { soloBlob: true }); const oI = ops.splice(0);
   const linea = (o) => o.find(x => x[0] === 'text' && /OC 1234-56-LE26/.test(x[1]));
   assert.ok(linea(oI), 'la interior lleva proveedor y OC'); assert.strictEqual(linea(oI)[1], linea(oG)[1], 'mismo texto'); assert.deepStrictEqual(linea(oI).slice(2), linea(oG).slice(2), 'misma posición');
-  assert.ok(/^PROV SPA · OC 1234-56-LE26 · REC-2026-000010/.test(linea(oI)[1]), linea(oI)[1]);   /* el ancho del texto del simulador es mayor: la fecha puede quedar recortada con «…» */
+  assert.ok(/^OC 1234-56-LE26 · REC-2026-000010 · PROV SPA/.test(linea(oI)[1]), linea(oI)[1]);   /* 4.343: OC y REC primero; la fecha va en el encabezado */
   assert.ok(oI.some(x => x[0] === 'text' && /^Va dentro de BUL-2026-000100/.test(x[1])));
   const pos = (o) => o.filter(x => x[0] === 'text').map(x => x.slice(2).join(','));
   assert.deepStrictEqual(pos(oI), pos(oG), 'mismas posiciones de texto en la interior y la grande');
+});
+
+t('4.343: «RECIBIDO» siempre en el encabezado (BUL, interior y UNI), todo en negrita ≥ 7 pt y sin salirse de 3–97 mm', async () => {
+  const { B } = entorno(); const ops = []; let bold = false, pt = 0;
+  function J() { return { setTextColor() {}, setDrawColor() {}, addImage() {}, setFont: (f, st) => { bold = st === 'bold'; }, setFontSize: (v) => { pt = v; }, setLineWidth() {}, line() {}, addPage() {}, rect() {}, text: (txt, x, y, o) => { const w = String(txt).length * pt * 0.2, x0 = o && o.align === 'right' ? x - w : o && o.align === 'center' ? x - w / 2 : x; ops.push({ txt: String(txt), x0, x1: x0 + w, y, bold, pt }); }, splitTextToSize: (s) => [s], getTextWidth: (s) => String(s).length * pt * 0.2, output: () => ({ size: 1 }) }; }
+  window.jspdf = { jsPDF: J }; window.qrcode = () => ({ addData() {}, make() {}, getModuleCount: () => 21, isDark: () => false }); window.SAR_Precintos = require('../precintos-inventario.js');
+  global.Image = class { set src(v) { setTimeout(() => this.onerror && this.onerror(), 0); } };
+  const largo = 'COMERCIAL E IMPORTADORA DE INSUMOS MEDICOS DEL PACIFICO SPA';
+  const g = caja({ proveedor: largo }), i = caja({ folio: 'BUL-2026-000102', nivel: 'interior', padre: 'BUL-2026-000100', padreN: 1, padreDe: 2, proveedor: largo }),
+    u = caja({ folio: 'UNI-2026-000103', nivel: 'unidad', padre: 'BUL-2026-000100', padreN: 1, padreDe: 2, fechaRecepcion: '', creadoEn: '2026-12-05T12:00:00Z', proveedor: largo });
+  for (const [b, fecha] of [[g, '01-12-2026'], [i, '01-12-2026'], [u, '05-12-2026']]) {
+    ops.length = 0; await B.pdf([b], 'x.pdf', { soloBlob: true });
+    const rec = ops.find(o => /^RECIBIDO /.test(o.txt));
+    assert.ok(rec, b.folio + ' sin RECIBIDO'); assert.strictEqual(rec.txt, 'RECIBIDO ' + fecha); assert.ok(rec.y < 11, 'en el encabezado (sobre la línea de y 11)');
+    assert.ok(ops.every(o => o.bold), 'todo en negrita: ' + ops.filter(o => !o.bold).map(o => o.txt).join(' | '));
+    assert.ok(ops.every(o => o.pt >= 7), 'nada bajo 7 pt');
+    assert.ok(ops.every(o => o.x0 >= 2.9 && o.x1 <= 97.1), 'nada fuera del margen: ' + ops.filter(o => o.x0 < 2.9 || o.x1 > 97.1).map(o => o.txt).join(' | '));
+    const org = ops.find(o => /^OC 1234-56-LE26 · REC-2026-000010 · COMERCIAL/.test(o.txt)); assert.ok(org && /…$/.test(org.txt), 'OC y REC enteros, el proveedor largo se recorta');
+  }
+  assert.strictEqual(B.fechaEtiqueta({ fechaRecepcion: '2026-11-30', creadoEn: '2026-12-05T00:00:00Z' }), '2026-11-30');
+  assert.strictEqual(B.fechaEtiqueta({ creadoEn: '2026-12-05T00:00:00Z' }), '2026-12-05', 'sin fecha de recepción usa la de creación');
+  assert.ok(/^\d{4}-\d{2}-\d{2}$/.test(B.fechaEtiqueta({})), 'sin nada, hoy');
+  const h = B.htmlVistaPreviaEtiqueta({ nombre: 'GASA', lote: 'L1', vence: '2030-01-31', fechaRecepcion: '2026-12-01', oc: '1234-56-LE26', rec: 'REC-2026-000010', proveedor: 'PROV <SPA>' });
+  assert.ok(/RECIBIDO 01-12-2026/.test(h) && /OC 1234-56-LE26 · REC-2026-000010 · PROV &lt;SPA&gt;/.test(h), 'la vista previa muestra lo mismo (y escapa)');
 });
 
 (async () => {

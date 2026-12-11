@@ -3593,7 +3593,7 @@ document.addEventListener('DOMContentLoaded', () => {
                 tr.style.cssText = rowStyle;
                 tr.innerHTML = `
                 <td><div class="${codeClass} font-bold text-sm">${window.escapeHTML(item.code) || '#N/A'}</div></td>
-                <td>${nameMarkup}${hitMarkup}<div class="${categoryClass}">${window.escapeHTML(item.category) || ''}</div></td>
+                <td>${nameMarkup}${hitMarkup}<div class="${categoryClass}">${window.escapeHTML(item.category) || ''}</div></td><!-- guardian-ok: nameMarkup y hitMarkup ya vienen escapados; categoryClass es una clase fija -->
                 <td class="font-bold">${formattedPrice}</td>
                 <td>${quantityMarkup}</td>
                 <td class="font-bold">${formattedTotal}</td>

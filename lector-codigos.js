@@ -57,6 +57,61 @@
   /** Puro: ¿la etiqueta figura en otra bodega? (sin bodega de trabajo no se compara). */
   const otraBodega = (b, bodega) => !!(bodega && b && b.bodega && normBod(b.bodega) !== normBod(bodega));
 
+  /* ---------------- códigos del fabricante (v21.295, Ingresos sin OC, DECISIONES 4.337) ----------------
+     GTIN (EAN-8, UPC-A, EAN-13, GTIN-14) con dígito verificador, y GS1 (GS1-128 / DataMatrix / QR) con los identificadores
+     (01) GTIN, (17) vencimiento AAMMDD (DD 00 = último día del mes), (10) lote y (21) serie. Puro: no lee Firestore. */
+  const AIM_GS1 = /^\](?:C1|d2|Q3|e0|J1)/;
+  /** ¿Dígitos de un GTIN válido (8, 12, 13 o 14 con dígito verificador GS1)? */
+  function gtinValido(d) {
+    const t = String(d == null ? '' : d).trim(); if (!/^(\d{8}|\d{12}|\d{13}|\d{14})$/.test(t)) return false;
+    const c = t.split('').map(Number), v = c.pop(); let suma = 0;
+    for (let i = c.length - 1, k = 0; i >= 0; i--, k++) suma += c[i] * (k % 2 === 0 ? 3 : 1);
+    return (10 - (suma % 10)) % 10 === v;
+  }
+  /** GTIN válido → 14 dígitos (con ceros a la izquierda); si no es válido, ''. */
+  const gtin14 = (d) => gtinValido(d) ? String(d).trim().padStart(14, '0') : '';
+  /** AAMMDD (GS1) → AAAA-MM-DD; día 00 = último día del mes. '' si no es fecha. */
+  function fechaGS1(aammdd) {
+    const m = /^(\d{2})(\d{2})(\d{2})$/.exec(String(aammdd || '')); if (!m) return '';
+    const a = 2000 + Number(m[1]), mes = Number(m[2]); let d = Number(m[3]); if (mes < 1 || mes > 12) return '';
+    const ult = new Date(a, mes, 0).getDate(); if (d === 0) d = ult; if (d > ult) return '';
+    return `${a}-${String(mes).padStart(2, '0')}-${String(d).padStart(2, '0')}`;
+  }
+  const AI_FIJO = { '00': 18, '01': 14, '02': 14, '11': 6, '12': 6, '13': 6, '15': 6, '16': 6, '17': 6, '20': 2 };
+  const AI_VAR = ['10', '21', '22', '30', '37', '90', '91', '92', '93', '240', '241'];
+  /** Lee un GS1 (con paréntesis «(01)…(17)…(10)…» o en bruto con separador GS \x1d). → {gtin14, vence, lote, serie} o null. */
+  function leerGS1(texto) {
+    let t = String(texto == null ? '' : texto).trim(); const conAIM = AIM_GS1.test(t); t = t.replace(/^\][A-Za-z]\d/, '');
+    const ai = {};
+    if (/^\(\d{2,4}\)/.test(t)) {
+      const re = /\((\d{2,4})\)([^(]*)/g; let m; while ((m = re.exec(t))) ai[m[1]] = m[2].replace(/\x1d/g, '').trim();
+    } else {
+      if (!conAIM && !/^01\d{14}/.test(t)) return null;
+      let i = 0;
+      while (i < t.length) {
+        if (t[i] === '\x1d') { i++; continue; }
+        const dos = t.slice(i, i + 2), tres = t.slice(i, i + 3);
+        if (AI_FIJO[dos]) { ai[dos] = t.slice(i + 2, i + 2 + AI_FIJO[dos]); i += 2 + AI_FIJO[dos]; continue; }
+        const k = AI_VAR.includes(tres) ? tres : (AI_VAR.includes(dos) ? dos : ''); if (!k) break;
+        let j = t.indexOf('\x1d', i + k.length); if (j < 0) j = t.length;
+        ai[k] = t.slice(i + k.length, j); i = j;
+      }
+    }
+    const g = gtin14(ai['01'] || ai['02'] || ''); if (!g) return null;
+    return { gtin14: g, vence: ai['17'] ? fechaGS1(ai['17']) : '', lote: String(ai['10'] || '').trim().toUpperCase().slice(0, 40), serie: String(ai['21'] || '').trim().slice(0, 40) };
+  }
+  /** Qué se leyó, en el orden de Ingresos: sin AIM → GS1 → GTIN válido → folio BUL/UNI → otro código (del proveedor o interno).
+   *  → {clase: 'gs1', gtin14, vence, lote, serie} | {clase: 'gtin', gtin14} | {clase: 'folio', folios} | {clase: 'codigo', codigo} | {clase: 'vacio'} */
+  function clasificarCodigo(texto) {
+    const t0 = String(texto == null ? '' : texto).trim(); if (!t0) return { clase: 'vacio' };
+    const g = leerGS1(t0); if (g) return { clase: 'gs1', ...g };
+    const t = t0.replace(/^\][A-Za-z]\d/, '').trim();
+    if (/^\d+$/.test(t) && gtinValido(t)) return { clase: 'gtin', gtin14: gtin14(t) };
+    const fol = B() && B().foliosPosibles ? B().foliosPosibles(t0) : [];
+    if (fol.length) return { clase: 'folio', folios: fol };
+    return { clase: 'codigo', codigo: t };
+  }
+
   // ---------------- ventanas ----------------
   function ventana(titulo, html) {
     const ov = document.createElement('div'); ov.className = 'lc-ov'; ov.setAttribute('role', 'dialog'); ov.setAttribute('aria-modal', 'true'); ov.setAttribute('aria-label', titulo);
@@ -225,13 +280,14 @@
   }
 
   // ---------------- barra ----------------
-  /** Pone la barra de lectura en `contenedor`. opc = { placeholder, bodega(), productos(), leidos() → Map, alLeer(r), alCorregir(b), deshabilitada() }.
+  /** Pone la barra de lectura en `contenedor`. opc = { placeholder, bodega(), productos(), leidos() → Map, alLeer(r), alCorregir(b), deshabilitada(),
+   *  id, etiqueta (aria-label), procesar(texto, clasificarCodigo(texto)) (v21.295: la pantalla procesa la lectura a su modo, sin interpretar) }.
    *  Devuelve { foco(), destruir() }. */
   function montar(contenedor, opc) {
     if (!contenedor) return null; const o = opc || {};
     contenedor.innerHTML = `<div class="lc-barra" role="group" aria-label="Lector de códigos">
       <i class="ph-bold ph-barcode lc-ico" aria-hidden="true"></i>
-      <input type="text" class="form-control lc-in" placeholder="${esc(o.placeholder || 'Pistolea la etiqueta (caja o unidad) o el código del producto…')}" autocomplete="off" autocapitalize="off" spellcheck="false" aria-label="Lectura con pistola">
+      <input type="text" class="form-control lc-in"${o.id ? ` id="${esc(o.id)}"` : ''} placeholder="${esc(o.placeholder || 'Pistolea la etiqueta (caja o unidad) o el código del producto…')}" autocomplete="off" autocapitalize="off" spellcheck="false" aria-label="${esc(o.etiqueta || 'Lectura con pistola')}">
       <button type="button" class="btn btn-outline lc-cam" aria-label="Leer con la cámara"><i class="ph-bold ph-camera" aria-hidden="true"></i><span>Cámara</span></button>
     </div>`;
     const inp = contenedor.querySelector('.lc-in'); let ocupado = false, tm = null;
@@ -240,11 +296,13 @@
       if (o.deshabilitada && o.deshabilitada()) { toast('Lector', o.deshabilitada(), 'warning'); return; }
       ocupado = true; inp.disabled = true;
       try {
+        /* v21.295: una pantalla puede procesar la lectura a su modo (Ingresos sin OC: GTIN, GS1, folio o código del proveedor) */
+        if (o.procesar) { await o.procesar(t, clasificarCodigo(t)); return; }
         const r = await interpretar(t, { bodega: o.bodega, productos: o.productos, leidos: o.leidos ? o.leidos() : new Map(), alCorregir: o.alCorregir });
         if (r && o.alLeer) { const ok = await o.alLeer(r); if (ok !== false) agregado({ modo: r.modo, texto: `${r.nombre}${r.lote ? ' · lote ' + r.lote : ''} · +${r.qty} u.` }); }
       }
       catch (e) { sonar('error'); toast('Lector', (e && e.message) || String(e), 'error'); }
-      finally { ocupado = false; inp.disabled = false; inp.value = ''; try { inp.focus(); } catch (e) { /* sin foco */ } }
+      finally { ocupado = false; inp.disabled = false; inp.value = ''; try { const a = document.activeElement; if (!a || a === document.body || a === inp) inp.focus(); } catch (e) { /* sin foco */ } }   /* v21.295: si la pantalla movió el foco (Ingresos → Lote), no se lo quita */
     };
     const tomar = () => { clearTimeout(tm); const t = inp.value; inp.value = ''; procesar(t); };
     inp.addEventListener('keydown', (e) => { if (e.key === 'Enter' || (e.key === 'Tab' && inp.value.trim())) { e.preventDefault(); tomar(); } });
@@ -257,7 +315,7 @@
     return { foco: () => { try { inp.focus(); } catch (e) { /* sin foco */ } }, destruir: () => { contenedor.innerHTML = ''; } };
   }
 
-  const api = { montar, agregado, interpretar, clasificar, buscarPorCodigo, rechazo, otraBodega, elegirCantidadCaja, pedirCantidad, corregirUbicacion, reubicarEtiqueta };
+  const api = { montar, agregado, interpretar, clasificar, clasificarCodigo, leerGS1, gtinValido, gtin14, fechaGS1, buscarPorCodigo, rechazo, otraBodega, elegirCantidadCaja, pedirCantidad, corregirUbicacion, reubicarEtiqueta };
   window.SAR_LectorCodigos = api;
   if (typeof module !== 'undefined' && module.exports) module.exports = api;
 })(typeof window !== 'undefined' ? window : globalThis, typeof document !== 'undefined' ? document : {});

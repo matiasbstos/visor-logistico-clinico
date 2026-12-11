@@ -15,6 +15,7 @@
       writeBatch) y addDoc(collection(db, 'Historial_Movimientos') directo en vez de SAR_Mov.registrar.
    e. Todo .js nuevo de la app (no excluido de Hosting) está cargado en index.html o solicitar.html y en el precache de sw.js.
    f. node --check de los .js tocados.
+   f2. CSS tocado con llaves y comentarios cerrados.
    g. Corre las suites tests/*.js que no necesitan red (las que abren la app reciben un servidor local en VISOR_URL).
    h. Sin cambios sin commit ni commits sin push.
    i. La rama no está detrás de la base (rebasada sobre origin/main).
@@ -246,6 +247,33 @@ function chequeoSintaxis(lista) {
   c.resumen = `${n} archivo(s) revisado(s)`; cerrar(c);
 }
 
+// ---------------- f2. CSS: llaves y comentarios cerrados (4.340: un @media sin cerrar dejó 500 líneas de style.css sin aplicar) ----------------
+function balanceCss(texto) {
+  let linea = 1, enCom = false, inicioCom = 0, enStr = '', pila = [], sobran = [];
+  for (let i = 0; i < texto.length; i++) {
+    const ch = texto[i];
+    if (ch === '\n') linea++;
+    if (enCom) { if (ch === '*' && texto[i + 1] === '/') { enCom = false; i++; } continue; }
+    if (enStr) { if (ch === '\\') { i++; continue; } if (ch === enStr) enStr = ''; continue; }
+    if (ch === '/' && texto[i + 1] === '*') { enCom = true; inicioCom = linea; i++; continue; }
+    if (ch === '"' || ch === "'") { enStr = ch; continue; }
+    if (ch === '{') pila.push(linea);
+    else if (ch === '}') { if (pila.length) pila.pop(); else sobran.push(linea); }
+  }
+  return { abiertos: pila, sobran, comentarioAbierto: enCom ? inicioCom : 0 };
+}
+function chequeoCss(lista) {
+  const c = chequeo('f2', 'CSS con llaves y comentarios cerrados'); let n = 0;
+  for (const x of lista) {
+    if (x.estado === 'D' || !/\.css$/.test(x.ruta) || !fs.existsSync(path.join(RAIZ, x.ruta))) continue; n++;
+    const b = balanceCss(fs.readFileSync(path.join(RAIZ, x.ruta), 'utf8'));
+    for (const l of b.abiertos) falla(c, `${x.ruta}:${l}`, 'llave { sin cerrar: todo lo que sigue queda dentro de este bloque');
+    for (const l of b.sobran) falla(c, `${x.ruta}:${l}`, 'llave } que no cierra nada');
+    if (b.comentarioAbierto) falla(c, `${x.ruta}:${b.comentarioAbierto}`, 'comentario /* sin cerrar');
+  }
+  c.resumen = `${n} archivo(s) .css revisado(s)`; cerrar(c);
+}
+
 // ---------------- g. suites de pruebas ----------------
 function servidorEstatico() {
   const MIME = { '.html': 'text/html', '.js': 'application/javascript', '.css': 'text/css', '.json': 'application/json', '.png': 'image/png', '.svg': 'image/svg+xml' };
@@ -312,7 +340,7 @@ function chequeoGit() {
   const esApp = (rel) => !excluidoPor(rel, reglas);
   const lista = cambios(mb);
   chequeoVersion(lista, esApp); chequeoDecisiones(); chequeoInnerHTML(mb, lista, esApp); chequeoEscrituras(mb, lista, esApp);
-  chequeoNuevos(lista, esApp); chequeoSintaxis(lista); await chequeoPruebas(); chequeoGit();
+  chequeoNuevos(lista, esApp); chequeoSintaxis(lista); chequeoCss(lista); await chequeoPruebas(); chequeoGit();
   const rama = git(['rev-parse', '--abbrev-ref', 'HEAD']).out.trim(), cuenta = (e) => R.filter(c => c.estado === e).length;
   const salida = { herramienta: 'guardian', raiz: RAIZ, rama, base: O.base, mergeBase: mb.slice(0, 9), archivosCambiados: lista.length, notas, chequeos: R, falla: cuenta('FALLA') > 0 };
   if (O.json) console.log(JSON.stringify(salida, null, 2));

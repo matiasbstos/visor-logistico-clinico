@@ -1,0 +1,12 @@
+[
+  { "accion": "esperar", "selector": "#inventory-table-body tr[data-id]", "captura": false },
+  { "accion": "escribir", "selector": "#inventory-search-input", "texto": "gasa", "nombre": "modo-nombre", "espera": 900 },
+  { "accion": "click", "selector": "#inv-modo-busqueda [data-modo=\"lote\"]", "captura": false },
+  { "accion": "escribir", "selector": "#inventory-search-input", "texto": "sf-8", "nombre": "modo-lote-sf-8", "espera": 900 },
+  { "accion": "click", "selector": "#inv-modo-busqueda [data-modo=\"oc\"]", "captura": false },
+  { "accion": "escribir", "selector": "#inventory-search-input", "texto": "1030", "nombre": "modo-oc-1030", "espera": 1500 },
+  { "accion": "escribir", "selector": "#inventory-search-input", "texto": "902", "nombre": "modo-oc-902", "espera": 1500 },
+  { "accion": "click", "selector": "#inventory-table-body tr[data-id=\"ins-gasa\"] .btn-ficha-producto", "nombre": "ficha-gasa", "espera": 2500 },
+  { "accion": "touch-scroll", "selector": ".fp-ov", "dy": 700, "nombre": "ficha-llegadas" },
+  { "accion": "click", "selector": ".fp-lleg .fp-oc-link", "nombre": "abre-oc-en-seguimiento", "espera": 2500 }
+]

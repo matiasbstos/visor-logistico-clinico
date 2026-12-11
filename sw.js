@@ -83,6 +83,7 @@ const urlsToCache = [
   './sustituciones.js?v=21.301',
   './solicitudes-insumos.js?v=21.301',
   './inventario-movil.js?v=21.301',
+  './existencias-busqueda.js?v=21.301',
   './ficha-producto.js?v=21.301',
   './fotos-auto.js?v=21.301',
   './sync-local.js?v=21.301',

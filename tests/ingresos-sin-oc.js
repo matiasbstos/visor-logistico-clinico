@@ -56,6 +56,164 @@ t('GS1: (01)+(17)+(10) con paréntesis, en bruto con separador GS y con prefijo 
   assert.strictEqual(L.clasificarCodigo('(01)07801234567894(10)L1').clase, 'gs1');
 });
 
+// ================= vencimiento y validación (puro) =================
+const I0 = () => require(R + 'ingresos-sin-oc.js');
+t('vencimiento MM/AAAA → último día del mes (lotes-alertas lo reconoce); día opcional; avisos y rechazo', () => {
+  const I = I0(), hoy = new Date(2026, 11, 7);
+  assert.strictEqual(I.vencimiento('08/2027', hoy).iso, '2027-08-31'); assert.strictEqual(I.vencimiento('02/2028', hoy).iso, '2028-02-29'); assert.strictEqual(I.vencimiento('2/28', hoy).iso, '2028-02-29');
+  assert.strictEqual(I.vencimiento('082027', hoy).iso, '2027-08-31'); assert.strictEqual(I.vencimiento('15/06/2028', hoy).iso, '2028-06-15'); assert.strictEqual(I.vencimiento('2027-08', hoy).iso, '2027-08-31');
+  assert.ok(I.vencimiento('31/02/2027', hoy).error); assert.ok(I.vencimiento('13/2027', hoy).error); assert.ok(I.vencimiento('mañana', hoy).error); assert.ok(I.vencimiento('', hoy).vacio);
+  assert.strictEqual(I.vencimiento('11/2026', hoy).nivel, 'vencido'); assert.strictEqual(I.vencimiento('12/2026', hoy).nivel, 'urgente'); assert.strictEqual(I.vencimiento('02/2027', hoy).nivel, 'aviso'); assert.strictEqual(I.vencimiento('08/2027', hoy).nivel, 'ok');
+  const LA = require(R + 'lotes-alertas.js'), d = LA.parseFecha(I.vencimiento('08/2027', hoy).iso); assert.strictEqual(d.getDate(), 31);
+  const l = { nombre: 'X', lote: 'L', cantidad: 5 };
+  assert.ok(I.validarLinea({ ...l, vence: '11/2026' }, hoy).some(e => /venció/.test(e)));
+  assert.ok(I.validarLinea({ ...l, vence: '12/2026' }, hoy).some(e => /por qué/.test(e))); assert.deepStrictEqual(I.validarLinea({ ...l, vence: '12/2026', vencMotivo: 'urgencia de stock' }, hoy), []);
+  assert.ok(I.validarLinea({ nombre: 'X', vence: '08/2027', cantidad: 1 }, hoy).some(e => /lote/.test(e))); assert.deepStrictEqual(I.validarLinea({ nombre: 'X', sinLote: true, cantidad: 1 }, hoy), []);
+  assert.deepStrictEqual(I.validarLinea({ nombre: 'Cloro', tipoInsumo: 'aseo', cantidad: 2 }, hoy), [], 'aseo: lote y vencimiento opcionales');
+  assert.strictEqual(I.cantidadDe({ modo: 'cajas', cajas: 10, porCaja: 100, sueltas: 20 }), 1020);
+  assert.ok(I.validarLinea({ ...l, vence: '08/2027', control: { conforme: false, reparo: '' } }, hoy).some(e => /problema/.test(e)));
+  assert.deepStrictEqual(I.validar({ lineas: [] }), ['Elige por qué entra.']);
+  assert.ok(I.validar({ motivo: 'encontrado' })[0].includes('Regularización'));
+  assert.ok(I.validar({ motivo: 'donacion', origen: 'Rotary', documento: '', destino: { nombre: 'Bodega Central' }, lineas: [{ ...l, vence: '08/2027' }] }).some(e => /acta/.test(e)));
+  assert.ok(I.validar({ motivo: 'prestamo', origen: 'H', destino: { nombre: 'B' }, lineas: Array.from({ length: 51 }, () => ({ ...l, vence: '08/2027' })) }).some(e => /hasta 50/.test(e)));
+  assert.strictEqual(I.norm('  GASA   ESTÉRIL '), 'gasa esteril');
+});
+
+// ================= transacción (Firestore en memoria) =================
+const EMAIL = 'ba@sar.cl';
+function entorno(rol) {
+  const F = crear(); const auth = { currentUser: { email: EMAIL, uid: 'u1' } };
+  window.firebaseFirestore = F; window.firebaseDb = F.db; window.firebaseAuth = auth; document.body.dataset.userRole = rol || 'operador';
+  window.insumosDataCache = undefined; delete window.SAR_PrestamosOtorgados;
+  const colas = {}; window.SAR_Cola = { registrar: (tipo, fn) => { colas[tipo] = fn; }, actualizar() {} };
+  for (const m of ['movimientos.js', 'ingresos-sin-oc.js']) delete require.cache[require.resolve(R + m)];
+  require(R + 'movimientos.js'); const I = require(R + 'ingresos-sin-oc.js');
+  const fallas = A.instalar(F, () => 'ingreso-sin-oc');
+  const sembrar = async (c, id, d) => { F.db.sembrando = true; await F.setDoc(F.doc(F.collection(F.db, c), id), d); F.db.sembrando = false; };
+  const stock = (id) => (F.todos('Insumos').find(x => x.id === id) || {}).quantity;
+  const movs = () => F.todos('Historial_Movimientos');
+  return { F, I, fallas, sembrar, stock, movs, colas };
+}
+const linea = (nombre, q, lote, vence, extra) => ({ nombre, cantidad: q, lote, vence, tipoInsumo: 'medico', ...(extra || {}) });
+const rec = (o) => ({ opId: 'op1', motivo: 'cenabast', origen: 'CENABAST', documento: 'G-77', destino: { nombre: 'Bodega Central', id: 'bod-central' }, lineas: [], ...o });
+const nada = (E) => { assert.strictEqual(E.movs().length, 0, 'sin movimientos'); };
+
+t('A: se corta la respuesta y se vuelve a tocar Confirmar (misma recepción) → el stock sube una sola vez', async () => {
+  const E = entorno(); await E.sembrar('Insumos', 'g1', { name: 'GUANTE NITRILO TALLA M', location: 'Bodega Central', quantity: 100, batches: [{ batch: 'A', quantity: 100, expirationDate: '2028-01-01' }] });
+  const r = rec({ lineas: [linea('Guante nitrilo talla M', 500, 'NT-8812', '03/2028')] });
+  E.F.db.cortarRespuesta = true; await assert.rejects(() => E.I.confirmar(r), /unavailable/);
+  const r2 = await E.I.confirmar(r); assert.ok(r2.repetido, 'el segundo clic ve la marca ing-<opId>-0');
+  assert.strictEqual(E.stock('g1'), 600); assert.strictEqual(E.movs().length, 1); assert.deepStrictEqual(E.fallas, []);
+  await Promise.all([E.I.confirmar({ ...r, opId: 'op2' }), E.I.confirmar({ ...r, opId: 'op2' })]);   // doble clic simultáneo
+  assert.strictEqual(E.stock('g1'), 1100); assert.strictEqual(E.movs().length, 2);
+});
+t('B: la línea 3 de 5 falla → no se graba nada; se corrige y el reintento graba todo una vez', async () => {
+  const E = entorno(); await E.sembrar('Insumos', 'mor', { name: 'MORFINA 10 MG', location: 'Bodega Central', quantity: 4, controlado: 'estupefaciente', batches: [] });
+  window.insumosDataCache = [{ id: 'mor', name: 'MORFINA 10 MG', location: 'Bodega Central', controlado: 'estupefaciente' }];
+  const ls = [linea('SUERO 500 ML', 48, 'SF1', '11/2027'), linea('GASA 10X10', 20, 'G1', '01/2029'), linea('JERINGA 5 ML', -5, 'J1', '01/2029'), linea('ALCOHOL 70', 10, 'AL', '01/2029'), linea('VENDA', 5, 'V', '01/2029')];
+  await assert.rejects(() => E.I.confirmar(rec({ lineas: ls })), /Producto 3/); nada(E); assert.strictEqual(E.F.todos('Insumos').length, 1);
+  ls[2] = linea('MORFINA 10 MG', 30, 'M1', '01/2029');   // ahora falla DENTRO de la transacción (controlado, operador)
+  await assert.rejects(() => E.I.confirmar(rec({ lineas: ls })), /controlado/); nada(E); assert.strictEqual(E.F.todos('Insumos').length, 1, 'ninguna ficha nueva');
+  ls[2] = linea('JERINGA 5 ML', 30, 'J1', '01/2029');
+  await E.I.confirmar(rec({ lineas: ls })); await E.I.confirmar(rec({ lineas: ls }));
+  assert.strictEqual(E.movs().length, 5); assert.strictEqual(E.F.todos('Insumos').find(x => x.name === 'SUERO 500 ML').quantity, 48); assert.deepStrictEqual(E.fallas, []);
+});
+t('C: tres lotes del mismo producto en una recepción → 10 + 5 + 7 = 22 con tres lotes', async () => {
+  const E = entorno(); await E.sembrar('Insumos', 'p1', { name: 'PARACETAMOL', location: 'Bodega Central', quantity: 10, batches: [{ batch: 'L0', quantity: 10, expirationDate: '2027-01-01' }] });
+  const r = await E.I.confirmar(rec({ lineas: [linea('Paracetamol', 5, 'L1', '01/2028'), linea('PARACETAMOL', 7, 'l2', '02/2028')] }));
+  const p = E.F.todos('Insumos').find(x => x.id === 'p1'); assert.strictEqual(p.quantity, 22); assert.deepStrictEqual(p.batches.map(b => b.batch).sort(), ['L0', 'L1', 'L2']);
+  const ms = E.movs().sort((a, b) => a.saldoAntes - b.saldoAntes); assert.deepStrictEqual(ms.map(m => [m.saldoAntes, m.saldoDespues]), [[10, 15], [15, 22]]); assert.strictEqual(r.movimientos, 2); assert.deepStrictEqual(E.fallas, []);
+});
+t('D: nombre con otra tilde y sin lista en memoria → suma a la ficha que ya existe (no crea otra)', async () => {
+  const E = entorno(); await E.sembrar('Insumos', 'abc', { name: 'GASA ESTÉRIL', name_lowercase: 'gasa estéril', location: 'Bodega Central', quantity: 40, batches: [] });
+  await E.I.confirmar(rec({ lineas: [linea('gasa esteril', 10, 'GE', '01/2029')] }));
+  assert.strictEqual(E.stock('abc'), 50); assert.strictEqual(E.F.todos('Insumos').length, 1);
+});
+t('E: una ficha en CUARENTENA no recibe el ingreso (va a una ficha disponible)', async () => {
+  const E = entorno(); await E.sembrar('Insumos', 'q1', { name: 'SUERO RINGER', location: 'Bodega Central', status: 'CUARENTENA', quantity: 12, batches: [{ batch: 'MALO', quantity: 12 }] });
+  window.insumosDataCache = [{ id: 'q1', name: 'SUERO RINGER', location: 'Bodega Central', status: 'CUARENTENA' }];
+  await E.I.confirmar(rec({ lineas: [linea('SUERO RINGER', 48, 'BUENO', '01/2028')] }));
+  assert.strictEqual(E.stock('q1'), 12); const n = E.F.todos('Insumos').find(x => x.id !== 'q1'); assert.strictEqual(n.quantity, 48); assert.ok(!n.status);
+});
+t('OC cargada entre que se armó la recepción y Confirmar → se bloquea (leída dentro de la transacción); superadmin con motivo pasa', async () => {
+  const E = entorno(); const r = rec({ oc: '1298355-936-CM26', lineas: [linea('GASA 10X10', 20, 'G1', '01/2029')] });
+  await E.sembrar('Seguimiento_OC', E.I.slug('1298355-936-CM26'), { numeroOC: '1298355-936-CM26' });
+  await assert.rejects(() => E.I.confirmar(r), (e) => e.code === 'sar/oc-cargada' && e.ocId === '1298355-936-cm26'); nada(E);
+  await assert.rejects(() => E.I.confirmar({ ...r, documento: '1298355-936-CM26', oc: '' }), (e) => e.code === 'sar/oc-cargada', 'también si se escribió en el N° de guía');
+  await assert.rejects(() => E.I.confirmar({ ...r, excepcionOC: { motivo: 'la OC no corresponde a esta guía' } }), (e) => e.code === 'sar/oc-cargada', 'el operador no tiene excepción');
+  document.body.dataset.userRole = 'superadmin';
+  await E.I.confirmar({ ...r, excepcionOC: { motivo: 'la OC no corresponde a esta guía' } }); assert.strictEqual(E.movs()[0].excepcionOC, 'la OC no corresponde a esta guía'); assert.strictEqual(E.movs()[0].oc, '1298355-936-CM26');
+});
+t('GTIN: uno nuevo crea el índice y lo suma al catálogo; uno de OTRO producto aborta sin sobrescribir', async () => {
+  const E = entorno();
+  await E.I.confirmar(rec({ lineas: [linea('GASA 10X10', 20, 'G1', '01/2029', { gtin: { gtin14: '07801234567894', nivel: 'caja', porEnvase: 50 } })] }));
+  const ix = E.F.todos('Contadores').find(x => x.id === 'gtin-07801234567894'); assert.strictEqual(ix.nombre, 'GASA 10X10'); assert.strictEqual(ix.nivel, 'caja'); assert.strictEqual(ix.porEnvase, 50);
+  const cat = E.F.todos('Catalogo_Productos').find(x => x.id === 'gasa-10x10'); assert.deepStrictEqual(cat.gtinsPlano, ['07801234567894']); assert.strictEqual(E.movs()[0].gtin, '07801234567894');
+  await assert.rejects(() => E.I.confirmar(rec({ opId: 'op2', lineas: [linea('SUERO 500 ML', 5, 'S', '01/2029', { gtin: { gtin14: '07801234567894' } })] })), (e) => e.code === 'sar/gtin-de-otro');
+  assert.strictEqual(E.F.todos('Contadores').find(x => x.id === 'gtin-07801234567894').nombre, 'GASA 10X10', 'no se sobrescribe'); assert.strictEqual(E.movs().length, 1); assert.ok(!E.F.todos('Insumos').some(x => x.name === 'SUERO 500 ML'));
+  await E.I.confirmar(rec({ opId: 'op3', lineas: [linea('Gasa 10x10', 3, 'G2', '01/2029', { gtin: { gtin14: '07801234567894' } })] }));   // el mismo producto: sigue
+  assert.strictEqual(E.movs().length, 2);
+});
+t('Préstamo de otro centro → INGRESO_PRESTAMO desde CENTRO:<centro> y pendiente de devolución (motivo, no texto libre)', async () => {
+  const E = entorno(); await E.I.confirmar(rec({ motivo: 'prestamo', origen: 'Hospital San José', documento: 'Memo 112', lineas: [linea('SUERO 500 ML', 48, 'SF1', '11/2027')] }));
+  const m = E.movs()[0]; assert.strictEqual(m.type, 'INGRESO_PRESTAMO'); assert.strictEqual(m.bodegaOrigen, 'CENTRO:Hospital San José'); assert.strictEqual(m.motivoIngreso, 'prestamo');
+  const p = E.F.todos('Contadores').filter(x => x.tipo === 'prestamo-recibido'); assert.strictEqual(p.length, 1); assert.strictEqual(p[0].cantidad, 48); assert.strictEqual(p[0].centro, 'Hospital San José'); assert.strictEqual(p[0].estado, 'PENDIENTE');
+  assert.strictEqual(window.SAR_Mov.clase(m), 'prestamo'); assert.ok(!window.SAR_Mov.esConsumo(m)); assert.deepStrictEqual(E.fallas, []);
+});
+t('Donación: INGRESO_DONACION con acta (número y archivo) registrada en la misma transacción', async () => {
+  const E = entorno(); const acta = await E.I.subirActa('opD', { name: 'acta.pdf', type: 'application/pdf' }, new Uint8Array([37, 80, 68, 70]));
+  await E.I.confirmar(rec({ opId: 'opD', motivo: 'donacion', origen: 'Rotary Melipilla', documento: 'AD-15', acta, lineas: [linea('MASCARILLA', 100, 'M1', '01/2029')] }));
+  const m = E.movs()[0]; assert.strictEqual(m.type, 'INGRESO_DONACION'); assert.strictEqual(m.origenTipo, 'donacion'); assert.strictEqual(m.bodegaOrigen, 'PROVEEDOR'); assert.strictEqual(m.actaDonacion, 'AD-15');
+  const a = E.F.todos('Contadores').find(x => x.id === 'acta-donacion-opD'); assert.strictEqual(a.numero, 'AD-15'); assert.strictEqual(a.partes, 1); assert.ok(E.F.todos('Contadores').some(x => x.id === 'acta-donacion-opD-p000'));
+});
+t('Nos devuelven lo que prestamos: cierra el pendiente en la misma transacción y no crea deuda nueva', async () => {
+  const E = entorno(); await E.sembrar('Insumos', 'g1', { name: 'GASA 10X10', location: 'Bodega Central', quantity: 80, batches: [{ batch: 'G1', quantity: 80, expirationDate: '2029-01-31' }] });
+  await E.sembrar('Contadores', 'prestamo-otorgado-AE-2026-0040-0', { tipo: 'prestamo-otorgado', estado: 'PENDIENTE', centro: 'CESFAM Elgueta', insumoId: 'g1', insumoName: 'GASA 10X10', lote: 'G1', cantidad: 20, devuelto: 0, acta: 'AE-2026-0040', retornos: [] });
+  await assert.rejects(() => E.I.confirmar(rec({ motivo: 'devolucion', origen: '', lineas: [linea('GASA 10X10', 20, 'G1', '01/2029', { insumoId: 'g1', prestamoId: 'prestamo-otorgado-AE-2026-0040-0' })] })), /préstamos otorgados/, 'sin el módulo B: deshabilitado');
+  window.SAR_PrestamosOtorgados = PO();
+  const r = rec({ motivo: 'devolucion', origen: '', lineas: [linea('GASA 10X10', 12, 'G1', '01/2029', { insumoId: 'g1', prestamoId: 'prestamo-otorgado-AE-2026-0040-0' }), linea('GASA 10X10', 8, 'G9', '03/2029', { insumoId: 'g1', prestamoId: 'prestamo-otorgado-AE-2026-0040-0' })] });
+  await E.I.confirmar(r); await E.I.confirmar(r);
+  const p = E.F.todos('Contadores').find(x => x.id === 'prestamo-otorgado-AE-2026-0040-0'); assert.strictEqual(p.devuelto, 20); assert.strictEqual(p.estado, 'DEVUELTO');
+  assert.strictEqual(E.stock('g1'), 100); assert.strictEqual(E.movs().filter(m => m.type === 'RETORNO_PRESTAMO').length, 2); assert.ok(!E.F.todos('Contadores').some(x => x.tipo === 'prestamo-recibido'), 'no queda como préstamo recibido');
+  await assert.rejects(() => E.I.confirmar({ ...r, opId: 'op9', lineas: [r.lineas[0]] }), /pendiente|devolver/i, 'no se devuelve más de lo prestado'); assert.strictEqual(E.stock('g1'), 100); assert.deepStrictEqual(E.fallas, []);
+});
+t('Controlados: bloqueados para el operador; el administrador sí; «Producto encontrado» va a Regularización', async () => {
+  const E = entorno(); await E.sembrar('Insumos', 'mor', { name: 'MORFINA 10 MG', location: 'Bodega Central', quantity: 4, controlado: 'estupefaciente', batches: [] });
+  const r = rec({ lineas: [linea('MORFINA 10 MG', 10, 'M1', '01/2029')] });
+  await assert.rejects(() => E.I.confirmar(r), (e) => e.code === 'sar/controlado'); assert.strictEqual(E.stock('mor'), 4); nada(E);
+  document.body.dataset.userRole = 'admin'; await E.I.confirmar(r); assert.strictEqual(E.stock('mor'), 14);
+  await assert.rejects(() => E.I.confirmar({ ...r, opId: 'x', motivo: 'encontrado' }), /Regularización/);
+});
+t('Control al recibir: «Hay un problema» guarda el reparo en el movimiento y el stock entra igual (cuarentena pendiente)', async () => {
+  const E = entorno(); await E.I.confirmar(rec({ lineas: [linea('SUERO 500 ML', 48, 'SF-1207', '11/2027', { control: { conforme: false, embalaje: false, reparo: 'caja dañada' } }), linea('GASA 10X10', 5, 'G', '01/2029')] }));
+  const ms = E.movs(); assert.deepStrictEqual(ms.find(m => m.batch === 'SF-1207').controlRecepcion, { conforme: false, reparo: 'caja dañada', embalaje: false, producto: true });
+  assert.deepStrictEqual(ms.find(m => m.batch === 'G').controlRecepcion, { conforme: true }); assert.strictEqual(E.F.todos('Insumos').find(x => x.name === 'SUERO 500 ML').quantity, 48);
+  assert.ok(!E.F.todos('Insumos').some(x => x.status === 'CUARENTENA'));
+});
+t('Cola sin internet («ingreso-lote»): aplicar dos veces la misma operación no duplica; usa el opId de la recepción', async () => {
+  const E = entorno(); const d = rec({ opId: 'opCola', lineas: [linea('VENDA', 5, 'V', '01/2029')] });
+  assert.ok(E.colas['ingreso-lote'], 'ejecutor registrado'); await E.colas['ingreso-lote'](d, { id: 'op-cola-1' }); await E.colas['ingreso-lote'](d, { id: 'op-cola-1' });
+  assert.strictEqual(E.movs().length, 1); assert.strictEqual(E.movs()[0].sinConexion, true);
+  assert.ok(E.F.db.__store.has('Historial_Movimientos/ing-opCola-0'), 'id fijo con el opId de la recepción');
+});
+
+/** Préstamos otorgados (trabajo B). Si prestamos-otorgados.js ya está en el repositorio se usa el real; si no, un doble con su contrato. */
+function PO() {
+  try { delete require.cache[require.resolve(R + 'prestamos-otorgados.js')]; require(R + 'prestamos-otorgados.js'); if (window.SAR_PrestamosOtorgados) return window.SAR_PrestamosOtorgados; } catch (e) { /* aún no publicado */ }
+  const F = () => window.firebaseFirestore, D = () => window.firebaseDb;
+  return {
+    async leerParaRetorno(tx, id) { const r = F().doc(F().collection(D(), 'Contadores'), id), s = await tx.get(r); return { id, ref: r, existe: s.exists(), datos: s.exists() ? s.data() : null }; },
+    aplicarRetorno(tx, e, o) {
+      const p = e.datos, clave = o.opId + '-' + o.k; if ((p.retornos || []).some(x => x.op === clave)) return { yaAplicado: true };
+      const pend = p.cantidad - p.devuelto; if (o.cantidad > pend) throw new Error(`tiene ${pend} u. por devolver`);
+      const devuelto = p.devuelto + o.cantidad, estado = devuelto >= p.cantidad ? 'DEVUELTO' : 'PARCIAL', retornos = (p.retornos || []).concat([{ op: clave, q: o.cantidad }]);
+      tx.update(e.ref, { devuelto, estado, retornos }); e.datos = { ...p, devuelto, estado, retornos };
+      window.SAR_Mov.registrar(tx, { id: 'ing-' + o.opId + '-' + o.k, type: 'RETORNO_PRESTAMO', efecto: 'STOCK', insumoId: o.insumoId || p.insumoId, idInsumoDestino: o.insumoId || p.insumoId, insumoName: p.insumoName, quantity: o.cantidad, delta: o.cantidad, bodegaOrigen: window.SAR_Mov.centro(p.centro), bodegaDestino: o.bodegaDestino, user: o.user });
+      return { yaAplicado: false, q: o.cantidad, devuelto, estado };
+    }
+  };
+}
+
 (async () => {
   for (const [nombre, f] of pruebas) { try { await f(); ok++; console.log('OK   ' + nombre); } catch (e) { mal++; console.log('FALLA ' + nombre + ' → ' + (e && e.stack || e)); } }
   console.log(`\n${ok} ok, ${mal} con falla`); process.exitCode = mal ? 1 : 0;

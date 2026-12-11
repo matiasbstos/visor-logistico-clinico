@@ -43,7 +43,7 @@
     EDICION_ACTA: ['Acta modificada', 'mov'], RESERVA_ACTA: ['Reservado para acta por confirmar', 'mov'], LIBERA_RESERVA: ['Reserva liberada (acta eliminada)', 'mov'], CIERRE_BODEGA: ['Cierre de bodega (traslado)', 'mov'], TRASPASO: ['Traspaso entre bodegas', 'mov'], ASIGNACION_BODEGA: ['Bodega asignada', 'mov'], RENOMBRE_BODEGA: ['Bodega renombrada', 'mov'],
     REGULARIZACION: ['Regularización de stock y etiquetado', 'aju'], ANULACION_REGULARIZACION: ['Anulación de regularización', 'aju'],   /* 4.328 */
     REASIGNA_LOTE: ['Lote reasignado (sin cambio de stock)', 'mov'],   /* 4.324: lote o vencimiento corregido en la etiqueta */
-    INGRESO_LEVANTAMIENTO: ['Ingreso por levantamiento (LEV)', 'ing'], CORRECCION_INGRESO: ['Corrección de un ingreso', 'aju'], REINICIO_TOTAL: ['Reinicio total (stock dado de baja)', 'baj'], APERTURA_CAJA: ['Caja abierta', 'mov'], ETIQUETA_UNI: ['Unidades etiquetadas (UNI)', 'mov'], DESCARTE_VENCIDO: ['Descarte de vencidos', 'baj']
+    INGRESO_LEVANTAMIENTO: ['Ingreso por levantamiento (LEV)', 'ing'], INGRESO_PRESTAMO: ['Préstamo recibido de otro centro', 'ing'], RETORNO_PRESTAMO: ['Nos devuelven lo que prestamos', 'ing'], INGRESO_DONACION: ['Ingreso por donación', 'ing'], CORRECCION_INGRESO: ['Corrección de un ingreso', 'aju'], REINICIO_TOTAL: ['Reinicio total (stock dado de baja)', 'baj'], APERTURA_CAJA: ['Caja abierta', 'mov'], ETIQUETA_UNI: ['Unidades etiquetadas (UNI)', 'mov'], DESCARTE_VENCIDO: ['Descarte de vencidos', 'baj']
   };
   /* v21.231: efecto REAL de cada movimiento sobre el stock total del producto (todas sus bodegas). Si el movimiento trae `delta` (desde
      v21.231 los principales lo guardan) se usa ese; si no, se deduce por tipo. Traspasos, cierres, unificaciones y renombres no cambian el total.

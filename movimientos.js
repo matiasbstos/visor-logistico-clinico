@@ -35,6 +35,7 @@
     INGRESO_INVENTARIO: T(1, 'ingreso', 'Ingreso a inventario'),
     'carga masiva': T(1, 'ingreso', 'Carga masiva'),
     INGRESO_LEVANTAMIENTO: T(1, 'ingreso', 'Ingreso por levantamiento (LEV)'),
+    INGRESO_DONACION: T(1, 'ingreso', 'Ingreso por donación'),   /* 4.337: Ingresos sin OC */
     CORRECCION_INGRESO: T('firmado', 'ingreso', 'Corrección de un ingreso'),
     ANULACION_RECEPCION: T(-1, 'ingreso', 'Recepción anulada (stock retirado)'),
     // Traspasos

@@ -23,6 +23,9 @@
    ========================================================================== */
 (function (window, document) {
   'use strict';
+  /* Cargado dos veces (p. ej. un <script> repetido tras resolver un conflicto): la segunda copia tendría su propio modo y el selector
+     quedaría hablando con la primera mientras script.js lee la segunda (búsqueda por OC sin resultados). Se reusa la primera. */
+  if (window.SAR_ExistBusq && window.SAR_ExistBusq._instancia) { if (typeof module !== 'undefined' && module.exports) module.exports = window.SAR_ExistBusq; return; }
   const fs = () => window.firebaseFirestore, db = () => window.firebaseDb;
   const esc = (s) => String(s == null ? '' : s).replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
   const num = (v) => { const n = Number(v); return isFinite(n) ? n : 0; };
@@ -360,7 +363,7 @@
     canonLote, canonOC, sinLote, esNumeroOC, ocCompleta, coincideParcial, coincideOC, lotesDeFicha, coincideLote,
     esLlegada, fechaDe, fmtDia, ocDeMov, origenSinOC, lotesDeMov, registrosLlegada, llegadasPorLote, buscarPorOC, textoCoincidencia, registrosDeOC,
     modo, fijarModo, preparar, coincide, htmlCoincidencia, idDeOC, abrirOC, montar,
-    _cache: cache, _ultimaFichas: () => ultimaFichas
+    _cache: cache, _ultimaFichas: () => ultimaFichas, _instancia: 1
   };
   window.SAR_ExistBusq = api;
   if (typeof module !== 'undefined' && module.exports) module.exports = api;

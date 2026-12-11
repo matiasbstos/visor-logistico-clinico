@@ -167,6 +167,17 @@ t('HTML de lo que coincidió va escapado', () => {
   E.fijarModo('nombre', { sinFiltrar: true });
 });
 
+// ---------------- regresión v21.301 (rebase sobre v21.300): el módulo quedó incluido dos veces ----------------
+t('el módulo se carga una sola vez: index.html y sw.js lo nombran una vez y una segunda carga reusa el mismo modo', () => {
+  const fsN = require('fs');
+  assert.strictEqual((fsN.readFileSync(raiz('index.html'), 'utf8').match(/<script src="existencias-busqueda\.js/g) || []).length, 1, 'index.html');
+  assert.strictEqual((fsN.readFileSync(raiz('sw.js'), 'utf8').match(/'\.\/existencias-busqueda\.js/g) || []).length, 1, 'sw.js');
+  const E2 = cargar('existencias-busqueda.js');   /* como un segundo <script> */
+  assert.strictEqual(E2, E); assert.strictEqual(window.SAR_ExistBusq, E);
+  E.fijarModo('oc', { sinFiltrar: true }); assert.strictEqual(window.SAR_ExistBusq.modo(), 'oc');
+  E.fijarModo('nombre', { sinFiltrar: true });
+});
+
 (async () => {
   for (const [nombre, f] of pruebas) {
     try { await f(); n++; console.log('OK    ' + nombre); }

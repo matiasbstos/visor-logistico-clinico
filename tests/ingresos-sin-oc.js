@@ -1,4 +1,4 @@
-/* Pruebas de «Ingresos sin OC» (v21.299, docs/DECISIONES.md 4.337). Uso: node tests/ingresos-sin-oc.js
+/* Pruebas de «Ingresos sin OC» (v21.306, docs/DECISIONES.md 4.337). Uso: node tests/ingresos-sin-oc.js
    Corre el CÓDIGO REAL (ingresos-sin-oc.js, lector-codigos.js, bultos.js, movimientos.js) sobre un Firestore en memoria con
    concurrencia optimista (tests/apoyo/fsmem.js, de B.A.). El auditor (tests/apoyo/auditor.js) revisa cada confirmación: todo cambio
    de `quantity` en Insumos debe venir, en la misma confirmación, con movimientos cuyo `delta` sume exactamente ese cambio.

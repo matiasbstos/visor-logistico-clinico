@@ -7,7 +7,7 @@
      node tools/verificar.js --vista <id | #hash | título del menú> [--ancho 1280|390] [--rol superadmin|operador|enfermero|contador]
                              [--pasos pasos.json] [--salida carpeta] [--datos tests/fixtures/otro.json] [--solo-pantalla] [--listar] [--con-internet]
    --con-internet: responde 204 a firestore.googleapis.com, así la prueba de conexión de la cola (SAR_Cola.hayConexion) da «hay internet»
-   y los flujos se aplican en el Firebase simulado en vez de quedar «en cola» (sin la opción, la app se ve como sin internet). v21.299.
+   y los flujos se aplican en el Firebase simulado en vez de quedar «en cola» (sin la opción, la app se ve como sin internet). v21.306.
    Producción (solo lectura, sin sesión):
      node tools/verificar.js --prod [--salida carpeta]
 
@@ -266,7 +266,7 @@ async function local(o) {
             break;
           }
           case 'esperar': if (p.selector) await page.waitForSelector(p.selector, { timeout: Number(p.ms) || 10000, state: p.estado || 'visible' }); else await page.waitForTimeout(Number(p.ms) || 500); break;
-          case 'evaluar': { const v = await page.evaluate((js) => { try { return JSON.parse(JSON.stringify((0, eval)(js))); } catch (e) { return { error: String(e && e.message || e) }; } }, String(p.js || '')); reg.resultado = v; log('evaluar → ' + JSON.stringify(v).slice(0, 400)); break; }   /* v21.299: lee el estado de la página (solo para diagnosticar) */
+          case 'evaluar': { const v = await page.evaluate((js) => { try { return JSON.parse(JSON.stringify((0, eval)(js))); } catch (e) { return { error: String(e && e.message || e) }; } }, String(p.js || '')); reg.resultado = v; log('evaluar → ' + JSON.stringify(v).slice(0, 400)); break; }   /* v21.306: lee el estado de la página (solo para diagnosticar) */
           case 'vista': { const d = resolverVista(p.vista); await page.evaluate((h) => { location.hash = h; }, d.hash); break; }
           default: throw new Error('Acción desconocida: ' + acc);
         }

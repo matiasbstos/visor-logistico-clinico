@@ -2,7 +2,7 @@
    FICHA DE PRODUCTO (v21.190)
    Clic en un producto del Catálogo: foto, stock total, stock por bodega/estante/lote/vencimiento,
    cuándo y cómo ingresó, último movimiento y los movimientos recientes (Historial_Movimientos).
-   v21.301 (4.339): «Llegadas por lote» = cuándo llegó cada lote y con qué OC (primer movimiento de llegada del lote, o la etiqueta
+   v21.306 (4.339): «Llegadas por lote» = cuándo llegó cada lote y con qué OC (primer movimiento de llegada del lote, o la etiqueta
    BUL si no hay movimiento); la OC abre la orden en Seguimiento de OC cuando existe. Primer y último ingreso muestran su OC.
    Se abre desde el Catálogo y desde Existencias (botón «Detalle del producto»).
    ========================================================================== */
@@ -13,7 +13,7 @@
   const num = (v) => Number(v) || 0;
   const norm = (t) => String(t || '').normalize('NFD').replace(/[̀-ͯ]/g, '').toLowerCase().replace(/\s+/g, ' ').trim();
   const soloDig = (t) => String(t || '').replace(/\D/g, '');
-  const TIPOS = { REGULARIZACION: 'Regularización de stock', ANULACION_REGULARIZACION: 'Anulación de regularización', INGRESO_PROVEEDOR: 'Ingreso de proveedor', INGRESO_INVENTARIO: 'Ingreso de inventario', RECEPCION_OC: 'Recepción de orden', INGRESO: 'Ingreso', EGRESO: 'Salida', SALIDA: 'Salida', TRASPASO: 'Traspaso', traspaso: 'Traspaso', TRANSFERENCIA: 'Transferencia', AJUSTE: 'Ajuste', ACTA_ENTREGA: 'Acta de entrega', ENTREGA_ACTA: 'Acta de entrega', PRESTAMO_OTORGADO: 'Prestado a otro centro', RETORNO_PRESTAMO: 'Devolución de préstamo otorgado', TRANSITORIA_FALTANTE: 'Usado (inventario de bodega de uso)', SALIDA_SOLICITUD: 'Entrega por solicitud', CUADRE_SOBREGIRO: 'Cuadre de sobregiro', MERMA: 'Merma', REASIGNA_LOTE: 'Lote reasignado' };
+  const TIPOS = { REGULARIZACION: 'Regularización de stock', ANULACION_REGULARIZACION: 'Anulación de regularización', INGRESO_PROVEEDOR: 'Ingreso de proveedor', INGRESO_PRESTAMO: 'Préstamo recibido de otro centro', INGRESO_DONACION: 'Ingreso por donación', INGRESO_INVENTARIO: 'Ingreso de inventario', RECEPCION_OC: 'Recepción de orden', INGRESO: 'Ingreso', EGRESO: 'Salida', SALIDA: 'Salida', TRASPASO: 'Traspaso', traspaso: 'Traspaso', TRANSFERENCIA: 'Transferencia', AJUSTE: 'Ajuste', ACTA_ENTREGA: 'Acta de entrega', ENTREGA_ACTA: 'Acta de entrega', PRESTAMO_OTORGADO: 'Prestado a otro centro', RETORNO_PRESTAMO: 'Devolución de préstamo otorgado', TRANSITORIA_FALTANTE: 'Usado (inventario de bodega de uso)', SALIDA_SOLICITUD: 'Entrega por solicitud', CUADRE_SOBREGIRO: 'Cuadre de sobregiro', MERMA: 'Merma', REASIGNA_LOTE: 'Lote reasignado' };
   const tipoTxt = (t) => TIPOS[t] || String(t || '—').replace(/_/g, ' ').toLowerCase().replace(/^./, c => c.toUpperCase());
   const esIngreso = (t) => /INGRESO|RECEP/i.test(String(t || ''));
 

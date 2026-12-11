@@ -61,7 +61,7 @@
    *  v21.281: acepta UNI-AAAA-NNNNNN y quita el prefijo AIM que algunas pistolas anteponen (]C0, ]A0…).
    *  Con solo 10 dígitos devuelve BUL (BUL y UNI comparten contador: el mismo número es una u otra); leerLeido prueba las dos. */
   const sinAIM = (t) => String(t || '').trim().replace(/^\][A-Za-z]\d/, '');
-  /* v21.299 (Ingresos sin OC, DECISIONES 4.337): la lectura COMPLETA tiene que ser un folio (anclado): BUL/UNI-AAAA-NNNNNN, 10 dígitos
+  /* v21.306 (Ingresos sin OC, DECISIONES 4.337): la lectura COMPLETA tiene que ser un folio (anclado): BUL/UNI-AAAA-NNNNNN, 10 dígitos
      o el enlace del QR (…#bulto=…, …#t=… / #tag=… de los tags). Antes bastaba con 10 dígitos en cualquier parte (un GTIN, «REF 1234567890»,
      «123-456-7890» o «XBUL-2026-0001234» pasaban por folio). El año debe ser razonable (2024 al próximo). */
   const anioFolioOk = (a) => { const n = Number(a); return n >= 2024 && n <= new Date().getFullYear() + 1; };

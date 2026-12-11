@@ -1,5 +1,5 @@
 /* ==========================================================================
-   INGRESOS SIN OC — núcleo (v21.299, docs/DECISIONES.md 4.337)
+   INGRESOS SIN OC — núcleo (v21.306, docs/DECISIONES.md 4.337)
    window.SAR_IngresosSinOC = { MOTIVOS, confirmar(rec, ctx), validar(rec), vencimiento(texto, hoy), norm, slug, … }
    La pantalla está en ingresos-sin-oc-ui.js; este archivo no toca el DOM (se prueba en Node: tests/ingresos-sin-oc.js).
 

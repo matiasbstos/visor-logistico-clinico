@@ -2706,7 +2706,7 @@ document.addEventListener('DOMContentLoaded', () => {
         });
 
         document.body.addEventListener('change', (e) => {
-            if (e.target.tagName === 'SELECT' && !e.target.closest('#view-movimientos')) {   /* v21.299: en Ingresos no es un filtro y tapaba Confirmar */
+            if (e.target.tagName === 'SELECT' && !e.target.closest('#view-movimientos')) {   /* v21.306: en Ingresos no es un filtro y tapaba Confirmar */
                 showToast('Filtros Actualizados', `Vista cambiada a: ${e.target.options[e.target.selectedIndex].text}`, 'info');
             }
         });
@@ -5312,7 +5312,7 @@ document.addEventListener('DOMContentLoaded', () => {
     { const reg = () => { if (window.SAR_Cola && window.SAR_Cola.registrar) { window.SAR_Cola.registrar('ingreso', async (d, op) => { const r = await aplicarIngresoProveedor(d, op.id, (c) => { if (window.SAR_Cola.actualizar) window.SAR_Cola.actualizar(op.id, { codigoIngreso: c }); }); if (r && r.insumoId && Array.isArray(window.insumosDataCache) && !window.insumosDataCache.some(x => x.id === r.insumoId)) window.insumosDataCache.push({ id: r.insumoId, name: d.nombreInput.trim(), location: d.destinoNombre }); }); return true; } return false; };
       if (!reg()) { let n = 0; const t = setInterval(() => { if (reg() || ++n > 40) clearInterval(t); }, 500); } }
 
-        /* v21.299 (Ingresos sin OC, DECISIONES 4.337): el formulario ya no ingresa un producto por envío. Arma una lista y la confirma en UNA
+        /* v21.306 (Ingresos sin OC, DECISIONES 4.337): el formulario ya no ingresa un producto por envío. Arma una lista y la confirma en UNA
            transacción (ingresos-sin-oc.js + ingresos-sin-oc-ui.js). También se quitaron «Por cajas» (ahora con sueltas, en la pantalla nueva) y
            el préstamo detectado por texto en «Tipo de compra» (ahora es el motivo). aplicarIngresoProveedor queda para la cola antigua «ingreso». */
 
@@ -5343,7 +5343,7 @@ document.addEventListener('DOMContentLoaded', () => {
 
                 snapshot.forEach(docSnap => {
                     const data = docSnap.data();
-                    if (!['INGRESO_PROVEEDOR', 'INGRESO_PRESTAMO', 'INGRESO_DONACION', 'RETORNO_PRESTAMO'].includes(data.type)) return; // v21.299: ingresos sin OC
+                    if (!['INGRESO_PROVEEDOR', 'INGRESO_PRESTAMO', 'INGRESO_DONACION', 'RETORNO_PRESTAMO'].includes(data.type)) return; // v21.306: ingresos sin OC
 
                     const docDate = data.date ? data.date.toDate() : new Date();
                     if (docDate >= hoy) {
@@ -9718,7 +9718,7 @@ document.addEventListener('DOMContentLoaded', () => {
         }
     };
 
-    /* v21.299: el escáner con cámara de Ingresos (#btn-scan-barcode, pegaba el código como nombre) se reemplazó por la barra de
+    /* v21.306: el escáner con cámara de Ingresos (#btn-scan-barcode, pegaba el código como nombre) se reemplazó por la barra de
        SAR_LectorCodigos (pistola #ingreso-pistola + cámara), que resuelve GTIN, GS1, etiquetas BUL y códigos del proveedor. */
 
     // ==========================================

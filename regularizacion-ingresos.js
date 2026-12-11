@@ -1597,7 +1597,7 @@
     if (panelReg) panelReg.hidden = !esReg;
     if (accExcel) accExcel.style.display = esReg ? 'none' : 'flex';
 
-    /* v21.299 (4.337): con las pestañas segmentadas de Ingresos sin OC (.ing-tab) solo se marca la activa; si no, como antes */
+    /* v21.306 (4.337): con las pestañas segmentadas de Ingresos sin OC (.ing-tab) solo se marca la activa; si no, como antes */
     const marcar = (b, on) => { if (!b) return; if (b.classList.contains('ing-tab')) b.classList.toggle('on', on); else b.className = on ? 'btn btn-primary' : 'btn btn-outline'; b.setAttribute('aria-selected', String(on)); };
     marcar(tabNuevo, !esReg); marcar(tabReg, esReg);
 

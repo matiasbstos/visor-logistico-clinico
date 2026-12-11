@@ -1009,7 +1009,7 @@
       ov.className = 'fp-ov si-gate-ov';
       ov.setAttribute('role', 'dialog');
       ov.setAttribute('aria-modal', 'true');
-      ov.innerHTML = `<div class="fp-card si-gate-card">
+      ov.innerHTML = `<div class="fp-c si-gate-card">
         <div class="si-gate-head">
           <div><h3>${esc(titulo || 'Confirmar entrega y bodega de destino')}</h3><small>${esc(subtitulo || '')}</small></div>
           <button type="button" class="fp-x" data-g-cancel="1" aria-label="Cerrar">✕</button>

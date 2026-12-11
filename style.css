@@ -7799,20 +7799,45 @@ body[data-user-role="enfermero"] .solo-personal, body[data-user-role="transitori
     color: #475569;
     font-size: 12px;
 }
+/* Compuerta de entrega (4.341): usa el sistema .fp-ov/.fp-c; la tarjeta lleva su propio fondo opaco y scroll interno */
 .si-gate-ov {
     align-items: center !important;
     justify-content: center !important;
     padding: 16px !important;
-    background: rgba(15, 23, 42, 0.55) !important;
+    background: rgba(15, 23, 42, 0.62) !important;
+    z-index: 10003 !important;
+    overscroll-behavior: contain;
 }
 .si-gate-card {
-    width: min(740px, 96vw) !important;
+    position: relative;
+    background: #FFFFFF !important;
+    color: #1E293B;
+    box-shadow: 0 20px 50px rgba(15, 23, 42, 0.35) !important;
+    width: min(740px, 100%) !important;
     max-height: 90vh !important;
+    max-height: calc(100dvh - 32px) !important;
+    overflow-y: auto !important;
+    overflow-x: hidden;
+    overscroll-behavior: contain;
     border-radius: var(--shape-card, 8px 8px 8px 0px) !important;
     padding: 20px 22px !important;
     display: flex;
     flex-direction: column;
     gap: 14px;
+    animation: none !important;
+}
+.si-gate-card > * {
+    flex-shrink: 0;
+    min-width: 0;
+}
+.si-gate-tw .si-tb {
+    background: #FFFFFF;
+}
+@media (max-width: 480px) {
+    .si-gate-ov { padding: 8px !important; }
+    .si-gate-card { padding: 16px 14px !important; max-height: calc(100dvh - 16px) !important; }
+    .si-gate-foot { flex-direction: column-reverse; }
+    .si-gate-foot .btn { width: 100%; }
 }
 .si-gate-head {
     display: flex;

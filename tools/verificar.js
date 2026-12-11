@@ -16,6 +16,7 @@
      { "accion": "enter", "selector": "#buscar" }                   { "accion": "pistola", "selector": "#bu-in", "folio": "@anio004019" }
      { "accion": "touch-scroll", "selector": ".tabla", "dy": 600 }  { "accion": "esperar", "ms": 800 } | { "accion": "esperar", "selector": "#x" }
      { "accion": "vista", "vista": "#view-historial" }              { "accion": "captura", "nombre": "final" }
+     { "accion": "evaluar", "js": "window.insumosDataCache.length" }  → el resultado queda en resumen.json (pasos[n].resultado)
    Opcionales en cada paso: "nombre", "espera" (ms después del paso, 600 por defecto), "captura": false.
    «@anio» en textos y folios se reemplaza por el año actual.
    Salida: capturas NN-nombre.png, consola.log y resumen.json en --salida; el resumen JSON va también a stdout (el progreso, a stderr).
@@ -265,6 +266,7 @@ async function local(o) {
             break;
           }
           case 'esperar': if (p.selector) await page.waitForSelector(p.selector, { timeout: Number(p.ms) || 10000, state: p.estado || 'visible' }); else await page.waitForTimeout(Number(p.ms) || 500); break;
+          case 'evaluar': { const v = await page.evaluate((js) => { try { return JSON.parse(JSON.stringify((0, eval)(js))); } catch (e) { return { error: String(e && e.message || e) }; } }, String(p.js || '')); reg.resultado = v; log('evaluar → ' + JSON.stringify(v).slice(0, 400)); break; }   /* v21.299: lee el estado de la página (solo para diagnosticar) */
           case 'vista': { const d = resolverVista(p.vista); await page.evaluate((h) => { location.hash = h; }, d.hash); break; }
           default: throw new Error('Acción desconocida: ' + acc);
         }

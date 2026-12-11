@@ -236,7 +236,11 @@
       ins.value = b.nombre || ''; lote.value = b.lote || ''; venc.value = mesAno(b.vence); alElegirProducto(); vencAviso();
       mostrarLectura(`Etiqueta ${b.folio} (${b.nombre}, en ${b.bodega || 'sin bodega'}): esa caja ya está registrada; revisa que no sea un ingreso repetido.`, 'nuevo'); foco(); return;
     }
-    const p = window.SAR_LectorCodigos && window.SAR_LectorCodigos.buscarPorCodigo ? window.SAR_LectorCodigos.buscarPorCodigo(c.codigo, cache()) : null;
+    let p = window.SAR_LectorCodigos && window.SAR_LectorCodigos.buscarPorCodigo ? window.SAR_LectorCodigos.buscarPorCodigo(c.codigo, cache()) : null;
+    if (!p) {   /* la lista en memoria puede no estar cargada: ID Mercado Público o código SAR en Insumos */
+      const k = String(c.codigo || '').trim().toUpperCase();
+      for (const [campo, v] of [['codigoMP', k.replace(/\D/g, '')], ['codigoSAR', k]]) { if (p || !v) continue; try { const sn = await f.getDocs(f.query(f.collection(db, 'Insumos'), f.where(campo, '==', v), f.limit(5))); sn.forEach(d => { if (!p && d.data().status !== 'CUARENTENA') p = { id: d.id, ...d.data() }; }); } catch (e) { /* sin conexión */ } }
+    }
     if (p) { ins.value = p.name || p.nombre || ''; alElegirProducto(); mostrarLectura(`Código ${c.codigo} → ${ins.value}.`, 'ok'); foco(); return; }
     mostrarLectura(`No reconozco «${String(c.codigo).slice(0, 40)}». Si es el código del proveedor, escribe el producto (por ahora solo se asocian códigos del fabricante EAN/GS1).`, 'mal'); ins.focus();
   }

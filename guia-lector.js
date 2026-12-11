@@ -2,6 +2,7 @@
    GUÍA / FACTURA → LOTE, VENCIMIENTO Y EMPRESA (v21.147 → v21.257)
    Al recibir mercadería de una orden de compra, el documento (foto o PDF de la guía de despacho o factura)
    completa solos, en cada producto de la orden: lote, vencimiento y cantidad; además empresa y N° documento.
+   - Modelo local SCM PHARMA SPA (v21.303): Guía de Despacho Electrónica digital (código, cantidad, unidad, OC referenciada).
    - Modelo local integrado (v21.257): REUTTER S.A. (Factura Electrónica / Guía, digital o escaneada con OCR
      incluyendo escaneos rotados 180° y sublíneas L:<lote>;C:<cant>;V:<vence>).
    - Respaldo/prioridad IA visual (Apps Script acción "documento") para cualquier otro proveedor o escaneos sin OCR,
@@ -275,6 +276,119 @@
     return { empresa: 'INGENIERIA, SOPORTE Y CADENA DE SUMINISTRO SPA', tipoDocumento: 'GUIA', numero: '', fecha: '', numeroOC: '', lineas: [], origenLectura: 'LOCAL_ENSUS' };
   }
 
+  // ------------------------------------------------------------------
+  // Modelo local: SCM PHARMA SPA (RUT 77.337.544-5) · Guía de Despacho Electrónica (v21.303)
+  // Columnas: Codigo | Descripcion | Cantidad (n UND) | Precio | %Impto Adic. | %Desc. | Valor.
+  // La descripción continúa en las filas siguientes y el detalle repite la glosa (se deja una sola vez).
+  // Referencias: "Orden de Compra - Orden Compra N° 1298355-720-AG26 del 2026-10-22".
+  // El documento de muestra (N° 6574) NO trae lote ni vencimiento; si una guía futura los trae en la
+  // glosa ("Lote: X", "Vence/Vto/F.V.: DD-MM-AAAA") se toman de ahí.
+  // ------------------------------------------------------------------
+  const MESES = { enero: 1, febrero: 2, marzo: 3, abril: 4, mayo: 5, junio: 6, julio: 7, agosto: 8, septiembre: 9, setiembre: 9, octubre: 10, noviembre: 11, diciembre: 12 };
+  const RE_LOTE_SCM = /\bLOTE\s*(?:N\s*[°º]\s*)?[:#.]?\s*([A-Z0-9][A-Z0-9-]{2,19})\b/i;
+  const RE_VENCE_SCM = /\b(?:F\.?\s*VENC\w*|VENC\w*|VTO|F\.\s*V\.?)\s*[:.]?\s*(\d{1,2}[-/.]\d{1,2}[-/.]\d{2,4}|\d{4}-\d{2}-\d{2}|\d{1,2}[-/]\d{4})/i;
+  const RE_FILA_SCM = /^(\S+)\s+(.+?)\s+(\d[\d.]*(?:,\d+)?)\s+([A-Z]{1,5}\.?)\s+(\d[\d.]*)\s+(?:[\d.,%]+\s+)*?(\d[\d.]*)$/;
+
+  function reconoceScmPharma(texto) {
+    const t = String(texto || '');
+    const esScm = /\bSCM\s+PHARMA\b/i.test(t) || /77\.?337\.?544-?5/.test(t);
+    return esScm && /GU[IÍ]A\s+DE\s+DESPACHO|FACTURA\s+ELECTR|Codigo|Descripci[oó]n/i.test(t);
+  }
+
+  /** Puro: 'DD de Mes del AAAA' / 'DD-MM-AAAA' / 'AAAA-MM-DD' → 'AAAA-MM-DD'. */
+  function fechaScm(v) {
+    const s = limpiar(v);
+    const m = /(\d{1,2})\s+de\s+([A-Za-zÁÉÍÓÚáéíóú]+)\s+(?:del?\s+)?(\d{4})/i.exec(s);
+    if (m) {
+      const mes = MESES[norm(m[2])];
+      if (mes) return `${m[3]}-${String(mes).padStart(2, '0')}-${String(m[1]).padStart(2, '0')}`;
+    }
+    const d = /(\d{1,2})[-/.](\d{1,2})[-/.](\d{2,4})/.exec(s);
+    if (d) { const a = d[3].length === 2 ? '20' + d[3] : d[3]; return `${a}-${d[2].padStart(2, '0')}-${d[1].padStart(2, '0')}`; }
+    return fechaISO(s);
+  }
+
+  /** Puro: quita la glosa repetida ("A B A B" → "A B"). */
+  function sinRepetir(s) {
+    const w = limpiar(s).split(' ');
+    for (let k = Math.floor(w.length / 2); k >= 2; k--) {
+      const a = w.slice(0, k).join(' ');
+      if (w.slice(k, 2 * k).join(' ') === a) return limpiar(a + ' ' + w.slice(2 * k).join(' '));
+    }
+    return limpiar(s);
+  }
+
+  /** Puro: extrae empresa, RUT, tipo, número, fecha, OC referenciada y líneas (código, descripción, cantidad, unidad, precio, lote, vencimiento). */
+  function extraerScmPharma(items) {
+    const L = agruparLineas(items, 5);
+    const T = L.map(l => l.texto), todo = T.join('\n');
+    const tipoDocumento = /GU[IÍ]A\s+DE\s+DESPACHO/i.test(todo) ? 'GUIA' : 'FACTURA';
+
+    let numero = '';
+    for (const t of T) {
+      if (/Orden|Compra|B\/L|R\.U\.T/i.test(t)) continue;
+      const m = /(?:^|\s)N\s*[°º]\s*0*(\d{1,10})(?=\s|$)/.exec(t);
+      if (m) { numero = m[1]; break; }
+    }
+
+    let fecha = '';
+    const mF = /Fecha\s+Emisi[oó]n\s*:?\s*([^\n]{6,40})/i.exec(todo);
+    if (mF) fecha = fechaScm(mF[1]);
+
+    let numeroOC = '', fechaOC = '';
+    const mOC = /Orden\s+(?:de\s+)?Compra\s*N\s*[°º]?\s*([\d]{3,9}-\d{1,6}-[A-Z]{2}\d{2})(?:\s+del?\s+(\d{4}-\d{2}-\d{2}))?/i.exec(todo)
+      || /\b(\d{5,9}-\d{1,6}-(?:AG|CM|SE|LE|LP|LQ|LR|TD|CC)\d{2})\b/i.exec(todo);
+    if (mOC) { numeroOC = mOC[1].toUpperCase(); fechaOC = mOC[2] || ''; }
+
+    const iEnc = T.findIndex(t => /Codigo/i.test(t) && /Descripci[oó]n/i.test(t) && /Cantidad/i.test(t));
+    const iFin = T.findIndex((t, i) => i > iEnc && /^Referencias|MONTO\s+NETO|Timbre\s+Electr|^TOTAL\b/i.test(t));
+    const cuerpo = T.slice(iEnc + 1, iFin > iEnc ? iFin : T.length);
+    const lineas = [];
+    let act = null;
+    const cerrar = () => {
+      if (!act) return;
+      let desc = act.partes.join(' ');
+      const mL = RE_LOTE_SCM.exec(desc), mV = RE_VENCE_SCM.exec(desc);
+      if (mL) act.lote = mL[1].toUpperCase();
+      if (mV) act.vence = fechaScm(mV[1]) || fechaISO(mV[1]);
+      desc = desc.replace(RE_LOTE_SCM, ' ').replace(RE_VENCE_SCM, ' ');
+      act.descripcion = sinRepetir(desc);
+      delete act.partes;
+      if (act.descripcion) lineas.push(act);
+      act = null;
+    };
+    for (const t of cuerpo) {
+      if (/^%?Impto|^Adic\.?\*?$/i.test(t)) continue;
+      const m = RE_FILA_SCM.exec(t);
+      if (m && /\d/.test(m[1]) && !/^(?:Lote|Vence|Vto)/i.test(m[1])) {
+        cerrar();
+        act = {
+          codigo: m[1].toUpperCase(),
+          partes: [m[2]],
+          cantidad: Number(m[3].replace(/\./g, '').replace(',', '.')) || 0,
+          unidad: m[4].replace(/\.$/, '').toUpperCase(),
+          precio: Number(m[5].replace(/\./g, '')) || 0,
+          total: Number(m[6].replace(/\./g, '')) || 0,
+          lote: '',
+          vence: ''
+        };
+      } else if (act) act.partes.push(t);
+    }
+    cerrar();
+
+    return {
+      empresa: 'SCM PHARMA SPA',
+      rutEmisor: '77.337.544-5',
+      tipoDocumento,
+      numero,
+      fecha,
+      numeroOC,
+      fechaOC,
+      lineas,
+      origenLectura: 'LOCAL_SCM_PHARMA'
+    };
+  }
+
   const cfgConectada = (c) => !!(c && c.webhookUrl && c.token);
   function aJpeg(canvas) { return canvas.toDataURL('image/jpeg', 0.85).split(',')[1]; }
 
@@ -325,7 +439,7 @@
     throw new Error('El documento debe ser una foto o un PDF.');
   }
 
-  /** Lee el documento: modelo local Reutter (digital inmediato o respaldo OCR) + IA visual (Apps Script). */
+  /** Lee el documento: modelo local Reutter / SCM Pharma (digital inmediato o respaldo OCR) + IA visual (Apps Script). */
   async function leer(file, cfg) {
     const esPdf = /pdf/i.test(file.type) || /\.pdf$/i.test(file.name || '');
     let buffer = null, localReutter = null;
@@ -340,6 +454,9 @@
             if (rLoc.origenLectura === 'LOCAL_REUTTER') return rLoc;   // PDF digital Reutter: lectura local exacta e instantánea
             localReutter = rLoc;                                       // PDF escaneado OCR: se usa como respaldo si falla o falta IA
           }
+        } else if (reconoceScmPharma(txt)) {
+          const rScm = extraerScmPharma(items);
+          if (rScm.lineas.length > 0) return rScm;                     // PDF digital SCM Pharma: lectura local exacta
         } else if (reconoceEnsus(txt)) {
           const rEns = extraerEnsus(items);
           if (rEns.lineas.length > 0) localReutter = rEns;
@@ -362,7 +479,7 @@
     throw new Error('SIN_SCRIPT');
   }
 
-  const api = { fechaISO, fechaOCRaISO, emparejar, reconoceReutter, extraerReutter, reconoceEnsus, extraerEnsus, leer, paginas, cfgConectada };
+  const api = { fechaISO, fechaOCRaISO, emparejar, reconoceReutter, extraerReutter, reconoceEnsus, extraerEnsus, reconoceScmPharma, extraerScmPharma, leer, paginas, cfgConectada };
   window.SAR_GuiaLector = api;
   if (typeof module !== 'undefined' && module.exports) module.exports = api;
 })(typeof window !== 'undefined' ? window : globalThis, typeof document !== 'undefined' ? document : null);

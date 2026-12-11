@@ -7575,7 +7575,9 @@ body[data-user-role="enfermero"] .solo-personal, body[data-user-role="transitori
         animation-iteration-count: 1 !important;
         animation-delay: 0s !important;
     }
+}
 
+/* ==========================================================================
    NOMBRES COLOQUIALES / ALIAS POR FRECUENCIA (v21.279)
    Geometría --shape-card: 8px 8px 8px 0px · Estética minimalista sin emojis
    ========================================================================== */

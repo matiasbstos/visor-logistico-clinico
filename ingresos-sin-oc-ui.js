@@ -254,7 +254,7 @@
         <div class="ing-item__q"><b>${fmt(q)} u.</b>${l.modo === 'cajas' ? `<small>${num(l.cajas)} × ${num(l.porCaja)}${num(l.sueltas) ? ' + ' + num(l.sueltas) : ''}</small>` : ''}</div>
         <button type="button" class="ing-quitar" data-quitar="${num(i)}" aria-label="Quitar ${esc(l.nombre)}"><i class="ph-bold ph-x" aria-hidden="true"></i></button></li>`; };
     box.innerHTML = (ultimoQuitado ? `<div class="ing-deshacer" role="status">Quitaste ${esc(ultimoQuitado.l.nombre)}. <button type="button" class="ing-link" data-deshacer="1">Deshacer</button></div>` : '')
-      + (n ? `<ul class="ing-items">${rec.lineas.map(fila).join('')}</ul>` : '<div class="ing-vacio"><i class="ph-bold ph-package" aria-hidden="true"></i><p>Aún no agregas productos.</p><small>Pistolea un código o escribe el producto en el paso 2.</small></div>');
+      + (n ? `<ul class="ing-items">${rec.lineas.map(fila).join('')}</ul>` : '<div class="ing-vacio"><i class="ph-bold ph-package" aria-hidden="true"></i><p>Aún no agregas productos.</p><small>Pistolea un código o escribe el producto en el paso 2.</small></div>');   // guardian-ok: fila() escapa cada dato con esc()
   }
   function pintarResumen() {
     const M = I() && I().MOTIVOS[rec.motivo], n = rec.lineas.length, u = rec.lineas.reduce((t, l) => t + I().cantidadDe(l), 0), dl = $('ing-resumen'); if (!dl) return;

@@ -276,8 +276,8 @@
                         <i class="ph-bold ph-arrows-left-right"></i>
                         <span class="menu-label">MOVIMIENTOS</span>
                     </div>
-                    <a href="#" class="menu-item normal" data-target="view-movimientos" data-title="Ingresos">
-                        <i class="ph-bold ph-arrow-line-down"></i><span class="menu-label">Ingresos</span>
+                    <a href="#" class="menu-item normal" data-target="view-movimientos" data-title="Ingresos sin OC">
+                        <i class="ph-bold ph-arrow-line-down"></i><span class="menu-label">Ingresos sin OC</span>
                     </a>
                     <a href="#" class="menu-item normal menu-sub" data-target="view-regularizacion" data-title="Regularización de stock">
                         <i class="ph-bold ph-scales"></i><span class="menu-label">Regularización</span>
@@ -420,7 +420,7 @@
         <nav class="bottom-nav" id="bottom-nav" aria-label="Accesos rápidos">
             <button type="button" class="bottom-nav__item" data-nav="view-panel"><i class="ph-bold ph-house-line"></i><span>Inicio</span></button>
             <button type="button" class="bottom-nav__item" data-nav="view-inventario"><i class="ph-bold ph-archive-box"></i><span>Existencias</span></button>
-            <button type="button" class="bottom-nav__item" data-nav="view-movimientos"><i class="ph-bold ph-arrows-left-right"></i><span>Movimientos</span></button>
+            <button type="button" class="bottom-nav__item" data-nav="view-movimientos"><i class="ph-bold ph-arrow-line-down"></i><span>Ingresos sin OC</span></button>
             <button type="button" class="bottom-nav__item" data-nav="view-bandejas"><i class="ph-bold ph-briefcase-medical"></i><span>Bandejas</span></button>
             <button type="button" class="bottom-nav__item" data-nav="mas"><i class="ph-bold ph-list"></i><span>Más</span></button>
         </nav>
@@ -1606,222 +1606,214 @@
 
             <!-- VIEW: Movimientos -->
             <section id="view-movimientos" class="view-section">
-                <div class="dashboard-container">
-                    <div class="page-header">
+                <div class="dashboard-container ing">
+                    <div class="page-header ing-cab">
                         <div class="page-title">
-                            <h1>Registro de Ingresos</h1>
-                            <p>Recepción de suministros de proveedores e ingreso manual al sistema.</p>
+                            <h1>Ingresos sin OC</h1>
+                            <p>Préstamos, donaciones y guías sin orden de compra cargada en el Visor.</p>
                         </div>
-                        <div id="ing-header-excel-actions" style="display:flex; gap:12px; align-items:center;">
-                            <button class="btn btn-outline" id="btn-download-template"
-                                title="Descargar Planilla Oficial SAR">
-                                <i class="ph ph-file-arrow-down"></i> Descargar Plantilla
+                        <div id="ing-header-excel-actions" class="ing-cab__acc">
+                            <button type="button" class="btn btn-outline" id="btn-download-template" title="Descargar la planilla oficial SAR">
+                                <i class="ph-bold ph-file-arrow-down" aria-hidden="true"></i> Descargar plantilla
                             </button>
-                            <button class="btn btn-primary" id="btn-trigger-upload">
-                                <i class="ph ph-file-arrow-up"></i> Carga Masiva (Excel)
+                            <button type="button" class="btn btn-outline" id="btn-trigger-upload">
+                                <i class="ph-bold ph-file-arrow-up" aria-hidden="true"></i> Carga masiva (Excel)
                             </button>
                         </div>
                     </div>
 
-                    <!-- Pestañas de Navegación Superiores -->
-                    <div style="display: flex; gap: 15px; margin-bottom: 25px; border-bottom: 2px solid #e9ecef; padding-bottom: 15px; flex-wrap: wrap;">
-                        <button type="button" id="tab-ingreso-registro" class="btn btn-primary" style="font-weight: 500; font-size: 1.05em; padding: 10px 25px;" onclick="window.location.hash='view-movimientos'; if(window.SAR_Regularizacion) window.SAR_Regularizacion.activarModo('nuevo');">
-                            <i class="ph ph-plus-circle" style="font-size: 1.2em; vertical-align: middle; margin-right: 8px;"></i> Nuevo Registro
-                        </button>
-                        <button type="button" id="tab-ingreso-regularizacion" class="btn btn-outline" style="font-weight: 500; font-size: 1.05em; padding: 10px 25px;" onclick="window.location.hash='view-regularizacion'; if(window.SAR_Regularizacion) window.SAR_Regularizacion.activarModo('regularizacion');">
-                            <i class="ph ph-scales" style="font-size: 1.2em; vertical-align: middle; margin-right: 8px;"></i> Regularización
-                        </button>
-                        <button type="button" id="tab-ingreso-historial" class="btn btn-outline" style="border-color: var(--primary); color: var(--primary); font-weight: 500; font-size: 1.05em; padding: 10px 25px;" onclick="document.querySelector('.menu-item[data-target=\'view-historial\']').click();">
-                            <i class="ph ph-list-dashes" style="font-size: 1.2em; vertical-align: middle; margin-right: 8px;"></i> Historial Completo
-                        </button>
+                    <!-- v21.295 (4.337): pestañas Nuevo registro | Regularización | Historial (SAR_Regularizacion.activarModo alterna los paneles) -->
+                    <div class="ing-nav">
+                        <div class="ing-tabs" role="tablist" aria-label="Ingresos sin OC">
+                            <button type="button" role="tab" id="tab-ingreso-registro" class="ing-tab on" aria-selected="true" onclick="window.location.hash='view-movimientos'; if(window.SAR_Regularizacion) window.SAR_Regularizacion.activarModo('nuevo');">Nuevo registro</button>
+                            <button type="button" role="tab" id="tab-ingreso-regularizacion" class="ing-tab" aria-selected="false" onclick="window.location.hash='view-regularizacion'; if(window.SAR_Regularizacion) window.SAR_Regularizacion.activarModo('regularizacion');">Regularización</button>
+                            <button type="button" role="tab" id="tab-ingreso-historial" class="ing-tab" aria-selected="false" onclick="document.querySelector('.menu-item[data-target=\'view-historial\']').click();">Historial</button>
+                        </div>
+                        <a href="#view-seguimiento-oc" class="ing-oc" id="ing-ir-oc"><i class="ph-bold ph-truck" aria-hidden="true"></i><span><strong>¿Llegó con orden de compra?</strong> Recíbela en Seguimiento de OC →</span></a>
                     </div>
 
                     <div id="panel-ingreso-nuevo">
-                    <div class="card form-card mb-24">
-                        <div class="ingreso-scanners-grid">
-                            <div class="barcode-scanner-box">
-                                <label class="section-label text-primary">ESCANEO RÁPIDO (PISTOLA)</label>
-                                <div class="scan-input-group">
-                                    <i class="ph ph-barcode"></i>
-                                    <input type="text" placeholder="Escanee el código de barras del producto..." aria-label="Escanee el código de barras del producto..." title="Escanee el código de barras del producto...">
-                                    <span class="badge-gray">AUTO-DETECCIÓN</span>
+                    <div id="ing-borrador-aviso" class="ing-aviso" role="status" hidden></div>
+                    <div class="ing-cols">
+                        <div class="ing-main">
+                            <section class="ing-card" aria-labelledby="ing-h1">
+                                <h2 id="ing-h1" class="ing-h2">1 · ¿Por qué entra?</h2>
+                                <div class="ing-motivos" id="ing-motivos" role="radiogroup" aria-label="Motivo del ingreso">
+                                    <button type="button" role="radio" aria-checked="false" class="ing-chip" data-motivo="prestamo">Préstamo de otro centro</button>
+                                    <button type="button" role="radio" aria-checked="false" class="ing-chip" data-motivo="devolucion" id="ing-m-devolucion">Nos devuelven lo que prestamos</button>
+                                    <button type="button" role="radio" aria-checked="false" class="ing-chip" data-motivo="donacion">Donación</button>
+                                    <button type="button" role="radio" aria-checked="false" class="ing-chip" data-motivo="cenabast">Cenabast o guía sin OC</button>
+                                    <button type="button" role="radio" aria-checked="false" class="ing-chip" data-motivo="encontrado">Producto encontrado (no se contó)</button>
                                 </div>
-                            </div>
+                                <p class="ing-nota" id="ing-motivo-aviso" hidden></p>
+                                <div class="ing-campos" id="ing-motivo-campos" hidden>
+                                    <label class="ing-f" id="ing-f-origen"><span id="lbl-ingreso-proveedor">Proveedor</span>
+                                        <input type="text" class="form-control" id="movimiento-proveedor" name="providerId" list="list-proveedores" autocomplete="off" maxlength="120" placeholder="Escribe o elige…">
+                                        <datalist id="list-proveedores"></datalist>
+                                    </label>
+                                    <label class="ing-f" id="ing-f-doc"><span id="ing-lbl-doc">N° de guía</span>
+                                        <input type="text" class="form-control" id="ing-doc-motivo" autocomplete="off" maxlength="60">
+                                    </label>
+                                    <label class="ing-f" id="ing-f-oc"><span>N° de OC <small>(opcional)</small></span>
+                                        <input type="text" class="form-control" id="ingreso-n-oc" name="ordenDocumento" autocomplete="off" maxlength="60" placeholder="Ej.: 1298355-936-CM26">
+                                    </label>
+                                    <label class="ing-f" id="ing-f-acta"><span>Archivo del acta</span>
+                                        <input type="file" class="form-control" id="ing-acta-archivo" accept="application/pdf,image/*">
+                                    </label>
+                                    <label class="ing-f" id="ing-f-centro-dev"><span>Centro que devuelve</span>
+                                        <select class="form-control" id="ing-centro-dev"><option value="">Cargando préstamos…</option></select>
+                                    </label>
+                                    <label class="ing-f" id="ing-f-destino"><span>Destino en bodega</span>
+                                        <select class="form-control" id="movimiento-destino" name="destinationId"><option value="" disabled selected>Cargando destinos…</option></select>
+                                    </label>
+                                    <p class="ing-nota ing-full" id="ing-motivo-nota"></p>
+                                </div>
+                                <details class="ing-que">
+                                    <summary>Qué pide cada motivo</summary>
+                                    <dl>
+                                        <dt>Préstamo de otro centro</dt><dd>Centro que presta. Memo o guía opcional. Queda pendiente de devolver.</dd>
+                                        <dt>Nos devuelven lo que prestamos</dt><dd>Eliges el préstamo pendiente; su acta ya está en Actas de entrega. No pide otro documento.</dd>
+                                        <dt>Donación</dt><dd>Donante y acta de donación obligatoria (N° y archivo).</dd>
+                                        <dt>Cenabast o guía sin OC</dt><dd>Proveedor y N° de guía. Si el N° es una OC cargada en el Visor, se bloquea y te lleva a esa OC.</dd>
+                                        <dt>Producto encontrado (no se contó)</dt><dd>Se registra en Regularización, con su motivo: es una diferencia de inventario, no una compra.</dd>
+                                    </dl>
+                                </details>
+                                <p class="ing-nota">Carga de saldos antiguos → <a href="#view-tags-conteo" id="ing-ir-lev">Levantamiento</a></p>
+                            </section>
+
+                            <section class="ing-card" aria-labelledby="ing-h2">
+                                <h2 id="ing-h2" class="ing-h2">2 · Agregar producto</h2>
+                                <div class="ing-lector" id="ing-lector"></div>
+                                <p class="ing-nota">Lee el código del fabricante (EAN o GS1) o una etiqueta BUL. Si el código es nuevo, se ofrece asociarlo al producto.</p>
+                                <div class="ing-lectura" id="ing-lectura" role="status" aria-live="polite" hidden></div>
+                                <form id="form-movimiento" class="ing-form" novalidate>
+                                    <div class="ing-g ing-g--prod">
+                                        <label class="ing-f"><span>Tipo de insumo</span>
+                                            <select class="form-control" name="tipoInsumo" id="movimiento-tipoInsumo">
+                                                <option value="medico" selected>Insumos médicos</option>
+                                                <option value="aseo">Insumos de aseo</option>
+                                                <option value="oficina">Insumos de oficina</option>
+                                            </select>
+                                        </label>
+                                        <label class="ing-f"><span>Insumo seleccionado</span>
+                                            <input type="text" class="form-control" id="ingreso-insumo" name="articleName" list="lista-insumos" autocomplete="off" maxlength="200" placeholder="Escribe o elige un insumo…">
+                                            <datalist id="lista-insumos"></datalist>
+                                        </label>
+                                    </div>
+                                    <div class="ing-g ing-g--talla">
+                                        <label class="ing-f"><span>Talla <small>(opcional)</small></span>
+                                            <select class="form-control" name="talla" id="movimiento-talla">
+                                                <option value="">Sin talla</option>
+                                                <option value="XS">XS</option><option value="S">S</option><option value="M">M</option><option value="L">L</option><option value="XL">XL</option><option value="XXL">XXL</option>
+                                                <option value="__otra">Otra…</option>
+                                            </select>
+                                        </label>
+                                        <label class="ing-f"><span>Si es «Otra», escríbela</span>
+                                            <input type="text" class="form-control" id="movimiento-talla-otra" placeholder="Ej.: 7, 7.5, 38, 10 FR" maxlength="12" autocomplete="off" hidden>
+                                        </label>
+                                    </div>
+                                    <div class="ing-g ing-g--lote">
+                                        <label class="ing-f"><span>Lote <small id="ing-lote-op" hidden>(opcional)</small></span>
+                                            <input type="text" class="form-control" name="batch" id="movimiento-lote" placeholder="Ej.: L-2451-B" autocomplete="off" maxlength="80">
+                                        </label>
+                                        <label class="ing-f"><span>Vencimiento (mes/año) <small id="ing-venc-op" hidden>(opcional)</small></span>
+                                            <input type="text" class="form-control" name="expirationDate" id="movimiento-fechaVto" placeholder="08/2027" inputmode="numeric" autocomplete="off" maxlength="10">
+                                        </label>
+                                    </div>
+                                    <label class="ing-check" id="ing-sin-lote-w"><input type="checkbox" id="ing-sin-lote"> Este producto no trae lote ni vencimiento</label>
+                                    <p class="ing-nota ing-nota--aviso" id="ing-venc-aviso" role="status" hidden></p>
+                                    <label class="ing-f" id="ing-f-venc-motivo" hidden><span>¿Por qué se recibe igual?</span>
+                                        <input type="text" class="form-control" id="ing-venc-motivo" maxlength="200" placeholder="Ej.: se usa esta semana en Urgencia">
+                                    </label>
+                                    <div class="ing-f"><span id="ing-modo-t">Cómo viene</span>
+                                        <div class="ing-seg" role="group" aria-labelledby="ing-modo-t">
+                                            <button type="button" id="ing-modo-un" aria-pressed="true">Unidades</button>
+                                            <button type="button" id="ing-modo-caja" aria-pressed="false">Cajas</button>
+                                        </div>
+                                    </div>
+                                    <div class="ing-g ing-g--cant">
+                                        <label class="ing-f" id="ing-f-cantidad"><span>Cantidad (unidades)</span>
+                                            <input type="number" class="form-control" name="quantity" id="movimiento-cantidad" min="1" step="1" inputmode="numeric">
+                                        </label>
+                                        <div class="ing-g ing-g--cajas" id="ing-cajas" hidden>
+                                            <label class="ing-f"><span>N° de cajas</span><input type="number" class="form-control" id="ing-n-cajas" min="1" step="1" inputmode="numeric"></label>
+                                            <label class="ing-f"><span>Unidades por caja</span><input type="number" class="form-control" id="ing-u-caja" min="1" step="1" inputmode="numeric"></label>
+                                            <label class="ing-f"><span>Unidades sueltas</span><input type="number" class="form-control" id="ing-sueltas" min="0" step="1" value="0" inputmode="numeric"></label>
+                                        </div>
+                                        <div class="ing-total" id="ing-total-cajas" aria-live="polite"></div>
+                                    </div>
+                                    <div class="ing-sim" id="lbl-simulacion-stock" aria-live="polite"></div>
+                                    <fieldset class="ing-set">
+                                        <legend>Control al recibir</legend>
+                                        <label class="ing-check"><input type="checkbox" id="ing-c-embalaje" checked> Embalaje íntegro</label>
+                                        <label class="ing-check"><input type="checkbox" id="ing-c-producto" checked> Producto conforme</label>
+                                        <label class="ing-check" id="ing-c-frio-w" hidden><input type="checkbox" id="ing-c-frio" checked> Cadena de frío</label>
+                                        <label class="ing-f ing-full" id="ing-f-reparo" hidden><span>¿Qué problema encontraste?</span>
+                                            <input type="text" class="form-control" id="ing-reparo" maxlength="300" placeholder="Ej.: caja aplastada, 2 unidades mojadas">
+                                        </label>
+                                        <small class="ing-nota ing-full">Si algo no está conforme, describe el problema: queda registrado con el ingreso.</small>
+                                    </fieldset>
+                                    <fieldset class="ing-set ing-set--com">
+                                        <legend>Información comercial y destino</legend>
+                                        <label class="ing-f"><span>Categoría <small>(o crea una nueva)</small></span>
+                                            <select class="form-control" name="categoria" id="movimiento-categoria"></select>
+                                        </label>
+                                        <div class="ing-dato"><span>Proveedor</span><b id="ing-dato-origen">—</b><button type="button" class="ing-link" data-cambiar="movimiento-proveedor">cambiar</button></div>
+                                        <div class="ing-dato"><span>Destino</span><b id="ing-dato-destino">—</b><button type="button" class="ing-link" data-cambiar="movimiento-destino">cambiar</button></div>
+                                    </fieldset>
+                                    <details class="ing-mas" id="ing-mas">
+                                        <summary>Más datos (ID Mercado Público, tipo de compra, respaldo, observaciones)</summary>
+                                        <div class="ing-g ing-g--mas">
+                                            <label class="ing-f"><span>ID Mercado Público <small>(sirve para la foto)</small></span>
+                                                <input type="text" inputmode="numeric" class="form-control" name="codigoMP" id="movimiento-codigoMP" placeholder="Ej.: 4538969" autocomplete="off" maxlength="12">
+                                            </label>
+                                            <label class="ing-f"><span>Tipo de compra</span>
+                                                <input type="text" list="list-compras" class="form-control" name="purchaseType" id="movimiento-tipoCompra" placeholder="Ej.: Compra directa" maxlength="80">
+                                                <datalist id="list-compras"><option value="Compra Directa"><option value="Licitación Pública"><option value="Trato Directo Urgencia"><option value="Cenabast"></datalist>
+                                            </label>
+                                            <label class="ing-f"><span>Doc. respaldo (factura o guía)</span>
+                                                <input type="file" name="supportDocument" id="ingreso-archivo-respaldo" class="form-control" accept=".pdf, image/png, image/jpeg">
+                                            </label>
+                                            <label class="ing-f"><span>Observaciones</span>
+                                                <input type="text" class="form-control" name="observations" id="movimiento-observaciones" maxlength="500" placeholder="Notas sobre este producto…">
+                                            </label>
+                                        </div>
+                                    </details>
+                                    <input type="hidden" name="movementType" id="movimiento-tipo" value="entrada">
+                                    <div class="ing-agregar">
+                                        <button type="submit" class="btn btn-outline ing-btn-agregar" id="ing-agregar"><i class="ph-bold ph-plus" aria-hidden="true"></i> Agregar a la recepción</button>
+                                    </div>
+                                </form>
+                            </section>
+
+                            <section class="ing-card" aria-labelledby="ing-h3">
+                                <h2 id="ing-h3" class="ing-h2">3 · Productos de esta recepción</h2>
+                                <div id="ing-lista" class="ing-lista"></div>
+                            </section>
+
+                            <div class="card mt-24" id="prestamos-pendientes" hidden></div>
                         </div>
 
-                        <form id="form-movimiento" data-target="#modal-movimiento" data-modal="true">
-                            <div class="details-section">
-                                <label class="section-label"><i class="ph ph-clipboard-text"></i> DETALLES DEL
-                                    PRODUCTO</label>
-                                <div class="form-group mb-16" style="max-width:520px;">
-                                    <label class="form-label" for="movimiento-tipoInsumo">TIPO DE INSUMO <small id="ing-tipo-ayuda">(elígelo primero: en aseo y oficina el lote y el vencimiento son opcionales)</small></label>
-                                    <select class="form-control" name="tipoInsumo" id="movimiento-tipoInsumo" required>
-                                        <option value="medico" selected>Insumos médicos</option>
-                                        <option value="aseo">Insumos de aseo</option>
-                                        <option value="oficina">Insumos de oficina</option>
-                                    </select>
+                        <aside class="ing-aside" aria-label="Resumen de la recepción">
+                            <section class="ing-card ing-resumen">
+                                <h2 class="ing-h2">Resumen</h2>
+                                <dl class="ing-dl" id="ing-resumen"></dl>
+                                <div class="ing-errores" id="ing-errores" role="alert" hidden></div>
+                                <button type="button" class="btn btn-primary ing-btn-confirmar" id="ing-confirmar">Confirmar recepción</button>
+                                <p class="ing-nota">Se graba todo junto o nada. Al confirmar se ofrece imprimir las etiquetas BUL de las cajas.</p>
+                                <div class="ing-hoy">
+                                    <span class="ing-hoy__t">Unidades ingresadas hoy (sin OC)</span>
+                                    <span class="ing-hoy__n" id="metrica-ingresos-hoy">0</span>
+                                    <span class="ing-hoy__t">Últimos registrados</span>
+                                    <div id="lista-ultimos-registros" class="ing-ult"></div>
+                                    <a href="#" class="table-link" onclick="document.querySelector('.menu-item[data-target=\'view-historial\']').click(); return false;">Ver historial completo →</a>
                                 </div>
-                                <div class="grid-3-col">
-                                    <div class="form-group">
-                                        <label class="form-label" for="ingreso-insumo">INSUMO SELECCIONADO</label>
-                                        <div style="display:flex; gap:8px;">
-                                            <input type="text" id="ingreso-insumo" name="articleName" list="lista-insumos" class="form-control" autocomplete="off" placeholder="Escriba o seleccione un insumo..." required style="flex:1">
-                                            <button type="button" class="btn btn-outline" id="btn-scan-barcode" title="Escanear Código de Barras / QR" style="padding: 0 12px;"><i class="ph ph-barcode" style="font-size:20px;"></i></button>
-                                        </div>
-                                        <datalist id="lista-insumos"></datalist>
-                                        
-                                        <!-- Contenedor del Escáner (Oculto por defecto) -->
-                                        <div id="scanner-container" style="display:none; margin-top:12px; border: 2px dashed var(--primary); border-radius: 8px; overflow: hidden; background: #000;">
-                                            <div id="reader" style="width: 100%;"></div>
-                                            <div style="padding: 8px; text-align:center; background: var(--surface);">
-                                                <button type="button" class="btn btn-outline" id="btn-close-scanner" style="color:var(--danger); border-color:var(--danger); width:100%;">Cancelar Escáner</button>
-                                            </div>
-                                        </div>
-                                    </div>
-                                    <div class="form-group">
-                                        <label class="form-label" for="movimiento-lote">LOTE <small id="ing-lote-op" hidden>(opcional)</small></label>
-                                        <input type="text" class="form-control" name="batch" id="movimiento-lote"
-                                            placeholder="Ej: L-2451-B" required>
-                                    </div>
-                                    <div class="form-group">
-                                        <label class="form-label" for="movimiento-fechaVto">FECHA VENCIMIENTO <small id="ing-venc-op" hidden>(opcional)</small></label>
-                                        <input type="date" class="form-control" name="expirationDate"
-                                            id="movimiento-fechaVto" required>
-                                    </div>
-                                </div>
-                                <label class="soc-toggle mb-16" id="ing-sin-lote-w" style="display:flex; gap:8px; align-items:center;"><input type="checkbox" id="ing-sin-lote"> Este producto no trae lote ni fecha de vencimiento</label>
-                                <div class="form-group mb-16" style="max-width:320px;">
-                                    <label class="form-label" for="movimiento-talla">TALLA <small>(opcional, p. ej. guantes)</small></label>
-                                    <select class="form-control" name="talla" id="movimiento-talla">
-                                        <option value="">Sin talla</option>
-                                        <option value="XS">XS</option><option value="S">S</option><option value="M">M</option><option value="L">L</option><option value="XL">XL</option><option value="XXL">XXL</option>
-                                        <option value="__otra">Otra (escribir número u otra medida)…</option>
-                                    </select>
-                                    <input type="text" class="form-control" id="movimiento-talla-otra" placeholder="Ej: 7, 7.5, 38, 10 FR" maxlength="12" autocomplete="off" hidden style="margin-top:6px;">
-                                </div>
-                                <div class="form-group mb-16" style="max-width:320px;">
-                                    <label class="form-label" for="movimiento-codigoMP">ID MERCADO PÚBLICO <small>(opcional; sirve para buscar la foto)</small></label>
-                                    <input type="text" inputmode="numeric" class="form-control" name="codigoMP" id="movimiento-codigoMP" placeholder="Ej. 4538969" autocomplete="off">
-                                </div>
-                                <div class="ing-modo" role="group" aria-label="Cómo ingresar la cantidad" style="display:flex; gap:8px; margin-bottom:10px;">
-                                    <button type="button" class="btn btn-primary btn-sm" id="ing-modo-un" aria-pressed="true">Por unidades</button>
-                                    <button type="button" class="btn btn-outline btn-sm" id="ing-modo-caja" aria-pressed="false">Por cajas</button>
-                                </div>
-                                <div id="ing-cajas" style="display:none; gap:12px; align-items:flex-end; margin-bottom:12px; flex-wrap:wrap;">
-                                    <div class="form-group" style="width:140px;"><label class="form-label" for="ing-n-cajas">N° DE CAJAS</label><input type="number" class="form-control" id="ing-n-cajas" min="1" step="1" value="1"></div>
-                                    <div class="form-group" style="width:170px;"><label class="form-label" for="ing-u-caja">UNIDADES POR CAJA</label><input type="number" class="form-control" id="ing-u-caja" min="1" step="1" value="1"></div>
-                                    <div id="ing-total-cajas" style="font-weight:700; color:var(--primary); padding-bottom:10px;"></div>
-                                </div>
-                                <div style="display:flex; gap:24px; align-items:center;">
-                                    <div class="form-group" style="width:150px;">
-                                        <label class="form-label" for="movimiento-cantidad">CANTIDAD</label>
-                                        <div style="display:flex; align-items:center; gap:8px;">
-                                            <input type="number" class="form-control" name="quantity"
-                                                id="movimiento-cantidad" value="1" min="1" step="1" required>
-                                            <span
-                                                style="font-size:12px; color:var(--text-muted); font-weight:600;">UNIDADES</span>
-                                        </div>
-                                        <div id="lbl-simulacion-stock" style="font-size:11px; margin-top:5px; color:var(--primary); font-weight:bold;"></div>
-                                    </div>
-
-                                </div>
-                            </div>
-                            <div class="details-section">
-                                <label class="section-label"><i class="ph ph-truck"></i> INFORMACIÓN COMERCIAL Y
-                                    DESTINO</label>
-                                <div class="form-group mb-16" style="max-width:420px;">
-                                    <label class="form-label" for="movimiento-categoria">CATEGORÍA <small>(o crea una nueva)</small></label>
-                                    <select class="form-control" name="categoria" id="movimiento-categoria"></select>
-                                </div>
-                                <div class="grid-3-col">
-                                    <div class="form-group">
-                                        <label class="form-label" for="movimiento-proveedor" id="lbl-ingreso-proveedor">PROVEEDOR</label>
-                                        <input type="text" list="list-proveedores" class="form-control" name="providerId"
-                                            id="movimiento-proveedor" placeholder="Escriba o seleccione..." required>
-                                        <datalist id="list-proveedores">
-                                        </datalist>
-                                    </div>
-                                    <div class="form-group">
-                                        <label class="form-label" for="movimiento-tipoCompra">TIPO DE COMPRA <small>(opcional)</small></label>
-                                        <input type="text" list="list-compras" class="form-control" name="purchaseType"
-                                            id="movimiento-tipoCompra" placeholder="Ej: Compra Directa (opcional)">
-                                        <datalist id="list-compras">
-                                            <option value="Compra Directa">
-                                            <option value="Licitación Pública">
-                                            <option value="Trato Directo Urgencia">
-                                            <option value="Cenabast">
-                                            <option value="Préstamo / traspaso desde otro centro">
-                                        </datalist>
-                                        <div id="ingreso-origen-aviso" style="display:none; margin-top:6px; font-size:12px; color:var(--text-muted);">Ingreso sin orden de compra: indique en «Proveedor» el centro que lo envía. La guía o el memo es opcional.</div>
-                                    </div>
-                                    <div class="form-group">
-                                        <label class="form-label" for="movimiento-destino">DESTINO</label>
-                                        <select class="form-control" name="destinationId" id="movimiento-destino" required>
-                                            <option value="" disabled selected>Cargando destinos...</option>
-                                        </select>
-                                    </div>
-                                </div>
-                                <div class="grid-2-col-even mt-16">
-                                    <div class="form-group">
-                                        <label class="form-label" for="ingreso-n-oc">N° DE OC O DOCUMENTO <small>(opcional; se puede asociar después)</small></label>
-                                        <input type="text" class="form-control" name="ordenDocumento" id="ingreso-n-oc" maxlength="60" placeholder="Ej.: 1298355-936-CM26 o Factura 1234">
-                                    </div>
-                                    <div class="form-group">
-                                        <label class="form-label" for="movimiento-documento">DOC. RESPALDO (OC /
-                                            FACTURA) <small>(opcional)</small></label>
-                                        <div class="scan-input-group doc-input">
-                                            <i class="ph ph-file-text"></i>
-                                            <input type="file" name="supportDocument" id="ingreso-archivo-respaldo" class="form-control" accept=".pdf, image/png, image/jpeg" aria-label="ingreso archivo respaldo" title="ingreso archivo respaldo">
-                                        </div>
-                                    </div>
-                                    <div class="form-group">
-                                        <label class="form-label" for="movimiento-observaciones">OBSERVACIONES</label>
-                                        <input type="text" class="form-control" name="observations"
-                                            id="movimiento-observaciones"
-                                            placeholder="Notas adicionales sobre el movimiento...">
-                                    </div>
-                                </div>
-                            </div>
-                            <!-- Tipo de movimiento para captura simple, asume 'entrada' por defecto en este tab -->
-                            <input type="hidden" name="movementType" id="movimiento-tipo" value="entrada">
-                            <div class="form-actions-footer">
-                                <p>Al confirmar, el stock se actualizará automáticamente en todos los módulos dependientes y
-                                    se generará un registro en el historial.</p>
-                                <button type="submit" class="btn btn-primary btn-large" data-target="#modal-movimiento"
-                                    data-modal="true">CONFIRMAR INGRESO <i class="ph ph-check-circle"></i></button>
-                            </div>
-                        </form>
+                            </section>
+                        </aside>
                     </div>
-
-                    <div class="card mt-24" id="prestamos-pendientes" hidden></div>
-
-                    <div class="grid-2-col-even mt-24">
-                        <div class="card">
-                            <h4 style="font-size:11px; font-weight:700; color:var(--text-muted); margin-bottom:16px;">
-                                ÚLTIMOS REGISTRADOS</h4>
-                            <div id="lista-ultimos-registros" style="display:flex; flex-direction:column; gap:20px; margin-bottom:24px;">
-                                <!-- Inyectado dinámicamente -->
-                            </div>
-                            <a href="#" class="table-link" onclick="document.querySelector('.menu-item[data-target=\'view-historial\']').click();">Ver historial completo &rarr;</a>
-                        </div>
-                        <div class="metric-card">
-                            <p style="font-size:11px; font-weight:700; opacity:0.8; margin-bottom:16px;">MÉTRICA DEL TURNO
-                            </p>
-                            <h2 style="font-size:42px; font-weight:700; margin-bottom:8px;"><span id="metrica-ingresos-hoy">0</span></h2>
-                            <p style="font-size:13px; line-height:1.4; opacity:0.9; margin-bottom:32px; max-width:250px;">
-                                Artículos gestionados en las últimas 8 horas por el equipo logístico.</p>
-                            <div>
-                                <div
-                                    style="display:flex; justify-content:space-between; font-size:10px; font-weight:700; margin-bottom:8px;">
-                                    <span>META DIARIA</span></div>
-                                <div
-                                    style="height:6px; background:rgba(255,255,255,0.3); border-radius:3px; overflow:hidden;">
-                                    <div style="width:85%; height:100%; background:white; border-radius:3px;"></div>
-                                </div>
-                            </div>
-                            <i class="ph-fill ph-sparkles"
-                                style="position:absolute; right:16px; bottom:16px; font-size:72px; opacity:0.2;"></i>
-                        </div>
+                    <div class="ing-barra" id="ing-barra" hidden>
+                        <div class="ing-barra__t"><strong id="ing-barra-n">0 productos</strong><span id="ing-barra-sub"></span></div>
+                        <button type="button" class="btn btn-primary" id="ing-confirmar-movil">Confirmar</button>
                     </div>
                     </div>
 

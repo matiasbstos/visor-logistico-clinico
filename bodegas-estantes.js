@@ -532,7 +532,7 @@
             const criticos = lineas.filter(l => l.limite > 0 && l.cantidad <= l.limite).length;
             const botones = [
                 { id: 'stock', ico: 'ph-list-magnifying-glass', txt: 'Ver stock', todos: true },
-                { id: 'view-movimientos', ico: 'ph-arrow-square-down', txt: 'Ingresar', staff: true },
+                { id: 'view-movimientos', ico: 'ph-arrow-square-down', txt: 'Ingresos sin OC', staff: true },
                 { id: 'view-transferencias', ico: 'ph-arrow-square-up', txt: 'Sacar', staff: true },
                 { id: 'view-ajustes', ico: 'ph-sliders', txt: 'Ajuste', staff: true },
                 { id: 'ubicar', ico: 'ph-map-pin', txt: 'Ubicar', staff: true },

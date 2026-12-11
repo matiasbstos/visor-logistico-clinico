@@ -1597,14 +1597,9 @@
     if (panelReg) panelReg.hidden = !esReg;
     if (accExcel) accExcel.style.display = esReg ? 'none' : 'flex';
 
-    if (tabNuevo) {
-      tabNuevo.className = esReg ? 'btn btn-outline' : 'btn btn-primary';
-      tabNuevo.setAttribute('aria-selected', String(!esReg));
-    }
-    if (tabReg) {
-      tabReg.className = esReg ? 'btn btn-primary' : 'btn btn-outline';
-      tabReg.setAttribute('aria-selected', String(esReg));
-    }
+    /* v21.295 (4.337): con las pestañas segmentadas de Ingresos sin OC (.ing-tab) solo se marca la activa; si no, como antes */
+    const marcar = (b, on) => { if (!b) return; if (b.classList.contains('ing-tab')) b.classList.toggle('on', on); else b.className = on ? 'btn btn-primary' : 'btn btn-outline'; b.setAttribute('aria-selected', String(on)); };
+    marcar(tabNuevo, !esReg); marcar(tabReg, esReg);
 
     if (esReg) {
       renderEstructuraInicial();

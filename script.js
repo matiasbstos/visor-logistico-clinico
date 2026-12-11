@@ -2305,8 +2305,8 @@ document.addEventListener('DOMContentLoaded', () => {
             'view-toma-inventario': 'Toma de inventario',
             'view-inventario-semanal': 'Inventario Semanal por Racks',
             'view-compras': 'Gestión de Abastecimiento',
-            'view-movimientos': 'Ingresos',
-            'view-regularizacion': 'Ingresos · Regularización',
+            'view-movimientos': 'Ingresos sin OC',
+            'view-regularizacion': 'Ingresos sin OC · Regularización',
             'view-historial': 'Historial',
             'view-informes': 'Informes Logísticos',
             'view-analitico': 'Inteligencia Operativa',
@@ -2706,7 +2706,7 @@ document.addEventListener('DOMContentLoaded', () => {
         });
 
         document.body.addEventListener('change', (e) => {
-            if (e.target.tagName === 'SELECT') {
+            if (e.target.tagName === 'SELECT' && !e.target.closest('#view-movimientos')) {   /* v21.295: en Ingresos no es un filtro y tapaba Confirmar */
                 showToast('Filtros Actualizados', `Vista cambiada a: ${e.target.options[e.target.selectedIndex].text}`, 'info');
             }
         });
@@ -5312,156 +5312,9 @@ document.addEventListener('DOMContentLoaded', () => {
     { const reg = () => { if (window.SAR_Cola && window.SAR_Cola.registrar) { window.SAR_Cola.registrar('ingreso', async (d, op) => { const r = await aplicarIngresoProveedor(d, op.id, (c) => { if (window.SAR_Cola.actualizar) window.SAR_Cola.actualizar(op.id, { codigoIngreso: c }); }); if (r && r.insumoId && Array.isArray(window.insumosDataCache) && !window.insumosDataCache.some(x => x.id === r.insumoId)) window.insumosDataCache.push({ id: r.insumoId, name: d.nombreInput.trim(), location: d.destinoNombre }); }); return true; } return false; };
       if (!reg()) { let n = 0; const t = setInterval(() => { if (reg() || ++n > 40) clearInterval(t); }, 500); } }
 
-        // C. GUARDADO DE INGRESO (LOGICA DE NÚCLEO)
-        const moveForm = document.getElementById('form-movimiento');
-        if (moveForm) {
-            moveForm.addEventListener('submit', async (e) => {
-                e.preventDefault();
-                const btn = moveForm.querySelector('button[type="submit"]');
-                const originalText = btn.innerHTML;
-
-                const formData = new FormData(moveForm);
-                const data = Object.fromEntries(formData.entries());
-
-                let nombreInput = data.articleName;
-                // Talla (v21.117): se agrega al nombre para que cada talla sea su propio insumo (y los lotes de una misma talla se sumen)
-                if (data.talla === '__otra') data.talla = String(((document.getElementById('movimiento-talla-otra') || {}).value) || '').trim().toUpperCase().replace(/\s+/g, ' ');
-                if (nombreInput && data.talla && !/\btalla\s*[a-z0-9.,\/-]+/i.test(nombreInput)) nombreInput = nombreInput.trim() + ' TALLA ' + data.talla;
-                if (document.getElementById('movimiento-talla') && document.getElementById('movimiento-talla').value === '__otra' && !data.talla) { showToast('Falta la talla', 'Escribe la talla o elige «Sin talla».', 'warning'); return; }
-                if (!nombreInput) {
-                    showToast('Error', 'Debe escribir o seleccionar un insumo.', 'error');
-                    return;
-                }
-                const insumoNormalizado = nombreInput.normalize("NFD").replace(/[\u0300-\u036f]/g, "").toLowerCase().trim();
-                const quantity = Number(data.quantity);
-                const cleanBatch = (data.batch || "").trim().toUpperCase() || 'S/L';
-                /* v21.236: si se ingresó «Por cajas», las unidades por caja quedan en el lote (y se ven en Editar insumo) */
-                const porCajaIng = (() => { const pan = document.getElementById('ing-cajas'), nC = document.getElementById('ing-n-cajas'), uC = document.getElementById('ing-u-caja'); if (!pan || pan.style.display === 'none' || !nC || !uC) return 0; const n = Math.floor(Number(nC.value) || 0), u = Math.floor(Number(uC.value) || 0); return n > 0 && u > 0 && n * u === quantity ? u : 0; })();
-
-                // Sanitización de Fecha Robusta (Type Guard)
-                const _expD = window.SAR_Utils.parseDate(data.expirationDate);
-                const formattedDate = _expD
-                    ? `${_expD.getFullYear()}-${String(_expD.getMonth() + 1).padStart(2, '0')}-${String(_expD.getDate()).padStart(2, '0')}`
-                    : "N/A";
-
-                // Recuerda el nombre escrito en este equipo para sugerirlo la próxima vez, se guarde o no el ingreso
-                try {
-                    const mem = JSON.parse(localStorage.getItem('sar_nombres_ingreso') || '[]').filter(n => n.toLowerCase() !== nombreInput.trim().toLowerCase());
-                    mem.unshift(nombreInput.trim()); localStorage.setItem('sar_nombres_ingreso', JSON.stringify(mem.slice(0, 300)));
-                    const dl = document.getElementById('lista-insumos');
-                    if (dl) { const o = document.createElement('option'); o.value = nombreInput.trim(); dl.prepend(o); }
-                } catch (_) { /* sin almacenamiento local */ }
-
-                try {
-                    const pv = String(data.providerId || '').trim();
-                    if (pv) {
-                        const mp = JSON.parse(localStorage.getItem('sar_proveedores_ingreso') || '[]').filter(n => n.toLowerCase() !== pv.toLowerCase()); mp.unshift(pv); localStorage.setItem('sar_proveedores_ingreso', JSON.stringify(mp.slice(0, 200)));
-                        const dlp = document.getElementById('list-proveedores');
-                        if (dlp && ![...dlp.options].some(o => o.value.toLowerCase() === pv.toLowerCase())) { const o = document.createElement('option'); o.value = pv; dlp.prepend(o); }
-                    }
-                } catch (_) { /* sin almacenamiento local */ }
-
-                btn.innerHTML = '<i class="ph-spinner ph-spin"></i> PROCESANDO...';
-                btn.disabled = true;
-
-                try {
-                    /* v21.245: datos del formulario en un objeto plano (sirve también para la cola sin internet) */
-                    const destinoSel = document.getElementById('movimiento-destino');
-                    const pIng = { data: { ...data, supportDocument: undefined }, nombreInput, insumoNormalizado, quantity, cleanBatch, formattedDate, porCajaIng,
-                        destinoNombre: (data.destinationId || '').trim() || 'Bodega Central', destinoId: (destinoSel && destinoSel.selectedOptions[0] && destinoSel.selectedOptions[0].dataset.id) || '',
-                        categoriaSel: (() => { const v = String((document.getElementById('movimiento-categoria') || {}).value || '').trim(); return v && v !== '__nueva__' ? v : 'General'; })(),
-                        codigoMP: String((document.getElementById('movimiento-codigoMP') || {}).value || '').replace(/\D/g, ''), docNombre: (data.supportDocument && data.supportDocument.name) ? data.supportDocument.name : '' };
-                    delete pIng.data.supportDocument;
-                    if (window.SAR_Cola && !(await window.SAR_Cola.hayConexion())) {
-                        const fol = window.SAR_Folio ? window.SAR_Folio.provisional('ING') : 'ING-P';
-                        window.SAR_Cola.encolar({ tipo: 'ingreso', titulo: `Ingreso ${fol} · ${quantity} u. ${nombreInput.trim().slice(0, 40)} → ${pIng.destinoNombre}`, datos: { ...pIng, folioProvisional: fol, sinConexion: true, en: new Date().toISOString() } });
-                        showToast('Sin internet: ingreso en cola', `${fol}: ${quantity} u. de ${nombreInput.trim()} se sumarán a ${pIng.destinoNombre} apenas vuelva la conexión (mantén el Visor abierto).`, 'info');
-                        moveForm.reset(); return;
-                    }
-                    const { insumoId } = await aplicarIngresoProveedor(pIng, 'ip' + Date.now().toString(36) + Math.random().toString(36).slice(2, 7));
-
-                    // Verificación (v21.119): confirma que el producto quedó realmente en Existencias
-                    try {
-                        const chk = await getDoc(doc(db, 'Insumos', insumoId));
-                        if (!chk.exists()) throw new Error('El producto no quedó guardado en Existencias.');
-                    } catch (eChk) {
-                        console.error('Verificación de ingreso:', eChk);
-                        showToast('Revisar ingreso', 'El movimiento quedó en el historial pero el producto no aparece en Existencias. Avise antes de seguir ingresando.', 'error');
-                        throw eChk;
-                    }
-                    showToast('Éxito', 'Movimiento registrado y auditado correctamente.', 'success');
-                    /* v21.278: registrar último ingreso para preselección y carga rápida en Impresión de etiquetas */
-                    if (window.SAR_Bultos && window.SAR_Bultos.registrarUltimoIngreso) {
-                        const ult = window.SAR_Bultos.registrarUltimoIngreso({
-                            nombre: nombreInput.trim(), insumoId, codigoMP: pIng.codigoMP || '',
-                            lote: cleanBatch, vence: formattedDate === 'N/A' ? '' : formattedDate,
-                            fechaIngreso: new Date().toISOString().slice(0, 10),
-                            cantidad: quantity, bodega: pIng.destinoNombre,
-                            proveedor: data.providerId || '', documento: data.documentNumber || ''
-                        });
-                        let bar = document.getElementById('ing-post-etq-bar');
-                        if (!bar && moveForm.parentNode) { bar = document.createElement('div'); bar.id = 'ing-post-etq-bar'; bar.className = 'bu-rec-banner'; bar.style.marginTop = '12px'; moveForm.parentNode.insertBefore(bar, moveForm.nextSibling); }
-                        if (bar && ult) {
-                            bar.innerHTML = `<span class="bu-tag bu-tag--new">RECIÉN INGRESADO</span><span><b>${window.escapeHTML(ult.nombre)}</b> · lote ${window.escapeHTML(ult.lote)} · ${ult.cantidad} u. (${window.escapeHTML(ult.bodega)})</span><button type="button" class="btn btn-primary btn-sm" id="ing-post-etq-btn"><i class="ph-bold ph-barcode"></i> Imprimir etiqueta</button>`;
-                            const bEtq = bar.querySelector('#ing-post-etq-btn');
-                            if (bEtq) bEtq.onclick = () => window.SAR_Bultos.etiquetar({
-                                nombre: ult.nombre, insumoId: ult.insumoId, codigoMP: ult.codigoMP,
-                                bodega: ult.bodega, lote: ult.lote, vence: ult.vence,
-                                total: ult.cantidad, proveedor: ult.proveedor, fechaRecepcion: ult.fechaIngreso,
-                                _ingresoKey: ult.key, recienIngresado: true
-                            });
-                        }
-                    }
-                    moveForm.reset();
-                    populateInsumosSelect(); // Refrescar lista con nuevos stocks
-                    if (typeof window.loadFirstPage === 'function') window.loadFirstPage(); // Refrescar tabla de inventario
-
-                } catch (err) {
-                    console.error("Movement Save Error:", err);
-                    const msg = typeof err === 'string' ? err : 'Fallo en la sincronización.';
-                    showToast('Error Crítico', msg, 'error');
-                } finally {
-                    btn.innerHTML = originalText;
-                    btn.disabled = false;
-                }
-            });
-        }
-
-        // Cantidad por cajas (v21.116): N° de cajas × unidades por caja = cantidad total
-        (function () {
-            const bu = document.getElementById('ing-modo-un'), bc = document.getElementById('ing-modo-caja'), pan = document.getElementById('ing-cajas');
-            const nC = document.getElementById('ing-n-cajas'), uC = document.getElementById('ing-u-caja'), tot = document.getElementById('ing-total-cajas'), q = document.getElementById('movimiento-cantidad');
-            if (!bu || !bc || !pan || !q) return;
-            const calc = () => { const n = Math.max(0, Math.floor(Number(nC.value) || 0)), u = Math.max(0, Math.floor(Number(uC.value) || 0)), t = n * u; q.value = t || ''; if (tot) tot.textContent = `${n} caja(s) × ${u} = ${t} unidades`; };
-            const modo = (cajas) => {
-                pan.style.display = cajas ? 'flex' : 'none'; q.readOnly = cajas;
-                bc.className = 'btn btn-sm ' + (cajas ? 'btn-primary' : 'btn-outline'); bu.className = 'btn btn-sm ' + (cajas ? 'btn-outline' : 'btn-primary');
-                bc.setAttribute('aria-pressed', cajas); bu.setAttribute('aria-pressed', !cajas);
-                if (cajas) calc();
-            };
-            bu.addEventListener('click', () => modo(false)); bc.addEventListener('click', () => modo(true));
-            nC.addEventListener('input', calc); uC.addEventListener('input', calc);
-            moveForm && moveForm.addEventListener('reset', () => setTimeout(() => modo(false), 0));
-        })();
-
-        // Origen del ingreso: préstamo / traspaso desde otro centro (sin OC) (v21.77)
-        (function () {
-            const tc = document.getElementById('movimiento-tipoCompra');
-            if (!tc) return;
-            const aplicar = () => {
-                const esPrestamo = /pr[eé]stamo|traspaso/i.test(tc.value || '');
-                const lbl = document.getElementById('lbl-ingreso-proveedor');
-                const prov = document.getElementById('movimiento-proveedor');
-                const doc = document.getElementById('ingreso-archivo-respaldo');
-                const av = document.getElementById('ingreso-origen-aviso');
-                if (lbl) lbl.textContent = esPrestamo ? 'CENTRO DE ORIGEN' : 'PROVEEDOR';
-                if (prov) prov.placeholder = esPrestamo ? 'Ej: CESFAM, SAR u hospital que lo envía' : 'Escriba o seleccione...';
-                if (doc) doc.required = false; // el documento de respaldo es opcional (v21.115)
-                if (av) av.style.display = esPrestamo ? 'block' : 'none';
-            };
-            tc.addEventListener('input', aplicar); tc.addEventListener('change', aplicar);
-            moveForm && moveForm.addEventListener('reset', () => setTimeout(aplicar, 0));
-        })();
+        /* v21.295 (Ingresos sin OC, DECISIONES 4.337): el formulario ya no ingresa un producto por envío. Arma una lista y la confirma en UNA
+           transacción (ingresos-sin-oc.js + ingresos-sin-oc-ui.js). También se quitaron «Por cajas» (ahora con sueltas, en la pantalla nueva) y
+           el préstamo detectado por texto en «Tipo de compra» (ahora es el motivo). aplicarIngresoProveedor queda para la cola antigua «ingreso». */
 
         // Inicializar selectores y métricas
         populateInsumosSelect();
@@ -5490,7 +5343,7 @@ document.addEventListener('DOMContentLoaded', () => {
 
                 snapshot.forEach(docSnap => {
                     const data = docSnap.data();
-                    if (data.type !== 'INGRESO_PROVEEDOR') return; // Filtrado seguro JS-side
+                    if (!['INGRESO_PROVEEDOR', 'INGRESO_PRESTAMO', 'INGRESO_DONACION', 'RETORNO_PRESTAMO'].includes(data.type)) return; // v21.295: ingresos sin OC
 
                     const docDate = data.date ? data.date.toDate() : new Date();
                     if (docDate >= hoy) {
@@ -5511,7 +5364,7 @@ document.addEventListener('DOMContentLoaded', () => {
                                 <div>
                                     <div class="font-bold text-sm">${window.escapeHTML(data.item || data.insumoName || 'S/N')}</div>
                                     <div class="text-sm text-muted" style="font-size:10px;">
-                                        Lote: ${window.escapeHTML(data.batch || 'S/I')} | ${data.origenTipo === 'prestamo_otro_centro' ? 'Préstamo desde: ' : 'Proveedor: '}${window.escapeHTML(data.provider || 'S/I')}
+                                        Lote: ${window.escapeHTML(data.batch || 'S/I')} | ${data.origenTipo === 'prestamo_otro_centro' ? 'Préstamo desde: ' : data.type === 'RETORNO_PRESTAMO' ? 'Devuelve: ' : data.origenTipo === 'donacion' ? 'Donante: ' : 'Proveedor: '}${window.escapeHTML(data.provider || data.centro || 'S/I')}
                                     </div>
                                 </div>
                             </div>
@@ -9865,86 +9718,8 @@ document.addEventListener('DOMContentLoaded', () => {
         }
     };
 
-    // ==========================================
-    // ESCÁNER DE CÓDIGOS DE BARRAS (HTML5-QRCode)
-    // ==========================================
-    let html5QrCode = null;
-    const btnScanBarcode = document.getElementById('btn-scan-barcode');
-    const btnCloseScanner = document.getElementById('btn-close-scanner');
-    const scannerContainer = document.getElementById('scanner-container');
-    const inputInsumo = document.getElementById('ingreso-insumo');
-
-    if (btnScanBarcode) {
-        btnScanBarcode.addEventListener('click', () => {
-            if (typeof Html5Qrcode === 'undefined') {
-                window.showToast('Error', 'La librería del escáner no se ha cargado correctamente.', 'error');
-                return;
-            }
-
-            scannerContainer.style.display = 'block';
-
-            html5QrCode = new Html5Qrcode("reader");
-
-            const qrCodeSuccessCallback = async (decodedText, decodedResult) => {
-                // Al escanear con éxito
-                window.showToast('Código Detectado', `Buscando insumo con código: ${decodedText}...`, 'info');
-
-                // Detener escáner temporalmente
-                html5QrCode.stop().then(() => {
-                    scannerContainer.style.display = 'none';
-                }).catch(err => console.error("Error stopping scanner", err));
-
-                // Buscar en la lista de insumos actuales (lista local cached)
-                let foundInsumo = null;
-                const datalist = document.getElementById('lista-insumos');
-                if (datalist && datalist.options) {
-                    for (let i = 0; i < datalist.options.length; i++) {
-                        const opt = datalist.options[i];
-                        // Buscamos coincidencia exacta o parcial con el código de barras
-                        if (opt.value.includes(decodedText) || opt.dataset.code === decodedText) {
-                            foundInsumo = opt.value;
-                            break;
-                        }
-                    }
-                }
-
-                if (foundInsumo) {
-                    inputInsumo.value = foundInsumo;
-                    // Disparar evento change para que el sistema auto-llene el resto de campos (si hay listeners)
-                    inputInsumo.dispatchEvent(new Event('change'));
-                    window.showToast('Éxito', 'Insumo encontrado y seleccionado.', 'success');
-                } else {
-                    window.showToast('Advertencia', `El código ${decodedText} no coincide con ningún insumo registrado en el sistema.`, 'warning');
-                    inputInsumo.value = decodedText; // Lo pegamos por si quiere ingresarlo a mano
-                }
-            };
-
-            const config = { fps: 10, qrbox: { width: 250, height: 150 } };
-
-            // Iniciar cámara trasera preferentemente
-            html5QrCode.start({ facingMode: "environment" }, config, qrCodeSuccessCallback)
-                .catch(err => {
-                    console.error("Error al iniciar cámara", err);
-                    window.showToast('Error de Cámara', 'No se pudo acceder a la cámara. Compruebe los permisos.', 'error');
-                    scannerContainer.style.display = 'none';
-                });
-        });
-    }
-
-    if (btnCloseScanner) {
-        btnCloseScanner.addEventListener('click', () => {
-            if (html5QrCode) {
-                html5QrCode.stop().then(() => {
-                    scannerContainer.style.display = 'none';
-                }).catch(err => {
-                    console.error("Error stopping scanner", err);
-                    scannerContainer.style.display = 'none';
-                });
-            } else {
-                scannerContainer.style.display = 'none';
-            }
-        });
-    }
+    /* v21.295: el escáner con cámara de Ingresos (#btn-scan-barcode, pegaba el código como nombre) se reemplazó por la barra de
+       SAR_LectorCodigos (pistola #ingreso-pistola + cámara), que resuelve GTIN, GS1, etiquetas BUL y códigos del proveedor. */
 
     // ==========================================
     // FASE 29/30: PANEL DE USUARIOS Y ROLES (RBAC)

@@ -179,6 +179,21 @@
         }
         return { batches: arr, quantity: num(d.quantity) + total };
     }
+    /* 4.338: acta de PRÉSTAMO a otro centro (motivo 'PRESTAMO'; las de oxígeno también llevan ese motivo pero tienen su propio flujo) */
+    const esPrestamo = (a) => !!a && a.motivo === 'PRESTAMO' && a.tipo !== 'OXIGENO';
+    const PO = () => { const P = window.SAR_PrestamosOtorgados; if (!P) throw new Error('Falta el módulo de préstamos otorgados (prestamos-otorgados.js): recarga la página.'); return P; };
+    /** Reglas propias del préstamo (también se revisan dentro de la transacción). */
+    function erroresPrestamo(b) {
+        const e = [];
+        if (b.oc || (b.dist && b.dist.id)) e.push('Un préstamo no sale de una orden de compra ni de una distribución: usa «Entrega».');
+        if ((b.pendientes || []).length) e.push('Un préstamo no lleva productos pendientes de entrega.');
+        (b.items || []).forEach(i => {
+            if (!i.id || i.manual) e.push(`${i.nombre}: un préstamo solo lleva productos con stock en el sistema (no manuales).`);
+            else if (!(num(i.cantidad) > 0)) e.push(`${i.nombre}: indica cuánto prestas (el préstamo no deja pendientes de entrega).`);
+            else if (i.stock != null && num(i.cantidad) > num(i.stock)) e.push(`${i.nombre}: no hay stock suficiente para prestar (disponible ${num(i.stock)}).`);
+        });
+        return e;
+    }
     const numeroActa = (anio, n) => (window.SAR_Folio ? window.SAR_Folio.formato('AE', anio, n) : `AE-${anio}-${String(n).padStart(4, '0')}`);   // 5 dígitos desde 2027 (estándar de correlativos)
     /** v21.276: Bodega propia del ítem (o la bodega de origen por defecto para actas antiguas). */
     function bodegaDe(item, origenFallback) {
@@ -198,6 +213,7 @@
         if (!b.items.length) errores.push('Agrega al menos un producto.');
         else if (!b.items.some(i => num(i.cantidad) > 0 || num(i.solicitado) > 0)) errores.push('Indica cantidad a entregar, o 0 con la cantidad pedida para dejarlo pendiente del centro.');
         if (b.items.length > MAX_ITEMS) errores.push(`Máximo ${MAX_ITEMS} productos por acta.`);
+        if (b.motivo === 'PRESTAMO') erroresPrestamo(b).forEach(x => errores.push(x));
         b.items.forEach(i => { const enCajas = (Array.isArray(i.cajas) ? i.cajas : []).reduce((t, c) => t + num(c.qty), 0); if (enCajas > num(i.cantidad)) errores.push(`${i.nombre}: la cantidad (${num(i.cantidad)}) es menor que lo pistoleado de sus cajas (${enCajas}). Sube la cantidad o quita el producto y vuelve a pistolear.`); });
         b.items.forEach(i => { if (!bodegaDe(i, b.origen)) errores.push(`${i.nombre}: falta indicar su bodega de origen.`); else if (!(num(i.cantidad) > 0 || (num(i.cantidad) === 0 && num(i.solicitado) > 0)) || num(i.cantidad) !== Math.floor(num(i.cantidad))) errores.push(`Cantidad inválida en ${i.nombre}.`); else if (!String(i.nombre || '').trim() || (i.manual && String(i.nombre).trim().length < 3)) errores.push('Un producto manual necesita nombre.'); else if (i.controlado && num(i.cantidad) > num(i.stock)) errores.push(`${i.nombre}: es medicamento controlado, no puede entregarse sin stock en sistema (requiere folio DAU en registro separado).`); });
         return errores;
@@ -206,7 +222,7 @@
     // ---------------------------------------------------------------
     // Estado
     // ---------------------------------------------------------------
-    const vacio = () => ({ origen: null, centro: '', dist: null, historica: null, items: [], pendientes: [], documentos: [], recibe: { nombre: '', cargo: '' } });
+    const vacio = () => ({ origen: null, motivo: '', centro: '', dist: null, historica: null, items: [], pendientes: [], documentos: [], recibe: { nombre: '', cargo: '' } });
     let borrador = vacio();
     let stock = [];           // docs de la bodega elegida
     let ocupado = false;      // v21.233: un cambio de origen en curso (evita doble clic)
@@ -379,6 +395,8 @@
     /** Emite el acta SIN descontar stock: queda "por confirmar" hasta subir el acta firmada (el stock solo se reserva). */
     async function emitirDiferido(b, usuario, opc) {
         const f = fs(), marcaRef = opc && opc.opId ? f.doc(f.collection(db(), 'Contadores'), 'cola-ae-' + opc.opId) : null;   /* v21.248: acta hecha sin internet: un reintento no emite dos actas */
+        const prest = b.motivo === 'PRESTAMO';
+        if (prest) { const ep = erroresPrestamo({ ...b, items: b.items.map(i => ({ ...i, stock: null })) }); if (ep.length) throw new Error(ep[0]); PO(); }
         const soloPend = b.items.filter(i => num(i.cantidad) === 0 && num(i.solicitado) > 0);
         if (soloPend.length) b = { ...b, items: b.items.filter(i => num(i.cantidad) > 0), pendientes: [...(b.pendientes || []), ...soloPend.map(i => ({ nombre: i.nombre, cantidad: num(i.solicitado), ...(i.codigo ? { codigoMP: String(i.codigo) } : {}) }))] };
         const anio = new Date().getFullYear(), ctrRef = f.doc(f.collection(db(), 'Contadores'), `acta-${anio}`), fecha = new Date().toISOString().slice(0, 10);
@@ -406,6 +424,8 @@
                hasta confirmar la entrega con el acta firmada (ahí se cierra) o anular el acta (ahí vuelve). Todo en esta misma transacción. */
             const rs = await leerReserva(tx, items);
             const plan = planReserva(rs, items, b.origen, numero, (i) => reservadoItem(i.id, i.nombre));
+            /* 4.338: un préstamo sale entero con stock en sistema (cada línea queda pendiente de devolución): todo debe quedar reservado */
+            if (prest) items.forEach((i, k) => { const r = plan.porItem[k] ? plan.porItem[k].qty : 0; if (r < num(i.cantidad)) throw new Error(`${i.nombre}: solo hay ${r} u. disponibles para prestar (pides ${num(i.cantidad)}).`); });
             const resBod = resumenBodegas(items, b.origen);
             const itemsActa = items.map((i, k) => {
                 const cjInf = calcularCajas(i.cantidad, i.porCaja);
@@ -433,7 +453,7 @@
             tx.set(ctrRef, { ultimo: n, anio, updatedAt: f.serverTimestamp() });
             escribirReserva(tx, plan, items, numero, b.origen, b.centro.trim(), usuario);
             const acta = {
-                numero, fecha, centro: b.centro.trim(), bodegaOrigen: resBod.texto, ...(resBod.lista.length > 1 ? { bodegasOrigen: resBod.lista } : {}), estado: 'EMITIDA', stockDescontado: false, conSobregiro: false, reservaStock: true,
+                numero, fecha, centro: b.centro.trim(), bodegaOrigen: resBod.texto, ...(resBod.lista.length > 1 ? { bodegasOrigen: resBod.lista } : {}), estado: 'EMITIDA', stockDescontado: false, conSobregiro: false, reservaStock: true, ...(prest ? { motivo: 'PRESTAMO' } : {}),
                 confirmacion: { estado: 'PENDIENTE' },
                 items: itemsActa, pendientes: [...b.pendientes.map(p => ({ nombre: p.nombre, cantidad: num(p.cantidad), ...(p.codigoMP ? { codigoMP: String(p.codigoMP) } : {}) })), ...autoPend],
                 documentos: b.documentos.map(d => ({ tipo: d.tipo, numero: d.numero, detalle: d.detalle || '' })),
@@ -484,7 +504,7 @@
         const f = fs();
         const resp = await guardarRespaldo(a.numero, file, usuario, a.oc && a.oc.id);
         const origDef = (Array.isArray(a.bodegasOrigen) && a.bodegasOrigen[0]) || a.bodegaOrigen;
-        const b = { origen: origDef, centro: a.centro, pendientes: a.pendientes || [], documentos: a.documentos || [], recibe: a.recibe || {}, oc: a.oc && a.oc.id ? { id: a.oc.id, key: a.oc.columna, numeroOC: a.oc.numeroOC, memo: a.oc.memo, cdp: a.oc.cdp } : null,
+        const b = { origen: origDef, centro: a.centro, motivo: esPrestamo(a) ? 'PRESTAMO' : '', pendientes: a.pendientes || [], documentos: a.documentos || [], recibe: a.recibe || {}, oc: a.oc && a.oc.id ? { id: a.oc.id, key: a.oc.columna, numeroOC: a.oc.numeroOC, memo: a.oc.memo, cdp: a.oc.cdp } : null,
             items: (a.items || []).map(i => ({ id: i.id || null, manual: !i.id, nombre: i.nombre, bodega: i.bodega || origDef, codigo: i.codigoMP || '', cantidad: num(i.cantidad), ...(Array.isArray(i.cajas) && i.cajas.length ? { cajas: i.cajas } : {}), ...(i.loteElegido ? { loteElegido: i.loteElegido } : {}), ...(num(i.porCaja) > 0 ? { porCaja: Math.floor(num(i.porCaja)) } : {}), ...(a.reservaStock && i.reserva && num(i.reserva.qty) > 0 ? { reserva: i.reserva } : {}), solicitado: num(i.solicitado), ocI: i.ocI, ...(i.distI != null ? { distI: i.distI } : {}), fisico: i.entregaFisica ? i.entregaFisica.nombre : '' })), dist: a.distribucion || null };
         return emitir(b, usuario, { numero: a.numero, respaldo: resp });
     }
@@ -508,6 +528,7 @@
         const fecha = opc.historica ? opc.historica.fecha : new Date().toISOString().slice(0, 10);
         const numHist = opc.historica ? 'HIS-' + String(opc.historica.folio || '').trim().toUpperCase().replace(/[^A-Z0-9]+/g, '-').replace(/^-|-$/g, '') : '';
         if (opc.historica && (numHist === 'HIS-' || !/^\d{4}-\d{2}-\d{2}$/.test(fecha))) throw new Error('Indica el N° de tu acta anterior y su fecha original.');
+        if (b.motivo === 'PRESTAMO' && !opc.numero) { const ep = erroresPrestamo({ ...b, items: b.items.map(i => ({ ...i, stock: null })) }); if (ep.length) throw new Error(ep[0]); PO(); }
         // Productos manuales: si ya existe uno con ese nombre en su bodega se usa; si no, se crea como PROVISIONAL en esa bodega.
         const items = b.items.map(i => ({ ...i, bodega: bodegaDe(i, b.origen) }));
         /* v21.228 / v21.276: se compara el nombre sin tildes, mayúsculas ni espacios de más contra los productos de la bodega de cada ítem */
@@ -530,13 +551,15 @@
         const claveIt = (i) => i.nuevo ? 'n:' + bodegaDe(i, b.origen).toLowerCase() + ':' + String(i.nombre || '').toLowerCase().replace(/\s+/g, ' ').trim() : 'i:' + i.id, refPorClave = new Map();
         const refs = items.map(i => ({ i, clave: claveIt(i), ref: refPorClave.get(claveIt(i)) || (refPorClave.set(claveIt(i), i.nuevo ? f.doc(f.collection(db(), 'Insumos')) : f.doc(f.collection(db(), 'Insumos'), i.id)), refPorClave.get(claveIt(i))), hist: f.doc(f.collection(db(), 'Historial_Movimientos')), histC: f.doc(f.collection(db(), 'Historial_Movimientos')) }));
         const resultado = await f.runTransaction(db(), async (tx) => {
-            let n = 0, numero = opc.numero || numHist;
+            let n = 0, numero = opc.numero || numHist, prest = !opc.numero && b.motivo === 'PRESTAMO';
             if (!numero) { const cs = await tx.get(ctrRef); n = (cs.exists() ? num(cs.data().ultimo) : 0) + 1; numero = numeroActa(anio, n); }
             const actaRef = f.doc(f.collection(db(), 'Actas_Entrega'), numero);
             if (opc.historica) { const h0 = await tx.get(actaRef); if (h0.exists()) throw new Error(`Ya existe el acta histórica ${numero}. Usa otro N°.`); }
             if (opc.numero) { const as0 = await tx.get(actaRef); const c0 = as0.exists() && as0.data().confirmacion; if (!c0 || c0.estado !== 'PENDIENTE' || as0.data().estado !== 'EMITIDA') throw new Error('Esta acta ya no está pendiente de confirmar.');
                 /* v21.235: la reserva se toma del acta recién leída (no de la copia en pantalla: otra persona pudo reservarla recién) */
                 const fr = as0.data(), lin = fr.reservaStock ? (fr.items || []) : [];
+                prest = esPrestamo(fr);   /* 4.338: el motivo se toma del acta recién leída */
+                if (prest) { PO(); if (refs.some(r => r.i.nuevo || !r.i.id)) throw new Error('Un préstamo solo lleva productos con stock en el sistema.'); }
                 refs.forEach((r, k) => { const li = lin[k]; r.i.reserva = li && li.reserva && num(li.reserva.qty) > 0 && (!li.id || li.id === r.i.id) ? li.reserva : null; }); }
             const snaps = [];
             for (const r of refs) snaps.push(r.i.nuevo ? null : await tx.get(r.ref));
@@ -584,6 +607,7 @@
                 const reservado = Math.max(0, num(d0.reservado) - rv), reservas = rv > 0 ? sinReserva(d0.reservas, numero) : (d0.reservas || {});
                 vivo.set(r.clave, { ...d0, quantity: p.quantity, batches: p.batches, sobregiro: p.sobregiro, sobregiroDetalle: p.sobregiroDetalle, reservado, reservas, _tocaReserva: conRes });
                 if (datos[k].controlado && p.faltante > 0) throw new Error(`${r.i.nombre} es medicamento controlado: no puede entregarse sin stock en sistema.`);
+                if (prest && (p.faltante > 0 || r.i.nuevo)) throw new Error(`${r.i.nombre}: un préstamo solo puede salir con stock en sistema (faltan ${p.faltante} u.).`);
                 return { ...p, rv, resto, usadosTot: [...(rv > 0 ? (r.i.reserva.lotes || []) : []), ...p.usados], reservado, reservas, conRes };
             });
             const itemsActa = refs.map((r, k) => {
@@ -620,19 +644,21 @@
                 const bodMov = String(bod || b.origen || '').trim() || 'Bodega Central';
                 /* 4.325: registro único. Si el adeudado es de esta misma acta va a su centro; si es de otra, a CONSUMO. */
                 c.cubiertas.forEach(cu => window.SAR_Mov.registrar(tx, { efecto: 'STOCK', insumoId: r.ref.id, bodegaOrigen: bodMov, bodegaDestino: cu.acta === numero ? window.SAR_Mov.centro(b.centro) : 'CONSUMO', documento: numero, insumoName: d.name || r.i.nombre || 'S/N', quantity: num(cu.qty), type: 'CUADRE_SOBREGIRO', delta: -num(cu.qty), user: usuario, document: numero, batch: 'MULTI-LOTE', idInsumoOrigen: r.ref.id, observacion: `Cuadre automático al ${opc.numero ? 'confirmar' : 'emitir'} ${numero}: ${cu.qty} u. del acta ${cu.acta} ya estaban entregadas sin respaldo`, actaId: cu.acta, cuadradoPor: numero }));
+                /* 4.338: préstamo a otro centro: cada línea deja su pendiente de devolución en esta misma transacción */
+                const prId = prest ? PO().crear(tx, { acta: numero, k, centro: b.centro, fecha, bodegaOrigen: bodMov, insumoId: r.ref.id, insumoName: d.name || r.i.nombre, codigoMP: d.codigoMP || r.i.codigo || '', lotes: c.usadosTot, cantidad: num(r.i.cantidad), user: usuario }) : '';
                 /* 4.325: registro único. Bodega → CENTRO:<centro>; delta = lo que baja ahora (lo reservado ya bajó; lo sin respaldo baja con el cuadre). */
                 window.SAR_Mov.registrar(tx, {
                     ref: r.hist, efecto: 'STOCK', insumoId: r.ref.id, bodegaOrigen: bodMov, bodegaDestino: window.SAR_Mov.centro(b.centro), documento: numero,
-                    insumoName: d.name || r.i.nombre || 'S/N', quantity: num(r.i.cantidad), type: 'ENTREGA_ACTA', delta: -(c.resto - num(c.faltante)) || 0, ...(c.rv > 0 ? { reservaPrevia: c.rv } : {}), user: usuario, document: numero,
+                    insumoName: d.name || r.i.nombre || 'S/N', quantity: num(r.i.cantidad), type: prest ? 'PRESTAMO_OTORGADO' : 'ENTREGA_ACTA', ...(prest ? { prestamoId: prId, centro: b.centro.trim(), motivoActa: 'PRESTAMO' } : {}), delta: -(c.resto - num(c.faltante)) || 0, ...(c.rv > 0 ? { reservaPrevia: c.rv } : {}), user: usuario, document: numero,
                     batch: String(c.usadosTot.length === 1 ? c.usadosTot[0].batch : (c.usadosTot.length ? 'MULTI-LOTE' : 'SIN-RESPALDO')), lotes: c.usadosTot, ...(opc.historica ? { fechaDocumento: fecha, historica: true } : {}),
                     idInsumoOrigen: r.ref.id, sinRespaldo: c.faltante,
-                    observacion: `${opc.historica ? 'Acta histórica (anterior al sistema, del ' + fecha + ') ' : 'Acta de entrega '}${numero}${c.rv > 0 ? ` · ${c.rv} u. ya estaban reservadas desde la emisión` : ''}${c.faltante > 0 ? ` · ${c.faltante} u. sin respaldo en sistema (sobregiro)` : ''}${r.i.nuevo ? ' · insumo provisional' : ''}`, actaId: numero
+                    observacion: `${prest ? `Préstamo a ${b.centro.trim()} (por devolver) · ` : ''}${opc.historica ? 'Acta histórica (anterior al sistema, del ' + fecha + ') ' : (prest ? 'Acta de préstamo ' : 'Acta de entrega ')}${numero}${c.rv > 0 ? ` · ${c.rv} u. ya estaban reservadas desde la emisión` : ''}${c.faltante > 0 ? ` · ${c.faltante} u. sin respaldo en sistema (sobregiro)` : ''}${r.i.nuevo ? ' · insumo provisional' : ''}`, actaId: numero
                 });
             });
             if (!opc.numero && !opc.historica) tx.set(ctrRef, { ultimo: n, anio, updatedAt: f.serverTimestamp() });
             const resBod = resumenBodegas(itemsActa, b.origen);
             const acta = {
-                numero, fecha, centro: b.centro.trim(), bodegaOrigen: resBod.texto, ...(resBod.lista.length > 1 ? { bodegasOrigen: resBod.lista } : {}), estado: 'EMITIDA', stockDescontado: true,
+                numero, fecha, centro: b.centro.trim(), bodegaOrigen: resBod.texto, ...(resBod.lista.length > 1 ? { bodegasOrigen: resBod.lista } : {}), estado: 'EMITIDA', stockDescontado: true, ...(prest ? { motivo: 'PRESTAMO' } : {}),
                 conSobregiro: itemsActa.some(i => i.sinRespaldo > 0),
                 items: itemsActa, pendientes: [...b.pendientes.map(p => ({ nombre: p.nombre, cantidad: num(p.cantidad), ...(p.codigoMP ? { codigoMP: String(p.codigoMP) } : {}) })), ...autoPend],
                 documentos: b.documentos.map(d => ({ tipo: d.tipo, numero: d.numero, detalle: d.detalle || '' })),
@@ -713,6 +739,9 @@
                 ocRef = f.doc(f.collection(db(), 'Seguimiento_OC'), a.oc.id); const os = await tx.get(ocRef);
                 if (os.exists()) { ocLineas = (os.data().lineas || []).map(l => ({ ...l, entregado: { ...(l.entregado || {}) } })); a.items.forEach(i => { const l = ocLineas[i.ocI]; if (l) l.entregado[a.oc.columna] = Math.max(0, num(l.entregado[a.oc.columna]) - num(i.cantidad)); }); }
             }
+            /* 4.338: acta de préstamo ya entregada: sus pendientes se leen aquí (antes de escribir) y quedan ANULADOS; si ya volvió algo, no se elimina */
+            const prest = esPrestamo(a), estP = prest ? await PO().leerDeActa(tx, numero, a.items.length) : [];
+            if (prest) PO().anularEnTx({ update() {} }, estP, {});   /* solo valida (sin escribir) antes de la primera escritura */
             const vivoA = new Map(), ultimoA = new Map(); refs.forEach((r, k) => ultimoA.set(r.i.id, k));   /* v21.230: mismo producto en dos líneas: se devuelve acumulado */
             refs.forEach((r, k) => {
                 if (!snaps[k].exists()) throw new Error(`${r.i.nombre} ya no existe: no se puede devolver el stock.`);
@@ -723,7 +752,7 @@
                 /* 4.325: registro único. Movimiento inverso de la entrega: CENTRO:<centro> → bodega. */
                 window.SAR_Mov.registrar(tx, {
                     ref: r.hist, efecto: 'STOCK', insumoId: r.i.id, bodegaOrigen: window.SAR_Mov.centro(a.centro), bodegaDestino: String(d.location || r.i.bodega || a.bodegaOrigen || '').trim() || 'Bodega Central', documento: numero, motivo,
-                    insumoName: d.name || r.i.nombre || 'S/N', quantity: num(r.i.cantidad), type: 'ANULACION_ACTA', devueltoStock: res.quantity - num(d.quantity), delta: res.quantity - num(d.quantity), user: usuario, document: numero,
+                    insumoName: d.name || r.i.nombre || 'S/N', quantity: num(r.i.cantidad), type: prest ? 'ANULACION_PRESTAMO' : 'ANULACION_ACTA', ...(prest ? { prestamoId: estP[k] ? estP[k].id : '', centro: a.centro || '', motivoActa: 'PRESTAMO' } : {}), devueltoStock: res.quantity - num(d.quantity), delta: res.quantity - num(d.quantity), user: usuario, document: numero,
                     batch: 'MULTI-LOTE', lotes: r.i.lotes || [], idInsumoDestino: r.i.id, saldoAntes: num(d.quantity), saldoDespues: res.quantity,
                     observacion: `Anulación de acta ${numero}: ${motivo}`, actaId: numero
                 });
@@ -732,6 +761,7 @@
                 tx.update(ocRef, { lineas: ocLineas, actualizadoEn: f.serverTimestamp() });
                 tx.set(f.doc(f.collection(db(), 'Seguimiento_OC', a.oc.id, 'Eventos')), { tipo: 'ANULACION_ENTREGA', texto: `Acta ${numero} anulada: lo entregado vuelve a quedar pendiente. Motivo: ${motivo}`, autor: usuario, fecha: f.serverTimestamp(), columna: a.oc.columna, actaId: numero });
             }
+            if (prest) PO().anularEnTx(tx, estP, { motivo, user: usuario });
             tx.update(actaRef, { estado: 'ANULADA', stockDescontado: false, anuladaEn: f.serverTimestamp(), anuladaPor: usuario, anulacionMotivo: motivo });
         });
     }
@@ -790,7 +820,7 @@
     const root = () => document.getElementById('act-root');
     let tab = 'emitir';
     let editLoteIdx = null;   // índice del ítem del borrador cuyo editor de lote/cajas está abierto
-    const TABS = [['emitir', 'ph-file-plus', 'Emitir acta'], ['emitidas', 'ph-files', 'Actas emitidas'], ['centros', 'ph-buildings', 'Histórico por centro']];
+    const TABS = [['emitir', 'ph-file-plus', 'Emitir acta'], ['emitidas', 'ph-files', 'Actas emitidas'], ['centros', 'ph-buildings', 'Histórico por centro'], ['prestamos', 'ph-handshake', 'Préstamos otorgados']];
     const pdLote = (v) => { try { return window.SAR_Utils && window.SAR_Utils.parseDate ? window.SAR_Utils.parseDate(v) : null; } catch (e) { return null; } };
     const fmtFechaLote = (v) => { const d = pdLote(v); if (d && !isNaN(d)) return `${String(d.getDate()).padStart(2, '0')}-${String(d.getMonth() + 1).padStart(2, '0')}-${d.getFullYear()}`; const m = /^(\d{4})-(\d{2})(?:-(\d{2}))?/.exec(String(v || '')); return m ? (m[3] ? `${m[3]}-${m[2]}-${m[1]}` : `${m[2]}-${m[1]}`) : ''; };
     const fechaISOLote = (v) => { const d = pdLote(v); if (d && !isNaN(d)) return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`; const m = /^(\d{4})-(\d{2})-(\d{2})/.exec(String(v || '')); return m ? `${m[1]}-${m[2]}-${m[3]}` : ''; };
@@ -974,7 +1004,7 @@
         <div class="page-header mb-24"><div class="page-title"><h2>Actas de entrega</h2>
             <p>Arma el acta sumando productos de una o varias bodegas. Al emitirla queda con su número; el stock sale de cada bodega al subir el acta firmada.</p></div>
 </div>
-        <nav class="act-tabs" role="tablist" aria-label="Secciones de actas de entrega"${tab === 'seguimiento' ? ' hidden' : ''}>${TABS.map(t => `<button type="button" role="tab" class="act-tab${t[0] === tab ? ' active' : ''}" data-tab="${t[0]}" aria-selected="${t[0] === tab}"><i class="ph-bold ${t[1]}"></i><span>${t[2]}</span>${t[0] === 'emitidas' ? `<em>${historial.length}</em>` : ''}</button>`).join('')}</nav>
+        <nav class="act-tabs" role="tablist" aria-label="Secciones de actas de entrega"${tab === 'seguimiento' ? ' hidden' : ''}>${TABS.map(t => `<button type="button" role="tab" class="act-tab${t[0] === tab ? ' active' : ''}" data-tab="${t[0]}" aria-selected="${t[0] === tab}"><i class="ph-bold ${t[1]}"></i><span>${t[2]}</span>${t[0] === 'emitidas' ? `<em>${historial.length}</em>` : ''}${t[0] === 'prestamos' && window.SAR_PrestamosOtorgados && window.SAR_PrestamosOtorgados.cuantos() ? `<em>${num(window.SAR_PrestamosOtorgados.cuantos())}</em>` : ''}</button>`).join('')}</nav>${'' /* guardian-ok: TABS son constantes del código; el contador pasa por num() */}
         <div data-act-tab="emitir"${tab === 'emitir' ? '' : ' hidden'}>
         <div id="act-dist-host" class="act-dist-host"></div>
         <div class="act-grid">
@@ -1003,7 +1033,11 @@
           </div>
           <div class="act-col">
             <h3 class="act-h">2 · Acta</h3>
-            <label class="act-l">Centro al que se entrega
+            ${(() => { const pr = borrador.motivo === 'PRESTAMO', bloq = !!(borrador.oc || (borrador.dist && borrador.dist.id)); return `<fieldset class="act-motivo"><legend class="act-l">Motivo</legend>
+              <label class="act-mot${pr ? '' : ' on'}"><input type="radio" name="act-motivo" value=""${pr ? '' : ' checked'}><span><b>Entrega</b><small>Sale del SAR y cuenta como consumo del centro</small></span></label>
+              <label class="act-mot${pr ? ' on' : ''}${bloq ? ' act-mot-off' : ''}"${bloq ? ' title="Un acta que sale de una orden de compra o de una distribución no puede ser préstamo"' : ''}><input type="radio" name="act-motivo" value="PRESTAMO"${pr ? ' checked' : ''}${bloq ? ' disabled' : ''}><span><b>Préstamo a otro centro</b><small>Cada producto queda pendiente de devolución; no es consumo</small></span></label></fieldset>
+              ${pr ? '<p class="act-hint act-mot-nota">Préstamo: solo productos con stock en sistema y sin pendientes de entrega. Al confirmar la entrega (acta firmada) cada línea queda <b>por devolver</b> en «Préstamos otorgados»; la devolución se registra en Ingresos sin OC.</p>' : ''}`; })()}
+            <label class="act-l">${borrador.motivo === 'PRESTAMO' ? 'Centro al que se presta (obligatorio)' : 'Centro al que se entrega'}
               <input id="act-centro" list="act-centros" value="${esc(borrador.centro)}" placeholder="Ej: Pomaire"><datalist id="act-fisl">${stock.slice(0, 400).map(x => `<option value="${esc(x.name)}">`).join('')}</datalist><datalist id="act-centros">${listaCentros().map(c => `<option value="${esc(c)}">`).join('')}</datalist></label>
               <div class="act-centro-acc"><button type="button" class="btn btn-outline btn-sm" id="act-centro-add">+ Guardar este centro en la lista</button>${String(borrador.centro || '').trim() ? `<button type="button" class="btn btn-outline btn-sm" id="act-centro-hist"><i class="ph-bold ph-clock-counter-clockwise"></i> Ver histórico de este centro</button>` : ''}</div>
             <h4 class="act-h4">Productos entregados (${entregan.length})</h4>
@@ -1024,7 +1058,7 @@
               <div class="act-fila act-docs"><input id="act-rn" value="${esc(borrador.recibe.nombre)}" placeholder="Recibe: nombre (opcional)"><input id="act-rc" value="${esc(borrador.recibe.cargo)}" placeholder="Recibe: cargo (opcional)"></div></details>
             ${errores.length && (borrador.items.length || borrador.centro) ? `<ul class="act-err">${errores.map(e => `<li>${esc(e)}</li>`).join('')}</ul>` : ''}
             <div class="act-acc"><button type="button" class="btn btn-outline" id="act-limpiar">Vaciar borrador</button>
-              <button type="button" class="btn btn-primary" id="act-emitir"${errores.length ? ' disabled' : ''}>${borrador.historica && borrador.historica.on ? 'Registrar acta histórica y descontar stock' : 'Emitir acta y descontar stock'}</button></div>
+              <button type="button" class="btn btn-primary" id="act-emitir"${errores.length ? ' disabled' : ''}>${borrador.historica && borrador.historica.on ? 'Registrar acta histórica y descontar stock' : (borrador.motivo === 'PRESTAMO' ? 'Emitir acta de préstamo' : 'Emitir acta y descontar stock')}</button></div>${'' /* guardian-ok: textos fijos del botón */}
             <div class="act-prueba"><b>Probar el formato</b><span>Genera el acta con los productos elegidos para comparar con el modelo. <u>No descuenta stock</u> ni se numera; queda registrada como "ACTA_PRUEBA" en el historial (informes contable y disponible).</span>
               <div class="act-acc"><button type="button" class="btn btn-outline" id="act-prueba-pdf"${borrador.items.length ? '' : ' disabled'}>Acta de prueba · PDF</button><button type="button" class="btn btn-outline" id="act-prueba-docx"${borrador.items.length ? '' : ' disabled'}>Acta de prueba · Word</button></div></div>
           </div>
@@ -1037,13 +1071,15 @@
         <div class="act-hist">${historial.length ? historial.map(a => {
             const pend = a.estado === 'EMITIDA' && a.tipo !== 'OXIGENO' && a.confirmacion && a.confirmacion.estado === 'PENDIENTE', n = esc(a.numero), ox = a.tipo === 'OXIGENO';
             const chip = a.estado === 'ANULADA' ? '<span class="act-chip act-c-anu">Anulada</span>' : pend ? `<span class="act-chip act-c-pen"${a.reservaStock ? ' title="El stock de esta acta está reservado: no se puede usar en otro movimiento hasta confirmar la entrega o eliminar el acta"' : ''}>${a.reservaStock ? 'Por confirmar · stock reservado' : 'Por confirmar'}</span>` : (a.respaldo ? '<span class="act-chip act-c-ok">Firmada</span>' : '<span class="act-chip act-c-sin">Sin acta firmada</span>');
-            const q = norm2([a.numero, a.centro, a.fecha, a.creadoPor, a.bodegaOrigen, pend ? 'por confirmar' : '', a.respaldo ? 'firmada' : 'sin firmar', a.estado === 'ANULADA' ? 'anulada' : '', a.conSobregiro ? 'sobregiro' : '', (a.items || []).map(i => i.nombre).join(' ')].join(' '));
-            return `<div class="act-hrow${a.estado === 'ANULADA' ? ' act-anulada' : ''}" data-ver="${n}" data-q="${esc(q)}" data-est="${estadoFirma(a)}" data-pend="${!ox && a.estado !== 'ANULADA' && pendDeActa(a).length ? 1 : 0}" role="button" tabindex="0" aria-label="Ver el acta ${n}"><div class="act-hinfo"><div class="act-htit"><strong>${n}</strong><span>${esc(a.centro)}</span>${chip}${a.conSobregiro ? '<span class="act-chip act-c-sin" title="Parte de lo entregado no tenía respaldo en el sistema">Con sobregiro</span>' : ''}</div><small>${esc(a.fecha)} · ${ox ? 'oxígeno · ' : ''}${(a.items || []).length} ${ox ? 'balones' : 'productos'} · ${esc(a.bodegaOrigen)} · ${esc(a.creadoPor || '')}</small></div>
+            const q = norm2([a.numero, a.centro, a.fecha, a.creadoPor, a.bodegaOrigen, pend ? 'por confirmar' : '', a.respaldo ? 'firmada' : 'sin firmar', a.estado === 'ANULADA' ? 'anulada' : '', a.conSobregiro ? 'sobregiro' : '', esPrestamo(a) ? 'prestamo' : '', (a.items || []).map(i => i.nombre).join(' ')].join(' '));
+            return `<div class="act-hrow${a.estado === 'ANULADA' ? ' act-anulada' : ''}" data-ver="${n}" data-q="${esc(q)}" data-est="${estadoFirma(a)}" data-pend="${!ox && a.estado !== 'ANULADA' && pendDeActa(a).length ? 1 : 0}" role="button" tabindex="0" aria-label="Ver el acta ${n}"><div class="act-hinfo"><div class="act-htit"><strong>${n}</strong><span>${esc(a.centro)}</span>${esPrestamo(a) ? '<span class="act-chip act-c-pres">Préstamo</span>' : ''}${chip}${a.conSobregiro ? '<span class="act-chip act-c-sin" title="Parte de lo entregado no tenía respaldo en el sistema">Con sobregiro</span>' : ''}</div><small>${esc(a.fecha)} · ${ox ? 'oxígeno · ' : ''}${(a.items || []).length} ${ox ? 'balones' : 'productos'} · ${esc(a.bodegaOrigen)} · ${esc(a.creadoPor || '')}</small></div>${'' /* guardian-ok: n = esc(a.numero); estadoFirma y chip son constantes */}
             <div class="act-hbtns">${ox ? '' : `<button type="button" class="btn btn-outline act-pickrow" data-n="${n}" aria-label="Hoja de picking del acta ${n}"><i class="ph-bold ph-list-checks"></i> Picking</button>`}${ox || a.estado === 'ANULADA' ? '' : (pendDeActa(a).length ? `<button type="button" class="btn btn-outline act-pendrow" data-n="${n}" aria-label="Ver productos pendientes del acta ${n}"><i class="ph-bold ph-hourglass-medium"></i> Pendientes (${pendDeActa(a).length})</button>` : `<button type="button" class="btn btn-outline act-pendrow" disabled title="Este centro no tiene productos pendientes en esta acta"><i class="ph-bold ph-hourglass-medium"></i> Pendientes</button>`)}<span class="btn btn-primary act-verbtn"><i class="ph-bold ph-eye"></i> Ver acta</span></div></div>`; }).join('') : '<div class="act-hint">Todavía no hay actas emitidas. <button type="button" class="btn btn-primary act-ir-emitir">Emitir la primera acta</button></div>'}</div></div>
         <div data-act-tab="centros" id="act-centros-root"${tab === 'centros' ? '' : ' hidden'}></div>
+        <div data-act-tab="prestamos" id="po-root"${tab === 'prestamos' ? '' : ' hidden'}></div>
         <div data-act-tab="seguimiento" id="seg-root"${tab === 'seguimiento' ? '' : ' hidden'}></div>`;
         r.querySelectorAll('.act-tab').forEach(b => b.addEventListener('click', () => { tab = b.dataset.tab; pintar(); }));
         if (tab === 'centros' && window.SAR_HistoricoCentro) { const hc = r.querySelector('#act-centros-root'); if (hc) window.SAR_HistoricoCentro.render(hc); }
+        if (tab === 'prestamos' && window.SAR_PrestamosOtorgados) { const ph = r.querySelector('#po-root'); if (ph) window.SAR_PrestamosOtorgados.pintarEn(ph); }
         const irA = (t) => { tab = t; pintar(); const h = root() && root().querySelector('h2'); if (h) { h.tabIndex = -1; h.focus({ preventScroll: true }); } };
         r.querySelectorAll('.act-goseg').forEach(b => b.addEventListener('click', () => irA('seguimiento')));
         r.querySelectorAll('.act-volver').forEach(b => b.addEventListener('click', () => irA('emitidas')));
@@ -1141,6 +1177,8 @@
             tab = 'centros'; pintar();
         });
         { const dh = document.getElementById('act-dist-host'); if (dh && window.SAR_Distribucion) window.SAR_Distribucion.panelEn(dh); }
+        /* 4.338: motivo del acta (Entrega o Préstamo a otro centro) */
+        r.querySelectorAll('input[name="act-motivo"]').forEach(x => x.addEventListener('change', () => { if (!x.checked) return; leerCampos(); borrador.motivo = x.value === 'PRESTAMO' ? 'PRESTAMO' : ''; guardarBorrador(); pintar(); }));
         const hon = document.getElementById('act-hist-on'); if (hon) hon.addEventListener('change', () => { leerCampos(); borrador.historica = hon.checked ? { on: true, folio: '', fecha: '' } : null; guardarBorrador(); pintar(); });
         ['act-centro', 'act-rn', 'act-rc', 'act-en', 'act-ec', 'act-hist-folio', 'act-hist-fecha'].forEach(id => { const e = document.getElementById(id); if (e) e.addEventListener('change', () => { leerCampos(); guardarBorrador(); if (id === 'act-centro') pintar(); }); });
         /* v21.229: usar como origen la bodega donde sí hay stock; lo ya agregado se vuelve a buscar en esa bodega */
@@ -1407,7 +1445,7 @@
         try {
             const sn = await f.getDocs(f.query(f.collection(db(), 'Historial_Movimientos'), f.where('actaId', '==', a.numero), f.limit(200)));
             let ent = 0, fEnt = null; const otros = [];
-            sn.forEach(d => { const m = d.data(), dt = tsDe(m.date); if (m.type === 'ENTREGA_ACTA') { ent++; if (!fEnt || (dt && dt > fEnt)) fEnt = dt; } else if (m.type === 'EDICION_ACTA') otros.push({ d: dt, t: 'Acta modificada', x: `${m.user || ''}: ${m.observacion || ''}` }); else if (m.type === 'ANULACION_ACTA') otros.push({ d: dt, t: 'Stock devuelto por anulación', x: `${m.insumoName || ''} (${m.quantity || 0} u.)` }); });
+            sn.forEach(d => { const m = d.data(), dt = tsDe(m.date); if (m.type === 'ENTREGA_ACTA' || m.type === 'PRESTAMO_OTORGADO') { ent++; /* 4.338: el préstamo también descuenta stock */ if (!fEnt || (dt && dt > fEnt)) fEnt = dt; } else if (m.type === 'EDICION_ACTA') otros.push({ d: dt, t: 'Acta modificada', x: `${m.user || ''}: ${m.observacion || ''}` }); else if (m.type === 'ANULACION_ACTA') otros.push({ d: dt, t: 'Stock devuelto por anulación', x: `${m.insumoName || ''} (${m.quantity || 0} u.)` }); });
             if (ent && a.confirmacion && a.confirmacion.estado === 'CONFIRMADA') ev.push({ d: tsDe(a.confirmadaEn) || fEnt, t: 'Entrega confirmada · stock descontado', x: `Por ${a.confirmacion.por || '—'} · ${ent} movimiento${ent > 1 ? 's' : ''} de stock.` });
             else if (ent) ev.push({ d: fEnt, t: 'Stock descontado', x: `${ent} movimiento${ent > 1 ? 's' : ''} de stock registrados al emitir.` });
             otros.forEach(o => ev.push(o));
@@ -1438,7 +1476,7 @@
         const mas = (esAdmin() && a.estado === 'EMITIDA') || (esAdmin() && a.estado !== 'ANULADA' && !ox) ? `<details class="act-mas"><summary class="btn btn-outline" aria-haspopup="menu" aria-label="Más acciones">⋯</summary><div class="act-mas-m">${esAdmin() && a.estado === 'EMITIDA' ? `<button type="button" class="act-ed" data-n="${n}">Editar</button>` : ''}${esAdmin() && a.estado !== 'ANULADA' && !ox ? `<button type="button" class="act-an act-peligro" data-n="${n}">Eliminar acta</button>` : ''}</div></details>` : '';
         const o = document.createElement('div'); o.className = 'bit-modal act-vmodal'; o.setAttribute('role', 'dialog'); o.setAttribute('aria-modal', 'true'); o.setAttribute('aria-labelledby', 'act-vt');
         o.innerHTML = `<div class="act-vc" tabindex="-1">
-          <div class="act-vh"><div><h3 id="act-vt">${n} · ${esc(a.centro)}</h3><small>${esc(a.fecha)} · ${esc(a.bodegaOrigen)} · ${(a.items || []).length} ${ox ? 'balones' : 'productos'}</small> ${estado}</div>
+          <div class="act-vh"><div><h3 id="act-vt">${n} · ${esc(a.centro)}${esPrestamo(a) ? ' <span class="act-chip act-c-pres">Préstamo</span>' : ''}</h3><small>${esc(a.fecha)} · ${esc(a.bodegaOrigen)} · ${(a.items || []).length} ${ox ? 'balones' : 'productos'}</small> ${estado}</div>${'' /* guardian-ok: n = esc(a.numero); estado es HTML fijo */}
             <div class="act-vb">${ox ? '' : `<button type="button" class="btn btn-outline act-pick" data-n="${n}"><i class="ph-bold ph-list-checks"></i> Hoja de picking</button>`}<details class="act-mas"><summary class="btn btn-outline" aria-haspopup="menu"><i class="ph-bold ph-download-simple"></i> Descargar ▾</summary><div class="act-mas-m"><button type="button" class="act-dl" data-n="${n}" data-f="pdf">PDF</button><button type="button" class="act-dl" data-n="${n}" data-f="docx">Word</button></div></details>${prim}${verf}${mas}<button type="button" class="btn btn-outline" id="act-vx" aria-label="Cerrar">✕</button></div></div>
           <div class="act-vcuerpo"><div class="act-vdoc"><p class="act-hint" id="act-vcarga">Preparando el acta…</p></div>
             <aside class="act-vbit"><h4>Bitácora del acta</h4><ol class="act-vtl" id="act-vtl"><li class="act-hint">Cargando…</li></ol></aside></div></div>`;
@@ -1489,7 +1527,7 @@
             } catch (e) { /* sin la orden: se arma con lo elegido */ }
         }
         const resBodP = resumenBodegas(b.items, b.origen);
-        const acta = { numero, fecha: hoy.toISOString().slice(0, 10), centro: (b.centro || '').trim() || 'CENTRO (prueba)', bodegaOrigen: resBodP.texto || '', estado: 'PRUEBA', items, pendientes,
+        const acta = { numero, fecha: hoy.toISOString().slice(0, 10), centro: (b.centro || '').trim() || 'CENTRO (prueba)', bodegaOrigen: resBodP.texto || '', estado: 'PRUEBA', ...(b.motivo === 'PRESTAMO' ? { motivo: 'PRESTAMO' } : {}), items, pendientes,
             documentos: b.documentos.map(d => ({ tipo: d.tipo, numero: d.numero, detalle: d.detalle || '' })), entrega: { nombre: firma.nombre, cargo: firma.cargo }, recibe: { nombre: (b.recibe && b.recibe.nombre) || '', cargo: (b.recibe && b.recibe.cargo) || '' } };
         const prog = window.SAR_Progreso.iniciar('Generando el acta de prueba…', [`Armando el documento ${formato.toUpperCase()}…`]);
         try { await descargar(actaParaDoc(acta), formato); }
@@ -1539,7 +1577,8 @@
         const resBodE = resumenBodegas(borrador.items, borrador.origen);
         const sin = borrador.items.map(i => ({ n: i.nombre, f: Math.max(0, num(i.cantidad) - num(i.stock)) })).filter(x => x.f > 0);
         const avisoSin = sin.length ? `<span class="sar-conf__aviso"><b>Sin respaldo en sistema</b> (${sin.length}): quedan como sobregiro hasta cuadrar con la OC/SDC.</span>` : '';
-        if (!(await preg({ titulo: '¿Emitir el acta?', texto: `Para <b>${esc(borrador.centro.trim())}</b> con ${borrador.items.length} productos (${total} unidades) desde <b>${esc(resBodE.texto)}</b>.<br>El stock <b>no se descuenta ahora</b>: queda reservado en cada bodega hasta que subas el acta firmada (en «Actas emitidas»).${avisoSin}`, lineas: sin.map(x => `${esc(x.n)}: <b>${x.f}</b> u. sin respaldo`), si: 'Emitir acta', no: 'Revisar' }))) return;
+        const prE = borrador.motivo === 'PRESTAMO', notaPr = prE ? '<br><b>Préstamo:</b> al confirmar la entrega cada producto queda pendiente de devolución (no cuenta como consumo).' : '';
+        if (!(await preg({ titulo: prE ? '¿Emitir el acta de préstamo?' : '¿Emitir el acta?', texto: `${prE ? 'Préstamo a' : 'Para'} <b>${esc(borrador.centro.trim())}</b> con ${borrador.items.length} productos (${total} unidades) desde <b>${esc(resBodE.texto)}</b>.<br>El stock <b>no se descuenta ahora</b>: queda reservado en cada bodega hasta que subas el acta firmada (en «Actas emitidas»).${notaPr}${avisoSin}`, lineas: sin.map(x => `${esc(x.n)}: <b>${x.f}</b> u. sin respaldo`), si: 'Emitir acta', no: 'Revisar' }))) return;
         /* v21.248: sin internet el acta queda en la cola del teléfono con folio provisional AE-P y PDF provisional para firmar;
            al volver la conexión se emite con su AE definitivo y reserva el stock (lo que falte queda como sobregiro, igual que con internet). */
         if (window.SAR_Cola && !(await window.SAR_Cola.hayConexion())) {
@@ -1549,7 +1588,7 @@
             try { window.SAR_Cola.encolar({ tipo: 'acta-emitir', titulo: `Acta ${fol} · ${String(borrador.centro).trim()} · ${total} u.`, datos: { b, usuario: usuarioEmail(), en: new Date().toISOString() } }); }
             catch (e) { toast('No se guardó en el teléfono', (e.message || e) + ' El borrador sigue aquí: libera espacio o espera la conexión.', 'error'); return; }
             guardarCentro(borrador.centro).catch(() => {});
-            const local = { numero: `${fol} (PROVISIONAL)`, fecha: new Date().toISOString().slice(0, 10), centro: borrador.centro.trim(), bodegaOrigen: resBodE.texto, estado: 'EMITIDA', items: borrador.items.map(i => { const cjInf = calcularCajas(i.cantidad, i.porCaja); return { id: i.id || null, nombre: i.nombre, bodega: bodegaDe(i, borrador.origen), cantidad: num(i.cantidad), ...(i.loteElegido ? { loteElegido: i.loteElegido } : {}), ...(num(i.porCaja) > 0 ? { porCaja: Math.floor(num(i.porCaja)) } : {}), ...(cjInf.texto ? { detalleCajas: cjInf.texto } : {}), ...(i.codigo ? { codigo: i.codigo } : {}), ...(i.solicitado != null ? { solicitado: num(i.solicitado) } : {}) }; }), pendientes: (borrador.pendientes || []).map(p => ({ nombre: p.nombre, cantidad: num(p.cantidad) })), documentos: (borrador.documentos || []).map(d => ({ tipo: d.tipo, numero: d.numero, detalle: d.detalle || '' })), entrega: { nombre: firma.nombre, cargo: firma.cargo }, recibe: { nombre: (borrador.recibe && borrador.recibe.nombre) || '', cargo: (borrador.recibe && borrador.recibe.cargo) || '' }, creadoEn: new Date().toISOString() };
+            const local = { numero: `${fol} (PROVISIONAL)`, fecha: new Date().toISOString().slice(0, 10), ...(borrador.motivo === 'PRESTAMO' ? { motivo: 'PRESTAMO' } : {}), centro: borrador.centro.trim(), bodegaOrigen: resBodE.texto, estado: 'EMITIDA', items: borrador.items.map(i => { const cjInf = calcularCajas(i.cantidad, i.porCaja); return { id: i.id || null, nombre: i.nombre, bodega: bodegaDe(i, borrador.origen), cantidad: num(i.cantidad), ...(i.loteElegido ? { loteElegido: i.loteElegido } : {}), ...(num(i.porCaja) > 0 ? { porCaja: Math.floor(num(i.porCaja)) } : {}), ...(cjInf.texto ? { detalleCajas: cjInf.texto } : {}), ...(i.codigo ? { codigo: i.codigo } : {}), ...(i.solicitado != null ? { solicitado: num(i.solicitado) } : {}) }; }), pendientes: (borrador.pendientes || []).map(p => ({ nombre: p.nombre, cantidad: num(p.cantidad) })), documentos: (borrador.documentos || []).map(d => ({ tipo: d.tipo, numero: d.numero, detalle: d.detalle || '' })), entrega: { nombre: firma.nombre, cargo: firma.cargo }, recibe: { nombre: (borrador.recibe && borrador.recibe.nombre) || '', cargo: (borrador.recibe && borrador.recibe.cargo) || '' }, creadoEn: new Date().toISOString() };
             borrador = { ...vacio(), origen: borrador.origen, centro: '' }; guardarBorrador(); pintar();
             toast('Sin internet: acta en cola', `${fol}: se emitirá con su número AE definitivo apenas vuelva la conexión (mantén el Visor abierto). Puedes imprimir el PDF provisional para firmar.`, 'info');
             try { await descargar(actaParaDoc(local), 'pdf'); } catch (e) { toast('PDF provisional', 'No se pudo generar sin internet: ' + (e.message || e), 'warning'); }
@@ -1590,7 +1629,7 @@
         r.innerHTML = (window.SAR_Progreso ? window.SAR_Progreso.cargando('Cargando las actas y el stock…') : 'Cargando las actas y el stock…');
         try {
             if (window.SAR_Imagenes) window.SAR_Imagenes.cargar().catch(() => {});
-            await Promise.all([cargarCatalogo(), cargarBodegas(), cargarCentros(), cargarHistorial().catch(() => { historial = []; })]);
+            await Promise.all([cargarCatalogo(), cargarBodegas(), cargarCentros(), cargarHistorial().catch(() => { historial = []; }), window.SAR_PrestamosOtorgados ? window.SAR_PrestamosOtorgados.pendientes().catch(() => []) : null]);
             if (!borrador.origen) { const c = bodegas.find(b => /central/i.test(b.name)); if (c) borrador.origen = c.name; }
             else if (!bodegas.some(b => b.name === borrador.origen)) { const c = bodegas.find(b => /central/i.test(b.name)); borrador.origen = c ? c.name : null; }
             if (borrador.origen) (borrador.items || []).forEach(i => { if (!i.bodega) i.bodega = borrador.origen; });

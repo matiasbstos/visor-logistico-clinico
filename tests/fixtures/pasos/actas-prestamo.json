@@ -1,0 +1,39 @@
+[
+  {
+    "accion": "esperar",
+    "selector": "input[name=act-motivo]",
+    "nombre": "emitir-entrega"
+  },
+  {
+    "accion": "click",
+    "selector": "label.act-mot:has(input[value=PRESTAMO])",
+    "nombre": "motivo-prestamo"
+  },
+  {
+    "accion": "escribir",
+    "selector": "#act-centro",
+    "texto": "Posta Pahuilmo",
+    "nombre": "centro"
+  },
+  {
+    "accion": "click",
+    "selector": "h3.act-h >> nth=1",
+    "nombre": "confirmar-centro",
+    "captura": false
+  },
+  {
+    "accion": "click",
+    "selector": ".act-tab[data-tab=prestamos]",
+    "nombre": "tab-prestamos"
+  },
+  {
+    "accion": "esperar",
+    "selector": ".po-t",
+    "nombre": "prestamos-pendientes"
+  },
+  {
+    "accion": "click",
+    "selector": ".act-tab[data-tab=emitidas]",
+    "nombre": "emitidas-chip"
+  }
+]

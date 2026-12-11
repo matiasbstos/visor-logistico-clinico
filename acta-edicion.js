@@ -18,6 +18,16 @@
             const a = as.data(); if (a.estado !== 'EMITIDA') throw new Error('Solo se pueden editar actas emitidas.');
             if (a.confirmacion && a.confirmacion.estado === 'PENDIENTE') throw new Error('Esta acta aún no descuenta stock (entrega por confirmar). Confirma la entrega con el acta firmada o elimínala y emite otra.');
             const centro = String(N.centro || '').trim(); if (!centro) throw new Error('Indica el centro.');
+            /* 4.338: un acta de préstamo no cambia centro, productos ni cantidades: cada línea tiene su pendiente de devolución (Contadores/prestamo-otorgado-*) */
+            if (a.motivo === 'PRESTAMO' && a.tipo !== 'OXIGENO') {
+                const firmaL = (l) => (l || []).map(i => String(i.id) + ':' + num(i.cantidad)).join('|');
+                if (centro !== String(a.centro || '').trim() || firmaL(a.items) !== firmaL(N.items)) throw new Error('Un acta de préstamo no cambia su centro, productos ni cantidades (cada línea tiene su pendiente de devolución). Si está mal, elimínala y emite otra.');
+                /* B.A. 11-12: el préstamo no vuelve a tocar el stock al editarse (rehacer el descuento por FEFO cambiaba el lote prestado o cubría sobregiros de otra acta): solo datos del documento */
+                window.SAR_Mov.registrar(tx, { type: 'EDICION_ACTA', efecto: 'INFO', insumoId: numero, insumoName: `ACTA ${numero} (editada)`, quantity: 0, delta: 0, bodegaOrigen: String(a.bodegaOrigen || '').trim() || 'Bodega Central', bodegaDestino: window.SAR_Mov.centro(centro), user, document: numero, batch: 'N/A', actaId: numero, motivoActa: 'PRESTAMO', observacion: `Edición del acta de préstamo ${numero}: datos del documento (fecha, pendientes, documentos o firmas).` }, { f, db: db() });
+                const cambios = { fecha: N.fecha || a.fecha, pendientes: N.pendientes || [], documentos: N.documentos || [], entrega: N.entrega || a.entrega, recibe: N.recibe || a.recibe, editadaEn: f.serverTimestamp(), editadaPor: user, ediciones: num(a.ediciones) + 1 };
+                tx.update(actaRef, cambios);
+                return { ...a, ...cambios, editadaEn: new Date().toISOString() };
+            }
             if (!N.items.length) throw new Error('El acta debe tener al menos un producto (si no corresponde, elimínala).');
             const ids = [...new Set([...(a.items || []).map(i => i.id), ...N.items.map(i => i.id)])];
             if (new Set(N.items.map(i => i.id)).size !== N.items.length) throw new Error('Hay un producto repetido: suma las cantidades en una sola fila.');

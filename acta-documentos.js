@@ -22,9 +22,13 @@
         return `${m[3]} de ${MESES[Number(m[2]) - 1]} de ${m[1]}`;
     }
     const lim = (s) => String(s == null ? '' : s).replace(/[\u0000-\u0008\u000B\u000C\u000E-\u001F]/g, '').replace(/\s+/g, ' ').trim();
+    /* 4.338: el acta de PRÉSTAMO a otro centro solo cambia el título subrayado y la frase de entrega (mismo diseño) */
+    const esPrestamo = (acta) => !!acta && acta.motivo === 'PRESTAMO' && acta.tipo !== 'OXIGENO';
+    const tituloDe = (acta) => esPrestamo(acta) ? 'ACTA DE ENTREGA EN PRÉSTAMO' : 'ACTA DE ENTREGA';
+    const fraseDe = (acta) => esPrestamo(acta) ? `Se hace entrega en calidad de préstamo, a devolver, al centro ${lim(acta.centro)} de lo siguiente:` : `Se hace entrega al centro ${lim(acta.centro)} de lo siguiente:`;
     function nombreArchivo(acta, ext) {
         const b = lim(acta.bodegaOrigen), m = String(acta.fecha || '').match(/^(\d{4})-(\d{2})-(\d{2})/);
-        if (b && m) return `ACTA DE ENTREGA - ${b.toUpperCase().normalize('NFD').replace(/[̀-ͯ]/g, '').replace(/[\\/:*?"<>|]+/g, ' ')} - ${m[3]}-${m[2]}-${m[1]}.${ext}`;
+        if (b && m) return `${esPrestamo(acta) ? 'ACTA DE PRESTAMO' : 'ACTA DE ENTREGA'} - ${b.toUpperCase().normalize('NFD').replace(/[̀-ͯ]/g, '').replace(/[\\/:*?"<>|]+/g, ' ')} - ${m[3]}-${m[2]}-${m[1]}.${ext}`;
         const centro = lim(acta.centro).normalize('NFD').replace(/[̀-ͯ]/g, '').replace(/[^A-Za-z0-9]+/g, '_').replace(/^_|_$/g, '');
         return `Acta_${lim(acta.numero)}${centro ? '_' + centro : ''}.${ext}`;
     }
@@ -116,9 +120,9 @@
         // N° de acta (a la izquierda) y fecha (a la derecha)
         texto(`N° ${acta.numero}`, ML, 183, 12, true);
         const f = fechaLarga(acta.fecha); texto(f, MR - ancho(f, 16, false), 183, 16, false);
-        centrado('ACTA DE ENTREGA', 306, 215, 16, true);
-        const wT = ancho('ACTA DE ENTREGA', 16, true); linea(306 - wT / 2, 217.5, 306 + wT / 2, 217.5, 0.9);
-        texto(`Se hace entrega al centro ${lim(acta.centro)} de lo siguiente:`, ML, 269, 12, false);
+        const tit = tituloDe(acta); centrado(tit, 306, 215, 16, true);
+        const wT = ancho(tit, 16, true); linea(306 - wT / 2, 217.5, 306 + wT / 2, 217.5, 0.9);
+        texto(fraseDe(acta), ML, 269, 12, false);
         y = 298;
 
         // Lo entregado
@@ -207,8 +211,8 @@
             <w:tr><w:trPr><w:trHeight w:val="982" w:hRule="atLeast"/></w:trPr>${celda(2028, par('', { despues: 0 }), { vm: 'cont' })}${celda(8510, centro('SAR Arpillerista Elsa Romo Aravena'), { va: 'center' })}</w:tr></w:tbl>`);
         // Número y fecha (tabulador derecho al margen)
         cuerpo.push(`<w:p><w:pPr><w:tabs><w:tab w:val="right" w:pos="8820"/></w:tabs><w:spacing w:before="240" w:after="160"/></w:pPr>${run(`N° ${acta.numero}`, { b: true })}<w:r><w:tab/></w:r>${run(fechaLarga(acta.fecha), { sz: 32 })}</w:p>`);
-        cuerpo.push(par(run('ACTA DE ENTREGA', { b: true, u: true, sz: 32 }), { jc: 'center', antes: 28, despues: 770 }));
-        cuerpo.push(par(run(`Se hace entrega al centro ${lim(acta.centro)} de lo siguiente:`), { despues: 270 }));
+        cuerpo.push(par(run(tituloDe(acta), { b: true, u: true, sz: 32 }), { jc: 'center', antes: 28, despues: 770 }));
+        cuerpo.push(par(run(fraseDe(acta)), { despues: 270 }));
         (acta.items || []).forEach((it, i) => cuerpo.push(par(run(`${i + 1}.`) + '<w:r><w:tab/></w:r>' + run(lineaItem(it, acta)), { ind: { left: 720, hanging: 270 }, despues: 90 })));
         if ((acta.pendientes || []).length) {
             cuerpo.push(par(run('PRODUCTOS SOLICITADOS QUE AÚN NO LLEGAN (pendientes de entrega):', { b: true }), { antes: 240, despues: 40, keep: true }));

@@ -1445,7 +1445,7 @@
         try {
             const sn = await f.getDocs(f.query(f.collection(db(), 'Historial_Movimientos'), f.where('actaId', '==', a.numero), f.limit(200)));
             let ent = 0, fEnt = null; const otros = [];
-            sn.forEach(d => { const m = d.data(), dt = tsDe(m.date); if (m.type === 'ENTREGA_ACTA') { ent++; if (!fEnt || (dt && dt > fEnt)) fEnt = dt; } else if (m.type === 'EDICION_ACTA') otros.push({ d: dt, t: 'Acta modificada', x: `${m.user || ''}: ${m.observacion || ''}` }); else if (m.type === 'ANULACION_ACTA') otros.push({ d: dt, t: 'Stock devuelto por anulación', x: `${m.insumoName || ''} (${m.quantity || 0} u.)` }); });
+            sn.forEach(d => { const m = d.data(), dt = tsDe(m.date); if (m.type === 'ENTREGA_ACTA' || m.type === 'PRESTAMO_OTORGADO') { ent++; /* 4.338: el préstamo también descuenta stock */ if (!fEnt || (dt && dt > fEnt)) fEnt = dt; } else if (m.type === 'EDICION_ACTA') otros.push({ d: dt, t: 'Acta modificada', x: `${m.user || ''}: ${m.observacion || ''}` }); else if (m.type === 'ANULACION_ACTA') otros.push({ d: dt, t: 'Stock devuelto por anulación', x: `${m.insumoName || ''} (${m.quantity || 0} u.)` }); });
             if (ent && a.confirmacion && a.confirmacion.estado === 'CONFIRMADA') ev.push({ d: tsDe(a.confirmadaEn) || fEnt, t: 'Entrega confirmada · stock descontado', x: `Por ${a.confirmacion.por || '—'} · ${ent} movimiento${ent > 1 ? 's' : ''} de stock.` });
             else if (ent) ev.push({ d: fEnt, t: 'Stock descontado', x: `${ent} movimiento${ent > 1 ? 's' : ''} de stock registrados al emitir.` });
             otros.forEach(o => ev.push(o));

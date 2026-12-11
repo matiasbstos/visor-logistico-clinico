@@ -95,11 +95,11 @@ async function devolver(prestamoId, insumoId, q, opId, k) {
     const e = AE.validarBorrador({ motivo: 'PRESTAMO', origen: BC, centro: '', items: [{ id: 'po_poco', nombre: 'PO_POCO', cantidad: 5, stock: 3, bodega: BC }], pendientes: [{ nombre: 'X', cantidad: 1 }], documentos: [] });
     assert.ok(e.some(x => /centro/.test(x)) && e.some(x => /no hay stock suficiente para prestar/.test(x)) && e.some(x => /no lleva productos pendientes/.test(x)), e.join(' | '));
   });
-  await t('retorno parcial: suma stock (lo hace quien llama), deja PARCIAL y registra RETORNO_PRESTAMO ing-<opId>-<k>', async () => {
+  await t('retorno parcial: suma stock (lo hace quien llama), deja PARCIAL y registra RETORNO_PRESTAMO ing-<opId>-<k>-<prestamo>', async () => {
     const r = await devolver(pid, 'po_gasa', 2, 'op1', 0);
-    assert.deepStrictEqual([r.yaAplicado, r.devuelto, r.pendiente, r.estado, r.movId], [false, 2, 4, 'PARCIAL', 'ing-op1-0']);
+    assert.deepStrictEqual([r.yaAplicado, r.devuelto, r.pendiente, r.estado, r.movId], [false, 2, 4, 'PARCIAL', 'ing-op1-0-' + pid]);
     const p = await pend(pid); assert.strictEqual(p.devuelto, 2); assert.strictEqual(p.estado, 'PARCIAL'); assert.strictEqual(p.retornos.length, 1);
-    const m = (await getDoc(doc(db, 'Historial_Movimientos', 'ing-op1-0'))).data();
+    const m = (await getDoc(doc(db, 'Historial_Movimientos', 'ing-op1-0-' + pid))).data();
     assert.deepStrictEqual([m.type, m.delta, m.efecto, m.bodegaOrigen, m.bodegaDestino, m.prestamoId, m.insumoId], ['RETORNO_PRESTAMO', 2, 'STOCK', 'CENTRO:' + CENTRO, BC, pid, 'po_gasa']);
     assert.strictEqual((await ver('po_gasa')).quantity, 16); assert.strictEqual(consumo('po_gasa'), 0);
   });
@@ -112,7 +112,7 @@ async function devolver(prestamoId, insumoId, q, opId, k) {
   await t('retorno mayor que lo pendiente: se rechaza (sar/retorno-excede) y no cambia nada', async () => {
     await assert.rejects(devolver(pid, 'po_gasa', 5, 'op9', 0), (e) => e.code === 'sar/retorno-excede' && /tiene 4 u\. por devolver/.test(e.message));
     assert.strictEqual((await pend(pid)).devuelto, 2); assert.strictEqual((await ver('po_gasa')).quantity, 16);
-    assert.ok(!(await getDoc(doc(db, 'Historial_Movimientos', 'ing-op9-0'))).exists());
+    assert.ok(!(await getDoc(doc(db, 'Historial_Movimientos', 'ing-op9-0-' + pid))).exists());
     await assert.rejects(devolver(pid, 'po_gasa', 0, 'op8', 0), /entero mayor que 0/);
   });
   await t('retorno total: queda DEVUELTO y sale de la lista de pendientes', async () => {

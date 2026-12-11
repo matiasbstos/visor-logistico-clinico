@@ -16,8 +16,8 @@
     /** Puro: categoría de un movimiento. */
     function categoria(m) {
         const t = String(m.type || '');
-        if (/^INGRESO/.test(t) || t === 'entrada' || t === 'carga masiva') return 'Entradas';
-        if (t === 'salida' || t === 'ENTREGA_ACTA') return 'Salidas';
+        if (/^INGRESO/.test(t) || t === 'entrada' || t === 'carga masiva' || t === 'RETORNO_PRESTAMO') return 'Entradas';
+        if (t === 'salida' || t === 'ENTREGA_ACTA' || t === 'PRESTAMO_OTORGADO') return 'Salidas';
         if (t === 'traspaso') return 'Traspasos';
         if (/^(ajuste|AJUSTE_CRITICO|auditoria_modificacion_inventario|merma|eliminacion_inventario|toma_inventario|CUADRE_SOBREGIRO|reinicio_total)/.test(t) || /^merma/.test(t)) return 'Ajustes y mermas';
         return 'Otros';

@@ -1,5 +1,5 @@
 /* ==========================================================================
-   PRÉSTAMOS OTORGADOS A OTROS CENTROS (v21.296, docs/DECISIONES.md 4.338)
+   PRÉSTAMOS OTORGADOS A OTROS CENTROS (v21.300, docs/DECISIONES.md 4.338)
    Lo que el SAR PRESTA a otro centro (lo que otros centros nos prestan está en prestamos-otros-centros.js).
 
    Origen: un acta de entrega con motivo «Préstamo a otro centro» (Actas_Entrega.motivo = 'PRESTAMO'). Cuando el stock sale
@@ -91,7 +91,8 @@
     if (!txt(o.opId)) throw error('Falta opId (identificador de la operación, para no duplicar en un reintento).');
     const k = Math.floor(num(o.k)); if (!(k >= 0)) throw error('Falta k (número de línea).');
     const clave = limpio(o.opId) + '-' + k, retornos = Array.isArray(p.retornos) ? p.retornos : [];
-    const movId = txt(o.movId) ? o.movId : 'ing-' + limpio(o.opId) + '-' + k;
+    /* B.A. 11-12: una línea de Ingresos puede repartirse en varios préstamos: el id por defecto lleva el préstamo para que un movimiento no pise al otro */
+    const movId = txt(o.movId) ? o.movId : 'ing-' + limpio(o.opId) + '-' + k + '-' + limpio(estado.id);
     if (retornos.some(r => r && r.op === clave)) return { yaAplicado: true, q: 0, devuelto: num(p.devuelto), pendiente: pendienteDe(p), estado: p.estado, movId };
     const q = num(o.cantidad);
     if (!(q > 0) || q !== Math.floor(q)) throw error('La cantidad devuelta debe ser un entero mayor que 0.');

@@ -114,7 +114,7 @@
         } catch (e) { toast('Seguimiento', 'No se pudo buscar: ' + e.message, 'error'); seg = null; }
         segCargando = false; pintar();
     }
-    const TIPOS = { ENTREGA_ACTA: 'Entrega', CUADRE_SOBREGIRO: 'Cuadre de sobregiro', ANULACION_ACTA: 'Anulación', EDICION_ACTA: 'Edición del acta', ACTA_PRUEBA: 'Acta de prueba', ANULACION_RECEPCION: 'Anulación de recepción' };
+    const TIPOS = { PRESTAMO_OTORGADO: 'Préstamo (por devolver)', ANULACION_PRESTAMO: 'Anulación del préstamo', ENTREGA_ACTA: 'Entrega', CUADRE_SOBREGIRO: 'Cuadre de sobregiro', ANULACION_ACTA: 'Anulación', EDICION_ACTA: 'Edición del acta', ACTA_PRUEBA: 'Acta de prueba', ANULACION_RECEPCION: 'Anulación de recepción' };
     const fh = (m) => m._t ? new Date(m._t).toLocaleString('es-CL') : '';
     function itemsSeg() {
         return (seg.acta.items || []).map(it => {
@@ -199,7 +199,7 @@
     }
     function csvLibro() {
         if (!cont) return; const celda = (v) => { let t = String(v == null ? '' : v); if (typeof v !== 'number' && /^[=+\-@\t\r]/.test(t)) t = "'" + t; return /[;"\n]/.test(t) ? '"' + t.replace(/"/g, '""') + '"' : t; };   /* v21.281: neutraliza fórmulas */
-        const V = window.SAR_VidaProducto, tipo = (e) => (V.TIPOS[e.tipo] ? V.TIPOS[e.tipo][0] : e.titulo);
+        const V = window.SAR_VidaProducto, tipo = (e) => (e.tipoTxt || (V.TIPOS[e.tipo] ? V.TIPOS[e.tipo][0] : e.titulo));
         const l = [[`Informe contable · ${cont.sel.nombre}`, cont.sel.codigo ? 'ID ' + cont.sel.codigo : ''], [], ['Fecha', 'Evento', 'Detalle', 'Motivo', 'Bodega', 'Lote', 'Entra', 'Sale', 'Saldo', 'Código', 'Responsable'], ...cont.lib.map(e => [fCL(e.f), tipo(e), e.detalle, e.motivo || '', e.bodega || '', e.lote || '', e.entra || '', e.sale || '', e.mueve ? e.saldo : '', e.codigo || '', e.user || '']), [], ['Stock actual', cont.stock], ['Saldo según movimientos', cont.porMov], ['Sobregiro', cont.sg]];
         const a = document.createElement('a'); a.href = URL.createObjectURL(new Blob(['﻿' + l.map(x => x.map(celda).join(';')).join('\r\n')], { type: 'text/csv;charset=utf-8' }));
         a.download = `Contable_${(cont.sel.nombre || 'producto').replace(/[^a-z0-9]+/gi, '_').slice(0, 40)}_${new Date().toISOString().slice(0, 10)}.csv`; document.body.appendChild(a); a.click(); setTimeout(() => { URL.revokeObjectURL(a.href); a.remove(); }, 500);
@@ -209,7 +209,7 @@
     const valTxt = (k, v) => { if (v == null || v === '') return ''; if (typeof v === 'object' && typeof v.toDate === 'function') return v.toDate().toLocaleString('es-CL'); if (typeof v === 'object' && v.seconds != null) return new Date(v.seconds * 1000).toLocaleString('es-CL'); if (Array.isArray(v)) return v.map(x => x && typeof x === 'object' ? [x.batch || x.lote, x.used != null ? x.used + ' u.' : x.quantity != null ? x.quantity + ' u.' : '', x.expirationDate ? 'vence ' + x.expirationDate : ''].filter(Boolean).join(' · ') : String(x)).join(' | '); if (typeof v === 'object') return JSON.stringify(v).slice(0, 300); if (typeof v === 'boolean') return v ? 'Sí' : 'No'; if (k === 'delta') return (Number(v) > 0 ? '+' : '') + v + ' u.'; return String(v); };
     function detalleMov(e) {
         if (!e) return; const raw = e.raw || {}, V = window.SAR_VidaProducto;
-        const tit = (V && V.TIPOS[e.tipo] ? V.TIPOS[e.tipo][0] : e.titulo) || 'Movimiento';
+        const tit = e.tipoTxt || (V && V.TIPOS[e.tipo] ? V.TIPOS[e.tipo][0] : e.titulo) || 'Movimiento';
         const prim = Object.keys(ETQ).filter(k => raw[k] != null && raw[k] !== '' && valTxt(k, raw[k]) !== '');
         const vistos = new Set(prim.map(k => ETQ[k])), filas = []; prim.forEach(k => { const l = ETQ[k]; if (filas.some(f => f[0] === l)) return; filas.push([l, (k === 'type' && V && V.TIPOS[raw[k]]) ? V.TIPOS[raw[k]][0] : valTxt(k, raw[k])]); });
         const resto = Object.keys(raw).filter(k => !ETQ[k] && !/^(raw|historial|b64|imagen)$/i.test(k) && valTxt(k, raw[k]) !== '');
@@ -224,7 +224,7 @@
         if (contCargando) return window.SAR_Progreso ? window.SAR_Progreso.cargando('Armando el libro del producto…') : '<p class="act-hint">Armando el libro…</p>';
         if (!cont) return '<p class="act-hint">Busca un producto por nombre o ID para ver toda su historia: cuándo llegó, a qué bodega, cuándo se movió, cuándo salió, ajustes y ediciones.</p>';
         const V = window.SAR_VidaProducto, dif = cont.stock - cont.porMov, k = (n, t, c) => `<div class="sal-k" style="--c:${c}"><b>${n}</b><span>${t}</span></div>`;
-        const tipo = (e) => (V.TIPOS[e.tipo] ? V.TIPOS[e.tipo][0] : e.titulo);
+        const tipo = (e) => (e.tipoTxt || (V.TIPOS[e.tipo] ? V.TIPOS[e.tipo][0] : e.titulo));
         return `<div class="aud-cab"><h3>${esc(cont.sel.nombre)}</h3><small>${cont.sel.codigo ? 'ID ' + esc(cont.sel.codigo) + ' · ' : ''}${cont.mios.map(x => esc(x.bodega) + ': ' + x.q).join(' · ')}</small><button type="button" class="btn btn-outline" id="aud-lib-csv"><i class="ph ph-download-simple"></i> Descargar libro (Excel)</button></div>
         <div class="sal-res">${k(cont.stock, 'Stock actual (todas las bodegas)', 'var(--sar-blue)')}${k(cont.porMov, 'Saldo según movimientos', 'var(--sar-green)')}${k(cont.sg, 'Sobregiro', 'var(--sar-orange)')}${k(cont.reservado, 'Reservado por actas', 'var(--sar-yellow)')}</div>
         ${dif ? `<p class="aud-dif">El stock actual difiere en <b>${dif > 0 ? '+' : ''}${dif}</b> u. de lo que suman los movimientos registrados (ingresos anteriores al sistema, tomas de inventario o cargas sin movimiento). Cualquier cambio desde hoy queda con su código.</p>` : '<p class="aud-ok">El stock actual coincide con la suma de los movimientos.</p>'}

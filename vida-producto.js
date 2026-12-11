@@ -38,7 +38,8 @@
     ANULACION_ACTA: ['Acta anulada (stock devuelto)', 'ing'], salida: ['Salida', 'sal'], TRANSITORIA_FALTANTE: ['Faltante de bodega transitoria', 'baj'], TRANSITORIA_REPOSICION: ['Reposición a bodega transitoria', 'mov'],
     INGRESO_OC: ['Ingreso por orden de compra', 'ing'], UNIFICACION_STOCK: ['Unificación de stock', 'mov'], CAMBIO_CONTROLADO: ['Cambio con código de seguimiento', 'aju'],
     SALIDA_SOLICITUD: ['Salida por solicitud de insumos', 'sal'], DESPACHO_BANDEJA: ['Despacho a bandeja de turno', 'sal'], RETORNO_BANDEJA: ['Retorno de bandeja', 'ing'], ANULACION_BANDEJA: ['Bandeja anulada (stock devuelto)', 'ing'], DEVOLUCION_ANULACION_BANDEJA: ['Devolución de bandeja anulada', 'ing'], DEVOLUCION_EDICION_BANDEJA: ['Devolución por edición de bandeja', 'ing'],
-    ANULACION_RECEPCION: ['Recepción anulada (stock retirado)', 'baj'], REVERSA_CUADRE: ['Vuelve a adeudado (recepción anulada)', 'mov'], DEVOLUCION_PRESTAMO: ['Devolución de préstamo a otro centro', 'sal'], REGULARIZA_SOBREGIRO: ['Adeudado regularizado (sin cambio de stock)', 'mov'],
+    ANULACION_RECEPCION: ['Recepción anulada (stock retirado)', 'baj'], REVERSA_CUADRE: ['Vuelve a adeudado (recepción anulada)', 'mov'], DEVOLUCION_PRESTAMO: ['Devolución de préstamo a otro centro', 'sal'],
+    PRESTAMO_OTORGADO: ['Prestado a otro centro (por devolver)', 'sal'], RETORNO_PRESTAMO: ['Devolución de un préstamo otorgado (vuelve al SAR)', 'ing'], ANULACION_PRESTAMO: ['Acta de préstamo anulada (stock devuelto)', 'ing'],   /* 4.329 */ REGULARIZA_SOBREGIRO: ['Adeudado regularizado (sin cambio de stock)', 'mov'],
     EDICION_ACTA: ['Acta modificada', 'mov'], RESERVA_ACTA: ['Reservado para acta por confirmar', 'mov'], LIBERA_RESERVA: ['Reserva liberada (acta eliminada)', 'mov'], CIERRE_BODEGA: ['Cierre de bodega (traslado)', 'mov'], TRASPASO: ['Traspaso entre bodegas', 'mov'], ASIGNACION_BODEGA: ['Bodega asignada', 'mov'], RENOMBRE_BODEGA: ['Bodega renombrada', 'mov'],
     REGULARIZACION: ['Regularización de stock y etiquetado', 'aju'], ANULACION_REGULARIZACION: ['Anulación de regularización', 'aju'],   /* 4.328 */
     REASIGNA_LOTE: ['Lote reasignado (sin cambio de stock)', 'mov'],   /* 4.324: lote o vencimiento corregido en la etiqueta */
@@ -47,8 +48,8 @@
   /* v21.231: efecto REAL de cada movimiento sobre el stock total del producto (todas sus bodegas). Si el movimiento trae `delta` (desde
      v21.231 los principales lo guardan) se usa ese; si no, se deduce por tipo. Traspasos, cierres, unificaciones y renombres no cambian el total.
      Lo entregado sin stock (sobregiro) no baja el stock al entregar: baja después, con el CUADRE_SOBREGIRO. */
-  const ENTRAN = ['DEVOLUCION_EDICION_BANDEJA', 'INGRESO_PROVEEDOR', 'INGRESO_OC', 'INGRESO_INVENTARIO', 'entrada', 'carga masiva', 'toma_inventario', 'RETORNO_BANDEJA', 'ANULACION_BANDEJA', 'DEVOLUCION_ANULACION_BANDEJA', 'REVERSA_CUADRE', 'INGRESO_LEVANTAMIENTO'];
-  const SALEN = ['CUADRE_SOBREGIRO', 'merma_despacho', 'merma_inventario', 'eliminacion_inventario', 'salida', 'TRANSITORIA_FALTANTE', 'SALIDA_SOLICITUD', 'DESPACHO_BANDEJA', 'ANULACION_RECEPCION', 'DEVOLUCION_PRESTAMO'];
+  const ENTRAN = ['RETORNO_PRESTAMO', 'ANULACION_PRESTAMO', 'DEVOLUCION_EDICION_BANDEJA', 'INGRESO_PROVEEDOR', 'INGRESO_OC', 'INGRESO_INVENTARIO', 'entrada', 'carga masiva', 'toma_inventario', 'RETORNO_BANDEJA', 'ANULACION_BANDEJA', 'DEVOLUCION_ANULACION_BANDEJA', 'REVERSA_CUADRE', 'INGRESO_LEVANTAMIENTO'];
+  const SALEN = ['PRESTAMO_OTORGADO', 'CUADRE_SOBREGIRO', 'merma_despacho', 'merma_inventario', 'eliminacion_inventario', 'salida', 'TRANSITORIA_FALTANTE', 'SALIDA_SOLICITUD', 'DESPACHO_BANDEJA', 'ANULACION_RECEPCION', 'DEVOLUCION_PRESTAMO'];
   const FIRMADOS = ['AJUSTE_CRITICO', 'ajuste', 'auditoria_modificacion_inventario'];
   /* 4.325: el cálculo vive en movimientos.js (SAR_Mov.deltaDe, registro único de movimiento). Esta copia queda solo de respaldo
      si el módulo no cargó; corrige INGRESO_LEVANTAMIENTO (entra). */
@@ -71,7 +72,11 @@
    */
   const EV_CAJA = { ABIERTA: 'Caja abierta', SACA: 'Unidades sacadas de la caja', QUEDAN: 'Corrección de lo que queda en la caja', VACIA: 'Caja vacía', CERRADA: 'Caja vuelta a cerrada' };
   function construir(datos, p) {
-    const ev = [], res = { pedido: 0, recibido: 0, ingresado: 0, entregado: 0, merma: 0, reservado: 0 };
+    const ev = [], res = { pedido: 0, recibido: 0, ingresado: 0, entregado: 0, merma: 0, reservado: 0, prestado: 0 };
+    /* 4.329: «Prestado a <centro>» / «Devuelto por <centro>» en el recorrido y en el kárdex (tipoTxt) */
+    const centroDe = (h) => String(h.centro || h.bodegaDestino || h.dest || '').replace(/^CENTRO:/, '').trim() || 'otro centro';
+    const centroOr = (h) => String(h.centro || h.bodegaOrigen || h.origin || '').replace(/^CENTRO:/, '').trim() || 'otro centro';
+    const titPr = (h) => h.type === 'PRESTAMO_OTORGADO' ? 'Prestado a ' + centroDe(h) : h.type === 'RETORNO_PRESTAMO' ? 'Devuelto por ' + centroOr(h) + ' (préstamo otorgado)' : h.type === 'ANULACION_PRESTAMO' ? 'Préstamo a ' + centroOr(h) + ' anulado' : '';
     (datos.ocs || []).forEach(oc => {
       const idx = (oc.lineas || []).map((l, i) => ({ l, i })).filter(x => coincide(x.l.descripcion, x.l.codigoMP, p) || coincide(x.l.insumoName, x.l.codigoMP, p)); if (!idx.length) return;
       const pedido = idx.reduce((t, x) => t + Object.values(x.l.dist || {}).reduce((s, v) => s + num(v), 0), 0); res.pedido += pedido;
@@ -85,19 +90,21 @@
     (datos.historial || []).forEach(h => {
       const t = TIPOS[h.type] || [String(h.type || 'Movimiento'), 'mov'], cant = num(h.quantity);
       if (t[1] === 'ing') res.ingresado += cant; if (t[1] === 'baj') res.merma += cant; if (h.type === 'ENTREGA_ACTA') res.entregado += cant;
+      if (h.type === 'PRESTAMO_OTORGADO') res.prestado += cant; if (h.type === 'RETORNO_PRESTAMO' || h.type === 'ANULACION_PRESTAMO') res.prestado -= cant;
       if (h.type === 'REASIGNA_LOTE') {   /* 4.324: lote antes → después; no mueve el saldo */
         ev.push({ raw: h, f: iso(h.date), clase: t[1], titulo: t[0], detalle: [`${cant} u.`, `lote ${h.loteAntes || 'S/L'} → ${h.loteDespues || h.batch || 'S/L'}`, (h.venceAntes || '') !== (h.venceDespues || '') ? `vence ${h.venceAntes || '—'} → ${h.venceDespues || '—'}` : '', h.bodega || h.origin || '', h.document ? 'etiqueta ' + h.document : '', h.user ? 'por ' + h.user : '', 'no mueve stock'].filter(Boolean).join(' · '), cant, delta: 0, tipo: h.type, bodega: h.bodega || h.origin || '', lote: h.loteDespues || h.batch || '', user: h.user || '', codigo: h.document || '', motivo: h.observacion || '' });
         return;
       }
-      ev.push({ raw: h, f: iso(h.date) || iso(h.fechaDocumento), clase: t[1], titulo: t[0], detalle: [`${cant} u.`, h.origin && h.dest ? `${h.origin} → ${h.dest}` : (h.origin || h.dest || ''), h.batch && h.batch !== 'N/A' ? 'lote ' + h.batch : '', h.document ? 'doc. ' + h.document : '', h.historica ? 'acta histórica' : '', h.user ? 'por ' + h.user : ''].filter(Boolean).join(' · '), cant, delta: deltaDe(h), tipo: h.type || '', bodega: h.destination && h.destination !== 'Principal' ? h.destination : (h.dest || h.origin || h.location || ''), lote: h.batch && h.batch !== 'N/A' ? h.batch : '', user: h.user || '', codigo: h.codigoSeguimiento || h.codigoIngreso || h.actaId || (/^(AJU|ADJ)-/.test(String(h.document || '')) ? h.document : ''), motivo: [h.motivo, h.nota, h.observacion || h.observations].filter(Boolean).join(' · ') });
+      ev.push({ raw: h, f: iso(h.date) || iso(h.fechaDocumento), clase: t[1], titulo: titPr(h) || t[0], ...(titPr(h) ? { tipoTxt: titPr(h) } : {}), detalle: [`${cant} u.`, h.origin && h.dest ? `${h.origin} → ${h.dest}` : (h.origin || h.dest || ''), h.batch && h.batch !== 'N/A' ? 'lote ' + h.batch : '', h.document ? 'doc. ' + h.document : '', h.historica ? 'acta histórica' : '', h.user ? 'por ' + h.user : ''].filter(Boolean).join(' · '), cant, delta: deltaDe(h), tipo: h.type || '', bodega: h.destination && h.destination !== 'Principal' ? h.destination : (h.dest || h.origin || h.location || ''), lote: h.batch && h.batch !== 'N/A' ? h.batch : '', user: h.user || '', codigo: h.codigoSeguimiento || h.codigoIngreso || h.actaId || (/^(AJU|ADJ)-/.test(String(h.document || '')) ? h.document : ''), motivo: [h.motivo, h.nota, h.observacion || h.observations].filter(Boolean).join(' · ') });
     });
     (datos.actas || []).forEach(a => {
       if (a.estado === 'ANULADA') { /* se muestra igual, marcada */ }
+      const prA = a.motivo === 'PRESTAMO' && a.tipo !== 'OXIGENO';
       (a.items || []).filter(i => coincide(i.nombre, i.codigoMP, p)).forEach(i => {
         const pend = a.confirmacion && a.confirmacion.estado === 'PENDIENTE';
         if (a.estado === 'EMITIDA' && pend) res.reservado += num(i.cantidad);
         const estado = a.estado === 'ANULADA' ? 'ANULADA' : pend ? 'por confirmar (stock reservado)' : (a.respaldo ? 'firmada, stock descontado' : 'confirmada, sin acta firmada subida');
-        ev.push({ raw: { tipo: 'Acta de entrega', numero: a.numero, fecha: a.fecha, centro: a.centro, bodegaOrigen: i.bodega || a.bodegaOrigen, estado: a.estado, confirmacion: a.confirmacion && a.confirmacion.estado, producto: i.nombre, cantidad: i.cantidad, solicitado: i.solicitado, lotes: i.lotes || (i.reserva && i.reserva.lotes), reservado: i.reserva && i.reserva.qty, sinRespaldo: i.sinRespaldo, emitidaPor: a.creadoPor || a.emitidaPor, oc: a.oc && (a.oc.numero || a.oc.numeroOC) }, f: iso(a.fecha), clase: 'acta', titulo: `Acta ${a.numero} · ${a.centro || ''}`, detalle: `${num(i.cantidad)} u. · ${estado}${a.historica ? ' · histórica' : ''}${i.solicitado && num(i.solicitado) > num(i.cantidad) ? ' · pedido ' + i.solicitado : ''}`, cant: num(i.cantidad), delta: 0, tipo: 'ACTA', bodega: i.bodega || a.bodegaOrigen || '', codigo: a.numero || '', motivo: 'Acta de entrega · ' + estado });
+        ev.push({ raw: { tipo: 'Acta de entrega', numero: a.numero, fecha: a.fecha, centro: a.centro, bodegaOrigen: i.bodega || a.bodegaOrigen, estado: a.estado, confirmacion: a.confirmacion && a.confirmacion.estado, producto: i.nombre, cantidad: i.cantidad, solicitado: i.solicitado, lotes: i.lotes || (i.reserva && i.reserva.lotes), reservado: i.reserva && i.reserva.qty, sinRespaldo: i.sinRespaldo, emitidaPor: a.creadoPor || a.emitidaPor, oc: a.oc && (a.oc.numero || a.oc.numeroOC) }, f: iso(a.fecha), clase: 'acta', titulo: `${prA ? 'Acta de préstamo' : 'Acta'} ${a.numero} · ${a.centro || ''}`, detalle: `${num(i.cantidad)} u. · ${estado}${a.historica ? ' · histórica' : ''}${i.solicitado && num(i.solicitado) > num(i.cantidad) ? ' · pedido ' + i.solicitado : ''}`, cant: num(i.cantidad), delta: 0, tipo: 'ACTA', bodega: i.bodega || a.bodegaOrigen || '', codigo: a.numero || '', motivo: (prA ? 'Acta de préstamo · ' : 'Acta de entrega · ') + estado });
       });
     });
     (datos.cajas || []).filter(e => e && e.tipo === 'evento-bulto' && (coincide(e.nombre, '', p) || (e.insumoId && (datos.insumos || []).some(i => i.id === e.insumoId)))).forEach(e => {
@@ -165,7 +172,7 @@
     const s = r.resumen, tot = r.stock.reduce((t, x) => t + x.cant, 0);
     const k = (n, t, c) => `<div class="vp-k" style="--c:${c}"><b>${n}</b><span>${t}</span></div>`;
     return `<div class="vp-cab"><h3>${esc(sel.nombre)}</h3><small>${sel.codigo ? 'ID ' + esc(sel.codigo) : 'sin ID'}</small></div>
-      <div class="vp-ks">${k(s.pedido, 'Pedido en órdenes', 'var(--sar-blue)')}${k(s.recibido, 'Recibido', 'var(--sar-green)')}${k(s.entregado, 'Entregado por actas', 'var(--sar-orange)')}${k(s.reservado, 'Reservado (por confirmar)', 'var(--sar-yellow)')}${k(s.merma, 'Mermas / bajas', 'var(--sar-red)')}${k(tot, 'Stock actual', 'var(--sar-blue)')}</div>
+      <div class="vp-ks">${k(s.pedido, 'Pedido en órdenes', 'var(--sar-blue)')}${k(s.recibido, 'Recibido', 'var(--sar-green)')}${k(s.entregado, 'Entregado por actas', 'var(--sar-orange)')}${k(s.reservado, 'Reservado (por confirmar)', 'var(--sar-yellow)')}${s.prestado > 0 ? k(s.prestado, 'Prestado a otros centros (sin devolver)', 'var(--sar-orange)') : ''}${k(s.merma, 'Mermas / bajas', 'var(--sar-red)')}${k(tot, 'Stock actual', 'var(--sar-blue)')}</div>
       <h4>Stock actual por bodega</h4>${r.stock.length ? `<ul class="vp-stock">${r.stock.map(x => `<li><b>${esc(x.bodega)}</b> · ${x.cant} u.${x.lotes.length ? ' <small>' + x.lotes.map(l => esc(l.batch) + ' (' + l.cant + (l.vence ? ', vence ' + esc(l.vence) : '') + ')').join(' · ') + '</small>' : ''}</li>`).join('')}</ul>` : '<p class="act-hint">No figura en el inventario actual.</p>'}
       <h4>Recorrido (${r.eventos.length} eventos)</h4>${r.eventos.length ? `<ol class="vp-tl">${r.eventos.map(e => `<li style="--c:${CLASES[e.clase] || 'var(--sar-blue)'}"><time>${esc(fCL(e.f))}</time><b>${esc(e.titulo)}</b><span>${esc(e.detalle)}</span></li>`).join('')}</ol>` : '<p class="act-hint">Sin movimientos registrados para este producto.</p>'}`;
   }

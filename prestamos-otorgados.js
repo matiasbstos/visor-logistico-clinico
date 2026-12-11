@@ -152,7 +152,7 @@
   }
   async function pintarEn(el) {
     if (!el) return;
-    el.innerHTML = `<h3 class="act-h">Préstamos a otros centros por devolver</h3><p class="act-hint">Lo que el SAR prestó con un acta de préstamo y aún no vuelve. No cuenta como consumo. La devolución se registra en <b>Ingresos sin OC → «Nos devuelven lo que prestamos»</b>.</p><div class="po-lista">${window.SAR_Progreso && window.SAR_Progreso.cargando ? window.SAR_Progreso.cargando('Cargando los préstamos…') : '<p class="act-hint">Cargando…</p>'}</div>`;
+    el.innerHTML = `<h3 class="act-h">Préstamos a otros centros por devolver</h3><p class="act-hint">Lo que el SAR prestó con un acta de préstamo y aún no vuelve. No cuenta como consumo. La devolución se registra en <b>Ingresos sin OC → «Nos devuelven lo que prestamos»</b>.</p><div class="po-lista">${/* guardian-ok: cargando() arma HTML fijo con texto constante */ window.SAR_Progreso && window.SAR_Progreso.cargando ? window.SAR_Progreso.cargando('Cargando los préstamos…') : '<p class="act-hint">Cargando…</p>'}</div>`;
     const box = el.querySelector('.po-lista');
     try { const l = await pendientes(); if (box.isConnected) box.innerHTML = html(l); }
     catch (e) { if (box.isConnected) box.innerHTML = `<p class="act-err">No se pudieron leer los préstamos: ${esc(e.message || e)}</p>`; }

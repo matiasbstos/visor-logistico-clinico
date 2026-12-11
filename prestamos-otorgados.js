@@ -1,5 +1,5 @@
 /* ==========================================================================
-   PRÉSTAMOS OTORGADOS A OTROS CENTROS (v21.287, docs/DECISIONES.md 4.329)
+   PRÉSTAMOS OTORGADOS A OTROS CENTROS (v21.296, docs/DECISIONES.md 4.338)
    Lo que el SAR PRESTA a otro centro (lo que otros centros nos prestan está en prestamos-otros-centros.js).
 
    Origen: un acta de entrega con motivo «Préstamo a otro centro» (Actas_Entrega.motivo = 'PRESTAMO'). Cuando el stock sale

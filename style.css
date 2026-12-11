@@ -8071,7 +8071,7 @@ body[data-user-role="enfermero"] .solo-personal, body[data-user-role="transitori
     .act-edl-grid { grid-template-columns: 1fr; }
 }
 
-/* 4.329 · Actas de entrega: motivo «Entrega» / «Préstamo a otro centro» y préstamos otorgados por devolver */
+/* 4.338 · Actas de entrega: motivo «Entrega» / «Préstamo a otro centro» y préstamos otorgados por devolver */
 .act-motivo { border: 0; padding: 0; margin: 0 0 12px; display: grid; grid-template-columns: 1fr 1fr; gap: 8px; min-width: 0; }
 .act-motivo > legend { grid-column: 1 / -1; padding: 0; margin-bottom: 6px; }
 .act-mot { display: flex; align-items: flex-start; gap: 10px; min-height: 44px; padding: 10px 12px; border: 1px solid var(--id-borde); border-radius: var(--shape-card); background: #fff; cursor: pointer; transition: border-color .15s, background .15s; }

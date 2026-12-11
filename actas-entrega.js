@@ -179,7 +179,7 @@
         }
         return { batches: arr, quantity: num(d.quantity) + total };
     }
-    /* 4.329: acta de PRÉSTAMO a otro centro (motivo 'PRESTAMO'; las de oxígeno también llevan ese motivo pero tienen su propio flujo) */
+    /* 4.338: acta de PRÉSTAMO a otro centro (motivo 'PRESTAMO'; las de oxígeno también llevan ese motivo pero tienen su propio flujo) */
     const esPrestamo = (a) => !!a && a.motivo === 'PRESTAMO' && a.tipo !== 'OXIGENO';
     const PO = () => { const P = window.SAR_PrestamosOtorgados; if (!P) throw new Error('Falta el módulo de préstamos otorgados (prestamos-otorgados.js): recarga la página.'); return P; };
     /** Reglas propias del préstamo (también se revisan dentro de la transacción). */
@@ -424,7 +424,7 @@
                hasta confirmar la entrega con el acta firmada (ahí se cierra) o anular el acta (ahí vuelve). Todo en esta misma transacción. */
             const rs = await leerReserva(tx, items);
             const plan = planReserva(rs, items, b.origen, numero, (i) => reservadoItem(i.id, i.nombre));
-            /* 4.329: un préstamo sale entero con stock en sistema (cada línea queda pendiente de devolución): todo debe quedar reservado */
+            /* 4.338: un préstamo sale entero con stock en sistema (cada línea queda pendiente de devolución): todo debe quedar reservado */
             if (prest) items.forEach((i, k) => { const r = plan.porItem[k] ? plan.porItem[k].qty : 0; if (r < num(i.cantidad)) throw new Error(`${i.nombre}: solo hay ${r} u. disponibles para prestar (pides ${num(i.cantidad)}).`); });
             const resBod = resumenBodegas(items, b.origen);
             const itemsActa = items.map((i, k) => {
@@ -558,7 +558,7 @@
             if (opc.numero) { const as0 = await tx.get(actaRef); const c0 = as0.exists() && as0.data().confirmacion; if (!c0 || c0.estado !== 'PENDIENTE' || as0.data().estado !== 'EMITIDA') throw new Error('Esta acta ya no está pendiente de confirmar.');
                 /* v21.235: la reserva se toma del acta recién leída (no de la copia en pantalla: otra persona pudo reservarla recién) */
                 const fr = as0.data(), lin = fr.reservaStock ? (fr.items || []) : [];
-                prest = esPrestamo(fr);   /* 4.329: el motivo se toma del acta recién leída */
+                prest = esPrestamo(fr);   /* 4.338: el motivo se toma del acta recién leída */
                 if (prest) { PO(); if (refs.some(r => r.i.nuevo || !r.i.id)) throw new Error('Un préstamo solo lleva productos con stock en el sistema.'); }
                 refs.forEach((r, k) => { const li = lin[k]; r.i.reserva = li && li.reserva && num(li.reserva.qty) > 0 && (!li.id || li.id === r.i.id) ? li.reserva : null; }); }
             const snaps = [];
@@ -644,7 +644,7 @@
                 const bodMov = String(bod || b.origen || '').trim() || 'Bodega Central';
                 /* 4.325: registro único. Si el adeudado es de esta misma acta va a su centro; si es de otra, a CONSUMO. */
                 c.cubiertas.forEach(cu => window.SAR_Mov.registrar(tx, { efecto: 'STOCK', insumoId: r.ref.id, bodegaOrigen: bodMov, bodegaDestino: cu.acta === numero ? window.SAR_Mov.centro(b.centro) : 'CONSUMO', documento: numero, insumoName: d.name || r.i.nombre || 'S/N', quantity: num(cu.qty), type: 'CUADRE_SOBREGIRO', delta: -num(cu.qty), user: usuario, document: numero, batch: 'MULTI-LOTE', idInsumoOrigen: r.ref.id, observacion: `Cuadre automático al ${opc.numero ? 'confirmar' : 'emitir'} ${numero}: ${cu.qty} u. del acta ${cu.acta} ya estaban entregadas sin respaldo`, actaId: cu.acta, cuadradoPor: numero }));
-                /* 4.329: préstamo a otro centro: cada línea deja su pendiente de devolución en esta misma transacción */
+                /* 4.338: préstamo a otro centro: cada línea deja su pendiente de devolución en esta misma transacción */
                 const prId = prest ? PO().crear(tx, { acta: numero, k, centro: b.centro, fecha, bodegaOrigen: bodMov, insumoId: r.ref.id, insumoName: d.name || r.i.nombre, codigoMP: d.codigoMP || r.i.codigo || '', lotes: c.usadosTot, cantidad: num(r.i.cantidad), user: usuario }) : '';
                 /* 4.325: registro único. Bodega → CENTRO:<centro>; delta = lo que baja ahora (lo reservado ya bajó; lo sin respaldo baja con el cuadre). */
                 window.SAR_Mov.registrar(tx, {
@@ -739,7 +739,7 @@
                 ocRef = f.doc(f.collection(db(), 'Seguimiento_OC'), a.oc.id); const os = await tx.get(ocRef);
                 if (os.exists()) { ocLineas = (os.data().lineas || []).map(l => ({ ...l, entregado: { ...(l.entregado || {}) } })); a.items.forEach(i => { const l = ocLineas[i.ocI]; if (l) l.entregado[a.oc.columna] = Math.max(0, num(l.entregado[a.oc.columna]) - num(i.cantidad)); }); }
             }
-            /* 4.329: acta de préstamo ya entregada: sus pendientes se leen aquí (antes de escribir) y quedan ANULADOS; si ya volvió algo, no se elimina */
+            /* 4.338: acta de préstamo ya entregada: sus pendientes se leen aquí (antes de escribir) y quedan ANULADOS; si ya volvió algo, no se elimina */
             const prest = esPrestamo(a), estP = prest ? await PO().leerDeActa(tx, numero, a.items.length) : [];
             if (prest) PO().anularEnTx({ update() {} }, estP, {});   /* solo valida (sin escribir) antes de la primera escritura */
             const vivoA = new Map(), ultimoA = new Map(); refs.forEach((r, k) => ultimoA.set(r.i.id, k));   /* v21.230: mismo producto en dos líneas: se devuelve acumulado */
@@ -1177,7 +1177,7 @@
             tab = 'centros'; pintar();
         });
         { const dh = document.getElementById('act-dist-host'); if (dh && window.SAR_Distribucion) window.SAR_Distribucion.panelEn(dh); }
-        /* 4.329: motivo del acta (Entrega o Préstamo a otro centro) */
+        /* 4.338: motivo del acta (Entrega o Préstamo a otro centro) */
         r.querySelectorAll('input[name="act-motivo"]').forEach(x => x.addEventListener('change', () => { if (!x.checked) return; leerCampos(); borrador.motivo = x.value === 'PRESTAMO' ? 'PRESTAMO' : ''; guardarBorrador(); pintar(); }));
         const hon = document.getElementById('act-hist-on'); if (hon) hon.addEventListener('change', () => { leerCampos(); borrador.historica = hon.checked ? { on: true, folio: '', fecha: '' } : null; guardarBorrador(); pintar(); });
         ['act-centro', 'act-rn', 'act-rc', 'act-en', 'act-ec', 'act-hist-folio', 'act-hist-fecha'].forEach(id => { const e = document.getElementById(id); if (e) e.addEventListener('change', () => { leerCampos(); guardarBorrador(); if (id === 'act-centro') pintar(); }); });

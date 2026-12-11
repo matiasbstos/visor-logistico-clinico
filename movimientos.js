@@ -78,7 +78,7 @@
     DESCARTE_VENCIDO: T(-1, 'merma', 'Descarte de vencidos'),   /* por ahora solo en el catálogo */
     // Préstamos con otros centros
     DEVOLUCION_PRESTAMO: T(-1, 'prestamo', 'Devolución de préstamo a otro centro'),
-    /* 4.329: lo que el SAR presta (acta con motivo PRESTAMO): sale a CENTRO:<centro> y queda pendiente de devolución
+    /* 4.338: lo que el SAR presta (acta con motivo PRESTAMO): sale a CENTRO:<centro> y queda pendiente de devolución
        (Contadores/prestamo-otorgado-*); vuelve con RETORNO_PRESTAMO. No es consumo. */
     PRESTAMO_OTORGADO: T(-1, 'prestamo', 'Préstamo a otro centro (por devolver)'),
     RETORNO_PRESTAMO: T(1, 'prestamo', 'Devolución de un préstamo otorgado'),
@@ -130,14 +130,14 @@
 
   /** Consumo según Raj: ENTREGA_ACTA, SALIDA_SOLICITUD y DESPACHO_BANDEJA suman; restan RETORNO_BANDEJA, ANULACION_ACTA, la anulación y
    *  la edición de bandeja (DEVOLUCION_ANULACION_BANDEJA, DEVOLUCION_EDICION_BANDEJA) y la `entrada` que vuelve de una BANDEJA: (recepción
-   *  física). EDICION_ACTA cuenta −delta (más entregado = baja el stock). Mermas y préstamos van aparte (4.329: PRESTAMO_OTORGADO,
+   *  física). EDICION_ACTA cuenta −delta (más entregado = baja el stock). Mermas y préstamos van aparte (4.338: PRESTAMO_OTORGADO,
    *  RETORNO_PRESTAMO y ANULACION_PRESTAMO no son consumo; tampoco un movimiento de acta marcado motivoActa 'PRESTAMO').
    *  esConsumo dice si el movimiento entra en la cuenta; consumoDe da las unidades con signo. */
   const CONSUMO_MAS = ['ENTREGA_ACTA', 'SALIDA_SOLICITUD', 'DESPACHO_BANDEJA'], CONSUMO_MENOS = ['RETORNO_BANDEJA', 'ANULACION_ACTA', 'DEVOLUCION_ANULACION_BANDEJA', 'DEVOLUCION_EDICION_BANDEJA'];
   const deBandeja = (m) => m && m.type === 'entrada' && String(m.bodegaOrigen || m.origin || '').startsWith('BANDEJA:');
   function esConsumo(m) {
     const t = m && m.type; if (['MERMA_DESPACHO', 'ARQUEO_PARCIAL'].includes(m && m.tipoAccion)) return false;
-    if (m && m.motivoActa === 'PRESTAMO') return false;   /* 4.329: edición/anulación de un acta de préstamo */
+    if (m && m.motivoActa === 'PRESTAMO') return false;   /* 4.338: edición/anulación de un acta de préstamo */
     return CONSUMO_MAS.includes(t) || CONSUMO_MENOS.includes(t) || t === 'EDICION_ACTA' || deBandeja(m);
   }
   function consumoDe(m) {

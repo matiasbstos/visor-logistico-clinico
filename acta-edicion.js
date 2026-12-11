@@ -18,7 +18,7 @@
             const a = as.data(); if (a.estado !== 'EMITIDA') throw new Error('Solo se pueden editar actas emitidas.');
             if (a.confirmacion && a.confirmacion.estado === 'PENDIENTE') throw new Error('Esta acta aún no descuenta stock (entrega por confirmar). Confirma la entrega con el acta firmada o elimínala y emite otra.');
             const centro = String(N.centro || '').trim(); if (!centro) throw new Error('Indica el centro.');
-            /* 4.329: un acta de préstamo no cambia centro, productos ni cantidades: cada línea tiene su pendiente de devolución (Contadores/prestamo-otorgado-*) */
+            /* 4.338: un acta de préstamo no cambia centro, productos ni cantidades: cada línea tiene su pendiente de devolución (Contadores/prestamo-otorgado-*) */
             if (a.motivo === 'PRESTAMO' && a.tipo !== 'OXIGENO') {
                 const firmaL = (l) => (l || []).map(i => String(i.id) + ':' + num(i.cantidad)).join('|');
                 if (centro !== String(a.centro || '').trim() || firmaL(a.items) !== firmaL(N.items)) throw new Error('Un acta de préstamo no cambia su centro, productos ni cantidades (cada línea tiene su pendiente de devolución). Si está mal, elimínala y emite otra.');

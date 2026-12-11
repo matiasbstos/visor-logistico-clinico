@@ -22,7 +22,7 @@
         return `${m[3]} de ${MESES[Number(m[2]) - 1]} de ${m[1]}`;
     }
     const lim = (s) => String(s == null ? '' : s).replace(/[\u0000-\u0008\u000B\u000C\u000E-\u001F]/g, '').replace(/\s+/g, ' ').trim();
-    /* 4.329: el acta de PRÉSTAMO a otro centro solo cambia el título subrayado y la frase de entrega (mismo diseño) */
+    /* 4.338: el acta de PRÉSTAMO a otro centro solo cambia el título subrayado y la frase de entrega (mismo diseño) */
     const esPrestamo = (acta) => !!acta && acta.motivo === 'PRESTAMO' && acta.tipo !== 'OXIGENO';
     const tituloDe = (acta) => esPrestamo(acta) ? 'ACTA DE ENTREGA EN PRÉSTAMO' : 'ACTA DE ENTREGA';
     const fraseDe = (acta) => esPrestamo(acta) ? `Se hace entrega en calidad de préstamo, a devolver, al centro ${lim(acta.centro)} de lo siguiente:` : `Se hace entrega al centro ${lim(acta.centro)} de lo siguiente:`;

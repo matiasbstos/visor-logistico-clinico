@@ -39,7 +39,7 @@
     INGRESO_OC: ['Ingreso por orden de compra', 'ing'], UNIFICACION_STOCK: ['Unificación de stock', 'mov'], CAMBIO_CONTROLADO: ['Cambio con código de seguimiento', 'aju'],
     SALIDA_SOLICITUD: ['Salida por solicitud de insumos', 'sal'], DESPACHO_BANDEJA: ['Despacho a bandeja de turno', 'sal'], RETORNO_BANDEJA: ['Retorno de bandeja', 'ing'], ANULACION_BANDEJA: ['Bandeja anulada (stock devuelto)', 'ing'], DEVOLUCION_ANULACION_BANDEJA: ['Devolución de bandeja anulada', 'ing'], DEVOLUCION_EDICION_BANDEJA: ['Devolución por edición de bandeja', 'ing'],
     ANULACION_RECEPCION: ['Recepción anulada (stock retirado)', 'baj'], REVERSA_CUADRE: ['Vuelve a adeudado (recepción anulada)', 'mov'], DEVOLUCION_PRESTAMO: ['Devolución de préstamo a otro centro', 'sal'],
-    PRESTAMO_OTORGADO: ['Prestado a otro centro (por devolver)', 'sal'], RETORNO_PRESTAMO: ['Devolución de un préstamo otorgado (vuelve al SAR)', 'ing'], ANULACION_PRESTAMO: ['Acta de préstamo anulada (stock devuelto)', 'ing'],   /* 4.329 */ REGULARIZA_SOBREGIRO: ['Adeudado regularizado (sin cambio de stock)', 'mov'],
+    PRESTAMO_OTORGADO: ['Prestado a otro centro (por devolver)', 'sal'], RETORNO_PRESTAMO: ['Devolución de un préstamo otorgado (vuelve al SAR)', 'ing'], ANULACION_PRESTAMO: ['Acta de préstamo anulada (stock devuelto)', 'ing'],   /* 4.338 */ REGULARIZA_SOBREGIRO: ['Adeudado regularizado (sin cambio de stock)', 'mov'],
     EDICION_ACTA: ['Acta modificada', 'mov'], RESERVA_ACTA: ['Reservado para acta por confirmar', 'mov'], LIBERA_RESERVA: ['Reserva liberada (acta eliminada)', 'mov'], CIERRE_BODEGA: ['Cierre de bodega (traslado)', 'mov'], TRASPASO: ['Traspaso entre bodegas', 'mov'], ASIGNACION_BODEGA: ['Bodega asignada', 'mov'], RENOMBRE_BODEGA: ['Bodega renombrada', 'mov'],
     REGULARIZACION: ['Regularización de stock y etiquetado', 'aju'], ANULACION_REGULARIZACION: ['Anulación de regularización', 'aju'],   /* 4.328 */
     REASIGNA_LOTE: ['Lote reasignado (sin cambio de stock)', 'mov'],   /* 4.324: lote o vencimiento corregido en la etiqueta */
@@ -73,7 +73,7 @@
   const EV_CAJA = { ABIERTA: 'Caja abierta', SACA: 'Unidades sacadas de la caja', QUEDAN: 'Corrección de lo que queda en la caja', VACIA: 'Caja vacía', CERRADA: 'Caja vuelta a cerrada' };
   function construir(datos, p) {
     const ev = [], res = { pedido: 0, recibido: 0, ingresado: 0, entregado: 0, merma: 0, reservado: 0, prestado: 0 };
-    /* 4.329: «Prestado a <centro>» / «Devuelto por <centro>» en el recorrido y en el kárdex (tipoTxt) */
+    /* 4.338: «Prestado a <centro>» / «Devuelto por <centro>» en el recorrido y en el kárdex (tipoTxt) */
     const centroDe = (h) => String(h.centro || h.bodegaDestino || h.dest || '').replace(/^CENTRO:/, '').trim() || 'otro centro';
     const centroOr = (h) => String(h.centro || h.bodegaOrigen || h.origin || '').replace(/^CENTRO:/, '').trim() || 'otro centro';
     const titPr = (h) => h.type === 'PRESTAMO_OTORGADO' ? 'Prestado a ' + centroDe(h) : h.type === 'RETORNO_PRESTAMO' ? 'Devuelto por ' + centroOr(h) + ' (préstamo otorgado)' : h.type === 'ANULACION_PRESTAMO' ? 'Préstamo a ' + centroOr(h) + ' anulado' : '';

@@ -22,7 +22,7 @@
  *    - Resolución de Assets Estáticos vía CDN / Rutas Relativas Optimizadas
  *
  * REGLA DE ORO: Módulo 100% aislado. No altera la lógica del inventario actual,
- * el enrutador SPA principal ni el módulo de Triaje Logístico.
+ * ni el enrutador SPA principal.
  */
 
 (function (window, document) {

@@ -77,7 +77,6 @@ Todas las fechas pasan por `window.SAR_Utils.parseDate` o `parseDateGAS` (format
 node --check script.js
 node --check excelUtils.js
 node --check visor-adquisiciones.js
-node --check visor-triaje.js
 node --check patch-plantillas.js
 node --check sw.js
 

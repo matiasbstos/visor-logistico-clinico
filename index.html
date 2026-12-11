@@ -1647,20 +1647,6 @@
                                     <span class="badge-gray">AUTO-DETECCIÓN</span>
                                 </div>
                             </div>
-                            <div id="banner-trigger-triaje" class="smart-scanner-box" title="Abrir Escáner Inteligente de Triaje">
-                                <div class="smart-scanner-info">
-                                    <div class="smart-scanner-icon">
-                                        <i class="ph-bold ph-scan"></i>
-                                    </div>
-                                    <div class="smart-scanner-text">
-                                        <div class="smart-scanner-title">ESCÁNER INTELIGENTE / TRIAJE</div>
-                                        <div class="smart-scanner-sub">Foto de etiqueta médica, detección Lote, Vto, Fabr. y control de caja</div>
-                                    </div>
-                                </div>
-                                <button type="button" class="btn btn-primary btn-scan-box-action">
-                                    Escanear Caja <i class="ph-bold ph-arrow-right"></i>
-                                </button>
-                            </div>
                         </div>
 
                         <form id="form-movimiento" data-target="#modal-movimiento" data-modal="true">
@@ -3380,9 +3366,6 @@
                                 </span>
                             </div>
                             <div style="display:flex; align-items:center; gap:8px; flex-wrap:wrap;">
-                                <button type="button" class="erp-btn erp-btn--outline" onclick="if(window.SAR_Triaje && window.SAR_Triaje.abrirModal) window.SAR_Triaje.abrirModal(); else document.getElementById('modal-escaner-triaje').style.display='flex';">
-                                    <i class="ph-bold ph-camera"></i> Escáner IA / Triaje
-                                </button>
                                 <button type="button" id="btn-erp-refresh-dashboard" class="erp-btn erp-btn--outline">
                                     <i class="ph-bold ph-arrows-clockwise"></i> Actualizar Datos
                                 </button>
@@ -5855,163 +5838,6 @@
                     </button>
                 </div>
             </form>
-        </div>
-    </div>
-
-    <!-- ========================================================================= -->
-    <!-- MODAL: ESCÁNER INTELIGENTE & TRIAJE LOGÍSTICO (RECEPCIÓN CLÍNICA)        -->
-    <!-- ========================================================================= -->
-    <div id="modal-escaner-triaje" class="modal-overlay" style="display: none;">
-        <div class="modal-content" style="width: 780px; max-width: 95vw; max-height: 90vh; overflow-y: auto; padding: 28px; border-radius: 16px;">
-            <div class="modal-header" style="display: flex; justify-content: space-between; align-items: center; margin-bottom: 20px; border-bottom: 1px solid #e2e8f0; padding-bottom: 16px;">
-                <div style="display: flex; align-items: center; gap: 12px;">
-                    <div style="background: #e0f2fe; color: #0284c7; width: 42px; height: 42px; border-radius: 10px; display: flex; align-items: center; justify-content: center; font-size: 24px;">
-                        <i class="ph-bold ph-camera"></i>
-                    </div>
-                    <div>
-                        <h2 style="margin: 0; font-size: 1.3rem; font-weight: 700; color: var(--text-main);">Escáner Inteligente & Triaje Logístico</h2>
-                        <p style="margin: 2px 0 0 0; font-size: 12px; color: var(--text-muted);">Extracción asistida por foto/OCR o ingreso manual de recepción</p>
-                    </div>
-                </div>
-                <button type="button" class="btn-icon" id="btn-cerrar-triaje-modal" style="background: none; border: none; font-size: 24px; cursor: pointer; color: var(--text-muted);" title="Cerrar">
-                    <i class="ph ph-x"></i>
-                </button>
-            </div>
-
-            <!-- MODALIDAD DUAL: FOTO/OCR vs INGRESO MANUAL -->
-            <div style="display: flex; gap: 12px; margin-bottom: 20px;">
-                <label for="triaje-file-input" id="btn-triaje-foto-etiqueta" class="btn btn-primary" style="flex: 1; justify-content: center; cursor: pointer; padding: 12px; display: flex; align-items: center; gap: 8px; font-weight: 600; background: #0284c7; border: none; border-radius: 8px;">
-                    <i class="ph-bold ph-camera" style="font-size: 18px;"></i> Capturar / Subir Foto Etiqueta
-                </label>
-                <input type="file" id="triaje-file-input" accept="image/*" capture="environment" style="display: none;">
-                
-                <button type="button" id="btn-triaje-modo-manual" class="btn btn-outline" style="flex: 1; justify-content: center; padding: 12px; font-weight: 600; border-color: #cbd5e1; color: var(--text-main); border-radius: 8px;">
-                    <i class="ph-bold ph-pencil-simple" style="font-size: 18px;"></i> Ingreso Directo Manual
-                </button>
-            </div>
-
-            <!-- PREVIEW / ESTADO DE PROCESAMIENTO -->
-            <div id="triaje-processing-indicator" style="display: none; background: #f8fafc; border: 1.5px dashed #94a3b8; border-radius: 10px; padding: 14px; text-align: center; margin-bottom: 20px;">
-                <div style="display: flex; align-items: center; justify-content: center; gap: 10px; color: #0284c7; font-weight: 600; font-size: 13px;">
-                    <i class="ph-bold ph-spinner" style="animation: spin 1s linear infinite; font-size: 20px;"></i>
-                    <span>Analizando etiqueta médica (OCR & Patrones clínicos)...</span>
-                </div>
-            </div>
-
-            <!-- CONDICIÓN DE CAJA: ABIERTA VS CERRADA -->
-            <div style="background: #f8fafc; border: 1px solid #e2e8f0; border-radius: 12px; padding: 16px; margin-bottom: 22px;">
-                <div style="display: flex; align-items: center; justify-content: space-between; flex-wrap: wrap; gap: 12px;">
-                    <div style="display: flex; align-items: center; gap: 10px;">
-                        <span style="font-size: 13px; font-weight: 700; color: var(--text-main);">¿ESTADO DE LA CAJA RECIBIDA?</span>
-                        <span style="font-size: 11px; background: #e2e8f0; padding: 2px 8px; border-radius: 6px; color: #475569; font-weight: 600;">Control Clínico</span>
-                    </div>
-                    <div style="display: flex; align-items: center; gap: 16px;">
-                        <label style="display: inline-flex; align-items: center; gap: 6px; cursor: pointer; font-size: 13px; font-weight: 600; color: #16a34a;">
-                            <input type="radio" name="triaje-box-condition" value="cerrada" checked id="radio-caja-cerrada" aria-label="radio caja cerrada" title="radio caja cerrada">
-                            <i class="ph-fill ph-package"></i> Caja Cerrada (Automática)
-                        </label>
-                        <label style="display: inline-flex; align-items: center; gap: 6px; cursor: pointer; font-size: 13px; font-weight: 600; color: #d97706;">
-                            <input type="radio" name="triaje-box-condition" value="abierta" id="radio-caja-abierta" aria-label="radio caja abierta" title="radio caja abierta">
-                            <i class="ph-fill ph-package-open"></i> Caja Abierta (Conteo Manual)
-                        </label>
-                    </div>
-                </div>
-
-                <!-- ALERTA VISUAL DE CAJA ABIERTA -->
-                <div id="triaje-alerta-caja-abierta" style="display: none; margin-top: 12px; background: #fef3c7; border-left: 4px solid #f59e0b; padding: 10px 14px; border-radius: 6px;">
-                    <div style="display: flex; align-items: center; gap: 8px; color: #92400e; font-size: 12.5px; font-weight: 600;">
-                        <i class="ph-fill ph-warning" style="font-size: 18px;"></i>
-                        <span>Caja abierta: El auto-cálculo de empaque está inhabilitado por protocolo. Digite el recuento físico manual verificado.</span>
-                    </div>
-                </div>
-            </div>
-
-            <!-- FORMULARIO DE 6 CAMPOS EXTENDIDOS (AUTO-RELLENO ACUMULATIVO) -->
-            <div style="display: grid; grid-template-columns: 2fr 1fr; gap: 16px; margin-bottom: 16px;">
-                <div class="form-group" style="margin-bottom: 0;">
-                    <label class="form-label" style="font-weight: 700; font-size: 12px;">INSUMO / MEDICAMENTO <span style="color:var(--danger)">*</span></label>
-                    <input type="text" id="triaje-input-insumo" class="form-control" placeholder="Nombre clínico del producto extraído..." aria-label="Nombre clínico del producto extraído..." title="Nombre clínico del producto extraído...">
-                </div>
-                <div class="form-group" style="margin-bottom: 0;">
-                    <label class="form-label" style="font-weight: 700; font-size: 12px;" id="lbl-triaje-cantidad">CANTIDAD TOTAL <span style="color:var(--danger)">*</span></label>
-                    <div style="position: relative;">
-                        <input type="number" id="triaje-input-cantidad" class="form-control" placeholder="Ej: 500" min="1" aria-label="Ej: 500" title="Ej: 500">
-                        <span id="badge-triaje-tipo-conteo" style="position: absolute; right: 10px; top: 50%; transform: translateY(-50%); font-size: 11px; background: #e0f2fe; color: #0369a1; padding: 2px 6px; border-radius: 4px; font-weight: 700;">AUTO</span>
-                    </div>
-                </div>
-            </div>
-
-            <div style="display: grid; grid-template-columns: 1fr 1fr; gap: 16px; margin-bottom: 16px;">
-                <div class="form-group" style="margin-bottom: 0;">
-                    <label class="form-label" style="font-weight: 700; font-size: 12px;">LOTE (LOT / LOTE N°)</label>
-                    <input type="text" id="triaje-input-lote" class="form-control" placeholder="Ej: LOT 4600002701" aria-label="Ej: LOT 4600002701" title="Ej: LOT 4600002701">
-                </div>
-                <div class="form-group" style="margin-bottom: 0;">
-                    <label class="form-label" style="font-weight: 700; font-size: 12px;">FECHA VENCIMIENTO (EXP)</label>
-                    <input type="text" id="triaje-input-vencimiento" class="form-control" placeholder="MM-YYYY (Ej: 08-2027)" aria-label="MM-YYYY (Ej: 08-2027)" title="MM-YYYY (Ej: 08-2027)">
-                </div>
-            </div>
-
-            <div style="display: grid; grid-template-columns: 1fr 1fr; gap: 16px; margin-bottom: 22px;">
-                <div class="form-group" style="margin-bottom: 0;">
-                    <label class="form-label" style="font-weight: 700; font-size: 12px;">FECHA FABRICACIÓN (MFG / FAB)</label>
-                    <input type="text" id="triaje-input-fabricacion" class="form-control" placeholder="MM-YYYY (Opcional)" aria-label="MM-YYYY (Opcional)" title="MM-YYYY (Opcional)">
-                </div>
-                <div class="form-group" style="margin-bottom: 0;">
-                    <label class="form-label" style="font-weight: 700; font-size: 12px;">FABRICANTE / LABORATORIO</label>
-                    <input type="text" id="triaje-input-fabricante" class="form-control" placeholder="Ej: Laboratorio Chile / Braun" aria-label="Ej: Laboratorio Chile / Braun" title="Ej: Laboratorio Chile / Braun">
-                </div>
-            </div>
-
-            <!-- BOTONES DE ACCIÓN DEL MODAL -->
-            <div style="display: flex; justify-content: space-between; align-items: center; border-top: 1px solid #e2e8f0; padding-top: 18px; flex-wrap: wrap; gap: 10px;">
-                <div style="display: flex; gap: 8px;">
-                    <button type="button" id="btn-triaje-limpiar-modal" class="btn btn-outline" style="font-size: 13px; padding: 9px 16px; color: var(--text-muted); border-color: #cbd5e1; border-radius: 6px;">
-                        <i class="ph ph-arrow-counter-clockwise"></i> Limpiar
-                    </button>
-                    <button type="button" id="btn-triaje-agregar-transito" class="btn btn-outline" style="font-size: 13px; padding: 9px 18px; border-color: #0284c7; color: #0284c7; font-weight: 600; border-radius: 6px;">
-                        <i class="ph-bold ph-plus"></i> Agregar a Tránsito
-                    </button>
-                </div>
-
-                <button type="button" id="btn-triaje-volcar-ingreso" class="btn btn-primary" style="padding: 10px 24px; font-weight: 700; background: #0284c7; border: none; display: flex; align-items: center; gap: 8px; box-shadow: 0 4px 12px rgba(2, 132, 199, 0.3); border-radius: 8px;">
-                    <i class="ph-bold ph-check"></i> Cargar a Formulario de Ingreso
-                </button>
-            </div>
-
-            <!-- REGISTRO TEMPORAL: CAJAS EN TRÁNSITO EN LA SESIÓN -->
-            <div id="triaje-transito-container" style="margin-top: 24px; border-top: 1px solid #e2e8f0; padding-top: 16px;">
-                <div style="display: flex; justify-content: space-between; align-items: center; margin-bottom: 10px;">
-                    <span style="font-size: 12px; font-weight: 700; color: var(--text-muted); text-transform: uppercase;">
-                        Cajas en Tránsito Escaneadas (<span id="triaje-transito-count">0</span>)
-                    </span>
-                    <button type="button" id="btn-triaje-vaciar-transito" style="background: none; border: none; font-size: 12px; color: var(--danger); cursor: pointer; display: none;">
-                        Vaciar Tránsito
-                    </button>
-                </div>
-                <div style="max-height: 140px; overflow-y: auto; border: 1px solid #e2e8f0; border-radius: 8px;">
-                    <table style="width: 100%; border-collapse: collapse; font-size: 12px; text-align: left;">
-                        <thead style="background: #f8fafc; color: var(--text-muted); border-bottom: 1px solid #e2e8f0;">
-                            <tr>
-                                <th style="padding: 6px 10px;">Insumo</th>
-                                <th style="padding: 6px 10px;">Cant.</th>
-                                <th style="padding: 6px 10px;">Lote</th>
-                                <th style="padding: 6px 10px;">Vence</th>
-                                <th style="padding: 6px 10px;">Estado</th>
-                                <th style="padding: 6px 10px; text-align: right;">Acción</th>
-                            </tr>
-                        </thead>
-                        <tbody id="triaje-transito-tbody">
-                            <tr>
-                                <td colspan="6" style="padding: 16px; text-align: center; color: var(--text-muted);">
-                                    No hay cajas en tránsito acumuladas en esta sesión.
-                                </td>
-                            </tr>
-                        </tbody>
-                    </table>
-                </div>
-            </div>
-
         </div>
     </div>
 

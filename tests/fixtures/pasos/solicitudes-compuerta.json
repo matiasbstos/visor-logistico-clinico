@@ -1,0 +1,5 @@
+[
+  { "accion": "click", "selector": "text=SOL-@anio-0004 >> nth=0", "nombre": "abrir-sol-procesada" },
+  { "accion": "esperar", "selector": "[data-compuerta]:visible", "nombre": "bandeja" },
+  { "accion": "click", "selector": "[data-compuerta]:visible >> nth=0", "nombre": "compuerta-abierta" }
+]

@@ -70,6 +70,8 @@
    * Arma la línea de tiempo. datos: { ocs:[…], historial:[…], actas:[…], insumos:[…] }, p: {codigos, nombres}.
    * Devuelve { eventos:[{f, tipo, clase, titulo, detalle, cant}], resumen:{pedido, recibido, ingresado, entregado, merma}, stock:[{bodega, cant, lotes}] }
    */
+  /* 4.339: la OC de un ingreso, si el documento no la nombra ya (registro único: oc; regularización: ordenCompraRef) */
+  const ocExtra = (h) => { const E = typeof window !== 'undefined' && window.SAR_ExistBusq, o = E ? E.ocDeMov(h).oc : String(h.oc || h.ordenCompraRef || '').trim(); return o && !String(h.document || '').toUpperCase().includes(o) ? 'OC ' + o : ''; };
   const EV_CAJA = { ABIERTA: 'Caja abierta', SACA: 'Unidades sacadas de la caja', QUEDAN: 'Corrección de lo que queda en la caja', VACIA: 'Caja vacía', CERRADA: 'Caja vuelta a cerrada' };
   function construir(datos, p) {
     const ev = [], res = { pedido: 0, recibido: 0, ingresado: 0, entregado: 0, merma: 0, reservado: 0, prestado: 0 };
@@ -96,6 +98,8 @@
         return;
       }
       ev.push({ raw: h, f: iso(h.date) || iso(h.fechaDocumento), clase: t[1], titulo: titPr(h) || t[0], ...(titPr(h) ? { tipoTxt: titPr(h) } : {}), detalle: [`${cant} u.`, h.origin && h.dest ? `${h.origin} → ${h.dest}` : (h.origin || h.dest || ''), h.batch && h.batch !== 'N/A' ? 'lote ' + h.batch : '', h.document ? 'doc. ' + h.document : '', h.historica ? 'acta histórica' : '', h.user ? 'por ' + h.user : ''].filter(Boolean).join(' · '), cant, delta: deltaDe(h), tipo: h.type || '', bodega: h.destination && h.destination !== 'Principal' ? h.destination : (h.dest || h.origin || h.location || ''), lote: h.batch && h.batch !== 'N/A' ? h.batch : '', user: h.user || '', codigo: h.codigoSeguimiento || h.codigoIngreso || h.actaId || (/^(AJU|ADJ)-/.test(String(h.document || '')) ? h.document : ''), motivo: [h.motivo, h.nota, h.observacion || h.observations].filter(Boolean).join(' · ') });
+
+      ev.push({ raw: h, f: iso(h.date) || iso(h.fechaDocumento), clase: t[1], titulo: t[0], detalle: [`${cant} u.`, h.origin && h.dest ? `${h.origin} → ${h.dest}` : (h.origin || h.dest || ''), h.batch && h.batch !== 'N/A' ? 'lote ' + h.batch : '', h.document ? 'doc. ' + h.document : '', ocExtra(h), h.historica ? 'acta histórica' : '', h.user ? 'por ' + h.user : ''].filter(Boolean).join(' · '), cant, delta: deltaDe(h), tipo: h.type || '', bodega: h.destination && h.destination !== 'Principal' ? h.destination : (h.dest || h.origin || h.location || ''), lote: h.batch && h.batch !== 'N/A' ? h.batch : '', user: h.user || '', codigo: h.codigoSeguimiento || h.codigoIngreso || h.actaId || (/^(AJU|ADJ)-/.test(String(h.document || '')) ? h.document : ''), motivo: [h.motivo, h.nota, h.observacion || h.observations].filter(Boolean).join(' · ') });
     });
     (datos.actas || []).forEach(a => {
       if (a.estado === 'ANULADA') { /* se muestra igual, marcada */ }

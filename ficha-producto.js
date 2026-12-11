@@ -2,6 +2,9 @@
    FICHA DE PRODUCTO (v21.190)
    Clic en un producto del Catálogo: foto, stock total, stock por bodega/estante/lote/vencimiento,
    cuándo y cómo ingresó, último movimiento y los movimientos recientes (Historial_Movimientos).
+   v21.297 (4.339): «Llegadas por lote» = cuándo llegó cada lote y con qué OC (primer movimiento de llegada del lote, o la etiqueta
+   BUL si no hay movimiento); la OC abre la orden en Seguimiento de OC cuando existe. Primer y último ingreso muestran su OC.
+   Se abre desde el Catálogo y desde Existencias (botón «Detalle del producto»).
    ========================================================================== */
 (function (window, document) {
   'use strict';
@@ -29,7 +32,8 @@
   }
   /** Resumen de movimientos: primer ingreso, último ingreso, último movimiento (lista ya ordenada del más nuevo al más viejo). */
   function resumenMovs(movs) {
-    const ing = movs.filter(m => esIngreso(m.type));
+    /* 4.339: con existencias-busqueda.js cargado, «ingreso» = llegada real (no correcciones ni anulaciones de recepción) */
+    const E = window.SAR_ExistBusq, ing = movs.filter(m => E ? E.esLlegada(m) : esIngreso(m.type));
     return { primerIngreso: ing[ing.length - 1] || null, ultimoIngreso: ing[0] || null, ultimo: movs[0] || null };
   }
   /** ¿Este documento de Insumos es el mismo producto? por código MP o por nombre. */
@@ -128,6 +132,42 @@
   const venceClase = (v) => { if (!v) return ''; const d = new Date(v), dias = (d - new Date()) / 864e5; return dias < 0 ? 'fp-venc' : dias < 90 ? 'fp-prox' : ''; };
   const comoTxt = (m) => [tipoTxt(m.type), m.document, m.provider ? 'Proveedor ' + m.provider : '', m.origin && !/^Inventario inicial$/i.test(m.origin) ? 'desde ' + m.origin : ''].filter(Boolean).map(esc).join(' · ');
 
+  // ---------------- llegadas y OC (4.339) ----------------
+  const EB = () => window.SAR_ExistBusq;
+  /** N° de OC como enlace (si se conoce el id en Seguimiento de OC) o como texto que se resuelve después. Todo escapado. */
+  const ocHTML = (oc, ocId) => ocId
+    ? `<button type="button" class="fp-oc-link" data-ocid="${esc(ocId)}" data-ocnum="${esc(oc)}" title="Abrir la OC ${esc(oc)} en Seguimiento de OC">${esc(oc)}</button>`
+    : `<span class="fp-oc" data-ocnum="${esc(oc)}">${esc(oc)}</span>`;
+  /** «OC …» / «Sin OC (motivo)» / «OC —» de un movimiento de ingreso. */
+  function ocDeIngresoHTML(m) {
+    const E = EB(); if (!E || !m) return '';
+    if (!E.esLlegada(m)) return '';
+    const o = E.ocDeMov(m);
+    if (o.oc) return `<small class="fp-oc-l">OC ${ocHTML(o.oc, m.ocId || '')}</small>`;
+    const por = E.origenSinOC(m);
+    return `<small class="fp-oc-l">${por ? 'Sin OC (' + esc(por) + ')' : 'OC —'}${o.doc ? ' · doc. ' + esc(o.doc) : ''}</small>`;
+  }
+  /** Una línea de «Llegadas por lote». */
+  function llegadaHTML(x) {
+    const E = EB(), partes = [];
+    if (x.fecha) partes.push(`Llegó el <b>${esc(E.fmtDia(x.fecha))}</b>`); else partes.push(x.fuente === 'ninguna' ? 'Sin registro de llegada' : 'Fecha de llegada sin registro');
+    if (x.oc) partes.push(`OC ${ocHTML(x.oc, x.ocId)}${x.ocDesde === 'etiqueta' || x.fuente === 'bulto' ? ' <small>(según etiqueta BUL)</small>' : ''}`);
+    else if (x.fuente !== 'ninguna') partes.push(x.origen ? `Sin OC (${esc(x.origen)})` : 'OC —');
+    if (x.proveedor) partes.push((/^proveedor\b/i.test(x.proveedor) ? '' : 'Proveedor ') + esc(x.proveedor));
+    if (num(x.cantidad) > 0) partes.push(`${num(x.cantidad).toLocaleString('es-CL')} u.`);
+    const otras = (x.otrasOC || []).length ? `<small class="fp-lleg-otras">Volvió a llegar con: ${x.otrasOC.map(o => ocHTML(o, '')).join(', ')}</small>` : '';
+    return `<li><div class="fp-lleg-cab"><b>Lote ${esc(x.lote || 'S/L')}</b><span class="fp-lleg-st${num(x.enStock) > 0 ? '' : ' fp-lleg-st--0'}">${num(x.enStock) > 0 ? num(x.enStock).toLocaleString('es-CL') + ' u. en stock' : 'sin stock hoy'}</span></div><div class="fp-lleg-det">${partes.join(' · ')}</div>${otras}</li>`;
+  }
+  /** Los N° de OC que quedaron como texto pasan a enlace si la OC está en Seguimiento de OC (consulta exacta por N°). */
+  async function enlazarOCs(cuerpo) {
+    const E = EB(); if (!E || !cuerpo) return;
+    const nums = [...new Set([...cuerpo.querySelectorAll('.fp-oc[data-ocnum]')].map(x => x.dataset.ocnum))].slice(0, 8);
+    for (const n of nums) {
+      const id = await E.idDeOC(n); if (!id) continue;
+      cuerpo.querySelectorAll('.fp-oc[data-ocnum]').forEach(sp => { if (sp.dataset.ocnum !== n) return; const t = document.createElement('template'); t.innerHTML = ocHTML(n, id); sp.replaceWith(t.content.firstChild); });
+    }
+  }
+
   async function abrir(p, opc) {
     const o = opc || {}, nombre = p.nombre || p.descripcion || '', codigo = p.codigo || p.codigoMP || '';
     const lista = Array.isArray(o.lista) ? o.lista : null, idx = Number.isInteger(o.idx) ? o.idx : -1;
@@ -138,16 +178,26 @@
     const cerrar = () => { ov.remove(); document.removeEventListener('keydown', tecla, true); };
     const ir = (d) => { const j = idx + d; if (!lista || j < 0 || j >= lista.length) return; cerrar(); abrir(lista[j], { lista, idx: j, sinAnim: true }); };
     const tecla = (e) => { if (document.querySelector('.prod-zoom') || /INPUT|TEXTAREA|SELECT/.test((e.target && e.target.tagName) || '')) return; if (e.key === 'Escape') { e.stopPropagation(); cerrar(); } else if (lista && (e.key === 'ArrowDown' || e.key === 'ArrowUp')) { e.preventDefault(); e.stopPropagation(); ir(e.key === 'ArrowDown' ? 1 : -1); } };
-    ov.addEventListener('click', (e) => { const n = e.target.closest('[data-fnav]'); if (n) { ir(+n.dataset.fnav); return; } if (e.target === ov || e.target.closest('.fp-x')) cerrar(); });
+    ov.addEventListener('click', (e) => { const n = e.target.closest('[data-fnav]'); if (n) { ir(+n.dataset.fnav); return; }
+      const oc = e.target.closest('[data-ocid]'); if (oc && EB()) { cerrar(); EB().abrirOC(oc.dataset.ocid); return; }   /* 4.339: la OC se abre en Seguimiento de OC */
+      if (e.target === ov || e.target.closest('.fp-x')) cerrar(); });
     document.addEventListener('keydown', tecla, true); document.body.appendChild(ov);
     const cuerpo = ov.querySelector('.fp-body'), f = fs();
     try {
       const sn = await f.getDocs(f.query(f.collection(db(), 'Insumos'), f.limit(5000))), docs = [];
       sn.forEach(d => { const x = { id: d.id, ...d.data() }; if (coincide(x, nombre, codigo)) docs.push(x); });
       const nombres = [...new Set([nombre, ...docs.map(d => d.name)].filter(Boolean))].slice(0, 6), movs = [], vistos = new Set();
-      for (const n of nombres) { const hs = await f.getDocs(f.query(f.collection(db(), 'Historial_Movimientos'), f.where('insumoName', '==', n), f.limit(300))); hs.forEach(d => { if (vistos.has(d.id)) return; vistos.add(d.id); const m = d.data(); if (m.sinEfectoStock) return; movs.push({ ...m, _f: fechaDe(m.date || m.timestamp || m.fecha) }); }); }
+      const sumar = (hs) => hs.forEach(d => { if (vistos.has(d.id)) return; vistos.add(d.id); const m = d.data(); if (m.sinEfectoStock) return; movs.push({ ...m, _f: fechaDe(m.date || m.timestamp || m.fecha) }); });
+      for (const n of nombres) { sumar(await f.getDocs(f.query(f.collection(db(), 'Historial_Movimientos'), f.where('insumoName', '==', n), f.limit(300)))); }
+      /* 4.339: las llegadas aparte (un producto con mucho movimiento puede tener su primer ingreso fuera de los 300 de arriba) */
+      const TL = EB() ? EB().TIPOS_LLEGADA : null, bultos = [];
+      if (TL) for (const n of nombres) {
+        try { sumar(await f.getDocs(f.query(f.collection(db(), 'Historial_Movimientos'), f.where('insumoName', '==', n), f.where('type', 'in', TL), f.limit(300)))); } catch (e) { /* sin índice o sin permiso: quedan los de arriba */ }
+        try { const bs = await f.getDocs(f.query(f.collection(db(), 'Contadores'), f.where('nombre', '==', n), f.limit(200))); bs.forEach(d => { const b = d.data(); if (b && b.tipo === 'bulto') bultos.push(b); }); } catch (e) { /* sin etiquetas */ }
+      }
       movs.sort((a, b) => (b._f || 0) - (a._f || 0));
       const filas = filasStock(docs), total = docs.reduce((t, d) => t + num(d.quantity), 0), r = resumenMovs(movs);
+      const lleg = EB() ? EB().llegadasPorLote(movs, filas, { bultos }) : [];
       const porBod = {}; filas.forEach(x => { porBod[x.bodega] = (porBod[x.bodega] || 0) + x.cantidad; });
       const cat = (docs.find(d => d.category && d.category !== 'General') || docs[0] || {}).category || '';
       cuerpo.innerHTML = `<div class="fp-cab">${window.SAR_Imagenes ? window.SAR_Imagenes.thumb(nombre, { codigo, grande: true }) : ''}<div><h2 class="fp-t">${esc(nombre)}</h2><p class="fp-s">${codigo ? 'Cód. MP ' + esc(codigo) + ' · ' : ''}${cat ? esc(cat) + ' · ' : ''}${docs.length} registro(s) en inventario</p>
@@ -155,14 +205,16 @@
         <h3 class="fp-h">Fotos</h3><div id="fp-fotos-c"><p class="fp-v">Cargando fotos…</p></div>
         <h3 class="fp-h">Dónde está y por lote</h3>
         ${filas.length ? `<div class="fp-tw"><table class="fp-tb"><thead><tr><th>Bodega</th><th>Estante</th><th>Lote</th><th>Vence</th><th>Cantidad</th></tr></thead><tbody>${filas.map(x => `<tr><td>${esc(x.bodega)}</td><td>${esc(x.estante || '—')}</td><td>${esc(x.lote)}</td><td class="${venceClase(x.vence)}">${fmtV(x.vence)}</td><td><b>${x.cantidad.toLocaleString('es-CL')}</b></td></tr>`).join('')}</tbody></table></div>` : '<p class="fp-v">Sin stock en ninguna bodega.</p>'}
+        ${EB() ? `<h3 class="fp-h">Llegadas por lote</h3>${lleg.length ? `<ul class="fp-lleg">${lleg.map(llegadaHTML).join('')}</ul><p class="fp-v">Fecha y OC del primer ingreso de cada lote. Los ingresos antiguos sin N° de OC muestran «—».</p>` : '<p class="fp-v">Sin lotes ni ingresos registrados.</p>'}` : ''}
         <h3 class="fp-h">Ingresos y movimientos</h3>
         <div class="fp-res">
-          <div><span>Primer ingreso</span><b>${r.primerIngreso ? fmtF(r.primerIngreso._f) : '—'}</b><small>${r.primerIngreso ? comoTxt(r.primerIngreso) + ' · ' + num(r.primerIngreso.quantity) + ' u.' : 'Sin registro de ingreso'}</small></div>
-          <div><span>Último ingreso</span><b>${r.ultimoIngreso ? fmtF(r.ultimoIngreso._f) : '—'}</b><small>${r.ultimoIngreso ? comoTxt(r.ultimoIngreso) + ' · ' + num(r.ultimoIngreso.quantity) + ' u.' : ''}</small></div>
+          <div><span>Primer ingreso</span><b>${r.primerIngreso ? fmtF(r.primerIngreso._f) : '—'}</b><small>${r.primerIngreso ? comoTxt(r.primerIngreso) + ' · ' + num(r.primerIngreso.quantity) + ' u.' : 'Sin registro de ingreso'}</small>${ocDeIngresoHTML(r.primerIngreso)}</div>
+          <div><span>Último ingreso</span><b>${r.ultimoIngreso ? fmtF(r.ultimoIngreso._f) : '—'}</b><small>${r.ultimoIngreso ? comoTxt(r.ultimoIngreso) + ' · ' + num(r.ultimoIngreso.quantity) + ' u.' : ''}</small>${ocDeIngresoHTML(r.ultimoIngreso)}</div>
           <div><span>Último movimiento</span><b>${r.ultimo ? fmtF(r.ultimo._f) : '—'}</b><small>${r.ultimo ? comoTxt(r.ultimo) + ' · ' + num(r.ultimo.quantity) + ' u.' + (r.ultimo.user ? ' · ' + esc(r.ultimo.user) : '') : 'Sin movimientos'}</small></div>
         </div>
-        ${movs.length ? `<div class="fp-tw"><table class="fp-tb"><thead><tr><th>Fecha</th><th>Movimiento</th><th>Cant.</th><th>Lote</th><th>Desde → hacia</th><th>Documento</th><th>Usuario</th></tr></thead><tbody>${movs.slice(0, 25).map(m => `<tr><td>${fmtF(m._f)}</td><td>${esc(tipoTxt(m.type))}</td><td>${num(m.quantity)}</td><td>${esc(m.batch || '—')}</td><td>${esc([m.origin, m.destination || m.dest].filter(Boolean).join(' → ') || '—')}</td><td>${esc(m.document || m.actaId || '—')}</td><td>${esc(m.user || '—')}</td></tr>`).join('')}</tbody></table></div>${movs.length > 25 ? `<p class="fp-v">Mostrando los 25 más recientes de ${movs.length}. El detalle completo está en Historial.</p>` : ''}` : '<p class="fp-v">Sin movimientos registrados.</p>'}`;
+        ${movs.length ? `<div class="fp-tw"><table class="fp-tb"><thead><tr><th>Fecha</th><th>Movimiento</th><th>Cant.</th><th>Lote</th><th>Desde → hacia</th><th>Documento</th><th>OC</th><th>Usuario</th></tr></thead><tbody>${movs.slice(0, 25).map(m => `<tr><td>${fmtF(m._f)}</td><td>${esc(tipoTxt(m.type))}</td><td>${num(m.quantity)}</td><td>${esc(m.batch || '—')}</td><td>${esc([m.origin, m.destination || m.dest].filter(Boolean).join(' → ') || '—')}</td><td>${esc(m.document || m.actaId || '—')}</td><td>${EB() && EB().ocDeMov(m).oc ? ocHTML(EB().ocDeMov(m).oc, m.ocId || '') : '—'}</td><td>${esc(m.user || '—')}</td></tr>`).join('')}</tbody></table></div>${movs.length > 25 ? `<p class="fp-v">Mostrando los 25 más recientes de ${movs.length}. El detalle completo está en Historial.</p>` : ''}` : '<p class="fp-v">Sin movimientos registrados.</p>'}`;
       if (window.SAR_Imagenes) window.SAR_Imagenes.rellenar(cuerpo);
+      enlazarOCs(cuerpo).catch(() => { /* las OC quedan como texto */ });
       const fc = cuerpo.querySelector('#fp-fotos-c'); if (fc) docCatalogo(nombre, codigo).then(cat => pintarFotos(fc, cat, nombre, codigo)).catch(() => { fc.innerHTML = '<p class="fp-v">No se pudieron leer las fotos.</p>'; });
     } catch (e) { cuerpo.innerHTML = `<p class="fp-v">No pude leer la información (${esc(e.message || e)}).</p>`; }
   }

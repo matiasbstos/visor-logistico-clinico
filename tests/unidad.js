@@ -1517,12 +1517,12 @@ t('Abrir en el teléfono (4.326): accesos por rol desde una sola fuente', () => 
   const antes = globalThis.location; globalThis.location = { href: 'https://sar.example/index.html', pathname: '/index.html' };
   try {
     const F = require('../fotos-telefono.js'), ids = (r) => F.accesos(r).map(x => x.id);
-    assert.deepStrictEqual(ids('superadmin'), ['visor', 'pedir', 'conteo', 'ubicar', 'fotos']);   /* 4.344: Ubicar para el personal */
-    assert.deepStrictEqual(ids('operador'), ['visor', 'pedir', 'conteo', 'ubicar']);
-    assert.deepStrictEqual(ids('admin'), ['visor', 'pedir', 'conteo', 'ubicar']);
+    assert.deepStrictEqual(ids('superadmin'), ['visor', 'pedir', 'conteo', 'ubicar', 'contar-ubicacion', 'fotos']);   /* 4.346: Contar y reponer */   /* 4.344: Ubicar para el personal */
+    assert.deepStrictEqual(ids('operador'), ['visor', 'pedir', 'conteo', 'ubicar', 'contar-ubicacion']);
+    assert.deepStrictEqual(ids('admin'), ['visor', 'pedir', 'conteo', 'ubicar', 'contar-ubicacion']);
     assert.deepStrictEqual(ids('contador'), ['visor', 'pedir', 'conteo']);
     assert.deepStrictEqual(ids('enfermero'), ['visor', 'pedir']);
-    assert.strictEqual(F.ENLACES().length, 5, 'Fotos de productos muestra los 5 accesos');
+    assert.strictEqual(F.ENLACES().length, 6, 'Fotos de productos muestra los 6 accesos');
     assert.ok(F.accesos('operador').find(x => x.id === 'ubicar').url.endsWith('#view-ubicar'));
     assert.ok(F.accesos('operador').find(x => x.id === 'conteo').url.endsWith('solicitar.html?modo=contar'));
   } finally { globalThis.location = antes; }

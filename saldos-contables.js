@@ -114,7 +114,7 @@
         } catch (e) { toast('Seguimiento', 'No se pudo buscar: ' + e.message, 'error'); seg = null; }
         segCargando = false; pintar();
     }
-    const TIPOS = { PRESTAMO_OTORGADO: 'Préstamo (por devolver)', ANULACION_PRESTAMO: 'Anulación del préstamo', ENTREGA_ACTA: 'Entrega', CUADRE_SOBREGIRO: 'Cuadre de sobregiro', ANULACION_ACTA: 'Anulación', EDICION_ACTA: 'Edición del acta', ACTA_PRUEBA: 'Acta de prueba', ANULACION_RECEPCION: 'Anulación de recepción' };
+    const TIPOS = { PRESTAMO_OTORGADO: 'Préstamo (por devolver)', ANULACION_PRESTAMO: 'Anulación del préstamo', ENTREGA_ACTA: 'Entrega', CUADRE_SOBREGIRO: 'Cuadre de sobregiro', ANULACION_ACTA: 'Anulación', EDICION_ACTA: 'Edición del acta', ACTA_PRUEBA: 'Acta de prueba', ANULACION_RECEPCION: 'Anulación de recepción', CONSUMO_UBICACION: 'Consumo en el punto de uso' };
     const fh = (m) => m._t ? new Date(m._t).toLocaleString('es-CL') : '';
     function itemsSeg() {
         return (seg.acta.items || []).map(it => {

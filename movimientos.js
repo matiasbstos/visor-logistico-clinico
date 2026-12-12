@@ -49,6 +49,7 @@
     ANULACION_ACTA: T(1, 'consumo', 'Acta anulada (stock devuelto)'),
     EDICION_ACTA: T('firmado', 'consumo', 'Acta modificada'),
     SALIDA_SOLICITUD: T(-1, 'consumo', 'Salida por solicitud de insumos'),
+    CONSUMO_UBICACION: T(-1, 'consumo', 'Consumo en el punto de uso (conteo de ubicación)'),   /* 4.346 */
     DESPACHO_BANDEJA: T(-1, 'consumo', 'Despacho a bandeja de turno'),
     RETORNO_BANDEJA: T(1, 'consumo', 'Retorno de bandeja'),
     ANULACION_BANDEJA: T(1, 'consumo', 'Bandeja anulada (stock devuelto)'),
@@ -76,7 +77,7 @@
     merma_despacho: T(-1, 'merma', 'Merma'),
     merma_inventario: T(-1, 'merma', 'Merma de inventario'),
     TRANSITORIA_FALTANTE: T(-1, 'merma', 'Faltante de bodega transitoria'),
-    DESCARTE_VENCIDO: T(-1, 'merma', 'Descarte de vencidos'),   /* por ahora solo en el catálogo */
+    DESCARTE_VENCIDO: T(-1, 'merma', 'Descarte de vencidos'),   /* 4.346: también al contar una ubicación con motivo «Vencido» */
     // Préstamos con otros centros
     DEVOLUCION_PRESTAMO: T(-1, 'prestamo', 'Devolución de préstamo a otro centro'),
     /* 4.338: lo que el SAR presta (acta con motivo PRESTAMO): sale a CENTRO:<centro> y queda pendiente de devolución
@@ -136,7 +137,7 @@
    *  física). EDICION_ACTA cuenta −delta (más entregado = baja el stock). Mermas y préstamos van aparte (4.338: PRESTAMO_OTORGADO,
    *  RETORNO_PRESTAMO y ANULACION_PRESTAMO no son consumo; tampoco un movimiento de acta marcado motivoActa 'PRESTAMO').
    *  esConsumo dice si el movimiento entra en la cuenta; consumoDe da las unidades con signo. */
-  const CONSUMO_MAS = ['ENTREGA_ACTA', 'SALIDA_SOLICITUD', 'DESPACHO_BANDEJA'], CONSUMO_MENOS = ['RETORNO_BANDEJA', 'ANULACION_ACTA', 'DEVOLUCION_ANULACION_BANDEJA', 'DEVOLUCION_EDICION_BANDEJA'];
+  const CONSUMO_MAS = ['ENTREGA_ACTA', 'SALIDA_SOLICITUD', 'DESPACHO_BANDEJA', 'CONSUMO_UBICACION'], CONSUMO_MENOS = ['RETORNO_BANDEJA', 'ANULACION_ACTA', 'DEVOLUCION_ANULACION_BANDEJA', 'DEVOLUCION_EDICION_BANDEJA'];
   const deBandeja = (m) => m && m.type === 'entrada' && String(m.bodegaOrigen || m.origin || '').startsWith('BANDEJA:');
   function esConsumo(m) {
     const t = m && m.type; if (['MERMA_DESPACHO', 'ARQUEO_PARCIAL'].includes(m && m.tipoAccion)) return false;

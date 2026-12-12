@@ -55,7 +55,7 @@
     sn.forEach(d => l.push({ id: d.id, ...d.data() })); return l;
   }
   const coincideInsumo = (i, o) => (soloDig(o.codigo) && soloDig(i.codigoMP || i.code) === soloDig(o.codigo)) || norm(i.name) === norm(o.nombre);
-  const docsDe = (lista, o) => lista.filter(i => coincideInsumo(i, o) && i.status !== 'CUARENTENA');
+  const docsDe = (lista, o) => lista.filter(i => coincideInsumo(i, o) && i.status !== 'CUARENTENA' && !i.fusionadoEn);
   const sumaQ = (docs) => docs.reduce((t, d) => t + num(d.quantity), 0);
 
   async function cargarBodegas() {

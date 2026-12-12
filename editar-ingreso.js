@@ -55,9 +55,10 @@
 
   async function resolverInsumo(m) {
     const f = fs();
-    if (m.insumoId) { const s = await f.getDoc(f.doc(db(), 'Insumos', m.insumoId)); if (s.exists()) return { id: s.id, data: s.data() }; }
+    if (m.insumoId) { const s = await f.getDoc(f.doc(db(), 'Insumos', m.insumoId)); if (s.exists() && !s.data().fusionadoEn) return { id: s.id, data: s.data() };
+      if (s.exists() && window.SAR_Fusion) { const z = await window.SAR_Fusion.seguir(m.insumoId); if (z) return z; } }   /* fusión segura: ficha unida → la que quedó */
     const q = await f.getDocs(f.query(f.collection(db(), 'Insumos'), f.where('name', '==', m.insumoName || m.item || '')));
-    const l = []; q.forEach(d => l.push({ id: d.id, data: d.data() }));
+    const l = []; q.forEach(d => { if (!d.data().fusionadoEn) l.push({ id: d.id, data: d.data() }); });
     if (!l.length) {   // el producto pudo renombrarse después del ingreso: se busca por sus nombres anteriores
       try { const a = await f.getDocs(f.query(f.collection(db(), 'Insumos'), f.where('nombresAnteriores', 'array-contains', m.insumoName || m.item || ''))); a.forEach(d => l.push({ id: d.id, data: d.data() })); } catch (e) { /* sin índice */ }
     }

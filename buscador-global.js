@@ -50,7 +50,7 @@
             const f = fs(); if (!f || !db()) return [];
             const leer = async (nombre, extra) => { try { const sn = await f.getDocs(extra ? f.query(f.collection(db(), nombre), ...extra) : f.collection(db(), nombre)); const r = []; sn.forEach(d => r.push({ id: d.id, ...d.data() })); return r; } catch (e) { return []; } };
             const [insumos, ocs, actas, bodegas] = await Promise.all([
-                visible('view-inventario') ? leer('Insumos') : [], visible('view-seguimiento-oc') ? leer('Seguimiento_OC') : [],
+                visible('view-inventario') ? leer('Insumos').then(l => l.filter(x => !x.fusionadoEn)) : [], visible('view-seguimiento-oc') ? leer('Seguimiento_OC') : [],
                 visible('view-actas-entrega') ? leer('Actas_Entrega', [f.orderBy('creadoEn', 'desc'), f.limit(300)]) : [], visible('view-bodegas') ? leer('Bodegas') : []]);
             indice = construirIndice({ insumos, ocs, actas, bodegas }); cuando = Date.now(); return indice;
         })().finally(() => { cargando = null; });

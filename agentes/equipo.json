@@ -48,6 +48,12 @@
    "tareas": [
     {
      "fecha": "2026-12-12",
+     "tarea": "Revisó duplicados: 15 hallazgos corregidos antes de publicar",
+     "ref": "v21.331",
+     "resultado": "aprobado"
+    },
+    {
+     "fecha": "2026-12-12",
      "tarea": "Auditó Regularización con simulación: 8 hallazgos (corrección por la sesión)",
      "ref": "v21.327"
     },
@@ -55,11 +61,6 @@
      "fecha": "2026-12-11",
      "tarea": "Revisó Ingresos sin OC: 5 fallas corregidas",
      "ref": "v21.310"
-    },
-    {
-     "fecha": "2026-12-11",
-     "tarea": "Revisó Ubicar: 6 fallas",
-     "ref": "v21.309"
     }
    ]
   },
@@ -436,6 +437,26 @@
      "fecha": "2026-12-12",
      "tarea": "Manual dentro del Visor: 10 guías, 51 capturas",
      "ref": "v21.317"
+    }
+   ]
+  },
+  {
+   "id": "leslie",
+   "nombre": "Leslie",
+   "personaje": "Leslie Winkle, La Teoría del Big Bang",
+   "equipo": "Generales",
+   "rango": "especialista",
+   "rol": "gemelos del catálogo: detecta productos duplicados, decide con evidencia cuál queda, unifica sin perder ni inventar stock (lotes, actas, solicitudes, historial) y cierra la puerta para que no se vuelvan a crear (Regularización, Ingresos sin OC, Seguimiento de OC)",
+   "pideleCuando": "para cualquier tarea de duplicados o fusión de productos.",
+   "ejemplo": "",
+   "palabras": "",
+   "modelo": "según la tarea",
+   "tareas": [
+    {
+     "fecha": "2026-12-12",
+     "tarea": "Duplicados: buscar antes de crear y unión segura con deshacer",
+     "ref": "v21.331",
+     "resultado": "aprobado"
     }
    ]
   },

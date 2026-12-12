@@ -4,6 +4,12 @@
   "ba": [
    {
     "fecha": "2026-12-12",
+    "tarea": "Revisó duplicados: 15 hallazgos corregidos antes de publicar",
+    "ref": "v21.331",
+    "resultado": "aprobado"
+   },
+   {
+    "fecha": "2026-12-12",
     "tarea": "Auditó Regularización con simulación: 8 hallazgos (corrección por la sesión)",
     "ref": "v21.327"
    },
@@ -183,6 +189,14 @@
     "fecha": "2026-12-12",
     "tarea": "Creado: analista de consumo y proyección de compra (Tendencias de consumo)",
     "ref": "v21.329"
+   }
+  ],
+  "leslie": [
+   {
+    "fecha": "2026-12-12",
+    "tarea": "Duplicados: buscar antes de crear y unión segura con deshacer",
+    "ref": "v21.331",
+    "resultado": "aprobado"
    }
   ]
  }

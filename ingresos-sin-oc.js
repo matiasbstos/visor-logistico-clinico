@@ -172,18 +172,44 @@
     const leerTodo = async () => { const s = await f.getDocs(f.collection(D(ctx), 'Insumos')); const l = []; s.forEach(d => l.push({ id: d.id, ...d.data() })); fresca = true; return l; };
     const buscar = (l, nombre) => { const k = norm(nombre); return (l || []).find(i => i && !esCuarentena(i) && (norm(i.name) === k || (Array.isArray(i.nombresAnteriores) && i.nombresAnteriores.some(a => norm(a) === k))) && normBod(i.location || i.bodegaNombre || i.ubicacion || 'Bodega Central') === normBod(destino)); };
     if (!lista) lista = await leerTodo();
+    /* Leslie (fase A): con SAR_BuscarFicha, «¿Es este producto?» (ID MP → código de barras → nombre → alias → parecido) en la bodega destino */
+    const BF = ctx && ctx.buscarFicha !== undefined ? ctx.buscarFicha : window.SAR_BuscarFicha, decididas = new Map();
     for (const [k, l] of rec.lineas.entries()) {
       if (txt(l.insumoId)) { out.set(k, { id: l.insumoId, nueva: false, fija: true }); continue; }
-      let x = buscar(lista, l.nombre);
-      if (!x && !fresca) { try { lista = await leerTodo(); x = buscar(lista, l.nombre); } catch (e) { /* sin red: ficha por nombre */ } }
-      if (x) { out.set(k, { id: x.id, nueva: false }); continue; }
+      let motivo = '';
+      /* decidido antes de encolar sin conexión (prepararFichas): al reenviar no se vuelve a preguntar */
+      if (txt(l.fichaElegida)) { out.set(k, { id: l.fichaElegida, nueva: false }); continue; }
+      if (txt(l.motivoNueva)) motivo = limpio(l.motivoNueva).slice(0, 300);
+      else if (BF && BF.resolver) {
+        const q = { nombre: l.nombre, codigoMP: l.codigoMP, gtin: l.gtin && l.gtin.gtin14, bodega: destino, interactivo: !(ctx && ctx.interactivo === false) };
+        if (!BF.candidatos(lista, q).length && !fresca) { try { lista = await leerTodo(); } catch (e) { /* sin red: con la lista en memoria */ } }
+        const kd = BF.compacto(l.nombre) + '|' + String(l.codigoMP || '') + '|' + String((l.gtin && l.gtin.gtin14) || '');
+        if (!decididas.has(kd)) decididas.set(kd, await BF.resolver({ ...q, lista }, ctx));
+        const r = decididas.get(kd);
+        if (r.cancelado) throw error(`«${l.nombre}»: elige el producto que ya existe o explica por qué es distinto.`, 'sar/ficha-sin-decidir');
+        if (r.ficha) { out.set(k, { id: r.ficha.id, nueva: false }); continue; }
+        motivo = r.motivo || '';
+      } else {
+        let x = buscar(lista, l.nombre);
+        if (!x && !fresca) { try { lista = await leerTodo(); x = buscar(lista, l.nombre); } catch (e) { /* sin red: ficha por nombre */ } }
+        if (x) { out.set(k, { id: x.id, nueva: false }); continue; }
+      }
       /* ficha nueva: si su id fijo ya existe (p. ej. quedó en CUARENTENA), se usa el siguiente libre: <id>__2, __3… (determinista) */
       const base = idFichaNueva(l.nombre, destino); let id = base;
-      for (let n = 2; (lista || []).some(i => i && i.id === id && (esCuarentena(i) || norm(i.name) !== norm(l.nombre))); n++) id = `${base}__${n}`;
+      /* con «Es un producto distinto» (motivo) nunca se reutiliza un id existente: sería sumar a la ficha rechazada */
+      for (let n = 2; (lista || []).some(i => i && i.id === id && (!!motivo || esCuarentena(i) || i.status === 'FUSIONADO' || !!i.fusionadoEn || norm(i.name) !== norm(l.nombre))); n++) id = `${base}__${n}`;
       const pc = controladoParecido(lista, l.nombre);
-      out.set(k, { id, nueva: true, ...(pc ? { pareceControlado: pc.name || '' } : {}) });
+      out.set(k, { id, nueva: true, ...(pc ? { pareceControlado: pc.name || '' } : {}), ...(motivo ? { motivo } : {}) });
     }
     return out;
+  }
+
+  /** Sin conexión, ANTES de encolar: decide la ficha de cada línea («¿Es este producto?») con lo que haya en memoria y lo deja en la
+   *  línea (fichaElegida | motivoNueva) para que el reenvío desde la cola no pregunte. Cancelar lanza error; sin datos, la línea queda igual. */
+  async function prepararFichas(rec, ctx) {
+    const fichas = await resolverFichas(rec, ctx);
+    rec.lineas.forEach((l, k) => { const fi = fichas.get(k); if (!fi || fi.fija) return; if (!fi.nueva) l.fichaElegida = fi.id; else if (fi.motivo) l.motivoNueva = fi.motivo; });
+    return rec;
   }
 
   // ---------------- confirmar (UNA transacción) ----------------
@@ -220,7 +246,7 @@
     /* idempotencia POR LÍNEA: el movimiento ing-<opId>-<idLinea> es su marca (tras un corte se puede agregar o quitar productos a la misma recepción) */
     const marcaDe = (l) => ref('Historial_Movimientos', `ing-${rec.opId}-${l.idL}`);
     const grupos = new Map();   /* id de ficha → { id, ref, nueva, lineas[] } */
-    lineas.forEach(l => { const fi = fichas.get(l.k); const g = grupos.get(fi.id) || { id: fi.id, ref: ref('Insumos', fi.id), nueva: fi.nueva, fija: !!fi.fija, pareceControlado: fi.pareceControlado, lineas: [] }; g.lineas.push(l); grupos.set(fi.id, g); });
+    lineas.forEach(l => { const fi = fichas.get(l.k); const g = grupos.get(fi.id) || { id: fi.id, ref: ref('Insumos', fi.id), nueva: fi.nueva, fija: !!fi.fija, pareceControlado: fi.pareceControlado, motivo: fi.motivo || '', lineas: [] }; g.lineas.push(l); grupos.set(fi.id, g); });
     const conGtin = lineas.filter(l => l.gtin && /^\d{14}$/.test(String(l.gtin.gtin14 || '')));
     const idCat = (l) => l.codigoMP ? String(l.codigoMP).replace(/\D/g, '') : (slug(l.nombre) || 'manual');
     let res = { repetido: false, folio, movimientos: 0, fichas: [...grupos.keys()], unidades: lineas.reduce((t, l) => t + l.q, 0) };
@@ -246,6 +272,7 @@
       for (const g of grupos.values()) {
         const s = snaps.get(g.id), d = s.exists() ? s.data() : null;
         if (d && esCuarentena(d) && !g.fija) throw error(`La ficha de ${g.lineas[0].nombre} en ${destino} está en cuarentena: avisa al administrador.`, 'sar/ficha-cuarentena');
+        if (g.nueva && !g.fija && d && g.lineas.some(l => !ya.has(l.k)) && (g.motivo || norm(d.name) !== norm(g.lineas[0].nombre))) throw error(`${g.lineas[0].nombre}: el código interno de la ficha nueva ya es de otro producto. Vuelve a confirmar.`, 'sar/id-ocupado');
         if (g.fija && !d) throw error(`${g.lineas[0].nombre}: la ficha del préstamo ya no existe en Existencias.`, 'sar/sin-ficha');
         const controlado = d && d.controlado != null && d.controlado !== false && String(d.controlado).trim() !== '';
         if (controlado && !ROLES_CONTROLADOS.includes(rol)) throw error(`${d.name || g.lineas[0].nombre} es medicamento controlado: solo un administrador lo ingresa en esta pantalla.`, 'sar/controlado');
@@ -285,7 +312,7 @@
         } else {
           tx.set(g.ref, { ...comun, name: l0.nombre, name_lowercase: l0.nombre.toLowerCase(), provider: origen || 'S/I', purchaseType: limpio(l0.purchaseType) || M.nombre, tipoInsumo: ['medico', 'aseo', 'oficina'].includes(l0.tipoInsumo) ? l0.tipoInsumo : 'medico',
             category: limpio(l0.categoria) || 'General', location: destino, bodegaNombre: destino, ...(destinoId ? { bodegaId: destinoId } : {}), ...(cs ? { codigoSAR: cs } : {}), ...(l0.codigoMP ? { codigoMP: String(l0.codigoMP).replace(/\D/g, '') } : {}),
-            origenOC: true, criticalLimit: 50, createdAt: f.serverTimestamp() });
+            origenOC: true, criticalLimit: 50, creadoPor: user, creadoEnISO: ahora, ...(g.motivo ? { creadoConMotivo: g.motivo } : {}), createdAt: f.serverTimestamp() });
         }
         /* un movimiento por línea, con el saldo corrido de la ficha (lo adeudado que se cuadró baja el saldo después) */
         let saldo = num(antes && antes.quantity), cuadPend = cq ? num(cq.cuadrado) : 0;
@@ -358,7 +385,7 @@
   function registrarCola() {
     const C = window.SAR_Cola; if (!C || !C.registrar) return false;
     C.registrar('ingreso-lote', async (d, op) => {
-      const r = await confirmar({ ...d, opId: d.opId || (op && op.id), sinConexion: true }, { alFolio: (fo) => { if (C.actualizar && op) C.actualizar(op.id, { folio: fo }); } });
+      const r = await confirmar({ ...d, opId: d.opId || (op && op.id), sinConexion: true }, { interactivo: false, alFolio: (fo) => { if (C.actualizar && op) C.actualizar(op.id, { folio: fo }); } });
       if (Array.isArray(window.insumosDataCache)) (r.fichas || []).forEach(id => { if (!window.insumosDataCache.some(x => x.id === id)) { const l = d.lineas.find(Boolean); if (l) window.insumosDataCache.push({ id, name: String(l.nombre || '').toUpperCase(), location: d.destino && d.destino.nombre }); } });
     });
     return true;
@@ -366,7 +393,7 @@
   if (typeof window.document !== 'undefined' || typeof document !== 'undefined') { if (!registrarCola()) { let n = 0; const t = setInterval(() => { if (registrarCola() || ++n > 40) clearInterval(t); }, 500); if (t && t.unref) t.unref(); } }
 
   const nuevoOpId = () => 'is' + Date.now().toString(36) + Math.random().toString(36).slice(2, 7);
-  const api = { MOTIVOS, MAX_LINEAS, ROLES_CONTROLADOS, norm, normBod, slug, vencimiento, cantidadDe, validarLinea, validar, loteVence, mezclar, documentosOC, idFichaNueva, idsLinea, gtinRepetidos, controladoParecido, resolverFichas, confirmar, subirActa, registrarCola, nuevoOpId };
+  const api = { MOTIVOS, MAX_LINEAS, ROLES_CONTROLADOS, norm, normBod, slug, vencimiento, cantidadDe, validarLinea, validar, loteVence, mezclar, documentosOC, idFichaNueva, idsLinea, gtinRepetidos, controladoParecido, resolverFichas, prepararFichas, confirmar, subirActa, registrarCola, nuevoOpId };
   window.SAR_IngresosSinOC = api;
   if (typeof module !== 'undefined' && module.exports) module.exports = api;
 })(typeof window !== 'undefined' ? window : globalThis);

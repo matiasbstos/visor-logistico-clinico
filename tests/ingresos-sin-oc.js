@@ -252,6 +252,39 @@ function PO() {
   };
 }
 
+// ================= Leslie fase A · revisión de B.A. =================
+const conBF = (preguntar) => { delete require.cache[require.resolve(R + 'buscar-ficha.js')]; const BF = require(R + 'buscar-ficha.js'); BF.preguntar = preguntar; return BF; };
+t('B.A. 4: «Es un producto distinto» nunca reutiliza el id de la ficha rechazada: crea __2 con el motivo', async () => {
+  const E = entorno();
+  await E.sembrar('Insumos', 'ing_gasa-x__bodega-central', { name: 'GASA X', quantity: 5, location: 'Bodega Central', batches: [{ batch: 'A', quantity: 5, expirationDate: '2027-08-31' }] });
+  await E.sembrar('Insumos', 'gasa2', { name: 'Gasa  X', quantity: 3, location: 'Bodega Central', batches: [{ batch: 'B', quantity: 3, expirationDate: '2027-08-31' }] });
+  let vistas = 0; conBF(async (q, c) => { vistas = c.length; return { nueva: true, motivo: 'Otro fabricante, otra trama' }; });
+  try {
+    await E.I.confirmar(rec({ lineas: [linea('GASA X', 4, 'L1', '08/2027')] }));
+    assert.strictEqual(vistas, 2, 'dos exactas: se pregunta');
+    const n = E.F.todos('Insumos').find(x => x.id === 'ing_gasa-x__bodega-central__2');
+    assert.ok(n && n.quantity === 4 && n.creadoConMotivo === 'Otro fabricante, otra trama' && n.creadoPor === EMAIL);
+    assert.strictEqual(E.stock('ing_gasa-x__bodega-central'), 5); assert.strictEqual(E.stock('gasa2'), 3); assert.deepStrictEqual(E.fallas, []);
+  } finally { delete window.SAR_BuscarFicha; }
+});
+t('B.A. 5: sin conexión se pregunta ANTES de encolar (fichaElegida / motivoNueva en la línea) y el reenvío no pregunta', async () => {
+  const E = entorno();
+  await E.sembrar('Insumos', 'jer', { name: 'JERINGA 10 ML', quantity: 2, location: 'Bodega Central', batches: [{ batch: 'A', quantity: 2, expirationDate: '2027-08-31' }] });
+  await E.sembrar('Insumos', 'gua', { name: 'GUANTE NITRILO TALLA M', quantity: 1, location: 'Bodega Central', batches: [{ batch: 'A', quantity: 1, expirationDate: '2027-08-31' }] });
+  const cache = E.F.todos('Insumos');
+  conBF(async (q, c) => /JERINGAS/.test(q.nombre) ? { ficha: c[0].ficha } : { nueva: true, motivo: 'Guante de otra norma' });
+  try {
+    const r = rec({ opId: 'op-off', lineas: [linea('JERINGAS 10 ML', 3, 'L1', '08/2027'), linea('GUANTES NITRILO TALLA M', 4, 'L2', '08/2027')] });
+    await E.I.prepararFichas(r, { cache });
+    assert.strictEqual(r.lineas[0].fichaElegida, 'jer'); assert.strictEqual(r.lineas[1].motivoNueva, 'Guante de otra norma');
+    window.SAR_BuscarFicha.preguntar = async () => { throw new Error('el reenvío no debía preguntar'); };
+    await E.colas['ingreso-lote'](r, { id: 'op-off' });
+    assert.strictEqual(E.stock('jer'), 5); assert.strictEqual(E.stock('gua'), 1);
+    const n = E.F.todos('Insumos').find(x => x.creadoConMotivo === 'Guante de otra norma'); assert.ok(n && n.quantity === 4);
+    assert.deepStrictEqual(E.fallas, []);
+  } finally { delete window.SAR_BuscarFicha; }
+});
+
 (async () => {
   for (const [nombre, f] of pruebas) { try { await f(); ok++; console.log('OK   ' + nombre); } catch (e) { mal++; console.log('FALLA ' + nombre + ' → ' + (e && e.stack || e)); } }
   console.log(`\n${ok} ok, ${mal} con falla`); process.exitCode = mal ? 1 : 0;

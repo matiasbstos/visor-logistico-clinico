@@ -94,12 +94,13 @@
   /** Destino: mismo producto en la bodega de llegada, nunca un registro en CUARENTENA. Primero por nombre exacto,
    *  después por código (como antes de v21.212, sin leer toda la bodega); si el id de respaldo está en cuarentena, otro id. */
   async function buscarDestino(F, D, d0, hasta, info) {
-    const libre = (q) => (q.docs || []).find(x => x.data().status !== 'CUARENTENA');
+    const libre = (q) => (q.docs || []).find(x => x.data().status !== 'CUARENTENA' && !x.data().fusionadoEn);   /* fusión segura: nunca a una ficha unida */
     let x = libre(await F.getDocs(F.query(F.collection(D, 'Insumos'), F.where('name', '==', d0.name), F.where('location', '==', hasta), F.limit(10))));
     if (!x && d0.codigoMP) x = libre(await F.getDocs(F.query(F.collection(D, 'Insumos'), F.where('codigoMP', '==', d0.codigoMP), F.where('location', '==', hasta), F.limit(10))));
     if (x) return x.ref;
     const base = `tras_${slug(d0.name)}__${slug(hasta)}`; let ref = F.doc(D, 'Insumos', base);
-    for (let n = 2; n < 6; n++) { const sn = await F.getDoc(ref); if (!sn.exists() || sn.data().status !== 'CUARENTENA') { if (info) info.nuevo = !sn.exists(); break; } ref = F.doc(D, 'Insumos', `${base}_${n}`); }
+    for (let n = 2; n < 6; n++) { const sn = await F.getDoc(ref); if (sn.exists() && sn.data().fusionadoEn) { ref = F.doc(D, 'Insumos', sn.data().fusionadoEn); if (info) info.nuevo = false; break; }   /* respaldo unido → la ficha que quedó (misma bodega) */
+      if (!sn.exists() || sn.data().status !== 'CUARENTENA') { if (info) info.nuevo = !sn.exists(); break; } ref = F.doc(D, 'Insumos', `${base}_${n}`); }
     return ref;
   }
   /* ---------------- 4.359 (fase 1): confirmaciones en lote ----------------
@@ -119,12 +120,13 @@
   const quien = () => ((window.firebaseAuth || window.auth || {}).currentUser || {}).email || 'Usuario';
   /** Destino dentro de la lista de una bodega (ya leída): mismo criterio y orden que buscarDestino. */
   async function destinoEnLista(F, D, d0, hasta, docs, info) {
-    const libre = (f) => docs.find(x => { const dx = x.data(); return f(dx) && dx.status !== 'CUARENTENA'; });
+    const libre = (f) => docs.find(x => { const dx = x.data(); return f(dx) && dx.status !== 'CUARENTENA' && !dx.fusionadoEn; });
     let x = libre(dx => dx.name === d0.name);
     if (!x && d0.codigoMP) x = libre(dx => dx.codigoMP === d0.codigoMP);
     if (x) return x.ref;
     const base = `tras_${slug(d0.name)}__${slug(hasta)}`; let ref = F.doc(D, 'Insumos', base);
-    for (let n = 2; n < 6; n++) { const en = docs.find(y => y.id === ref.id), dx = en ? en.data() : (await F.getDoc(ref)).data(); if (!dx || dx.status !== 'CUARENTENA') { info.nuevo = !dx; break; } ref = F.doc(D, 'Insumos', `${base}_${n}`); }
+    for (let n = 2; n < 6; n++) { const en = docs.find(y => y.id === ref.id), dx = en ? en.data() : (await F.getDoc(ref)).data(); if (dx && dx.fusionadoEn) { ref = F.doc(D, 'Insumos', dx.fusionadoEn); info.nuevo = false; break; }
+      if (!dx || dx.status !== 'CUARENTENA') { info.nuevo = !dx; break; } ref = F.doc(D, 'Insumos', `${base}_${n}`); }
     return ref;
   }
   /** Destinos de varias líneas en paralelo. → [{ref} | {err}] */

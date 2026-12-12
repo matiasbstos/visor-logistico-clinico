@@ -459,8 +459,9 @@
       const g = grupos[gi];
       let ref = null;
       if (g.insumoId) {
-        const snId = await f.getDoc(f.doc(f.collection(db(), 'Insumos'), g.insumoId));
-        if (snId.exists()) {
+        let snId = await f.getDoc(f.doc(f.collection(db(), 'Insumos'), g.insumoId));
+        for (let k = 0; k < 5 && snId.exists() && (snId.data() || {}).fusionadoEn; k++) snId = await f.getDoc(f.doc(f.collection(db(), 'Insumos'), snId.data().fusionadoEn));   /* fusión segura: ficha unida → la que quedó */
+        if (snId.exists() && !(snId.data() || {}).fusionadoEn) {
           const x = snId.data() || {};
           if ((g.bodegaId && x.bodegaId === g.bodegaId) || norm(x.location || x.bodegaNombre) === norm(g.bodega)) {
             ref = f.doc(f.collection(db(), 'Insumos'), snId.id);
@@ -471,7 +472,7 @@
         const s1 = await f.getDocs(f.query(f.collection(db(), 'Insumos'), f.where('name', '==', g.nombre), f.limit(15)));
         s1.forEach(d => {
           const x = d.data() || {};
-          if (!ref && ((g.bodegaId && x.bodegaId === g.bodegaId) || norm(x.location || x.bodegaNombre) === norm(g.bodega))) {
+          if (!ref && !x.fusionadoEn && ((g.bodegaId && x.bodegaId === g.bodegaId) || norm(x.location || x.bodegaNombre) === norm(g.bodega))) {
             ref = f.doc(f.collection(db(), 'Insumos'), d.id);
           }
         });

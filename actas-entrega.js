@@ -323,7 +323,7 @@
     async function leerStock(origen) {
         const f = fs(), stock = [];
         const snap = await f.getDocs(f.query(f.collection(db(), 'Insumos'), f.where('location', '==', origen), f.limit(1500)));
-        snap.forEach(d => { const x = d.data(); if (x.status !== 'CUARENTENA') stock.push({ id: d.id, codigo: String(x.codigoMP || '') || codDe(x.name), name: x.name || '', quantity: num(x.quantity), sobregiro: num(x.sobregiro), reserv: reservadoItem(d.id, x.name) + num(x.reservado), disp: Math.max(0, num(x.quantity) - num(x.sobregiro) - reservadoItem(d.id, x.name)), controlado: !!x.controlado, provisional: !!x.provisional, unidadesPorCaja: Math.floor(num(x.unidadesPorCaja)), batches: lotesDeDoc(x) }); });
+        snap.forEach(d => { const x = d.data(); if (x.status !== 'CUARENTENA' && !x.fusionadoEn) stock.push({ id: d.id, codigo: String(x.codigoMP || '') || codDe(x.name), name: x.name || '', quantity: num(x.quantity), sobregiro: num(x.sobregiro), reserv: reservadoItem(d.id, x.name) + num(x.reservado), disp: Math.max(0, num(x.quantity) - num(x.sobregiro) - reservadoItem(d.id, x.name)), controlado: !!x.controlado, provisional: !!x.provisional, unidadesPorCaja: Math.floor(num(x.unidadesPorCaja)), batches: lotesDeDoc(x) }); });
         stock.sort((a, b) => (b.disp > 0) - (a.disp > 0) || a.name.localeCompare(b.name, 'es'));
         return stock;
     }
@@ -538,10 +538,11 @@
             const nombre = String(i.nombre || '').trim().replace(/\s+/g, ' ').toUpperCase(), bod = bodegaDe(i, b.origen);
             if (!localesPorBod.has(bod)) { const loc = []; try { const sl = await f.getDocs(f.query(f.collection(db(), 'Insumos'), f.where('location', '==', bod), f.limit(5000))); sl.forEach(x => loc.push({ id: x.id, d: x.data() })); } catch (e) { /* sigue con la búsqueda exacta */ } localesPorBod.set(bod, loc); }
             const locales = localesPorBod.get(bod) || [];
-            const igual = locales.filter(x => nn(x.d.name) === nn(nombre) && x.d.status !== 'CUARENTENA').sort((a, c) => (Number(c.d.quantity) || 0) - (Number(a.d.quantity) || 0) || (a.d.provisional ? 1 : 0) - (c.d.provisional ? 1 : 0))[0];
+            const igual = locales.filter(x => nn(x.d.name) === nn(nombre) && x.d.status !== 'CUARENTENA' && !x.d.fusionadoEn).sort((a, c) => (Number(c.d.quantity) || 0) - (Number(a.d.quantity) || 0) || (a.d.provisional ? 1 : 0) - (c.d.provisional ? 1 : 0))[0];
             if (igual) { i.id = igual.id; i.nombre = igual.d.name || nombre; i.bodega = igual.d.location || bod; continue; }
-            const q = await f.getDocs(f.query(f.collection(db(), 'Insumos'), f.where('name_lowercase', '==', nombre.toLowerCase()), f.where('location', '==', bod), f.limit(1)));
-            let q2 = null; if (q.empty && i.codigo) q2 = await f.getDocs(f.query(f.collection(db(), 'Insumos'), f.where('codigoMP', '==', String(i.codigo)), f.where('location', '==', bod), f.limit(1)));
+            const vig = (sn) => { const d = sn.docs.filter(x => !x.data().fusionadoEn).slice(0, 1); return { empty: !d.length, docs: d }; };   /* fusión segura: no caer en una ficha unida */
+            const q = vig(await f.getDocs(f.query(f.collection(db(), 'Insumos'), f.where('name_lowercase', '==', nombre.toLowerCase()), f.where('location', '==', bod), f.limit(5))));
+            let q2 = null; if (q.empty && i.codigo) q2 = vig(await f.getDocs(f.query(f.collection(db(), 'Insumos'), f.where('codigoMP', '==', String(i.codigo)), f.where('location', '==', bod), f.limit(5))));
             if (!q.empty) { i.id = q.docs[0].id; i.nombre = q.docs[0].data().name || nombre; i.bodega = q.docs[0].data().location || bod; }
             else if (q2 && !q2.empty) { i.id = q2.docs[0].id; i.nombre = q2.docs[0].data().name || nombre; i.bodega = q2.docs[0].data().location || bod; }
             else { i.nuevo = true; i.nombre = nombre; i.bodega = bod; }

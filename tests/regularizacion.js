@@ -114,6 +114,53 @@ t('guardar con otro nombre un lote que ya existe: pregunta antes de crear el dup
   delete window.SAR_Progreso;
 });
 
+t('Leslie: nombre parecido → «¿Es este producto?»; al elegir la ficha existente se regulariza ahí (no se crea otra)', async () => {
+  const { fsm, R } = entorno(); window.SAR_Progreso = { confirmar: async () => true };
+  const BF = cargar('buscar-ficha.js'); let vistas = null; BF.preguntar = async (q, c) => { vistas = c; return { ficha: c[0].ficha }; };
+  llenar({ nombre: 'GASA ESTERILL 10X10', lote: 'L1', cantidad: 10 });
+  await R._pruebas.recargar(); await R._pruebas.guardar();
+  assert.ok(vistas && vistas[0].id === 'gasa', 'ofrece la gasa existente');
+  assert.strictEqual([...fsm.datos.keys()].filter(k => k.startsWith('Insumos/')).length, 1, 'no se creó otra ficha');
+  assert.strictEqual(fsm.leer('Contadores', `reg-REG-${anio}-00001`).cantidad_ratificada, 10, 'ratifica en la gasa existente');
+  delete window.SAR_Progreso; delete window.SAR_BuscarFicha;
+});
+t('Leslie: «Es un producto distinto» guarda el motivo; el id fijo ocupado por OTRO producto usa __2 y no lo toca', async () => {
+  const { fsm, R } = entorno(); window.SAR_Progreso = { confirmar: async () => true };
+  fsm.poner('Insumos', 'ing_venda-elastica-10-cm__bodega-central', { name: 'VENDA ELASTICA 10CM ANTIGUA', quantity: 3, location: 'Bodega Central', status: 'CUARENTENA' });
+  fsm.poner('Insumos', 'venda', { name: 'VENDAS ELASTICA 10 CM', quantity: 5, location: 'Bodega Central', batches: [{ batch: 'X', quantity: 5, expirationDate: '2030-01-31' }] });
+  const BF = cargar('buscar-ficha.js'); BF.preguntar = async () => ({ nueva: true, motivo: 'Otra marca, otra textura' });
+  llenar({ nombre: 'VENDA ELASTICA 10 CM', lote: 'V1', cantidad: 4 });
+  await R._pruebas.recargar(); await R._pruebas.guardar();
+  const nueva = fsm.leer('Insumos', 'ing_venda-elastica-10-cm__bodega-central__2');
+  assert.ok(nueva, avisos.map(a => a.m).join(' | ')); assert.strictEqual(nueva.creadoConMotivo, 'Otra marca, otra textura'); assert.strictEqual(nueva.creadoPor, 'bodega@sar.cl'); assert.ok(nueva.creadoEnISO);
+  assert.strictEqual(fsm.leer('Insumos', 'ing_venda-elastica-10-cm__bodega-central').quantity, 3, 'la ficha en cuarentena no se tocó');
+  assert.strictEqual(fsm.leer('Insumos', 'venda').quantity, 5, 'la parecida no se tocó');
+  delete window.SAR_Progreso; delete window.SAR_BuscarFicha;
+});
+
+t('B.A. 1: mismo ID MP con otro nombre no se toma en silencio: se pregunta antes de cambiar el nombre', async () => {
+  const { fsm, R } = entorno(); window.SAR_Progreso = { confirmar: async () => true };
+  fsm.poner('Insumos', 'gasa', { ...fsm.leer('Insumos', 'gasa'), codigoMP: '7654321' });
+  const BF = cargar('buscar-ficha.js'); let preguntado = false; BF.preguntar = async (q, c) => { preguntado = true; return { cancelado: true }; };
+  llenar({ nombre: 'GASA ESTERILL 10X10', lote: 'L1', cantidad: 10 }); form['reg-codigoMP'].value = '7654321';
+  await R._pruebas.recargar(); await R._pruebas.guardar();
+  assert.ok(preguntado, 'preguntó'); assert.strictEqual(form['reg-insumo'].value, 'GASA ESTERILL 10X10', 'el nombre no cambió');
+  assert.strictEqual(movs(fsm).length, 0, 'cancelado: no escribe');
+  delete window.SAR_Progreso; delete window.SAR_BuscarFicha;
+});
+t('B.A. 4: «distinto» nunca reutiliza el id existente (aunque tenga el mismo nombre): __2 con el motivo', async () => {
+  const { fsm, R } = entorno(); window.SAR_Progreso = { confirmar: async () => true };
+  fsm.poner('Insumos', 'ing_venda-x__bodega-central', { name: 'VENDA X', quantity: 2, location: 'Bodega Central' });
+  fsm.poner('Insumos', 'v2', { name: 'Venda  X', quantity: 1, location: 'Bodega Central' });
+  const BF = cargar('buscar-ficha.js'); BF.preguntar = async () => ({ nueva: true, motivo: 'Otra marca, otra textura' });
+  llenar({ nombre: 'VENDA X', lote: 'V1', cantidad: 4 });
+  await R._pruebas.recargar(); await R._pruebas.guardar();
+  const nueva = fsm.leer('Insumos', 'ing_venda-x__bodega-central__2');
+  assert.ok(nueva && nueva.creadoConMotivo === 'Otra marca, otra textura', avisos.map(a => a.m).join(' | '));
+  assert.strictEqual(fsm.leer('Insumos', 'ing_venda-x__bodega-central').quantity, 2); assert.strictEqual(fsm.leer('Insumos', 'v2').quantity, 1);
+  delete window.SAR_Progreso; delete window.SAR_BuscarFicha;
+});
+
 // ---------------- guardado y anulación completos ----------------
 t('guardar: 60 contadas de un lote con 100 en sistema → ratifica 60, el stock NO cambia, 1 caja + 6 interiores, REG y movimiento', async () => {
   const { fsm, R } = entorno(); llenar({ cantidad: 60 });

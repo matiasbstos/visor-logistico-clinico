@@ -26,6 +26,7 @@
   // ---------------- lógica pura (probada en tests/unidad.js) ----------------
   /** Revisa insumos [{id, data}] y bodegas [{id, data}] y devuelve los casos a corregir. */
   function analizar(insumos, bodegas) {
+    insumos = (insumos || []).filter(x => x && x.data && !x.data.fusionadoEn);   /* fusión segura: las fichas unidas no cuentan */
     const B = (bodegas || []).map(b => ({ id: b.id, nombre: String(b.data.name || b.data.nombre || ''), tipo: b.data.type || '' }));
     const limpias = new Map(); B.forEach(b => limpias.set(limpia(b.nombre), b));
     const ubic = (d) => String(d.location || d.bodegaNombre || '');
@@ -137,9 +138,8 @@
     r.querySelectorAll('[data-asig]').forEach(b => b.onclick = async () => { const c = a.sinBodega[+b.dataset.asig], bod = r.querySelector(`[data-sb="${b.dataset.asig}"]`).value;
       if (await conf({ titulo: 'Asignar bodega', texto: `<b>${esc(c.nombre)}</b> (${c.cantidad} u.) quedará en <b>${esc(bod)}</b>. Si ahí ya existe el mismo producto, después aparecerá en «repetidos» para unirlo.`, si: 'Asignar', no: 'Cancelar' }))
         correr(b, 'Asignando bodega…', () => asignarBodega(c.id, bod), `${c.nombre}: ahora en ${bod}`); });
-    r.querySelectorAll('[data-unir]').forEach(b => b.onclick = async () => { const g = a.repetidos[+b.dataset.unir], U = window.SAR_Unificar, fz = U.fusionar(g.grupo);
-      if (await conf({ titulo: 'Unir registros repetidos', texto: `<b>${esc(g.grupo[0].data.name)}</b> en ${esc(g.bodega)}: ${g.grupo.length} registros quedan en uno con <b>${fz.patch.quantity}</b> u.${fz.patch.sobregiro ? ' y <b>' + fz.patch.sobregiro + '</b> adeudadas' : ''}. Actas, solicitudes y cajas pasan al que queda. No se puede deshacer.`, si: 'Unir', no: 'Cancelar' }))
-        correr(b, 'Uniendo registros…', () => U.unir(g.grupo, usuario()), `${g.grupo[0].data.name}: un solo registro`); });
+    /* fusión segura: se compara y la persona elige la ficha que queda (fusion-segura.js); nada se borra y se puede deshacer */
+    r.querySelectorAll('[data-unir]').forEach(b => b.onclick = () => { const g = a.repetidos[+b.dataset.unir]; if (window.SAR_Fusion) window.SAR_Fusion.comparar(g.grupo.map(x => x.id), () => abrir()); });
     r.querySelectorAll('[data-desc]').forEach(b => b.onclick = async () => { const c = a.deudas[+b.dataset.desc], n = Math.min(c.sobregiro, c.cantidad);
       if (await conf({ titulo: 'Descontar lo adeudado', texto: `<b>${esc(c.nombre)}</b>: se descuentan <b>${n}</b> u. del stock (queda en ${c.cantidad - n}) porque ya se entregaron con acta. Úsalo si en bodega hay físicamente ${c.cantidad - n}.`, si: 'Descontar', no: 'Cancelar' }))
         correr(b, 'Descontando lo adeudado…', () => resolverDeuda(c.id, 'descontar'), (x) => `${c.nombre}: ${x.unidades} u. descontadas`); });

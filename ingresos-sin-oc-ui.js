@@ -287,6 +287,9 @@
         rec.acta = await I().subirActa(rec.opId, actaArchivo, new Uint8Array(await actaArchivo.arrayBuffer())); guardar(); r.acta = rec.acta;
       }
       if (!enLinea && C && C.encolar) {
+        /* B.A.: «¿Es este producto?» se pregunta ANTES de encolar (con lo que hay en memoria); la cola reenvía sin preguntar */
+        try { await I().prepararFichas(r, { cache: Array.isArray(window.insumosDataCache) ? window.insumosDataCache : null }); }
+        catch (e) { if (e && e.code === 'sar/ficha-sin-decidir') throw e; console.warn('[Ingresos sin OC] sin datos para revisar parecidos antes de encolar:', e); }
         const fol = window.SAR_Folio ? window.SAR_Folio.provisional('ING') : 'ING-P';
         C.encolar({ tipo: 'ingreso-lote', titulo: `Ingreso sin OC ${fol} · ${r.lineas.length} producto(s) → ${r.destino.nombre}`, datos: { ...r, folioProvisional: fol, en: new Date().toISOString() } });
         toast('Sin internet: recepción en cola', `${fol}: ${r.lineas.length} producto(s) se ingresan apenas vuelva la conexión (mantén el Visor abierto).`, 'info');

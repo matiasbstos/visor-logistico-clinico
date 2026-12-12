@@ -172,6 +172,13 @@
     "tarea": "Editor de etiquetas: corrige nombre y u/caja en la ficha del producto",
     "ref": "v21.325"
    }
+  ],
+  "kripke": [
+   {
+    "fecha": "2026-12-12",
+    "tarea": "Creado: analista de consumo y proyección de compra (Tendencias de consumo)",
+    "ref": "v21.329"
+   }
   ]
  }
 }

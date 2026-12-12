@@ -949,6 +949,9 @@ document.addEventListener('DOMContentLoaded', () => {
                         }
                     }
                     let movIdFinal = '';
+                    /* 4.355: un ajuste negativo baja también la Asignación de su ubicación (FEFO; nunca negativa) y un sobrante de punto de uso aprobado la sube, en la misma tx */
+                    const UAj = window.SAR_Ubicar, idsAj = UAj && UAj.idsAsignaciones && (cantidadParsed < 0 || (opts && opts.conteo != null)) ? ((await UAj.idsAsignaciones([docId]).catch(() => ({})))[docId] || []) : [];
+                    let solAj = null;
                     let actaMermaGenerada = null;
                     await runTransaction(db, async (transaction) => {
                         sinCambio = false;
@@ -959,7 +962,7 @@ document.addEventListener('DOMContentLoaded', () => {
                         }
                         /* v21.230: la solicitud se lee y se marca aprobada DENTRO de la transacción (dos clics o dos personas no la aplican dos veces) */
                         const solRef = opts && opts.solicitudId ? doc(db, 'Solicitudes_Ajuste', opts.solicitudId) : null;
-                        if (solRef) { const ss = await transaction.get(solRef); if (!ss.exists()) throw new Error('La solicitud no existe.'); if (ss.data().status !== 'pendiente') { const e = new Error('Esta solicitud ya fue procesada.'); e.ya = true; throw e; } if (ss.data().tipo === 'SOLICITUD_INSUMOS') throw new Error('Esto es una solicitud de insumos, no un ajuste.'); if (opts.cantidadVista != null && Number(ss.data().cantidad) !== Number(opts.cantidadVista)) throw new Error('La solicitud cambió mientras la revisabas: vuelve a abrirla.'); }   /* v21.247 */
+                        if (solRef) { const ss = await transaction.get(solRef); solAj = ss.exists() ? ss.data() : null; if (!ss.exists()) throw new Error('La solicitud no existe.'); if (ss.data().status !== 'pendiente') { const e = new Error('Esta solicitud ya fue procesada.'); e.ya = true; throw e; } if (ss.data().tipo === 'SOLICITUD_INSUMOS') throw new Error('Esto es una solicitud de insumos, no un ajuste.'); if (opts.cantidadVista != null && Number(ss.data().cantidad) !== Number(opts.cantidadVista)) throw new Error('La solicitud cambió mientras la revisabas: vuelve a abrirla.'); }   /* v21.247 */
                         const movRef = opts && opts.idMov ? doc(db, 'Historial_Movimientos', 'aju-' + opts.idMov) : doc(collection(db, 'Historial_Movimientos'));
                         movIdFinal = movRef.id;
                         if (opts && opts.idMov) { const ms = await transaction.get(movRef); if (ms.exists()) { const e = new Error('Este ajuste ya estaba aplicado.'); e.ya = true; throw e; } }
@@ -967,6 +970,7 @@ document.addEventListener('DOMContentLoaded', () => {
                         const anioAm = new Date().getFullYear();
                         const ctrAmRef = (AM && cantidadParsed < 0) ? doc(collection(db, 'Contadores'), 'acta-merma-' + anioAm) : null;
                         const ctrAmSnap = ctrAmRef ? await transaction.get(ctrAmRef) : null;
+                        const asgAj = idsAj.length ? await UAj.leerAsignacionesTx(transaction, idsAj) : [], usadosAj = []; let loteSum = null;
 
                         const dataActual = insumoSnap.data();
                         const stockReal = Number(dataActual.quantity) || 0;   /* v21.281 (B.A. #9): «"10"» o null no rompen la suma */
@@ -1021,6 +1025,7 @@ document.addEventListener('DOMContentLoaded', () => {
                                     if (!loteAfectado) loteAfectado = currentBatches[i].batch || 'S/L';
                                     if (!venceAfectado && currentBatches[i].expirationDate) venceAfectado = currentBatches[i].expirationDate;
                                     if (!fechaIngAfectada && (currentBatches[i].fechaIngreso || currentBatches[i].fechaRecepcion)) fechaIngAfectada = currentBatches[i].fechaIngreso || currentBatches[i].fechaRecepcion;
+                                    usadosAj.push({ lote: currentBatches[i].batch || 'S/L', vence: currentBatches[i].expirationDate || '', q: Math.min(Number(currentBatches[i].quantity) || 0, qtyToReduce) });
                                     const available = currentBatches[i].quantity;
                                     if (available >= qtyToReduce) {
                                         currentBatches[i].quantity -= qtyToReduce;
@@ -1052,6 +1057,8 @@ document.addEventListener('DOMContentLoaded', () => {
                             }
                         }
 
+                        if (cantidadParsed > 0) { const iL = opts && opts.lote ? currentBatches.findIndex(esLote) : -1, bS = currentBatches[iL >= 0 ? iL : 0]; loteSum = bS ? { lote: bS.batch || 'S/L', vence: bS.expirationDate || '' } : null; }
+                        const sobAj = loteSum && solAj && UAj && UAj.leerSobranteTx ? await UAj.leerSobranteTx(transaction, solAj, docId, loteSum.lote) : null;   /* lectura antes de escribir */
                         /* v21.281: corrección directa de lote, vencimiento y cajas (p. ej. pasar S/L al lote real tras cerrar ventana de ingreso) */
                         let extraCamposRaiz = {};
                         if (opts && opts.editarLote) {
@@ -1103,6 +1110,8 @@ document.addEventListener('DOMContentLoaded', () => {
                             ...(sd ? { sobregiro: sd.sobregiro, sobregiroDetalle: sd.sobregiroDetalle } : {}),
                             lastUpdated: serverTimestamp()
                         });
+                        const ubicAj = asgAj.length && usadosAj.length ? UAj.bajarAsignacionesTx(transaction, asgAj, usadosAj, { op: movRef.id }) : [];
+                        if (sobAj) UAj.sumarSobranteTx(transaction, sobAj, loteSum, cantidadParsed, movRef.id);
 
                         /* v21.278: generación atómica de Acta de Merma (AM-AAAA-NNNN) cuando la salida corresponde a Merma, Dañado o Vencido */
                         const evMerma = (AM && cantidadParsed < 0) ? AM.evaluarCausalAjuste({ motivo: opts && opts.motivo, cantidad: cantidadParsed, vence: venceAfectado || dataActual.expirationDate || '' }) : { aplica: false };
@@ -1136,7 +1145,7 @@ document.addEventListener('DOMContentLoaded', () => {
                         const bodegaAju = String(dataActual.location || dataActual.bodegaNombre || dataActual.ubicacion || '').trim() || 'Bodega Central';
                         const batchFinalMov = String(loteAfectado || (opts && opts.lote) || '');
                         window.SAR_Mov.registrar(transaction, {
-                            ref: movRef, type: 'AJUSTE_CRITICO', efecto: 'STOCK',
+                            ref: movRef, type: 'AJUSTE_CRITICO', efecto: 'STOCK', ...(ubicAj.length ? { ubicaciones: ubicAj } : {}), ...(sobAj ? { ubicacion: sobAj.u.codigo } : {}),
                             insumoName: insumoNombre || dataActual.name || dataActual.code || 'S/N', insumoId: docId, idInsumoOrigen: docId, document: codigoAjuste, documento: codigoAjuste, codigoAJU: codigoAjuste, bodega: bodegaAju,
                             delta: cantidadParsed, quantity: Math.abs(cantidadParsed), ...window.SAR_Mov.extremos(cantidadParsed, bodegaAju, 'AJUSTE'),
                             saldoAntes: stockReal, saldoDespues: nuevoStockTransaccion, ...(dataActual.codigoSAR ? { codigoSAR: dataActual.codigoSAR } : {}),

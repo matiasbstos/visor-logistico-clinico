@@ -184,6 +184,73 @@ t('B.A. 5-6: solicitudes por zona (anuladas y de otra zona fuera); producto sin 
   const x = P.filaLeida([], ins, { nombre: 'GUANTE', insumoId: 'otro-id' }, Z); assert.ok(x.nueva); assert.strictEqual(x.f.insumoId, 'guante-z');
 });
 
+// ---------------- 4.355 fase 2: salidas bajan la Asignación; sin respaldo; sobrante aprobado; reconteo ----------------
+document.body.getAttribute = () => 'operador'; document.dispatchEvent = () => {};
+window.SAR_Utils = window.SAR_Utils || { parseDate: (s) => { if (!s) return null; const d = new Date(String(s).length === 7 ? s + '-01' : s); return isNaN(d) ? null : d; } };
+window.fefoCompare = window.fefoCompare || ((a, b) => { const x = (v) => { const d = window.SAR_Utils.parseDate(v && v.expirationDate); return d ? d.getTime() : Number.MAX_SAFE_INTEGER; }; return x(a) - x(b); });
+try { Object.defineProperty(globalThis, 'navigator', { value: { onLine: true }, configurable: true }); } catch (e) { /* ya está */ }
+const AE = require(R + 'actas-entrega.js'), T = window.SAR_Traspaso;
+const U1 = 'EST-M01-P1-S1', U2 = 'EST-M01-P1';
+const asg = async (id, cod, lote) => ver('Asignaciones_Ubicacion', UB.idAsignacion(ctx.z.id, cod || U1, id, lote));
+async function sembrarAsg(id, nombre, cod, lote, vence, cantidad) {
+  await setDoc(doc(db, 'Asignaciones_Ubicacion', UB.idAsignacion(ctx.z.id, cod, id, lote)), { bodegaId: ctx.z.id, codigo: cod, ruta: cod, insumoId: id, insumoName: nombre, lote, vence, cantidad, modelo: 'insumo-lote' });
+}
+t('4.355: acta de entrega desde la zona baja la Asignación del lote en la misma tx (FEFO por asignación)', async () => {
+  await setDoc(doc(db, 'Insumos', 'jer-z'), { name: 'JERINGA', name_lowercase: 'jeringa', location: Z, quantity: 10, criticalLimit: 1, batches: [{ batch: 'J1', quantity: 6, expirationDate: '2027-01-31' }, { batch: 'J2', quantity: 4, expirationDate: '2027-06-30' }] });
+  await sembrarAsg('jer-z', 'JERINGA', U1, 'J1', '2027-01-31', 6); await sembrarAsg('jer-z', 'JERINGA', U1, 'J2', '2027-06-30', 4);
+  const a = await AE.emitir({ origen: Z, centro: 'CESFAM Uno', items: [{ id: 'jer-z', nombre: 'JERINGA', cantidad: 3, bodega: Z }], pendientes: [], documentos: [], recibe: {} }, 'ba@sar.cl');
+  assert.strictEqual((await ver('Insumos', 'jer-z')).quantity, 7);
+  assert.strictEqual((await asg('jer-z', U1, 'J1')).cantidad, 3); assert.strictEqual((await asg('jer-z', U1, 'J2')).cantidad, 4);
+  const m = movs().find(x => x.type === 'ENTREGA_ACTA' && x.actaId === a.numero); assert.deepStrictEqual(m.ubicaciones, [{ codigo: U1, ruta: U1, lote: 'J1', q: 3 }]);
+});
+t('4.355: varias ubicaciones → baja la que vence antes; la ubicación indicada va primero (puro) y la transferencia baja la Asignación', async () => {
+  const A = () => [{ id: 'a', codigo: 'X-1', lote: 'L', vence: '2027-09', cantidad: 2 }, { id: 'b', codigo: 'X-2', lote: 'L', vence: '2027-02', cantidad: 2 }, { id: 'c', codigo: 'X-3', lote: 'M', vence: '2026-12', cantidad: 5 }];
+  assert.deepStrictEqual(UB.planBajaAsignacion(A(), [{ lote: 'L', q: 3 }]).map(x => [x.id, x.q]), [['b', 2], ['a', 1]]);
+  assert.deepStrictEqual(UB.planBajaAsignacion(A(), [{ lote: '', q: 6 }]).map(x => [x.id, x.q]), [['c', 5], ['b', 1]], 'sin lote: FEFO entre lotes');
+  assert.deepStrictEqual(UB.planBajaAsignacion(A(), [{ lote: 'L', q: 1 }], 'X-1').map(x => [x.id, x.q]), [['a', 1]], 'la indicada primero');
+  await setDoc(doc(db, 'Insumos', 'cat-z'), { name: 'CATETER', location: Z, quantity: 5, batches: [{ batch: 'C1', quantity: 5, expirationDate: '2027-04-30' }] });
+  await sembrarAsg('cat-z', 'CATETER', U2, 'C1', '2027-04-30', 2); await sembrarAsg('cat-z', 'CATETER', U1, 'C1', '2027-04-30', 3);
+  await T.moverUno('cat-z', Z, 'Bodega Central', [{ clave: 'C1|2027-04-30', qty: 4 }], 'devolución', { idMov: 'tr-cat-1' });
+  assert.strictEqual((await asg('cat-z', U2, 'C1')).cantidad + (await asg('cat-z', U1, 'C1')).cantidad, 1);
+  const h = await ver('Historial_Movimientos', 'tr-cat-1'); assert.strictEqual(h.ubicaciones.reduce((t2, x) => t2 + x.q, 0), 4);
+  // reintento con el mismo id de movimiento: no vuelve a mover ni a bajar
+  await assert.rejects(T.moverUno('cat-z', Z, 'Bodega Central', [{ clave: 'C1|2027-04-30', qty: 1 }], 'devolución', { idMov: 'tr-cat-1' }), /Ya estaba hecho/);
+  assert.strictEqual((await asg('cat-z', U2, 'C1')).cantidad + (await asg('cat-z', U1, 'C1')).cantidad, 1, 'reintento idempotente');
+  assert.strictEqual((await ver('Insumos', 'cat-z')).quantity, 1);
+});
+t('4.355: salida mayor que lo asignado no deja la Asignación negativa (el resto era stock sin ubicar)', async () => {
+  await setDoc(doc(db, 'Insumos', 'tap-z'), { name: 'TAPON', location: Z, quantity: 10, batches: [{ batch: 'T1', quantity: 10, expirationDate: '2027-03-31' }] });
+  await sembrarAsg('tap-z', 'TAPON', U1, 'T1', '2027-03-31', 4);
+  await T.salidaUno('tap-z', Z, [{ clave: 'T1|2027-03-31', qty: 7 }], 'salida', null);
+  assert.strictEqual((await ver('Insumos', 'tap-z')).quantity, 3); assert.strictEqual((await asg('tap-z', U1, 'T1')).cantidad, 0);
+  const m = movs().find(x => x.type === 'SALIDA_SOLICITUD' && x.insumoId === 'tap-z'); assert.deepStrictEqual(m.ubicaciones.map(x => x.q), [4]);
+});
+t('4.355: alerta «ubicado sin respaldo» (puro, con lo reservado como respaldo) y aviso al leer la ubicación; no corrige nada', async () => {
+  const f = { quantity: 2, reservado: 0, batches: [{ batch: 'A', quantity: 2 }] }, l = [{ lote: 'A', codigo: 'X-1', cantidad: 3 }, { modelo: 'maximo', max: 9 }];
+  assert.deepStrictEqual(UB.sinRespaldo(f, l), [{ lote: 'A', asignado: 3, stock: 2, ubicaciones: ['X-1'] }]);
+  assert.deepStrictEqual(UB.sinRespaldo({ ...f, reservado: 1 }, l), [], 'lo reservado por un acta sigue en el estante');
+  const antes = JSON.stringify(F.todos('Asignaciones_Ubicacion'));
+  const av = await P.avisosUbicacion(ctx.u); assert.ok(av.some(a => a.tipo === 'sinRespaldo' && /SONDA/.test(a.texto) && /lote S1/.test(a.texto)), JSON.stringify(av));
+  assert.strictEqual(JSON.stringify(F.todos('Asignaciones_Ubicacion')), antes, 'solo lectura');
+});
+t('4.355: sobrante de punto de uso aprobado → suma también la Asignación de esa ubicación (misma tx que el ajuste)', async () => {
+  const aj = F.todos('Solicitudes_Ajuste').find(x => x.origen === 'punto-de-uso'), a0 = (await asg(aj.insumoId, U1, 'L1') || {}).cantidad || 0;
+  await F.runTransaction(db, async (tx) => { const x = await UB.leerSobranteTx(tx, aj, aj.insumoId, 'L1'); UB.sumarSobranteTx(tx, x, { lote: 'L1', vence: '2027-01-31' }, aj.cantidad, 'aju-pdu-1'); });
+  assert.strictEqual((await asg(aj.insumoId, U1, 'L1')).cantidad, a0 + aj.cantidad);
+  assert.strictEqual(await F.runTransaction(db, (tx) => UB.leerSobranteTx(tx, { origen: 'ajuste' }, 'x', 'L1')), null, 'otros ajustes no tocan ubicaciones');
+});
+t('4.355: «Pedir reconteo» marca la solicitud borrador y avisa en la ubicación; no toca stock; contar de nuevo lo cierra', async () => {
+  const s = F.todos('Solicitudes_Insumos').find(x => x.origen === 'punto-de-uso' && x.zonaId === ctx.z.id && x.estado === 'NUEVA'); assert.ok(s);
+  const stock = JSON.stringify(F.todos('Insumos')), nh = movs().length;
+  const rc = await P.pedirReconteo(s.id, null, 'no cuadra'); assert.strictEqual(rc.estado, 'pedido'); assert.ok(rc.ubicaciones.includes(U1));
+  assert.strictEqual(JSON.stringify(F.todos('Insumos')), stock); assert.strictEqual(movs().length, nh, 'sin movimientos');
+  assert.ok((await P.avisosUbicacion(ctx.u)).some(a => a.tipo === 'reconteo'));
+  await assert.rejects(P.pedirReconteo(ctx.sol), /borrador/, 'ya despachada: no');
+  const est = P.nuevo('contar', ctx.u); est.filas = (await filaDe('guante-z')).map(f => ({ ...f, contado: f.esperado }));
+  const r = await P.confirmar(est); assert.strictEqual(r.solicitud.id, s.id);
+  assert.strictEqual((await ver('Solicitudes_Insumos', s.id)).reconteo.estado, 'hecho');
+});
+
 (async () => {
   for (const [nombre, f] of pruebas) { try { await f(); n++; console.log('OK    ' + nombre); } catch (e) { mal++; console.log('FALLA ' + nombre + ' → ' + (e && e.stack ? e.stack.split('\n').slice(0, 3).join(' | ') : e)); } }
   console.log(`\n${n} OK, ${mal} FALLA`); process.exit(mal ? 1 : 0);

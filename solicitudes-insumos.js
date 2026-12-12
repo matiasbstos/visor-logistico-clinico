@@ -857,6 +857,9 @@
     };
     const cuadreHTML = (s) => {
       const c = s.conteo, us = (c.descontado || []).reduce((t, x) => t + num(x.usado), 0);
+      /* 4.355: borrador de un conteo de ubicaciones (punto de uso): el consumo ya se descontó al contar; bodega puede pedir reconteo (no toca stock) */
+      if (s.origen === 'punto-de-uso') { const rc = s.reconteo || {}, ubs = [...new Set((c.items || []).map(i => String(i.k || '').split('|')[0]).filter(Boolean))];
+        return `<div class="si-cuadre ${rc.estado === 'pedido' ? 'si-cuadre--esp' : 'si-cuadre--ok'}"><b>Conteo de ubicaciones</b> · ${ubs.map(esc).join(', ') || '—'} · el consumo ya se descontó al contar.${rc.estado === 'pedido' ? ` <b>Reconteo pedido</b> de ${(rc.ubicaciones || []).map(esc).join(', ')}${rc.por ? ' por ' + esc(rc.por) : ''}: aparece como aviso al leer esa ubicación en «Contar y reponer».` : rc.estado === 'hecho' ? ' Reconteo hecho.' : ''}${s.estado === 'NUEVA' && rc.estado !== 'pedido' ? `<div class="si-lb"><small>¿Algo no cuadra? Pide volver a contar (no cambia el stock).</small><button type="button" class="btn btn-secondary btn-sm" data-pdureconteo="1">Pedir reconteo</button></div>` : ''}</div>`; }
       if (c.estado === 'aplicado') return `<div class="si-cuadre si-cuadre--ok"><b>Inventario aceptado</b> · se descontaron <b>${us}</b> u. usadas en ${(c.descontado || []).length} producto(s)${c.aplicadoPor ? ' · ' + esc(c.aplicadoPor) : ''}${(c.sobrantes || []).length ? ` · sobran: ${c.sobrantes.map(x => esc(x.nombre) + ' +' + x.sobrante).join(', ')} (no se suman solos)` : ''}<details><summary>Ver detalle</summary>${(c.descontado || []).map(x => `<div>${esc(x.nombre)}: sistema ${x.sistema} · contado ${x.contado} · <b>usado ${x.usado}</b></div>`).join('') || 'Sin diferencias.'}</details></div>`;
       if (c.estado === 'reconteo') return `<div class="si-cuadre si-cuadre--esp"><b>Reconteo pedido</b> de ${(c.reconteo || []).length} producto(s)${c.reconteoPedidoEn ? ' · ' + esc(new Date(c.reconteoPedidoEn).toLocaleString('es-CL')) : ''}. Cuando lo envíen, lo revisas aquí.</div>`;
       const ver = String(c.recontadoEn || c.fin || ''); let rv = revs[s.numero]; if (rv && rv.ver !== ver) { delete revs[s.numero]; rv = null; }
@@ -1325,6 +1328,7 @@
       if (b.dataset.recibir) return recibir(n);
       if (b.dataset.rev) { const s = solicitudes.find(x => x.numero === n); if (s) cargarRevision(s); return; }
       if (b.dataset.aceptar || b.dataset.reconteo) return revisarAccion(n, !!b.dataset.aceptar, b);
+      if (b.dataset.pdureconteo) { const PU = window.SAR_PuntoUso; if (!PU || !PU.pedirReconteo) return; b.disabled = true; try { await PU.pedirReconteo(n); toast('Reconteo pedido', 'Quien cuenta lo verá al leer la ubicación.', 'success'); try { await cargarBase(); } catch (e) { /* sigue */ } pintarBandeja(); } catch (e) { toast('No se pudo', esc(e.message || e), 'error'); b.disabled = false; } return; }
       if (b.dataset.asoc !== undefined) { asoc = { n, i: +b.dataset.asoc, q: '' }; pintarBandeja(); const x = r.querySelector('.si-asoc-in'); if (x) x.focus(); return; }
       if (b.dataset.asocsi !== undefined && b.dataset.nom) return asociar(n, +b.dataset.asocsi, b.dataset.nom);
       if (b.dataset.desasoc !== undefined) return asociar(n, +b.dataset.desasoc, '');

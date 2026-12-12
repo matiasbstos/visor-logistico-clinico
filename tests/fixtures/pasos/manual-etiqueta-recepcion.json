@@ -1,0 +1,5 @@
+[
+  { "accion": "click", "selector": "text=Crear etiquetas", "nombre": "crear-etiquetas", "espera": 1500 },
+  { "accion": "click", "selector": "text=Cargar etiqueta >> nth=0", "nombre": "producto-cargado", "espera": 1500 },
+  { "accion": "touch-scroll", "selector": ".bu-lp-wrap", "dy": 300, "nombre": "vista-previa" }
+]

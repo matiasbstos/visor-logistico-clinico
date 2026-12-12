@@ -2329,6 +2329,7 @@ document.addEventListener('DOMContentLoaded', () => {
             'view-bitacora-oc': 'Bitácora de órdenes',
             'view-duplicados': 'Revisar productos parecidos',
             'view-errores': 'Directorio',
+            'view-manual': 'Manual del Visor',
             'view-actas-entrega': 'Actas de entrega',
             'view-distribucion-centros': 'Distribución a centros',
             'view-auditoria': 'Auditoría',
@@ -2439,6 +2440,8 @@ document.addEventListener('DOMContentLoaded', () => {
                     if (window.SAR_ActasEntrega) window.SAR_ActasEntrega.abrir();
                 } else if (hash === 'view-auditoria') {
                     if (window.SAR_Saldos) window.SAR_Saldos.abrir();
+                } else if (hash === 'view-manual') {
+                    if (window.SAR_Manual) window.SAR_Manual.mostrar();
                 } else if (hash === 'view-errores') {
                     if (window.SAR_Errores) window.SAR_Errores.abrir();
                 } else if (hash === 'view-transitoria') {

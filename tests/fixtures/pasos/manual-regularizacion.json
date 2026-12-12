@@ -1,0 +1,7 @@
+[
+  { "accion": "esperar", "selector": "#reg-insumo", "nombre": "formulario" },
+  { "accion": "escribir", "selector": "#reg-insumo", "texto": "GASA ESTERIL 10X10", "captura": false },
+  { "accion": "escribir", "selector": "#reg-lote", "texto": "L77", "nombre": "producto-lote", "espera": 1200 },
+  { "accion": "click", "selector": "#reg-btn-suelta", "nombre": "unidades-sueltas" },
+  { "accion": "escribir", "selector": "#reg-cantidad", "texto": "12", "nombre": "cantidad-contada" }
+]

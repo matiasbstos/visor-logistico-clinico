@@ -150,3 +150,4 @@ Antes de desplegar reglas por primera vez, **exportar las reglas actualmente des
 4. **Datos personales**: ¿la función captura algún dato de personas? Si es de pacientes, no se implementa; consultar antes.
 5. **Verificar** con el protocolo de la sección 3.
 6. **Códigos y correlativos**: si la función crea un código o correlativo nuevo, agrégalo a `nomenclaturas.js` (Directorio → Nomenclaturas) con formato, ejemplo, quién lo asigna y su contador.
+7. **Manual del Visor**: toda función nueva (o cambio visible) agrega o actualiza su guía en `manual/guias.js` (pasos en lenguaje de bodega, una captura por paso con datos de ejemplo; pasos en `tests/fixtures/pasos/manual-*.json` y `node tools/manual-capturas.js`; imágenes `.webp` ≤ 120 KB en `manual/img/`, fuera del precache). Ver DECISIONES 4.350.

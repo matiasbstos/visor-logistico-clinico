@@ -8383,3 +8383,10 @@ body[data-user-role="enfermero"] .solo-personal, body[data-user-role="transitori
 .eq-vacio{color:#64748B;font-style:italic}
 @media (max-width:1100px){.eq-equipos{grid-template-columns:1fr}}
 @media (max-width:600px){.eq-wrap{padding:12px 16px}.eq-acc{width:100%}.eq-acc .btn{flex:1}}
+.ubi-con { max-width: 220px; min-height: 38px; font-weight: 700; }
+.ubi-con-t { font-weight: 700; font-size: .85em; }
+.ubi-asis__con { margin: 10px 0; }
+.ubi-asis__con summary { cursor: pointer; font-weight: 600; min-height: 38px; display: flex; align-items: center; }
+.ubi-asis__conf { display: flex; gap: 8px; align-items: center; justify-content: space-between; margin: 4px 0; font-size: .9em; }
+.ubi-asis__conf input { max-width: 55%; min-height: 38px; }
+@media (max-width: 640px) { .ubi-con { max-width: none; flex: 1 1 140px; } .ubi-asis__conf { flex-direction: column; align-items: stretch; } .ubi-asis__conf input { max-width: none; } }

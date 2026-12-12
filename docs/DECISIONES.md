@@ -2335,3 +2335,10 @@ Pedido del usuario: «el manual tenga un agente… todos los agentes… tienen q
 - **Vista «Equipo de agentes»** (`equipo-agentes.js`, `#view-equipo-agentes`, menú sobre Configuración): solo superadmin (`solo-superadmin` + bloqueo en el router, como Fotos). Organigrama por equipos (Wiggins arriba; coordinadores; fiscalizadores Sherlock → Lestrade → Watson; apoyo Hudson e Irene), tarjeta por agente con rol, «pídele cuando…», modelo y 3 últimas tareas; buscador «¿Qué necesitas?»; se actualiza al abrir, con el botón y cada 60 s. Todo dato se escapa.
 - **Hoja para pedir:** «Imprimir hoja» abre una hoja A4 (Agente · Qué hace · Pídele cuando… · Ejemplo de pedido) agrupada por equipo.
 - Reglas de Firestore: sin cambios; no lee ni escribe datos.
+
+### 4.356 Contenido habitual en etiqueta de ubicación; limpieza de versión y precache (v21.323)
+Pedido del usuario: «que sea como una opción dentro de la etiqueta». Cada ubicación puede llevar `contenido` (texto corto opcional, máx. 40 caracteres, una línea; ej. «Gasas y apósitos»).
+- **Dónde se escribe:** en cada fila del editor manual (se guarda al salir del campo, con `merge`) y en el último paso del asistente («Contenido habitual (opcional)», por ubicación; solo lo escrito se guarda).
+- **Etiqueta 100×60** (PDF y vista previa, mismo `disenoEtiqueta`): negrita 7,5 pt bajo la ruta corta, solo si hay texto; si no cabe en los 68 mm de la columna se recorta con «…». Barras, QR y nombre no se mueven; con contenido el código baja a máx. 10 pt para dejarle su línea. Prueba en `tests/ubicar.js`.
+- **Limpieza:** `APP_VERSION` y `excelUtils.js?v=` de `index.html` quedaban en 20.11 (forzaba un cache busting viejo); ahora usan el número publicado (21.323), igual que `CACHE_NAME`. Se quitaron del precache de `sw.js` las entradas repetidas (`alias-insumos.js`, `toma-conciliacion.js`, el SDK de íconos); el guardián ya no muestra el AVISO heredado.
+- Reglas de Firestore: sin cambios (campo nuevo en un documento de `Bodegas/{id}/Ubicaciones` ya cubierto).

@@ -262,6 +262,25 @@ t('etiqueta 100×60: nombre grande, ruta corta, código, QR a la derecha y Code 
   const html = Ub.previaHTML(lista[0]); assert.ok(html.includes('ubi-etq__qr') && html.includes('ubi-etq__bar') && html.includes('MUEBLE 1 · REPISA 2'), 'vista previa con QR y barras');
   delete window.jspdf; delete window.qrcode;
 });
+t('4.356 Contenido habitual: negrita ≥ 7 pt bajo el nombre, solo si hay texto, sin pisar barras ni QR; PDF y vista previa iguales', async () => {
+  const llam = []; let fuente = '', tam = 0;
+  window.qrcode = function () { let txt = ''; return { addData: (x) => { txt = x; }, make() {}, getModuleCount: () => 25, isDark: (r, c) => (r + c + txt.length) % 3 === 0 }; };
+  window.jspdf = { jsPDF: function () { return { setTextColor() {}, setDrawColor() {}, setFillColor() {}, addImage() {}, setLineWidth() {}, line() {}, addPage() {},
+    setFont: (f, s) => { fuente = s; }, setFontSize: (s) => { tam = s; }, text: (tx, x, y) => llam.push({ k: 'text', tx: [].concat(tx).join(' '), fuente, tam, x, y }), rect: (x, y, w, h) => llam.push({ k: 'rect', x, y, w, h }), output: () => ({ size: 1 }) }; } };
+  const nodo = { codigo: 'ENF-M01-R2-B3', tipo: 'bandeja', n: 3, padre: 'ENF-M01-R2', nombre: 'Bandeja 3', ruta: 'Mueble 1 · Repisa 2 · Bandeja 3', bodegaId: 'zona-enfermeria' };
+  const sin = Ub.etiquetas('Enfermería', [nodo], 'zona-enfermeria')[0], con = Ub.etiquetas('Enfermería', [{ ...nodo, contenido: '  Gasas   y apósitos estériles de todos los tamaños disponibles  ' }], 'zona-enfermeria')[0];
+  assert.strictEqual(sin.contenido, ''); assert.ok(con.contenido.length <= 40 && con.contenido.startsWith('Gasas y apósitos'), 'se limpia y recorta a 40');
+  const g0 = Ub.disenoEtiqueta(sin), g1 = Ub.disenoEtiqueta(con); assert.strictEqual(g0.con, null, 'sin texto no hay línea'); assert.ok(g1.con && g1.con.pt >= 7);
+  assert.deepStrictEqual([g1.barras, g1.qr, g1.nombre.y], [g0.barras, g0.qr, g0.nombre.y], 'no mueve barras, QR ni nombre');
+  assert.ok(g1.con.y > g1.corta.y && g1.con.y < g1.barras.y - 2 && Ub.anchoTxt(g1.con.txt, g1.con.pt) <= 68 + 1e-9 && 3 + 68 < g1.qr.x, 'bajo el nombre, sin invadir QR ni barras');
+  const largo = Ub.disenoEtiqueta(Ub.etiquetas('Enfermería', [{ ...nodo, contenido: 'WWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWW' }], 'z')[0]); assert.ok(largo.con.txt.endsWith('…') && Ub.anchoTxt(largo.con.txt, largo.con.pt) <= 68, 'si no cabe, recorta con …');
+  await Ub.pdf([con], 'x.pdf', { soloBlob: true }); const t1 = llam.filter(x => x.k === 'text' && x.tx === g1.con.txt); assert.strictEqual(t1.length, 1); assert.ok(t1[0].fuente === 'bold' && t1[0].tam === g1.con.pt && t1[0].y === g1.con.y && t1[0].x === 3);
+  assert.ok(llam.filter(x => x.k === 'rect').every(r => r.y >= g1.qr.y || r.y >= g1.barras.y), 'rects solo de QR y barras');
+  llam.length = 0; await Ub.pdf([sin], 'y.pdf', { soloBlob: true }); assert.ok(!llam.some(x => x.k === 'text' && con.contenido && x.tx === con.contenido));
+  assert.ok(Ub.previaHTML(con).includes(esc4(g1.con.txt)) && !Ub.previaHTML(sin).includes('Gasas'), 'vista previa igual al PDF');
+  delete window.jspdf; delete window.qrcode;
+  function esc4(x) { return x.replace(/&/g, '&amp;').replace(/</g, '&lt;'); }
+});
 // ---------------- 4.352 asistente: fórmula de nombres y códigos ----------------
 t('asistente: mueble bajo con 2 puertas, 2 repisas (A, B) y 3 bandejas → ENF-M01-P2-RB-B3 y 19 etiquetas', () => {
   const p = Ub.planAsistente({ prefijo: 'ENF', bodegaId: 'z', existentes: [], clase: 'bajo', nombre: 'Estación de enfermería · Mueble bajo 1', puertas: 2, interiores: [{ repisas: 2, bandejas: 3 }] });

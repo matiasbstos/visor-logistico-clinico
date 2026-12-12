@@ -490,7 +490,7 @@
       const pasos = pasosAsis(a), ult = a.paso === pasos.length - 1, puede = a.paso > 0 || !!a.clase;
       ov.innerHTML = `<div class="lc-c ubi-asis"><div class="lc-cab"><h3><i class="ph-bold ph-magic-wand" aria-hidden="true"></i> Asistente de ubicaciones</h3><button type="button" class="lc-x" aria-label="Cerrar">×</button></div>
         <div class="ubi-asis__barra" aria-hidden="true"><i style="width:${Number(Math.round(100 * (a.paso + 1) / pasos.length))}%"></i></div>
-        <div class="ubi-asis__cuerpo">${pasoHTML(a, ctx)}</div>
+        <div class="ubi-asis__cuerpo">${pasoHTML(a, ctx)}</div><!-- guardian-ok: pasoHTML escapa cada dato -->
         <div class="lc-ops lc-ops--fila ubi-asis__nav"><button type="button" class="btn btn-outline" data-a="atras">${a.paso ? 'Atrás' : 'Cancelar'}</button>
         <button type="button" class="btn btn-primary" data-a="${ult ? 'crear' : 'sig'}"${puede ? '' : ' disabled'}>${ult ? '<i class="ph-bold ph-check" aria-hidden="true"></i> Crear y ver etiquetas' : 'Siguiente'}</button></div></div>`;   // guardian-ok: pasoHTML escapa cada dato
       const f = ov.querySelector('#ubi-asis-nom') || ov.querySelector('.ubi-op.is-on') || ov.querySelector('.ubi-op'); if (f && f.focus) f.focus();

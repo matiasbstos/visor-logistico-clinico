@@ -204,7 +204,7 @@ t('4.355: acta de entrega desde la zona baja la Asignación del lote en la misma
   const m = movs().find(x => x.type === 'ENTREGA_ACTA' && x.actaId === a.numero); assert.deepStrictEqual(m.ubicaciones, [{ codigo: U1, ruta: U1, lote: 'J1', q: 3 }]);
 });
 t('4.355: varias ubicaciones → baja la que vence antes; la ubicación indicada va primero (puro) y la transferencia baja la Asignación', async () => {
-  const A = () => [{ id: 'a', codigo: 'X-1', lote: 'L', vence: '2027-09', cantidad: 2 }, { id: 'b', codigo: 'X-2', lote: 'L', vence: '2027-02', cantidad: 2 }, { id: 'c', codigo: 'X-3', lote: 'M', vence: '2026-12', cantidad: 5 }];
+  const A = () => [{ id: 'a', codigo: 'X-1', lote: 'L', vence: '2027-09', cantidad: 2 }, { id: 'b', codigo: 'X-2', lote: 'L', vence: '2027-02', cantidad: 2 }, { id: 'c', codigo: 'X-3', lote: 'M', vence: '2026-12', cantidad: 5 }].map(a => ({ ...a, zonaUso: true }));
   assert.deepStrictEqual(UB.planBajaAsignacion(A(), [{ lote: 'L', q: 3 }]).map(x => [x.id, x.q]), [['b', 2], ['a', 1]]);
   assert.deepStrictEqual(UB.planBajaAsignacion(A(), [{ lote: '', q: 6 }]).map(x => [x.id, x.q]), [['c', 5], ['b', 1]], 'sin lote: FEFO entre lotes');
   assert.deepStrictEqual(UB.planBajaAsignacion(A(), [{ lote: 'L', q: 1 }], 'X-1').map(x => [x.id, x.q]), [['a', 1]], 'la indicada primero');
@@ -249,6 +249,30 @@ t('4.355: «Pedir reconteo» marca la solicitud borrador y avisa en la ubicació
   const est = P.nuevo('contar', ctx.u); est.filas = (await filaDe('guante-z')).map(f => ({ ...f, contado: f.esperado }));
   const r = await P.confirmar(est); assert.strictEqual(r.solicitud.id, s.id);
   assert.strictEqual((await ver('Solicitudes_Insumos', s.id)).reconteo.estado, 'hecho');
+});
+
+t('B.A. 4.355: en una bodega normal (parte sin ubicar) la salida NO baja por FEFO; solo baja la ubicación indicada', async () => {
+  const B = () => [{ id: 'a', codigo: 'BS-E1', lote: 'L', vence: '2027-01', cantidad: 3 }, { id: 'b', codigo: 'BS-E2', lote: 'L', vence: '2027-02', cantidad: 3 }];
+  assert.deepStrictEqual(UB.planBajaAsignacion(B(), [{ lote: 'L', q: 2 }]), [], 'sin ubicación indicada: nada');
+  assert.deepStrictEqual(UB.planBajaAsignacion(B(), [{ lote: 'L', q: 5 }], 'BS-E2').map(x => [x.id, x.q]), [['b', 3]], 'solo la indicada, sin pasar a otras');
+  await setDoc(doc(db, 'Insumos', 'gas-bc'), { name: 'GASA BC', location: 'Bodega Central', quantity: 20, batches: [{ batch: 'B1', quantity: 20, expirationDate: '2027-05-31' }] });
+  const idA = UB.idAsignacion('central', 'BS-E1', 'gas-bc', 'B1');
+  await setDoc(doc(db, 'Asignaciones_Ubicacion', idA), { bodegaId: 'central', codigo: 'BS-E1', insumoId: 'gas-bc', insumoName: 'GASA BC', lote: 'B1', vence: '2027-05-31', cantidad: 5, modelo: 'insumo-lote' });
+  await T.moverUno('gas-bc', 'Bodega Central', Z, [{ clave: 'B1|2027-05-31', qty: 4 }], 'a la zona', { idMov: 'tr-bc-1' });
+  assert.strictEqual((await ver('Asignaciones_Ubicacion', idA)).cantidad, 5, 'salió del estante general: la ubicación no cambia');
+  assert.strictEqual((await ver('Historial_Movimientos', 'tr-bc-1')).ubicaciones, undefined);
+  await T.moverUno('gas-bc', 'Bodega Central', Z, [{ clave: 'B1|2027-05-31', qty: 2 }], 'a la zona', { idMov: 'tr-bc-2', ubicacion: 'BS-E1' });
+  assert.strictEqual((await ver('Asignaciones_Ubicacion', idA)).cantidad, 3, 'con ubicación indicada sí baja');
+});
+t('B.A. 4.355: con un sobrante esperando aprobación no se puede recontar ese producto en esa ubicación; aprobado, sí', async () => {
+  const aj = F.todos('Solicitudes_Ajuste').find(x => x.origen === 'punto-de-uso' && x.status === 'pendiente'); assert.ok(aj);
+  const nAj = F.todos('Solicitudes_Ajuste').length, est = P.nuevo('contar', ctx.u);
+  est.filas = (await P.cargarUbicacion(ctx.u)).filter(f => f.insumoId === aj.insumoId).map(f => ({ ...f, contado: f.esperado + 3 }));
+  const r = await P.confirmar(est); assert.strictEqual(r.errores.length, 1); assert.match(r.errores[0].mensaje, /sobrante esperando aprobación de admin/);
+  assert.strictEqual(F.todos('Solicitudes_Ajuste').length, nAj, 'no crea otro sobrante');
+  await setDoc(doc(db, 'Solicitudes_Ajuste', aj.id), { ...aj, status: 'aprobado' });
+  const est2 = P.nuevo('contar', ctx.u); est2.filas = (await P.cargarUbicacion(ctx.u)).filter(f => f.insumoId === aj.insumoId).map(f => ({ ...f, contado: f.esperado }));
+  const r2 = await P.confirmar(est2); assert.strictEqual(r2.errores.length, 0, JSON.stringify(r2.errores));
 });
 
 (async () => {

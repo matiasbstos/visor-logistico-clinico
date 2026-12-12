@@ -132,20 +132,24 @@
     }
     return out;
   }
-  /** En la tx, fase de LECTURA (antes de toda escritura). → [{id, ref, codigo, bodegaId, lote, vence, cantidad, …}] */
+  /** Zona de uso (Enfermería, Estación, Sala…: todo su stock está ubicado). B.A.: solo ahí la baja automática por FEFO. */
+  const esZonaUso = (b) => !!b && ['uso', 'stock_turno'].includes(String(b.type || b.tipoZona || '').toLowerCase());
+  /** En la tx, fase de LECTURA (antes de toda escritura). Lee también la bodega de cada asignación (zonaUso). → [{id, ref, codigo, bodegaId, lote, vence, cantidad, zonaUso, …}] */
   async function leerAsignacionesTx(tx, ids) {
-    const F = fs(), D = db(), out = [];
+    const F = fs(), D = db(), out = [], bods = new Map();
     for (const id of ids || []) { const ref = F.doc(D, 'Asignaciones_Ubicacion', id), s = await tx.get(ref); if (s.exists() && ent(s.data().cantidad) > 0) out.push({ ...s.data(), id, ref, cantidad: ent(s.data().cantidad) }); }
+    for (const a of out) { if (!bods.has(a.bodegaId)) { const b = a.bodegaId ? await tx.get(F.doc(D, 'Bodegas', String(a.bodegaId))) : null; bods.set(a.bodegaId, esZonaUso(b && b.exists() ? b.data() : null)); } a.zonaUso = bods.get(a.bodegaId); }
     return out;
   }
   /** Puro: de qué asignaciones sale cada salida. salidas = [{lote, vence?, q}]; pref = ubicación que indicó el usuario (va primero).
-      Si no indicó: la del lote que vence antes (FEFO por asignación). Nunca más de lo asignado (el resto salió de stock sin ubicar).
+      Si no indicó: la del lote que vence antes (FEFO por asignación), SOLO en zonas de uso (B.A.: en una bodega normal con parte del
+      stock sin ubicar, la salida pudo salir del estante general; ahí solo baja la ubicación indicada). Nunca más de lo asignado (el resto salió de stock sin ubicar).
       Descuenta en `asigs` para que varias salidas de la misma tx no se pisen. → [{id, codigo, lote, q}] */
   function planBajaAsignacion(asigs, salidas, pref) {
     const out = [], p = String(pref || '').toUpperCase();
     (salidas || []).forEach(s => {
       let f = ent(s.q); if (!f) return;
-      const cand = (asigs || []).filter(a => ent(a.cantidad) > 0 && (s.lote == null || s.lote === '' || loteK(a.lote) === loteK(s.lote)))
+      const cand = (asigs || []).filter(a => ent(a.cantidad) > 0 && (a.zonaUso || (p && String(a.codigo || '').toUpperCase() === p)) && (s.lote == null || s.lote === '' || loteK(a.lote) === loteK(s.lote)))
         .sort((a, b) => (String(b.codigo || '').toUpperCase() === p) - (String(a.codigo || '').toUpperCase() === p) || String(a.vence || '9999').localeCompare(String(b.vence || '9999')) || String(a.codigo || '').localeCompare(String(b.codigo || '')));
       cand.forEach(a => { if (f <= 0) return; const q = Math.min(f, ent(a.cantidad)); a.cantidad = ent(a.cantidad) - q; f -= q; out.push({ id: a.id, codigo: a.codigo, ruta: a.ruta || a.codigo, lote: loteK(a.lote), q }); });
     });

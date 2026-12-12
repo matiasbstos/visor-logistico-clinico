@@ -110,6 +110,11 @@
     const f = fs(), id = UB().idMaximo(u.bodegaId, u.codigo, fila.insumoId);
     await f.setDoc(f.doc(db(), 'Asignaciones_Ubicacion', id), { modelo: 'maximo', bodegaId: u.bodegaId, codigo: u.codigo, ruta: u.ruta || u.codigo, insumoId: fila.insumoId, insumoName: fila.nombre, max: ent(max), actualizadoPor: usuario(), actualizadoEn: new Date().toISOString() }, { merge: true });
   }
+  /** Ids de sobrantes de punto de uso aún pendientes para esa ubicación y producto (consulta fuera de la tx; la tx los relee). */
+  async function sobrantesPendientes(u, insumoId) {
+    const f = fs(), sn = await f.getDocs(f.query(f.collection(db(), 'Solicitudes_Ajuste'), f.where('insumoId', '==', insumoId), f.limit(200)));
+    return (sn.docs || []).filter(d => { const x = d.data(); return x.origen === 'punto-de-uso' && x.status === 'pendiente' && String(x.ubicacion || '').toUpperCase() === String(u.codigo).toUpperCase() && x.bodegaId === u.bodegaId; }).map(d => d.id);
+  }
   /** Un producto contado, en una transacción. → {tipo: 'consumo'|'sobrante'|'ok', q, ya?}. Sin reposición: también lo usa Ubicar
       (conteo opcional antes de dejar, 4.351) con est = {ubicacion, opId: 'ubc-<op de Ubicar>'}. */
   async function confirmarLinea(est, fila) {
@@ -118,10 +123,13 @@
     const M = MOTIVOS[fila.motivo] || MOTIVOS.consumo;
     /* B.A.: se relee qué lotes hay hoy en la ubicación (otro pudo ubicar otro lote entre medio) */
     const fresca = (await cargarUbicacion(u)).find(x => x.insumoId === fila.insumoId), ids = (fresca ? fresca.lotes : []).map(a => a.id);
+    /* B.A. (4.355): un sobrante de esta ubicación y producto aún sin aprobar bloquea recontarlo (si no, al aprobar ambos se sumaría dos veces) */
+    const pendAj = await sobrantesPendientes(u, fila.insumoId).catch(() => []);
     return F.runTransaction(D, async (tx) => {
       const h = await tx.get(refH), aj = await tx.get(refAj);
       if (h.exists()) { const x = h.data(); return { ya: true, tipo: x.type === 'CONSUMO_UBICACION' ? 'consumo' : 'merma', q: ent(x.quantity), esperado: ent(x.esperado), contado: ent(x.contado) }; }
       if (aj.exists()) { const x = aj.data(); return { ya: true, tipo: 'sobrante', q: ent(x.cantidad), esperado: ent(x.esperado), contado: ent(x.contado) }; }
+      for (const id of pendAj) { const p = await tx.get(F.doc(D, 'Solicitudes_Ajuste', id)); if (p.exists() && p.data().status === 'pendiente') throw Object.assign(new Error(`${fila.nombre}: hay un sobrante esperando aprobación de admin (${ent(p.data().cantidad)} u.). Cuéntalo cuando lo aprueben o rechacen.`), { sobrantePendiente: true }); }
       const si = await tx.get(refI), lotes = [];
       for (const a of ids.map(id => ({ id }))) { const s = await tx.get(F.doc(D, 'Asignaciones_Ubicacion', a.id)); if (s.exists() && ent(s.data().cantidad) > 0) lotes.push({ id: a.id, lote: s.data().lote, vence: s.data().vence, cantidad: ent(s.data().cantidad) }); }
       const esperado = lotes.reduce((t, a) => t + a.cantidad, 0), d = si.exists() ? si.data() : null;

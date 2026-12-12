@@ -2288,3 +2288,6 @@ Pedido del usuario (11-12): «Ubicar» está pensado para el teléfono; en la we
 - **≥1024 px**: `#view-ubicar` y `#view-punto-uso` a ancho completo con dos columnas. Izquierda: paso 1 (ubicación fija, sticky) y paso 2 (producto). Derecha: el botón principal (Ubicar / Revisar / Confirmar / Reponer) con su total, fijo arriba (`position: sticky`), y debajo la lista o el resumen.
 - **Cámara**: en escritorio se oculta el botón grande «Abrir cámara» (queda el «Cámara» del campo de lectura, que ya la abre). En teléfono (<1024 px) todo queda igual (`display: contents` en los contenedores; barra inferior fija como antes).
 
+
+### 4.349 Ubicar y Contar: sin aviso falso «No pude leer el stock» (v21.313)
+Al abrir el Visor, Ubicar y Contar y reponer leían todo `Insumos` (getDocs de 5000) al cargar el script, antes de terminar el inicio de sesión (la cabecera decía «Rol No Definido»): Firestore lo rechazaba y salían dos avisos «Sin datos · No pude leer el stock». Ahora usan `window.globalInventorySnapshots` (el inventario en vivo que el Visor ya mantiene; además ahorra lecturas), leen de Firestore solo si aún no llegó y hay sesión iniciada, y el aviso solo aparece con sesión iniciada. Texto de ayuda de Contar: «usa la cámara».

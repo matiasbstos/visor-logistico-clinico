@@ -220,7 +220,9 @@
   const nuevo = (modo, u) => ({ v: 1, modo: modo || 'contar', opId: Date.now().toString(36) + azar(6), ubicacion: u || null, filas: [], fase: 'contar', hechas: {}, res: null, sel: null });
   const guardar = () => { try { localStorage.setItem(LS, JSON.stringify(est)); } catch (e) { /* sin almacenamiento */ } };
   function leer() { try { const x = JSON.parse(localStorage.getItem(LS) || 'null'); if (x && x.v === 1 && x.opId) return x; } catch (e) { /* nada */ } return nuevo('contar'); }
-  async function cargarInsumos() { const f = fs(), sn = await f.getDocs(f.query(f.collection(db(), 'Insumos'), f.limit(5000))); insumos = (sn.docs || []).map(d => ({ id: d.id, ...d.data(), nombre: d.data().name })).filter(x => x.name); }
+  const sesionLista = () => !!((window.firebaseAuth || window.auth) && (window.firebaseAuth || window.auth).currentUser) && !!(document.body.dataset.userRole);
+  /* v21.313: inventario en vivo del Visor; Firestore solo si aún no llegó y hay sesión */
+  async function cargarInsumos() { let docs = window.globalInventorySnapshots && window.globalInventorySnapshots.length ? window.globalInventorySnapshots : null; if (!docs) { if (!sesionLista()) return insumos; const f = fs(), sn = await f.getDocs(f.query(f.collection(db(), 'Insumos'), f.limit(5000))); docs = sn.docs || []; } insumos = (docs || []).map(d => ({ id: d.id, ...d.data(), nombre: d.data().name })).filter(x => x.name); }
   async function alUbicacion(c) {
     let u; try { u = await UB().resolverUbicacion(c.texto || c.codigo); } catch (e) { toast('Ubicación', e.message, 'warning'); return; }
     if (est.modo === 'contar' && est.fase === 'revisar' && !est.res) { toast('Termina primero', 'Confirma o vuelve a contar esta ubicación antes de leer otra.', 'warning'); return; }
@@ -242,7 +244,7 @@
   function ubicHTML() {
     const u = est.ubicacion;
     return `<div class="ubr-ubic${u ? ' ubr-ubic--ok' : ''}">${u ? `<span class="ubr-paso-n" aria-hidden="true"><i class="ph-bold ph-map-pin"></i></span><div class="ubr-ubic-t"><small>Ubicación · ${esc(u.bodegaNombre)}</small><b>${esc(u.ruta)}</b><code>${esc(u.codigo)}</code></div>`
-      : `<span class="ubr-paso-n" aria-hidden="true">1</span><div class="ubr-ubic-t"><b>Lee la ubicación</b><small>Pistolea la etiqueta o presiona «Abrir cámara».</small></div>`}</div>`;
+      : `<span class="ubr-paso-n" aria-hidden="true">1</span><div class="ubr-ubic-t"><b>Lee la ubicación</b><small>Pistolea la etiqueta o usa la cámara.</small></div>`}</div>`;
   }
   function listaContar() {
     if (!est.ubicacion) return '';
@@ -322,7 +324,7 @@
   async function abrir() {
     const el = raiz(); if (!el) return;
     est = leer(); pintar(); enlazar(el);
-    cargarInsumos().catch(() => toast('Sin datos', 'No pude leer el stock. Revisa la conexión.', 'warning'));
+    cargarInsumos().catch(() => { if (sesionLista()) toast('Sin datos', 'No pude leer el stock. Revisa la conexión.', 'warning'); });
     if (est.modo === 'reponer' && est.ubicacion) { try { pends = await pendientesEn(est.ubicacion); pintarLista(); } catch (e) { /* sin red */ } }
     if (lector) lector.foco();
   }

@@ -202,6 +202,7 @@
             const prefijo = sec.querySelector('#be-prefijo').value.trim().toUpperCase();
             const usaNuevo = sec.querySelector('#be-usa').checked;
             if (prefijo && !prefijoValido(prefijo)) { toast('Prefijo no válido', 'Usa de 1 a 4 letras o números, sin guiones (ej. BS).', 'warning'); return; }
+            if (prefijo && prefijo !== String(bodega.prefijo || '').toUpperCase() && window.SAR_Ubicaciones && window.SAR_Ubicaciones.prefijoReservado(prefijo)) { toast('Prefijo reservado', `«${prefijo}» se confunde con folios o códigos (BUL, UNI, SAR, PI, MP o empieza con número).`, 'warning'); return; }   /* 4.344 */
             if (usaNuevo && !prefijo) { toast('Falta el prefijo', 'Para usar estantes la bodega necesita un prefijo (ej. BS).', 'warning'); return; }
             guardar.disabled = true; guardar.textContent = 'Guardando…';
             const prog = window.SAR_Progreso.iniciar('Guardando la configuración de la bodega…', ['Guardando prefijo y estantes…']);
@@ -227,7 +228,7 @@
 
         cont.innerHTML = (window.SAR_Progreso ? window.SAR_Progreso.cargando('Cargando ubicaciones…') : 'Cargando ubicaciones…');
         let ubic = [];
-        try { ubic = await cargarUbicaciones(bodega.id); } catch (e) { cont.innerHTML = '<p class="bodega-estantes__hint">No se pudieron cargar las ubicaciones.</p>'; return; }
+        try { ubic = (await cargarUbicaciones(bodega.id)).filter(u => u.modelo !== 'arbol'); /* 4.344: muebles y bandejas se editan en «Ubicaciones y etiquetas» */ } catch (e) { cont.innerHTML = '<p class="bodega-estantes__hint">No se pudieron cargar las ubicaciones.</p>'; return; }
         const activas = ubic.filter(u => u.activo !== false);
         const maxEstante = ubic.reduce((m, u) => Math.max(m, u.estante || 0), 0); // incluye archivadas: la numeración nunca retrocede
         const lotes = agruparLotes(ubic.filter(u => u.activo !== false));

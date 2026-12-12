@@ -32,6 +32,9 @@
   /** Puro: qué dice lo leído. → {clase: 'folio', folios:[…]} | {clase: 'codigo', codigo} | {clase: 'vacio'}. Un QR de etiqueta trae la URL con #bulto=BUL-…. */
   function clasificar(texto) {
     const t = String(texto == null ? '' : texto).trim(); if (!t) return { clase: 'vacio' };
+    /* 4.344: la etiqueta de un mueble, estante, repisa, cajón, bandeja o espacio (ENF-M01-R2, BS-A01; con o sin guion, sin AIM) va primero */
+    const ub = window.SAR_Ubicaciones && window.SAR_Ubicaciones.parseCodigo ? window.SAR_Ubicaciones.parseCodigo(t) : null;
+    if (ub) return { clase: 'ubicacion', codigo: ub.codigo, bodegaId: ub.bodegaId, texto: t };
     const fol = B() && B().foliosPosibles ? B().foliosPosibles(t) : [];
     if (fol.length) return { clase: 'folio', folios: fol };
     const c = t.replace(/^\][A-Za-z]\d/, '').trim();   // prefijo AIM de algunas pistolas
@@ -188,6 +191,10 @@
   async function interpretar(texto, ctx) {
     const c = clasificar(texto); if (c.clase === 'vacio') return null;
     const bodega = ctx && ctx.bodega ? ctx.bodega() : '';
+    if (c.clase === 'ubicacion') {
+      if (ctx && ctx.alUbicacion) { sonar('leido'); await ctx.alUbicacion(c); return null; }
+      sonar('error'); toast('Etiqueta de ubicación', `${c.codigo} es la etiqueta de un mueble o estante, no de un producto. Para dejar productos ahí usa Movimientos → Ubicar.`, 'warning'); return null;
+    }
     if (c.clase === 'folio') {
       if (!B() || !B().leerLeido) { toast('Lector', 'El módulo de etiquetas aún no carga. Intenta de nuevo.', 'warning'); return null; }
       const leido = await B().leerLeido(texto), folio = leido.folio; let b = leido.b;
@@ -220,6 +227,7 @@
     if (!p) { sonar('error'); toast('No reconozco el código', `«${String(c.codigo).slice(0, 40)}» no es una etiqueta de caja ni el código de un producto de ${bodega || 'esta bodega'}.`, 'warning'); return null; }
     const nombre = p.nombre || p.name || '';
     sonar('leido');
+    if (ctx && ctx.sinCantidad) return { tipo: 'producto', modo: 'cantidad', insumoId: p.id || '', nombre, lote: '', vence: '', qty: 1, caja: null, codigo: c.codigo };   /* 4.344: la pantalla pregunta origen y cantidad */
     const q = await pedirCantidad({ nombre, codigo: c.codigo }); if (!q) return null;
     return { tipo: 'producto', modo: 'cantidad', insumoId: p.id || '', nombre, lote: '', vence: '', qty: q, caja: null, codigo: c.codigo };
   }
@@ -240,7 +248,7 @@
       if (o.deshabilitada && o.deshabilitada()) { toast('Lector', o.deshabilitada(), 'warning'); return; }
       ocupado = true; inp.disabled = true;
       try {
-        const r = await interpretar(t, { bodega: o.bodega, productos: o.productos, leidos: o.leidos ? o.leidos() : new Map(), alCorregir: o.alCorregir });
+        const r = await interpretar(t, { bodega: o.bodega, productos: o.productos, leidos: o.leidos ? o.leidos() : new Map(), alCorregir: o.alCorregir, alUbicacion: o.alUbicacion, sinCantidad: !!o.sinCantidad });
         if (r && o.alLeer) { const ok = await o.alLeer(r); if (ok !== false) agregado({ modo: r.modo, texto: `${r.nombre}${r.lote ? ' · lote ' + r.lote : ''} · +${r.qty} u.` }); }
       }
       catch (e) { sonar('error'); toast('Lector', (e && e.message) || String(e), 'error'); }
@@ -250,11 +258,14 @@
     inp.addEventListener('keydown', (e) => { if (e.key === 'Enter' || (e.key === 'Tab' && inp.value.trim())) { e.preventDefault(); tomar(); } });
     /* algunas pistolas no mandan Enter: con un folio completo se toma solo */
     inp.addEventListener('input', () => { clearTimeout(tm); if (B() && B().folioDe && B().folioDe(inp.value)) tm = setTimeout(tomar, 300); });
-    contenedor.querySelector('.lc-cam').addEventListener('click', async () => {
+    /* 4.344: la cámara acepta folios BUL/UNI, etiquetas de ubicación y, con opc.camaraLibre, cualquier código de producto */
+    const acepta = (t) => { const x = String(t || '').trim(); return !!((B() && B().folioDe && B().folioDe(x)) || (window.SAR_Ubicaciones && window.SAR_Ubicaciones.parseCodigo(x)) || (o.camaraLibre && x.length >= 4)); };
+    const camara = async () => {
       if (o.deshabilitada && o.deshabilitada()) { toast('Lector', o.deshabilitada(), 'warning'); return; }
-      if (!B() || !B().leerConCamara) return; const t = await B().leerConCamara('Leer la etiqueta o el código'); if (t) procesar(t);
-    });
-    return { foco: () => { try { inp.focus(); } catch (e) { /* sin foco */ } }, destruir: () => { contenedor.innerHTML = ''; } };
+      if (!B() || !B().leerConCamara) return; const t = await B().leerConCamara('Leer la etiqueta o el código', acepta, 'Apunta al código de barras o al QR de la etiqueta.'); if (t) procesar(t);
+    };
+    contenedor.querySelector('.lc-cam').addEventListener('click', camara);
+    return { foco: () => { try { inp.focus(); } catch (e) { /* sin foco */ } }, destruir: () => { contenedor.innerHTML = ''; }, leer: (t) => procesar(t), camara };
   }
 
   const api = { montar, agregado, interpretar, clasificar, buscarPorCodigo, rechazo, otraBodega, elegirCantidadCaja, pedirCantidad, corregirUbicacion, reubicarEtiqueta };

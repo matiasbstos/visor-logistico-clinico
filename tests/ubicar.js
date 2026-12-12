@@ -1,0 +1,221 @@
+/* Ubicaciones y etiquetas + «Ubicar» (ubicaciones.js, ubicar.js, lector-codigos.js; DECISIONES 4.344). Uso: node tests/ubicar.js
+   Códigos y jerarquía, archivar, prefijos reservados, lector (ubicación antes que otros tipos), ubicar desde una bodega (traspaso TRA que
+   cuadra el stock por bodega), ubicar algo que no estaba en el stock (regularización sin duplicar), idempotencia (doble clic, corte +
+   reintento, corte + quitar/agregar línea + reintento), mismo producto + lote suma, controlado bloqueado para operador, etiqueta PDF. */
+'use strict';
+const assert = require('assert'), path = require('path');
+const R = path.join(__dirname, '..') + '/';
+const { crear } = require('./apoyo/fsmem.js');
+const F = crear();
+globalThis.window = globalThis;
+globalThis.document = { readyState: 'complete', addEventListener() {}, getElementById: () => null, querySelector: () => null, querySelectorAll: () => [], body: { dataset: { userRole: 'operador' } } };
+window.firebaseFirestore = F; window.firebaseDb = F.db; window.firebaseAuth = { currentUser: { email: 'ba@sar.cl', uid: 'u1' } };
+window.addEventListener = () => {}; window.showToast = () => {};
+const almacen = {}; globalThis.localStorage = { getItem: (k) => almacen[k] ?? null, setItem: (k, v) => { almacen[k] = String(v); }, removeItem: (k) => { delete almacen[k]; } };
+require(R + 'movimientos.js'); require(R + 'correlativos.js'); require(R + 'precintos-inventario.js');
+require(R + 'bultos.js'); require(R + 'traspaso-bodegas.js');
+const Ub = require(R + 'ubicaciones.js'), L = require(R + 'lector-codigos.js'), UB = require(R + 'ubicar.js');
+const { doc, setDoc, getDoc } = F, db = F.db;
+const ver = async (col, id) => { const s = await getDoc(doc(db, col, id)); return s.exists() ? s.data() : null; };
+const movs = () => F.todos('Historial_Movimientos');
+const rol = (r) => { document.body.dataset.userRole = r; };
+
+let n = 0, mal = 0; const pruebas = []; const t = (nombre, f) => pruebas.push([nombre, f]);
+
+// ---------------- códigos y jerarquía ----------------
+t('códigos: Mueble 1 con 3 repisas y 1 cajón; repisa 2 con 4 bandejas; bandeja 1 con 2 espacios; estante E01', () => {
+  const p = Ub.planContenedor({ prefijo: 'ENF', bodegaId: 'z', tipo: 'mueble', repisas: 3, cajones: 1, bandejas: 0, espacios: 0, existentes: [] });
+  assert.deepStrictEqual(p.map(x => x.codigo), ['ENF-M01', 'ENF-M01-R1', 'ENF-M01-R2', 'ENF-M01-R3', 'ENF-M01-C1']);
+  assert.deepStrictEqual(p.map(x => x.nivelTipo), ['contenedor', 'nivel', 'nivel', 'nivel', 'nivel']);
+  const r2 = p.find(x => x.codigo === 'ENF-M01-R2'); assert.strictEqual(r2.padre, 'ENF-M01'); assert.strictEqual(r2.ruta, 'Mueble 1 · Repisa 2'); assert.strictEqual(r2.archivada, false);
+  const bs = Ub.planHijos({ padre: r2, tipo: 'bandeja', cantidad: 4, existentes: p, prefijo: 'ENF', bodegaId: 'z' });
+  assert.deepStrictEqual(bs.map(x => x.codigo), ['ENF-M01-R2-B1', 'ENF-M01-R2-B2', 'ENF-M01-R2-B3', 'ENF-M01-R2-B4']);
+  const es = Ub.planHijos({ padre: bs[0], tipo: 'espacio', cantidad: 2, existentes: p.concat(bs), prefijo: 'ENF', bodegaId: 'z' });
+  assert.deepStrictEqual(es.map(x => x.codigo), ['ENF-M01-R2-B1-E1', 'ENF-M01-R2-B1-E2']); assert.strictEqual(es[1].ruta, 'Mueble 1 · Repisa 2 · Bandeja 1 · Espacio 2');
+  const e = Ub.planContenedor({ prefijo: 'ENF', bodegaId: 'z', tipo: 'estante', nombre: 'Estante de sueros', repisas: 2, existentes: p });
+  assert.deepStrictEqual(e.map(x => x.codigo), ['ENF-E01', 'ENF-E01-R1', 'ENF-E01-R2']); assert.strictEqual(e[2].ruta, 'Estante de sueros · Repisa 2');
+  assert.throws(() => Ub.planHijos({ padre: bs[0], tipo: 'repisa', cantidad: 1, existentes: [] }), /no puede llevar/);
+  assert.strictEqual(Ub.rutaLegible('Enfermería', bs[2]), 'Enfermería · Mueble 1 · Repisa 2 · Bandeja 3');
+  // compatibles con los antiguos: BS-E01 (nivel E del estante 01) ya existe → el estante nuevo salta a E02
+  const vie = [{ codigo: 'BS-E01', estante: 1, nivel: 'E' }];
+  assert.strictEqual(Ub.planContenedor({ prefijo: 'BS', bodegaId: 'c', tipo: 'estante', existentes: vie })[0].codigo, 'BS-E02');
+  // renombrar cambia la ruta de los hijos, no el código
+  const todos = p.concat(bs, es), rn = Ub.renombrar(todos, 'ENF-M01', 'Carro de curaciones');
+  assert.strictEqual(rn.find(x => x.codigo === 'ENF-M01-R2-B1-E2').ruta, 'Carro de curaciones · Repisa 2 · Bandeja 1 · Espacio 2');
+  const ar = Ub.arbol(todos); assert.strictEqual(ar.length, 1); assert.deepStrictEqual(ar[0].hijos.map(x => x.codigo), ['ENF-M01-R1', 'ENF-M01-R2', 'ENF-M01-R3', 'ENF-M01-C1']);
+});
+t('archivar: lo quitado se archiva con sus hijos (no se borra) y la numeración nunca retrocede', async () => {
+  const p = Ub.planContenedor({ prefijo: 'TST', bodegaId: 'bt', tipo: 'mueble', repisas: 3, bandejas: 1, existentes: [] });
+  await Ub.crear('bt', p); let todos = await Ub.cargar('bt'); assert.strictEqual(todos.length, 7);
+  const lista = await Ub.archivar('bt', todos, 'TST-M01-R3'); assert.deepStrictEqual(lista.sort(), ['TST-M01-R3', 'TST-M01-R3-B1']);
+  todos = await Ub.cargar('bt'); assert.strictEqual(todos.length, 7, 'no se borra nada');
+  const r3 = todos.find(x => x.codigo === 'TST-M01-R3'); assert.strictEqual(r3.archivada, true); assert.strictEqual(r3.activo, false);
+  const m = todos.find(x => x.codigo === 'TST-M01');
+  assert.strictEqual(Ub.planHijos({ padre: m, tipo: 'repisa', cantidad: 1, existentes: todos, prefijo: 'TST', bodegaId: 'bt' })[0].codigo, 'TST-M01-R4');
+  assert.ok(!Ub.arbol(todos)[0].hijos.some(x => x.codigo === 'TST-M01-R3'));
+});
+t('prefijos reservados (BUL, UNI, SAR, PI, MP y numéricos) bloqueados', () => {
+  ['BUL', 'UNI', 'SAR', 'PI', 'MP', '1A', '123', 'mp'].forEach(p => assert.ok(Ub.prefijoReservado(p) && !Ub.prefijoValido(p.toUpperCase()), p));
+  ['ENF', 'BS', 'B2', 'CAM'].forEach(p => assert.ok(Ub.prefijoValido(p), p));
+  assert.throws(() => Ub.planContenedor({ prefijo: 'BUL', tipo: 'mueble', existentes: [] }), /reservado/);
+  ['BUL-M01', 'MP-M01', 'SAR-E01', '1A-M01'].forEach(c => assert.strictEqual(Ub.parseCodigo(c), null, c));
+  assert.strictEqual(Ub.sugerirPrefijo('Enfermería'), 'ENF');
+});
+
+// ---------------- lector ----------------
+t('lector: la ubicación se reconoce antes que otros tipos (con o sin guion, sin AIM, QR #u/…) y lo demás sigue igual', async () => {
+  assert.deepStrictEqual([L.clasificar('ENF-M01-R2').clase, L.clasificar('ENF-M01-R2').codigo], ['ubicacion', 'ENF-M01-R2']);
+  assert.strictEqual(L.clasificar('ENFM01R2B3').codigo, 'ENF-M01-R2-B3');
+  assert.strictEqual(L.clasificar(']C0ENF-M01-R2-B3-E1').codigo, 'ENF-M01-R2-B3-E1');
+  assert.strictEqual(L.clasificar('enf-e01').codigo, 'ENF-E01');
+  assert.strictEqual(L.clasificar('BS-A01-2').codigo, 'BS-A01-2');
+  const q = L.clasificar('https://sarinventario.web.app/#u/zona-enfermeria/ENF-M01'); assert.strictEqual(q.clase, 'ubicacion'); assert.strictEqual(q.bodegaId, 'zona-enfermeria');
+  assert.strictEqual(L.clasificar('BUL-2026-000123').clase, 'folio'); assert.strictEqual(L.clasificar('2026000123').clase, 'folio');
+  assert.strictEqual(L.clasificar('SAR-000013').clase, 'codigo'); assert.strictEqual(L.clasificar('7801234567890').clase, 'codigo');
+  let visto = null; const r = await L.interpretar('ENF-M01-R2', { alUbicacion: (c) => { visto = c.codigo; } });
+  assert.strictEqual(r, null); assert.strictEqual(visto, 'ENF-M01-R2');
+  assert.strictEqual(await L.interpretar('ENF-M01-R2', {}), null, 'sin pantalla Ubicar solo avisa');
+  const p = await L.interpretar('SAR-000013', { productos: () => [{ id: 'x', name: 'GASA', codigoSAR: 'SAR-000013' }], sinCantidad: true });
+  assert.strictEqual(p.insumoId, 'x'); assert.strictEqual(p.qty, 1);
+});
+
+// ---------------- datos de Ubicar ----------------
+async function escenario() {
+  F.__store = null; for (const k of [...db.__store.keys()]) db.__store.delete(k);
+  await setDoc(doc(db, 'Bodegas', 'central'), { name: 'Bodega Central', prefijo: 'BS', usaEstantes: true, isActive: true });
+  await setDoc(doc(db, 'Bodegas', 'trans'), { name: 'Bodega Transitoria', isActive: true });
+  const enf = await Ub.asegurarEnfermeria();
+  assert.strictEqual(enf.id, 'zona-enfermeria'); assert.strictEqual(enf.type, 'uso'); assert.strictEqual(enf.stockObligatorio, false);
+  const p = Ub.planContenedor({ prefijo: 'ENF', bodegaId: 'zona-enfermeria', tipo: 'mueble', repisas: 3, cajones: 1, existentes: [] });
+  const bs = Ub.planHijos({ padre: p[2], tipo: 'bandeja', cantidad: 4, existentes: p, prefijo: 'ENF', bodegaId: 'zona-enfermeria' });
+  await Ub.crear('zona-enfermeria', p.concat(bs));
+  await setDoc(doc(db, 'Insumos', 'gasa-c'), { name: 'GASA ESTERIL', codigoSAR: 'SAR-000013', codigoMP: '2228845', location: 'Bodega Central', quantity: 150, criticalLimit: 10, batches: [{ batch: 'L1', quantity: 100, expirationDate: '2027-01-31' }, { batch: 'L2', quantity: 50, expirationDate: '2028-01-31' }] });
+  await setDoc(doc(db, 'Insumos', 'gasa-t'), { name: 'GASA ESTERIL', codigoMP: '2228845', location: 'Bodega Transitoria', quantity: 20, criticalLimit: 10, batches: [{ batch: 'L1', quantity: 20, expirationDate: '2027-01-31' }] });
+  await setDoc(doc(db, 'Insumos', 'suero-c'), { name: 'SUERO FISIOLOGICO 500 ML', location: 'Bodega Central', quantity: 40, criticalLimit: 5, batches: [{ batch: 'S1', quantity: 40, expirationDate: '2027-06-30' }] });
+  await setDoc(doc(db, 'Insumos', 'morfina-c'), { name: 'MORFINA 10 MG', controlado: 'estupefaciente', location: 'Bodega Central', quantity: 10, batches: [{ batch: 'M1', quantity: 10, expirationDate: '2027-03-31' }] });
+  const est = UB.nuevoEstado(await UB.resolverUbicacion('ENF-M01-R2')); return est;
+}
+const linea = (o) => ({ tipo: 'bodega', insumoId: 'gasa-c', nombre: 'GASA ESTERIL', lote: 'L1', vence: '2027-01-31', bodegaOrigen: 'Bodega Central', qty: 10, ...o });
+const sumar = (est, l) => { est.lineas = UB.agregarLinea(est.lineas, l, est.hechas).lineas; return est; };
+const stockPor = async () => { const m = {}; F.todos('Insumos').forEach(d => { m[d.location] = (m[d.location] || 0) + d.quantity; }); return m; };
+
+t('resolver ubicación: ruta legible; archivada o inexistente avisa', async () => {
+  const est = await escenario();
+  assert.deepStrictEqual([est.ubicacion.bodegaId, est.ubicacion.codigo, est.ubicacion.ruta, est.ubicacion.rutaTxt], ['zona-enfermeria', 'ENF-M01-R2', 'Mueble 1 · Repisa 2', 'Enfermería · Mueble 1 · Repisa 2']);
+  assert.strictEqual((await UB.resolverUbicacion('ENFM01R2B3')).ruta, 'Mueble 1 · Repisa 2 · Bandeja 3');
+  await assert.rejects(UB.resolverUbicacion('ENF-M09'), /No encontré/);
+  await Ub.archivar('zona-enfermeria', await Ub.cargar('zona-enfermeria'), 'ENF-M01-R3'); await assert.rejects(UB.resolverUbicacion('ENF-M01-R3'), /archivada/);
+});
+t('ubicar desde bodega: traspaso TRA (uno por operación) a Enfermería con ubicacion; stock cuadra por bodega; asignación por producto+lote', async () => {
+  const est = await escenario(); rol('operador');
+  sumar(est, linea({ qty: 30 })); sumar(est, linea({ insumoId: 'suero-c', nombre: 'SUERO FISIOLOGICO 500 ML', lote: 'S1', vence: '2027-06-30', qty: 12 }));
+  const antes = await stockPor(), r = await UB.ubicar(est);
+  assert.strictEqual(r.ok, 2); assert.deepStrictEqual(r.errores, []);
+  const desp = await stockPor();
+  assert.strictEqual(desp['Bodega Central'], antes['Bodega Central'] - 42); assert.strictEqual(desp['Enfermería'], 42);
+  assert.strictEqual(Object.values(desp).reduce((a, b) => a + b, 0), Object.values(antes).reduce((a, b) => a + b, 0), 'el total no cambia');
+  const c = await ver('Insumos', 'gasa-c'); assert.strictEqual(c.batches.find(b => b.batch === 'L1').quantity, 70);
+  const ms = movs(); assert.strictEqual(ms.length, 2);
+  ms.forEach(m => { assert.strictEqual(m.type, 'traspaso'); assert.strictEqual(m.ubicacion, 'ENF-M01-R2'); assert.strictEqual(m.bodegaDestino, 'Enfermería'); assert.strictEqual(m.deltaOrigen + m.deltaDestino, 0); assert.ok(m.id.startsWith('ubic-' + est.opId + '-')); });
+  assert.ok(/^TRA-\d{4}-\d{5}$/.test(ms[0].document)); assert.strictEqual(ms[0].document, ms[1].document, 'un solo TRA por operación');
+  const g = F.todos('Insumos').find(d => d.location === 'Enfermería' && d.name === 'GASA ESTERIL');
+  const a = await ver('Asignaciones_Ubicacion', UB.idAsignacion('zona-enfermeria', 'ENF-M01-R2', g.id, 'L1'));
+  assert.strictEqual(a.cantidad, 30); assert.strictEqual(a.insumoId, g.id); assert.strictEqual(a.lote, 'L1'); assert.strictEqual(a.ruta, 'Mueble 1 · Repisa 2');
+  assert.strictEqual(UB.resumen(2, est.ubicacion), '2 productos ubicados en Mueble 1 · Repisa 2');
+  // otra operación al mismo lugar suma en la misma asignación (id fijo)
+  const e2 = UB.nuevoEstado(est.ubicacion); sumar(e2, linea({ qty: 5 })); await UB.ubicar(e2);
+  assert.strictEqual((await ver('Asignaciones_Ubicacion', UB.idAsignacion('zona-enfermeria', 'ENF-M01-R2', g.id, 'L1'))).cantidad, 35);
+  // lo que ya está en Enfermería solo se ubica (UBICACION, sin cambio de stock)
+  const e3 = UB.nuevoEstado(await UB.resolverUbicacion('ENF-M01-R1')); sumar(e3, linea({ insumoId: g.id, bodegaOrigen: 'Enfermería', qty: 4 })); const st = await stockPor(); await UB.ubicar(e3);
+  assert.deepStrictEqual(await stockPor(), st); assert.strictEqual(movs().filter(m => m.type === 'UBICACION').length, 1);
+  // pedir más de lo que tiene el lote: error claro y nada escrito
+  const e4 = UB.nuevoEstado(est.ubicacion); sumar(e4, linea({ qty: 999 })); const r4 = await UB.ubicar(e4); assert.strictEqual(r4.ok, 0); assert.ok(/tiene 65 u\./.test(r4.errores[0].mensaje));
+});
+t('no estaba en el stock: regularización (REG) en la ubicación, sin duplicar lo que ya figuraba', async () => {
+  const est = await escenario(); rol('operador');
+  const base = { name: 'GASA ESTERIL', codigoMP: '2228845', criticalLimit: 10 };
+  sumar(est, { tipo: 'regulariza', nombre: 'GASA ESTERIL', lote: 'L9', vence: '2029-01-31', qty: 5, base });
+  let r = await UB.ubicar(est); assert.strictEqual(r.ok, 1);
+  const g = F.todos('Insumos').find(d => d.location === 'Enfermería'); assert.strictEqual(g.quantity, 5); assert.strictEqual(g.codigoMP, '2228845');
+  const m = movs()[0]; assert.strictEqual(m.type, 'REGULARIZACION'); assert.strictEqual(m.delta, 5); assert.strictEqual(m.cantidad_excedente, 5); assert.strictEqual(m.ubicacion, 'ENF-M01-R2');
+  assert.ok(/^REG-\d{4}-\d{5}$/.test(m.document)); assert.strictEqual((await ver('Contadores', 'reg-' + m.document)).estado, 'ACTIVA');
+  // Enfermería ya tenía 10 u. del lote LX en stock sin ubicar: contar 4 las ratifica (no suma); contar 8 más ratifica 6 y suma 2
+  await setDoc(doc(db, 'Insumos', g.id), { ...g, quantity: 15, batches: g.batches.concat([{ batch: 'LX', quantity: 10, expirationDate: '2028-05-31' }]) });
+  const e2 = UB.nuevoEstado(est.ubicacion); sumar(e2, { tipo: 'regulariza', nombre: 'GASA ESTERIL', lote: 'LX', qty: 4, base }); await UB.ubicar(e2);
+  assert.strictEqual((await ver('Insumos', g.id)).quantity, 15, 'ratificado: no duplica');
+  const e3 = UB.nuevoEstado(est.ubicacion); sumar(e3, { tipo: 'regulariza', nombre: 'GASA ESTERIL', lote: 'LX', qty: 8, base }); await UB.ubicar(e3);
+  const fin = await ver('Insumos', g.id); assert.strictEqual(fin.quantity, 17); assert.strictEqual(fin.batches.find(b => b.batch === 'LX').quantity, 12);
+  const ult = movs().filter(x => x.type === 'REGULARIZACION' && x.batch === 'LX').sort((a, b) => a.quantity - b.quantity);
+  assert.deepStrictEqual(ult.map(x => [x.cantidad_ratificada, x.cantidad_excedente]), [[4, 0], [6, 2]]);
+  assert.strictEqual((await ver('Asignaciones_Ubicacion', UB.idAsignacion('zona-enfermeria', 'ENF-M01-R2', g.id, 'LX'))).cantidad, 12);
+});
+t('idempotencia: doble clic (dos «Ubicar» a la vez y la misma línea dos veces) no duplica', async () => {
+  const est = await escenario(); rol('operador'); sumar(est, linea({ qty: 10 })); sumar(est, linea({ lote: 'L2', vence: '2028-01-31', qty: 3 }));
+  const [a, b] = await Promise.all([UB.ubicar(est), UB.ubicar(est)]);
+  assert.ok(a.enCurso || b.enCurso); assert.strictEqual(movs().length, 2); assert.strictEqual((await ver('Insumos', 'gasa-c')).quantity, 137);
+  const e2 = UB.nuevoEstado(est.ubicacion); sumar(e2, linea({ qty: 7 })); const l = e2.lineas[0];
+  const rs = await Promise.all([UB.ubicarLinea(e2, l, { rol: 'operador' }), UB.ubicarLinea(e2, l, { rol: 'operador' })]);
+  assert.strictEqual(rs.filter(x => x.ya).length, 1); assert.strictEqual((await ver('Insumos', 'gasa-c')).quantity, 130); assert.strictEqual(movs().length, 3);
+  assert.strictEqual((await UB.ubicar(e2)).ok, 1, 'reintentar lo ya hecho lo da por hecho'); assert.strictEqual(movs().length, 3);
+});
+t('idempotencia: corte de señal tras confirmar + reintento no duplica (con y sin recuperar la respuesta)', async () => {
+  const est = await escenario(); rol('operador'); sumar(est, linea({ qty: 10 })); sumar(est, linea({ insumoId: 'suero-c', nombre: 'SUERO FISIOLOGICO 500 ML', lote: 'S1', vence: '2027-06-30', qty: 2 }));
+  db.cortarRespuesta = true; const r = await UB.ubicar(est);
+  assert.strictEqual(r.ok, 2, 'el corte se reconoce: el movimiento existe'); assert.strictEqual(movs().length, 2);
+  // el teléfono se cerró sin saber: la línea queda como no hecha y se reintenta
+  const e2 = UB.nuevoEstado(est.ubicacion); sumar(e2, linea({ qty: 6 }));
+  db.cortarRespuesta = true; await assert.rejects(UB.ubicarLinea(e2, e2.lineas[0], { rol: 'operador' }), /unavailable/);
+  const copia = JSON.parse(JSON.stringify(e2)); const r2 = await UB.ubicar(copia);
+  assert.strictEqual(r2.ok, 1); assert.ok(copia.hechas[copia.lineas[0].id].ya); assert.strictEqual(movs().length, 3); assert.strictEqual((await ver('Insumos', 'gasa-c')).quantity, 134);
+});
+t('idempotencia: corte + quitar una línea + agregar otra + reintento no pierde ni duplica', async () => {
+  const est = await escenario(); rol('operador');
+  sumar(est, linea({ qty: 10 })); sumar(est, linea({ lote: 'L2', vence: '2028-01-31', qty: 5 })); sumar(est, linea({ insumoId: 'suero-c', nombre: 'SUERO FISIOLOGICO 500 ML', lote: 'S1', vence: '2027-06-30', qty: 3 }));
+  const [l1, , l3] = est.lineas;
+  db.cortarRespuesta = true; await assert.rejects(UB.ubicarLinea(est, l1, { rol: 'operador' }), /unavailable/);   // l1 quedó hecha, el teléfono no lo supo
+  est.lineas = est.lineas.filter(x => x.id !== l3.id);                                                            // quita el suero
+  sumar(est, linea({ insumoId: 'gasa-t', bodegaOrigen: 'Bodega Transitoria', qty: 4 }));                          // agrega otra
+  const r = await UB.ubicar(est); assert.strictEqual(r.ok, 3); assert.deepStrictEqual(r.errores, []);
+  assert.strictEqual(movs().length, 3); assert.strictEqual((await ver('Insumos', 'gasa-c')).quantity, 135); assert.strictEqual((await ver('Insumos', 'gasa-t')).quantity, 16);
+  assert.strictEqual((await ver('Insumos', 'suero-c')).quantity, 40, 'la línea quitada no se ubicó');
+  assert.strictEqual(new Set(movs().map(m => m.document)).size, 1, 'mismo TRA para toda la operación');
+});
+t('mismo producto + lote suma en la lista; otro lote u otro origen es otra línea; lo ya ubicado no se mezcla', () => {
+  let l = UB.agregarLinea([], linea({ qty: 2 })).lineas; l = UB.agregarLinea(l, linea({ qty: 3 })).lineas;
+  assert.strictEqual(l.length, 1); assert.strictEqual(l[0].qty, 5);
+  l = UB.agregarLinea(l, linea({ lote: 'L2' })).lineas; l = UB.agregarLinea(l, linea({ insumoId: 'gasa-t' })).lineas; assert.strictEqual(l.length, 3);
+  l = UB.agregarLinea(l, { tipo: 'regulariza', nombre: 'Gasa  esteril', lote: 'l9', qty: 1 }).lineas; l = UB.agregarLinea(l, { tipo: 'regulariza', nombre: 'GASA ESTERIL', lote: 'L9', qty: 2 }).lineas;
+  assert.strictEqual(l.length, 4); assert.strictEqual(l[3].qty, 3);
+  const hechas = { [l[0].id]: {} }; const r = UB.agregarLinea(l, linea({ qty: 1 }), hechas); assert.strictEqual(r.lineas.length, 5); assert.strictEqual(r.sumada, false);
+  assert.deepStrictEqual(UB.filasStock([{ id: 'a', location: 'X', batches: [{ batch: 'B', quantity: 3, expirationDate: '2028-01-01' }, { batch: 'A', quantity: 1, expirationDate: '2027-01-01' }] }, { id: 'q', status: 'CUARENTENA', location: 'Y', quantity: 9 }]).map(f => f.lote), ['A', 'B']);
+});
+t('controlado: bloqueado para operador (nada se escribe); el administrador sí lo ubica', async () => {
+  const est = await escenario(); rol('operador');
+  sumar(est, linea({ qty: 2 })); sumar(est, linea({ insumoId: 'morfina-c', nombre: 'MORFINA 10 MG', lote: 'M1', vence: '2027-03-31', qty: 2, controlado: true }));
+  await assert.rejects(UB.ubicar(est), /controlado/); assert.strictEqual(movs().length, 0);
+  await assert.rejects(UB.ubicarLinea(est, linea({ id: 'zz', insumoId: 'morfina-c', nombre: 'MORFINA 10 MG', lote: 'M1', qty: 1 }), { rol: 'operador' }), /controlado/, 'aunque la línea no lo diga, la ficha manda');
+  assert.strictEqual(movs().length, 0);
+  rol('superadmin'); const r = await UB.ubicar(est); assert.strictEqual(r.ok, 2); assert.strictEqual((await ver('Insumos', 'morfina-c')).quantity, 8); rol('operador');
+});
+t('etiqueta 100×60: ruta legible, código, Code 128 con ≥ 10 módulos libres por lado y todo en negrita ≥ 7 pt', async () => {
+  const llam = []; let pag = 1, fuente = '', tam = 0;
+  window.jspdf = { jsPDF: function () { return { setTextColor() {}, setDrawColor() {}, setFillColor() {}, addImage() {}, setLineWidth() {}, line() {}, addPage() { pag++; },
+    setFont: (f, s) => { fuente = s; }, setFontSize: (s) => { tam = s; }, splitTextToSize: (t) => [t.slice(0, 40), t.slice(40)].filter(Boolean),
+    text: (tx, x, y) => llam.push({ k: 'text', tx: [].concat(tx).join(' '), fuente, tam, pag }), rect: (x, y, w, h) => llam.push({ k: 'rect', x, w, pag }), output: () => ({ size: 1 }) }; } };
+  const nodos = [{ codigo: 'ENF-M01-R2-B3', tipo: 'bandeja', n: 3, ruta: 'Mueble 1 · Repisa 2 · Bandeja 3' }, { codigo: 'ENF-M01', tipo: 'mueble', n: 1, ruta: 'Mueble 1' }];
+  const lista = Ub.etiquetas('Enfermería', nodos); assert.strictEqual(lista[0].ruta, 'Enfermería · Mueble 1 · Repisa 2 · Bandeja 3');
+  const r = await Ub.pdf(lista, 'x.pdf', { soloBlob: true }); assert.ok(r.blob); assert.strictEqual(pag, 2);
+  const txt = llam.filter(x => x.k === 'text'); assert.ok(txt.every(x => x.fuente === 'bold' && x.tam >= 7));
+  assert.ok(txt.some(x => x.tx.includes('ENFERMERÍA · MUEBLE 1 · REPISA 2'))); assert.ok(txt.some(x => x.tx === 'ENF-M01-R2-B3' && x.tam >= 18));
+  for (const p of [1, 2]) {
+    const rs = llam.filter(x => x.k === 'rect' && x.pag === p), x0 = Math.min(...rs.map(x => x.x)), x1 = Math.max(...rs.map(x => x.x + x.w)), mod = Math.min(...rs.map(x => x.w));
+    assert.ok(x0 / mod >= 10 + 1 && (100 - x1) / mod >= 10 + 1, `zona libre página ${p}: ${(x0 / mod).toFixed(1)} / ${((100 - x1) / mod).toFixed(1)} módulos`);
+    assert.ok(Math.abs(mod / (25.4 / 203) - Math.round(mod / (25.4 / 203))) < 1e-6, 'módulo entero en puntos de la impresora');
+  }
+  delete window.jspdf;
+});
+
+(async () => {
+  for (const [nombre, f] of pruebas) { try { await f(); n++; console.log('OK    ' + nombre); } catch (e) { mal++; console.log('FALLA ' + nombre + ' → ' + (e && e.stack ? e.stack.split('\n').slice(0, 3).join(' | ') : e)); } finally { db.cortarRespuesta = false; } }
+  console.log(`\n${n} OK, ${mal} FALLA`); process.exit(mal ? 1 : 0);
+})();

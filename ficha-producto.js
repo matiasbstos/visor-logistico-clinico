@@ -25,8 +25,8 @@
     const out = [];
     (docs || []).forEach(d => {
       const lotes = (d.batches || []).filter(b => num(b.quantity) > 0);
-      if (lotes.length) lotes.forEach(b => out.push({ bodega: d.location || 'Sin bodega', estante: d.ubicacionEstante || '', lote: b.batch || 'S/L', vence: b.expirationDate || '', cantidad: num(b.quantity) }));
-      else if (num(d.quantity) > 0) out.push({ bodega: d.location || 'Sin bodega', estante: d.ubicacionEstante || '', lote: 'S/L', vence: '', cantidad: num(d.quantity) });
+      if (lotes.length) lotes.forEach(b => out.push({ bodega: d.location || 'Sin bodega', estante: d.ubicacionEstante || '', lote: b.batch || 'S/L', vence: b.expirationDate || '', cantidad: num(b.quantity), id: d.id }));
+      else if (num(d.quantity) > 0) out.push({ bodega: d.location || 'Sin bodega', estante: d.ubicacionEstante || '', lote: 'S/L', vence: '', cantidad: num(d.quantity), id: d.id });
     });
     return out.sort((a, b) => (a.vence || '9999').localeCompare(b.vence || '9999') || a.bodega.localeCompare(b.bodega));
   }
@@ -197,6 +197,9 @@
       }
       movs.sort((a, b) => (b._f || 0) - (a._f || 0));
       const filas = filasStock(docs), total = docs.reduce((t, d) => t + num(d.quantity), 0), r = resumenMovs(movs);
+      /* 4.344: ubicación por ficha + lote (Asignaciones_Ubicacion, desde «Ubicar») */
+      const asg = window.SAR_Ubicar && window.SAR_Ubicar.asignacionesDe ? await window.SAR_Ubicar.asignacionesDe(docs.map(d => d.id)).catch(() => new Map()) : new Map();
+      const ubicTxt = (x) => (asg.get(x.id) || []).filter(a => String(a.lote || 'S/L').toUpperCase() === String(x.lote || 'S/L').toUpperCase()).map(a => `${a.codigo} (${a.ruta || ''}) · ${num(a.cantidad)}`).join(' / ');
       const lleg = EB() ? EB().llegadasPorLote(movs, filas, { bultos }) : [];
       const porBod = {}; filas.forEach(x => { porBod[x.bodega] = (porBod[x.bodega] || 0) + x.cantidad; });
       const cat = (docs.find(d => d.category && d.category !== 'General') || docs[0] || {}).category || '';
@@ -204,7 +207,7 @@
           <div class="fp-kpis"><div><b>${total.toLocaleString('es-CL')}</b><span>unidades en stock</span></div><div><b>${Object.keys(porBod).length}</b><span>bodega(s)</span></div><div><b>${filas.length ? fmtV(filas[0].vence) : '—'}</b><span>próximo vencimiento</span></div></div></div></div>
         <h3 class="fp-h">Fotos</h3><div id="fp-fotos-c"><p class="fp-v">Cargando fotos…</p></div>
         <h3 class="fp-h">Dónde está y por lote</h3>
-        ${filas.length ? `<div class="fp-tw"><table class="fp-tb"><thead><tr><th>Bodega</th><th>Estante</th><th>Lote</th><th>Vence</th><th>Cantidad</th></tr></thead><tbody>${filas.map(x => `<tr><td>${esc(x.bodega)}</td><td>${esc(x.estante || '—')}</td><td>${esc(x.lote)}</td><td class="${venceClase(x.vence)}">${fmtV(x.vence)}</td><td><b>${x.cantidad.toLocaleString('es-CL')}</b></td></tr>`).join('')}</tbody></table></div>` : '<p class="fp-v">Sin stock en ninguna bodega.</p>'}
+        ${filas.length ? `<div class="fp-tw"><table class="fp-tb"><thead><tr><th>Bodega</th><th>Ubicación</th><th>Lote</th><th>Vence</th><th>Cantidad</th></tr></thead><tbody>${filas.map(x => `<tr><td>${esc(x.bodega)}</td><td>${esc(x.estante || ubicTxt(x) || '—')}</td><td>${esc(x.lote)}</td><td class="${venceClase(x.vence)}">${fmtV(x.vence)}</td><td><b>${x.cantidad.toLocaleString('es-CL')}</b></td></tr>`).join('')}</tbody></table></div>` : '<p class="fp-v">Sin stock en ninguna bodega.</p>'}
         ${EB() ? `<h3 class="fp-h">Llegadas por lote</h3>${lleg.length ? `<ul class="fp-lleg">${lleg.map(llegadaHTML).join('')}</ul><p class="fp-v">Fecha y OC del primer ingreso de cada lote. Los ingresos antiguos sin N° de OC muestran «—».</p>` : '<p class="fp-v">Sin lotes ni ingresos registrados.</p>'}` : ''}<!-- guardian-ok: llegadaHTML/ocDeIngresoHTML escapan cada dato; fmtF da una fecha -->
         <h3 class="fp-h">Ingresos y movimientos</h3>
         <div class="fp-res">

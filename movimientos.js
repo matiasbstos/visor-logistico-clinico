@@ -88,6 +88,7 @@
     APERTURA_CAJA: T(0, 'info', 'Caja abierta'),
     ETIQUETA_UNI: T(0, 'info', 'Unidades etiquetadas (UNI)'),
     ASIGNACION_BODEGA: T(0, 'info', 'Bodega asignada'),
+    UBICACION: T(0, 'info', 'Ubicado en mueble o estante (sin cambio de stock)'),   /* 4.344: Ubicar dentro de la misma bodega */
     RENOMBRE_BODEGA: T(0, 'info', 'Bodega renombrada'),
     ACTA_PRUEBA: T(0, 'info', 'Acta de prueba (sin efecto en stock)'),
     EDICION_PLANTILLA_BANDEJA: T(0, 'info', 'Plantilla de bandeja editada')

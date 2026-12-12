@@ -576,6 +576,7 @@
         ${sel.recienIngresado ? `<div class="bu-rec-banner"><span class="bu-tag bu-tag--new">RECIÉN INGRESADO</span><span>Datos cargados del último ingreso registrado (${esc(sel.bodega || 'Bodega Central')}). Verifica las cajas y genera la etiqueta.</span></div>` : ''}
         ${lineas ? `<label class="bu-l">Producto de esta ${p.entrega ? 'entrega' : 'recepción'}<select id="bu-lin" class="si-in">${lineas.map((l, i) => `<option value="${Number(i)}"${i === sel.idx ? ' selected' : ''}>${esc(l.nombre)} · ${num(l.total)} u.${l.lote ? ' · lote ' + esc(l.lote) : ''}${l.hecho ? ' ✔' : ''}</option>`).join('')}</select></label>`
           : `<label class="bu-l">Producto${conteo ? ' (elige el lote que estás contando)' : ''}<input id="bu-q" class="si-in" placeholder="Busca por nombre o haz clic en un ingreso abajo…" value="${esc(sel.nombre || '')}" autocomplete="off"></label><div id="bu-sug" class="bu-sug"></div>`}
+        ${!conteo && sel.insumoId && puedeFicha() ? `<label class="bu-l">Nombre del producto (si está mal escrito, se corrige en la ficha)<input id="bu-nomf" class="si-in" value="${esc(sel.nombre || '')}" autocomplete="off"><small>Cambiar el nombre o las unidades por caja actualiza el producto en Existencias (todas las bodegas). El stock no se toca.</small></label>` : ''}
         <div class="bu-g3"><label class="bu-l">Lote<input id="bu-lote" class="si-in" value="${esc(sel.lote || '')}"${conteo ? ' placeholder="S/L si no trae"' : ''}></label><label class="bu-l">Vence<input id="bu-vence" type="date" class="si-in" value="${esc(sel.vence || '')}"></label><label class="bu-l">Bodega<input id="bu-bod" class="si-in" value="${esc(sel.bodega || '')}"${conteo && sel.insumoId ? ' readonly title="Bodega del producto en el sistema"' : ''}></label></div>
         <h4 class="fp-sub">¿Cómo viene?</h4>
         <div class="bu-g3">
@@ -595,7 +596,7 @@
         <div class="bu-prev" id="bu-prevt">${nG ? `<b>${nG + nI} etiqueta${nG + nI === 1 ? '' : 's'}</b>: ${nG} caja${nG === 1 ? '' : 's'} grande${nG === 1 ? '' : 's'}${nG > 1 && plan[nG - 1].q !== plan[0].q ? ` (${nG - 1} de ${plan[0].q} u. y la última de ${plan[nG - 1].q} u.)` : ` de ${plan[0].q} u.`}${nI ? ` + ${nI} cajas interiores de ${num(sel.subPor)} u.` : ''} · ${enCajas} u. en cajas${conteo && num(sel.sueltas) ? ` + ${num(sel.sueltas)} sueltas` : ''}` : (conteo ? 'Indica las cajas y las unidades por caja (o el total contado).' : 'Indica el total y las unidades por caja.')}</div>
         <div class="fp-facc"><button type="button" class="btn btn-primary" id="bu-gen"${(nG || (conteo && num(sel.total) > 0)) ? '' : ' disabled'}><i class="ph-bold ph-${conteo ? 'check-circle' : 'tag'}"></i> ${conteo ? (nG ? 'Registrar conteo y crear etiquetas' : 'Registrar conteo') : 'Crear etiquetas'}</button></div>`;
       const v = (id) => (formHost.querySelector('#' + id) || {}).value;
-      const leer2 = () => { sel.lote = v('bu-lote'); sel.vence = v('bu-vence'); sel.bodega = v('bu-bod'); sel.porCaja = num(v('bu-pc')); sel.proveedor = v('bu-prov'); sel.oc = v('bu-oc'); sel.fechaRecepcion = v('bu-fr');
+      const leer2 = () => { if (formHost.querySelector('#bu-nomf')) sel.nombre = v('bu-nomf'); sel.lote = v('bu-lote'); sel.vence = v('bu-vence'); sel.bodega = v('bu-bod'); sel.porCaja = num(v('bu-pc')); sel.proveedor = v('bu-prov'); sel.oc = v('bu-oc'); sel.fechaRecepcion = v('bu-fr');
         if (sel.tieneSub) sel.subPor = num(v('bu-sp')); if (conteo) { sel.cajas = num(v('bu-cajas')); sel.sueltas = num(v('bu-sue')); } else sel.total = num(v('bu-total')); };
       const actPrev = () => { const lp = formHost.querySelector('#bu-lp-live'); if (lp) lp.innerHTML = htmlVistaPreviaEtiqueta(sel); };
       /* v21.238: se recalcula mientras se escribe, sin redibujar (no se pierde el foco ni se cierra el teclado del teléfono) */
@@ -609,7 +610,7 @@
         const bg = formHost.querySelector('#bu-gen'); if (bg) { bg.disabled = !(g || (conteo && num(sel.total) > 0)); bg.lastChild.textContent = ' ' + (conteo ? (g ? 'Registrar conteo y crear etiquetas' : 'Registrar conteo') : 'Crear etiquetas'); }
         actPrev();
       };
-      ['bu-pc', 'bu-sp', 'bu-sue', 'bu-lote', 'bu-vence', 'bu-bod', 'bu-fr'].concat(conteo ? ['bu-cajas'] : ['bu-total']).forEach(id => { const e = formHost.querySelector('#' + id); if (e) e.oninput = () => { leer2(); vivo(); }; });
+      ['bu-nomf', 'bu-pc', 'bu-sp', 'bu-sue', 'bu-lote', 'bu-vence', 'bu-bod', 'bu-fr'].concat(conteo ? ['bu-cajas'] : ['bu-total']).forEach(id => { const e = formHost.querySelector('#' + id); if (e) e.oninput = () => { leer2(); vivo(); }; });
       if (conteo) { const et = formHost.querySelector('#bu-total'); if (et) et.oninput = () => { leer2(); const t = Math.max(0, Math.floor(num(et.value))); totalManual = t !== num(sel.cajas) * num(sel.porCaja) + num(sel.sueltas); sel.total = t; vivo(); }; }
       else { const ec = formHost.querySelector('#bu-cajas'); if (ec) ec.onchange = () => { leer2(); const n = Math.max(1, num(ec.value)); if (sel.total) sel.porCaja = Math.ceil(sel.total / n); pintar(); }; }
       const rc = formHost.querySelector('#bu-recalc'); if (rc) rc.onclick = () => { totalManual = false; leer2(); pintar(); };
@@ -633,6 +634,12 @@
         const btn = e.currentTarget; btn.disabled = true;
         try {
           let msgConteo = '';
+          if (!conteo && sel.insumoId && puedeFicha() && sel.nombre) {   /* 4.357: nombre / u. por caja corregidos → ficha del producto (sin tocar stock) */
+            const P2 = window.SAR_Progreso, pcSolo = sel._sugPc ? 0 : num(sel.porCaja);
+            const rf = await actualizarFichaProducto(sel.insumoId, { nombre: sel.nombre, porCaja: pcSolo }, { confirmar: async (pl) => P2 && P2.confirmar ? P2.confirmar({ titulo: '¿Corregir la ficha del producto?', texto: '<b>Esto cambia el nombre en todas las bodegas</b>, no solo la etiqueta.', lineas: [pl.nombre ? `Nombre: <b>${esc(pl.nombre.antes)}</b> → <b>${esc(pl.nombre.despues)}</b>` : '', pl.porCaja ? `Unidades por caja: <b>${pl.porCaja.antes || '—'}</b> → <b>${pl.porCaja.despues}</b>` : '', `Se corrigen ${pl.hermanos.length} ficha${pl.hermanos.length === 1 ? '' : 's'} en Existencias.`, 'La cantidad no cambia. Queda en el historial como «Ficha corregida».'].filter(Boolean), si: 'Corregir ficha', no: 'Cancelar' }) : window.confirm('¿Cambiar el nombre/u. por caja en todas las bodegas? La cantidad no cambia.') });
+            if (rf.cancelado) { btn.disabled = false; return; }
+            if (rf.plan && lineas) lineas.forEach(x => { if (x.insumoId === sel.insumoId) { if (rf.plan.nombre) x.nombre = rf.plan.nombre.despues; if (rf.plan.porCaja) x.porCaja = rf.plan.porCaja.despues; } });
+          }
           if (conteo) {
             if (!sel.insumoId) throw new Error('Elige el producto y lote desde la lista (debe existir en el sistema).');
             const dif = num(sel.total) - num(sel.sistema) - num(sel.reservado), P0 = window.SAR_Progreso;
@@ -1557,6 +1564,36 @@
     } catch (e) { return { l, error: (e && e.message) || String(e) }; }
   }
 
+  /** v21.325 (4.357): corregir en el editor de etiquetas el NOMBRE y las U/CAJA del producto actualiza la ficha (Insumos de todas las bodegas con ese
+   *  nombre + Catalogo_Productos). Solo admin/operador. Nunca toca quantity/batches. Registra EDITA_FICHA (delta 0, INFO). Si el nombre nuevo ya es de
+   *  otro producto, lanza error (no deja duplicar). opc.confirmar(plan) → false cancela. Devuelve {cancelado}|{sinCambio}|{plan, mov}. */
+  const puedeFicha = () => ['admin', 'superadmin', 'operador', 'administrador', 'global'].includes(rolActual());
+  async function actualizarFichaProducto(insumoId, datos, opc) {
+    if (!puedeFicha()) throw new Error('Solo administrador u operador puede corregir la ficha del producto.');
+    const f = fs(), o = opc || {}, id = String(insumoId || ''); if (!id) throw new Error('El producto no está ligado a Existencias.');
+    const nuevoN = String((datos && datos.nombre) || '').replace(/\s+/g, ' ').trim(), pcN = Math.floor(num(datos && datos.porCaja));
+    const s0 = await f.getDoc(f.doc(f.collection(db(), 'Insumos'), id)); if (!s0.exists()) throw new Error('El producto ya no existe en Existencias.');
+    const d0 = s0.data(), viejo = String(d0.name || '').trim(), nombreCambia = !!nuevoN && nuevoN !== viejo, pcViejo = Math.floor(num(d0.unidadesPorCaja)), pcCambia = pcN > 0 && pcN !== pcViejo;
+    if (!nombreCambia && !pcCambia) return { sinCambio: true };
+    const todos = await f.getDocs(f.query(f.collection(db(), 'Insumos'), f.limit(5000))), hermanos = [];
+    todos.forEach(x => { const n = norm(x.data().name); if (x.id === id || n === norm(viejo)) hermanos.push(x.id);
+      else if (nombreCambia && norm(nuevoN) !== norm(viejo) && n === norm(nuevoN)) throw new Error(`Ya existe otro producto llamado «${x.data().name}». Si es el mismo, únelos desde «Revisar productos parecidos»; no se cambió nada.`); });
+    const plan = { insumoId: id, hermanos: [...new Set(hermanos)], nombre: nombreCambia ? { antes: viejo, despues: nuevoN } : null, porCaja: pcCambia ? { antes: pcViejo, despues: pcN } : null };
+    if (o.confirmar && !(await o.confirmar(plan))) return { cancelado: true };
+    const mp = String(d0.codigoMP || '').replace(/\D/g, ''), idCat = mp || norm(viejo).replace(/[^a-z0-9]+/g, '-').replace(/^-|-$/g, '').slice(0, 60);
+    const idMov = o.idMov || (Date.now().toString(36) + Math.random().toString(36).slice(2, 7)), movRef = f.doc(f.collection(db(), 'Historial_Movimientos'), 'ficha-' + idMov), por = usuario();
+    return f.runTransaction(db(), async (tx) => {
+      const docs = []; for (const h of plan.hermanos) { const r = f.doc(f.collection(db(), 'Insumos'), h), sn = await tx.get(r); if (sn.exists()) docs.push({ r, d: sn.data() }); }
+      const cr = idCat ? f.doc(f.collection(db(), 'Catalogo_Productos'), idCat) : null, cs = cr ? await tx.get(cr) : null;
+      docs.forEach(({ r, d }) => tx.update(r, { ...(plan.nombre ? { name: nuevoN, nombresAnteriores: [...new Set([...(Array.isArray(d.nombresAnteriores) ? d.nombresAnteriores : []), String(d.name || viejo).trim()])].filter(x => x && x !== nuevoN).slice(-20) } : {}), ...(plan.porCaja ? { unidadesPorCaja: pcN } : {}), lastUpdated: f.serverTimestamp() }));
+      if (plan.nombre && cs && cs.exists()) tx.update(cr, { descripcion: nuevoN, descripcion_lower: nuevoN.toLowerCase(), insumoName: nuevoN, actualizado: f.serverTimestamp() });
+      const partes = [plan.nombre ? `nombre «${viejo}» → «${nuevoN}»` : '', plan.porCaja ? `u./caja ${pcViejo || '—'} → ${pcN}` : ''].filter(Boolean).join(' · ');
+      tx.set(movRef, { type: 'EDITA_FICHA', delta: 0, quantity: 0, insumoName: nuevoN || viejo, item: nuevoN || viejo, insumoId: id, idInsumoOrigen: id, bodega: d0.location || '', origin: d0.location || '', dest: d0.location || '', ...(d0.bodegaId ? { bodegaId: d0.bodegaId } : {}),
+        document: 'EDITOR-ETIQUETAS', antes: { nombre: viejo, unidadesPorCaja: pcViejo }, despues: { nombre: nuevoN || viejo, unidadesPorCaja: pcCambia ? pcN : pcViejo }, fichas: docs.length, user: por, date: f.serverTimestamp(), observacion: `Ficha corregida desde el editor de etiquetas (${docs.length} ficha${docs.length === 1 ? '' : 's'}, todas las bodegas): ${partes}. La cantidad no cambia.` });
+      return { plan, mov: 'ficha-' + idMov, fichas: docs.length };
+    });
+  }
+
   /** Corrige los datos impresos de una etiqueta o de todo su grupo (mismo producto y lote). No cambia el stock. */
   function editar(grupo, uno, alGuardar) {
     const a = uno || grupo[0], unaSola = !!uno, puedeCant = unaSola && a.estado === 'CERRADA' && a.nivel !== 'interior' && !a.subcajas;   /* v21.238: con cajas interiores la cantidad sale de ellas */
@@ -1703,6 +1740,6 @@
     inp.addEventListener('input', () => { clearTimeout(tm); tm = setTimeout(() => registrar('nada'), 250); });
     pintar(''); setTimeout(() => inp.focus(), 50); return ov;
   }
-  window.SAR_Bultos = { crearEntrega, cambiaLoteEntrega, armarGrupoBultosCaja, armarUnidadesSueltas, esImpresa, anulado, resumenImpresionCaja, modalSeleccionImpresion, prefAgregar, reasignarLote, moverLote, unidadesEtiquetas, esTag, avisoTag, esUnidad, uds, foliosPosibles, leerLeido, sacarUnidades, eventoCaja, corregirQueda, marcarVacia, volverACerrada, topeCaja, rechazoSacar, fefo, vencida, armarUnidad, filaEvento, docEvento, abiertaInfo, fechaEtiqueta, lineaOrigen, htmlVistaPreviaEtiqueta, reservarFolios, reservarTramo, quedanReservados, leerCajasTx, leerConCamara, leer, sacar, probarPistola, hojaPrueba, code39, i2de5, planCajas, registrarConteo, diferencias, enLote, porOC, abrirEtiquetas, editar, imprimir, marcarImpresas, estadoImp, estadoOC, faltantesOC, desdeRecepcion, repartirEnCajas, cargarQR, matrizQR, abrir, etiquetar, escanear, ofrecerRecepcion, pdf, crear, listar, sugerirPorCaja, repartirCajas, folioDe, digitos, resumirConteo, ultimosIngresosDe, cargarUltimosIngresos, registrarUltimoIngreso, marcarIngresoImpreso, renderBloqueUltimosIngresos };
+  window.SAR_Bultos = { actualizarFichaProducto, crearEntrega, cambiaLoteEntrega, armarGrupoBultosCaja, armarUnidadesSueltas, esImpresa, anulado, resumenImpresionCaja, modalSeleccionImpresion, prefAgregar, reasignarLote, moverLote, unidadesEtiquetas, esTag, avisoTag, esUnidad, uds, foliosPosibles, leerLeido, sacarUnidades, eventoCaja, corregirQueda, marcarVacia, volverACerrada, topeCaja, rechazoSacar, fefo, vencida, armarUnidad, filaEvento, docEvento, abiertaInfo, fechaEtiqueta, lineaOrigen, htmlVistaPreviaEtiqueta, reservarFolios, reservarTramo, quedanReservados, leerCajasTx, leerConCamara, leer, sacar, probarPistola, hojaPrueba, code39, i2de5, planCajas, registrarConteo, diferencias, enLote, porOC, abrirEtiquetas, editar, imprimir, marcarImpresas, estadoImp, estadoOC, faltantesOC, desdeRecepcion, repartirEnCajas, cargarQR, matrizQR, abrir, etiquetar, escanear, ofrecerRecepcion, pdf, crear, listar, sugerirPorCaja, repartirCajas, folioDe, digitos, resumirConteo, ultimosIngresosDe, cargarUltimosIngresos, registrarUltimoIngreso, marcarIngresoImpreso, renderBloqueUltimosIngresos };
   if (typeof module !== 'undefined' && module.exports) module.exports = window.SAR_Bultos;
 })(typeof window !== 'undefined' ? window : globalThis, typeof document !== 'undefined' ? document : { body: null, addEventListener() {} });

@@ -266,7 +266,13 @@
    "ejemplo": "Stuart, busca productos duplicados en el catálogo de guantes.",
    "palabras": "catálogo producto duplicado categoría unidad empaque caja foto nombre mercado público",
    "modelo": "según la tarea",
-   "tareas": []
+   "tareas": [
+    {
+     "fecha": "2026-12-12",
+     "tarea": "Editor de etiquetas: corrige nombre y u/caja en la ficha del producto",
+     "ref": "v21.325"
+    }
+   ]
   },
   {
    "id": "fowler",

@@ -36,7 +36,7 @@
     return seccion('var(--sar-red)', 'Vencidos con stock', d.vencidos.map(x => '<b>' + esc(x.i.name) + '</b> <small>vencido hace ' + Math.abs(x.dias) + ' d · ' + esc(x.i.location || '') + ' · ' + (Number(x.i.quantity) || 0) + ' un.</small>'), 'Ver inventario', 'view-inventario') +
       seccion('var(--sar-orange)', 'Por vencer (30 días)', d.porVencer.map(x => '<b>' + esc(x.i.name) + '</b> <small>vence en ' + x.dias + ' d · ' + esc(x.i.location || '') + ' · ' + (Number(x.i.quantity) || 0) + ' un.</small>'), 'Ver inventario', 'view-inventario') +
       seccion('var(--sar-yellow)', 'Bajo el mínimo', d.bajoMin.map(x => '<b>' + esc(x.i.name) + '</b> <small>' + (Number(x.i.quantity) || 0) + ' un. (mínimo ' + x.lim + ')</small>'), 'Ver inventario', 'view-inventario') +
-      seccion('var(--sar-blue)', 'Préstamos por devolver', d.prestamos.map(x => '<b>' + esc(x.p.insumoName) + '</b> <small>' + x.falta + ' un. a ' + esc(x.p.centro) + '</small>'), 'Ir a Ingresos', 'view-movimientos') +
+      seccion('var(--sar-blue)', 'Préstamos por devolver', d.prestamos.map(x => '<b>' + esc(x.p.insumoName) + '</b> <small>' + x.falta + ' un. a ' + esc(x.p.centro) + '</small>'), 'Ir a Ingresos sin OC', 'view-movimientos') +
       seccion('var(--sar-red)', 'Errores del sistema (últimos 3 días)', (d.errores || []).map(x => '<b>' + esc(x.mensaje) + '</b> <small>' + esc(x.archivo || '') + (x.linea ? ':' + x.linea : '') + ' · ' + (x.veces || 1) + '× · ' + esc(x.ultimoUsuario || '') + '</small>'), 'Ver directorio de errores', 'view-errores');
   }
   // ---- v21.202: avisos separados en «Necesitan tu acción» y «Hecho automáticamente» (referencia MiseFlow) ----

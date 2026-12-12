@@ -1,5 +1,5 @@
 /* ==========================================================================
-   EXISTENCIAS: BUSCAR POR LOTE Y POR ORDEN DE COMPRA · LLEGADAS POR LOTE (v21.301, docs/DECISIONES.md 4.339)
+   EXISTENCIAS: BUSCAR POR LOTE Y POR ORDEN DE COMPRA · LLEGADAS POR LOTE (v21.306, docs/DECISIONES.md 4.339)
    window.SAR_ExistBusq
 
    Pedido del usuario (11-12): «en el buscador de existencias, buscar aparte de por nombre, por lote y por orden de compra» y

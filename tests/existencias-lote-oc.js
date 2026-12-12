@@ -167,7 +167,7 @@ t('HTML de lo que coincidió va escapado', () => {
   E.fijarModo('nombre', { sinFiltrar: true });
 });
 
-// ---------------- regresión v21.301 (rebase sobre v21.300): el módulo quedó incluido dos veces ----------------
+// ---------------- regresión v21.306 (rebase sobre v21.300): el módulo quedó incluido dos veces ----------------
 t('el módulo se carga una sola vez: index.html y sw.js lo nombran una vez y una segunda carga reusa el mismo modo', () => {
   const fsN = require('fs');
   assert.strictEqual((fsN.readFileSync(raiz('index.html'), 'utf8').match(/<script src="existencias-busqueda\.js/g) || []).length, 1, 'index.html');

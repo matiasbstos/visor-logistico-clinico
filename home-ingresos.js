@@ -8,14 +8,14 @@
     'use strict';
     const esc = (s) => String(s == null ? '' : s).replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
     const STAFF = ['admin', 'administrador', 'operador', 'global', 'superadmin'];
-    const ETIQ = { INGRESO_OC: 'Recepción de orden', INGRESO_INVENTARIO: 'Ingreso de inventario', INGRESO_PROVEEDOR: 'Ingreso de proveedor' };
+    const ETIQ = { INGRESO_OC: 'Recepción de orden', INGRESO_INVENTARIO: 'Ingreso de inventario', INGRESO_PROVEEDOR: 'Ingreso de proveedor', INGRESO_PRESTAMO: 'Préstamo recibido', INGRESO_DONACION: 'Donación', RETORNO_PRESTAMO: 'Devolución de préstamo' };
     let movs = [], iniciado = false;
 
     const ms = (d) => d && d.toMillis ? d.toMillis() : (d && d.seconds ? d.seconds * 1000 : (d ? new Date(d).getTime() : 0));
     /** Puro: toma movimientos y deja los ingresos al stock, del más reciente al más antiguo. */
     function ingresos(lista, ahora) {
         ahora = ahora || Date.now();
-        return (lista || []).filter(m => m && /^INGRESO/.test(String(m.type || '')) && Number(m.quantity) > 0)
+        return (lista || []).filter(m => m && /^(INGRESO|RETORNO_PRESTAMO$)/.test(String(m.type || '')) && Number(m.quantity) > 0)
             .map(m => ({ t: ms(m.date), nombre: m.insumoName || m.item || '', cantidad: Number(m.quantity), bodega: m.destination || m.dest || '', doc: m.document || '', tipo: ETIQ[m.type] || 'Ingreso', usuario: m.user || '' }))
             .filter(x => x.nombre).sort((a, b) => b.t - a.t);
     }

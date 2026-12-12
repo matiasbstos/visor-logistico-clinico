@@ -55,7 +55,6 @@ Proveedor → Bodega Central → Bodega Transitoria → Transitoria de Farmacia 
 | **Ajustes** | Solicitudes de ajuste con flujo de aprobación del administrador |
 | **Adquisiciones** | Solicitudes de compra, seguimiento, backorders y división de órdenes de compra |
 | **Informes** | Reportes logísticos y exportación a Excel y PDF |
-| **Triaje con IA** | Lectura de etiquetas de insumos desde una fotografía |
 | **Usuarios y roles** | Acceso por rol, con permisos distintos para administración, operación y enfermería |
 | **Historial** | Bitácora de movimientos con responsable y fecha |
 
@@ -82,7 +81,6 @@ visor-logistico-clinico/
 ├── script.js                   # Lógica central: autenticación, roles, inventario, bandejas
 ├── excelUtils.js               # Importación y exportación masiva con Excel
 ├── visor-adquisiciones.js      # Módulo de adquisiciones y seguimiento
-├── visor-triaje.js             # Escáner inteligente de etiquetas
 ├── patch-plantillas.js         # Plantillas (packs) de bandejas
 ├── sw.js · manifest.json       # Service worker y manifiesto PWA
 ├── firebase.json               # Hosting: qué se publica y cabeceras de caché

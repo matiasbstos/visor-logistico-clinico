@@ -35,6 +35,7 @@
     INGRESO_INVENTARIO: T(1, 'ingreso', 'Ingreso a inventario'),
     'carga masiva': T(1, 'ingreso', 'Carga masiva'),
     INGRESO_LEVANTAMIENTO: T(1, 'ingreso', 'Ingreso por levantamiento (LEV)'),
+    INGRESO_DONACION: T(1, 'ingreso', 'Ingreso por donación'),   /* 4.337: Ingresos sin OC */
     CORRECCION_INGRESO: T('firmado', 'ingreso', 'Corrección de un ingreso'),
     ANULACION_RECEPCION: T(-1, 'ingreso', 'Recepción anulada (stock retirado)'),
     // Traspasos
@@ -81,6 +82,7 @@
     /* 4.338: lo que el SAR presta (acta con motivo PRESTAMO): sale a CENTRO:<centro> y queda pendiente de devolución
        (Contadores/prestamo-otorgado-*); vuelve con RETORNO_PRESTAMO. No es consumo. */
     PRESTAMO_OTORGADO: T(-1, 'prestamo', 'Préstamo a otro centro (por devolver)'),
+    INGRESO_PRESTAMO: T(1, 'prestamo', 'Préstamo recibido de otro centro'),   /* 4.337: Ingresos sin OC; queda pendiente de devolver (Contadores/prestamo-ing-…) */
     RETORNO_PRESTAMO: T(1, 'prestamo', 'Devolución de un préstamo otorgado'),
     ANULACION_PRESTAMO: T(1, 'prestamo', 'Acta de préstamo anulada (stock devuelto)'),
     // Informativos (no mueven stock)

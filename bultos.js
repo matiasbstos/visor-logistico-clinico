@@ -61,9 +61,14 @@
    *  v21.281: acepta UNI-AAAA-NNNNNN y quita el prefijo AIM que algunas pistolas anteponen (]C0, ]A0…).
    *  Con solo 10 dígitos devuelve BUL (BUL y UNI comparten contador: el mismo número es una u otra); leerLeido prueba las dos. */
   const sinAIM = (t) => String(t || '').trim().replace(/^\][A-Za-z]\d/, '');
+  /* v21.306 (Ingresos sin OC, DECISIONES 4.337): la lectura COMPLETA tiene que ser un folio (anclado): BUL/UNI-AAAA-NNNNNN, 10 dígitos
+     o el enlace del QR (…#bulto=…, …#t=… / #tag=… de los tags). Antes bastaba con 10 dígitos en cualquier parte (un GTIN, «REF 1234567890»,
+     «123-456-7890» o «XBUL-2026-0001234» pasaban por folio). El año debe ser razonable (2024 al próximo). */
+  const anioFolioOk = (a) => { const n = Number(a); return n >= 2024 && n <= new Date().getFullYear() + 1; };
   function folioDe(leido) {
-    const t = sinAIM(leido), m = /(BUL|UNI)-?(\d{4})-?(\d{6})/i.exec(t); if (m) return `${m[1].toUpperCase()}-${m[2]}-${m[3]}`;
-    const d = t.replace(/\D/g, ''); return /^\d{10}$/.test(d) ? `BUL-${d.slice(0, 4)}-${d.slice(4)}` : '';
+    let t = sinAIM(leido); const q = /^\S*?[#?&](?:bulto|t|tag)=([A-Za-z0-9-]+)$/i.exec(t); if (q) t = q[1];
+    const m = /^(BUL|UNI)-?(\d{4})-?(\d{6})$/i.exec(t); if (m) return anioFolioOk(m[2]) ? `${m[1].toUpperCase()}-${m[2]}-${m[3]}` : '';
+    return /^\d{10}$/.test(t) && anioFolioOk(t.slice(0, 4)) ? `BUL-${t.slice(0, 4)}-${t.slice(4)}` : '';
   }
   /** v21.281: folios que puede ser una lectura: con prefijo escrito, solo ese; con 10 dígitos, primero BUL y después UNI. */
   function foliosPosibles(leido) {

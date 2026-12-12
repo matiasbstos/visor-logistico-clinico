@@ -5,7 +5,9 @@
 
    Uso local (app servida por un servidor propio con las mismas exclusiones que Hosting):
      node tools/verificar.js --vista <id | #hash | título del menú> [--ancho 1280|390] [--rol superadmin|operador|enfermero|contador]
-                             [--pasos pasos.json] [--salida carpeta] [--datos tests/fixtures/otro.json] [--solo-pantalla] [--listar]
+                             [--pasos pasos.json] [--salida carpeta] [--datos tests/fixtures/otro.json] [--solo-pantalla] [--listar] [--con-internet]
+   --con-internet: responde 204 a firestore.googleapis.com, así la prueba de conexión de la cola (SAR_Cola.hayConexion) da «hay internet»
+   y los flujos se aplican en el Firebase simulado en vez de quedar «en cola» (sin la opción, la app se ve como sin internet). v21.306.
    Producción (solo lectura, sin sesión):
      node tools/verificar.js --prod [--salida carpeta]
 
@@ -14,6 +16,7 @@
      { "accion": "enter", "selector": "#buscar" }                   { "accion": "pistola", "selector": "#bu-in", "folio": "@anio004019" }
      { "accion": "touch-scroll", "selector": ".tabla", "dy": 600 }  { "accion": "esperar", "ms": 800 } | { "accion": "esperar", "selector": "#x" }
      { "accion": "vista", "vista": "#view-historial" }              { "accion": "captura", "nombre": "final" }
+     { "accion": "evaluar", "js": "window.insumosDataCache.length" }  → el resultado queda en resumen.json (pasos[n].resultado)
    Opcionales en cada paso: "nombre", "espera" (ms después del paso, 600 por defecto), "captura": false.
    «@anio» en textos y folios se reemplaza por el año actual.
    Salida: capturas NN-nombre.png, consola.log y resumen.json en --salida; el resumen JSON va también a stdout (el progreso, a stderr).
@@ -37,7 +40,7 @@ function args(argv) {
     if (a === '--vista') o.vista = sig(); else if (a === '--ancho') o.ancho = Number(sig()); else if (a === '--alto') o.alto = Number(sig());
     else if (a === '--rol') o.rol = sig().toLowerCase(); else if (a === '--pasos') o.pasos = sig(); else if (a === '--salida') o.salida = sig();
     else if (a === '--datos') o.datos = sig(); else if (a === '--prod') o.prod = true; else if (a === '--solo-pantalla') o.soloPantalla = true;
-    else if (a === '--listar') o.listar = true; else if (a === '-h' || a === '--help' || a === '--ayuda') o.ayuda = true;
+    else if (a === '--listar') o.listar = true; else if (a === '--con-internet') o.conInternet = true; else if (a === '-h' || a === '--help' || a === '--ayuda') o.ayuda = true;
     else throw new Error('Opción desconocida: ' + a);
   }
   if (!Number.isFinite(o.ancho) || o.ancho < 200) throw new Error('--ancho debe ser un número (p. ej. 1280 o 390)');
@@ -173,7 +176,7 @@ async function local(o) {
   const { srv, puerto, motivos } = await servidor(), base = `http://127.0.0.1:${puerto}`;
   log(`Servidor local en ${base} (mismas exclusiones que Hosting). Salida: ${salida}`);
   const r = { herramienta: 'verificar', modo: 'local', fecha: new Date().toISOString(), rama: git('rev-parse --abbrev-ref HEAD'), commit: git('rev-parse --short HEAD'), version: ver,
-    vista: o.vista || '', pagina: destino.pagina, hash: destino.hash, vistaFinal: null, ancho: o.ancho, alto: null, rol: o.rol, usuario: email, datos: path.relative(RAIZ, datosRuta),
+    vista: o.vista || '', conInternet: !!o.conInternet, pagina: destino.pagina, hash: destino.hash, vistaFinal: null, ancho: o.ancho, alto: null, rol: o.rol, usuario: email, datos: path.relative(RAIZ, datosRuta),
     pasos: [], consola: { errores: [], avisos: 0 }, erroresPagina: [], erroresPorCdnBloqueado: [], recursos404: [], externosBloqueados: [], scrollHorizontal: false,
     escrituras: [], noSimulados, problemas: [], ok: false, salida };
   const alto = o.alto || (o.ancho <= 500 ? 844 : 900); r.alto = alto;
@@ -188,6 +191,7 @@ async function local(o) {
       if (u.startsWith(base) || u.startsWith('data:') || u.startsWith('blob:')) return route.continue();
       const fb = /^https:\/\/www\.gstatic\.com\/firebasejs\/[^/]+\/firebase-([a-z-]+)\.js/.exec(u);
       if (fb) return route.fulfill({ status: 200, contentType: 'application/javascript; charset=utf-8', body: modulos[fb[1]] || moduloFalso(fb[1], new Set()) });
+      if (o.conInternet && /^https:\/\/firestore\.googleapis\.com\//.test(u)) return route.fulfill({ status: 204, body: '' });   /* --con-internet: la cola ve conexión */
       externos.add(u.split('?')[0]); return route.abort('blockedbyclient');
     });
     const corrida = Date.now().toString(36);
@@ -262,6 +266,7 @@ async function local(o) {
             break;
           }
           case 'esperar': if (p.selector) await page.waitForSelector(p.selector, { timeout: Number(p.ms) || 10000, state: p.estado || 'visible' }); else await page.waitForTimeout(Number(p.ms) || 500); break;
+          case 'evaluar': { const v = await page.evaluate((js) => { try { return JSON.parse(JSON.stringify((0, eval)(js))); } catch (e) { return { error: String(e && e.message || e) }; } }, String(p.js || '')); reg.resultado = v; log('evaluar → ' + JSON.stringify(v).slice(0, 400)); break; }   /* v21.306: lee el estado de la página (solo para diagnosticar) */
           case 'vista': { const d = resolverVista(p.vista); await page.evaluate((h) => { location.hash = h; }, d.hash); break; }
           default: throw new Error('Acción desconocida: ' + acc);
         }

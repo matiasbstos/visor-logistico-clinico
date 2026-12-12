@@ -6,7 +6,7 @@
  * 1. Sincroniza la versión (?v=19.00) en index.html, sw.js, importmap y patch-plantillas.js.
  * 2. Verifica el directorio "public" en firebase.json ("." = raíz del proyecto).
  *    Si "public" apunta a una subcarpeta (ej. "public" o "dist"), copia automáticamente
- *    index.html, style.css, script.js, patch-plantillas.js, visor-triaje.js,
+ *    index.html, style.css, script.js, patch-plantillas.js,
  *    visor-adquisiciones.js, excelUtils.js, sw.js y manifest.json a dicho destino.
  * 3. Valida la sintaxis de todos los módulos JS antes del despliegue.
  */
@@ -87,7 +87,6 @@ indexHtml = indexHtml.replace(/<head>\s*<script type="importmap">[\s\S]*?<\/scri
 indexHtml = indexHtml.replace(/style\.css\?v=[\w.-]+/g, `style.css?v=${TARGET_VERSION}`);
 indexHtml = indexHtml.replace(/script\.js\?v=[\w.-]+/g, `script.js?v=${TARGET_VERSION}`);
 indexHtml = indexHtml.replace(/patch-plantillas\.js\?v=[\w.-]+/g, `patch-plantillas.js?v=${TARGET_VERSION}`);
-indexHtml = indexHtml.replace(/visor-triaje\.js\?v=[\w.-]+/g, `visor-triaje.js?v=${TARGET_VERSION}`);
 indexHtml = indexHtml.replace(/visor-adquisiciones\.js\?v=[\w.-]+/g, `visor-adquisiciones.js?v=${TARGET_VERSION}`);
 
 // Agregar botón de acceso directo al nuevo ERP en la cabecera del Panel de Control si no existe aún
@@ -144,7 +143,6 @@ if (fs.existsSync(fbConfigPath)) {
             'style.css',
             'script.js',
             'patch-plantillas.js',
-            'visor-triaje.js',
             'visor-adquisiciones.js',
             'excelUtils.js',
             'sw.js',
@@ -164,7 +162,7 @@ if (fs.existsSync(fbConfigPath)) {
 }
 
 // 5. Validar sintaxis JS
-['script.js', 'patch-plantillas.js', 'visor-triaje.js', 'visor-adquisiciones.js', 'excelUtils.js'].forEach(file => {
+['script.js', 'patch-plantillas.js', 'visor-adquisiciones.js', 'excelUtils.js'].forEach(file => {
     const full = path.join(rootDir, file);
     if (fs.existsSync(full)) {
         execSync(`node -c "${full}"`, { stdio: 'inherit' });

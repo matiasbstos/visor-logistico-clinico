@@ -22,7 +22,7 @@
     // Tipo de movimiento → [título del correo, avisar?]
     const TIPOS = {
         ajuste: 'Ajuste de inventario', AJUSTE_CRITICO: 'Ajuste crítico de inventario', auditoria_modificacion_inventario: 'Modificación de inventario',
-        traspaso: 'Traspaso entre bodegas', entrada: 'Ingreso de productos', 'carga masiva': 'Carga masiva de productos', INGRESO_PROVEEDOR: 'Ingreso de proveedor', INGRESO_INVENTARIO: 'Ingreso de inventario',
+        traspaso: 'Traspaso entre bodegas', entrada: 'Ingreso de productos', 'carga masiva': 'Carga masiva de productos', INGRESO_PROVEEDOR: 'Ingreso de proveedor', INGRESO_PRESTAMO: 'Préstamo recibido de otro centro', INGRESO_DONACION: 'Ingreso por donación', RETORNO_PRESTAMO: 'Nos devuelven lo que prestamos', INGRESO_INVENTARIO: 'Ingreso de inventario',
         merma_despacho: 'Merma', merma_inventario: 'Merma de inventario', eliminacion_inventario: 'Eliminación de inventario', toma_inventario: 'Toma de inventario',
         reinicio_total: 'Reinicio total del inventario', CIERRE_BODEGA: 'Cierre de bodega', EDICION_ACTA: 'Edición de acta de entrega', ANULACION_RECEPCION: 'Anulación de recepción'
     };

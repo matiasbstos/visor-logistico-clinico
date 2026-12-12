@@ -288,10 +288,14 @@
   const raiz = () => document.getElementById('ubr-root');
   const guardarEstado = (e) => { try { localStorage.setItem(LS, JSON.stringify(e || est)); } catch (er) { /* sin almacenamiento */ } };
   function leerEstado() { try { const x = JSON.parse(localStorage.getItem(LS) || 'null'); if (x && x.v === 1 && x.opId && Array.isArray(x.lineas)) return { hechas: {}, ...x }; } catch (e) { /* nada */ } return nuevoEstado(null); }
+  const sesionLista = () => !!((window.firebaseAuth || window.auth) && (window.firebaseAuth || window.auth).currentUser) && !!(document.body.dataset.userRole);
   async function cargarInsumos(forzar) {
     if (!forzar && insumos.length && Date.now() - cargadoEn < 120000) return insumos;
-    const f = fs(), sn = await f.getDocs(f.query(f.collection(db(), 'Insumos'), f.limit(5000))); const l = [];
-    (sn.docs || []).forEach(d => { const x = d.data(); if (x && x.name) l.push({ id: d.id, ...x, nombre: x.name, codigo: x.gtin || x.ean || x.codigoBarras || x.code || '' }); });
+    /* v21.313: usa el inventario que el Visor ya mantiene en vivo; solo lee de Firestore si aún no llegó y hay sesión iniciada */
+    let docs = window.globalInventorySnapshots && window.globalInventorySnapshots.length ? window.globalInventorySnapshots : null;
+    if (!docs) { if (!sesionLista()) return insumos; const f = fs(), sn = await f.getDocs(f.query(f.collection(db(), 'Insumos'), f.limit(5000))); docs = sn.docs || []; }
+    const l = [];
+    (docs || []).forEach(d => { const x = d.data(); if (x && x.name) l.push({ id: d.id, ...x, nombre: x.name, codigo: x.gtin || x.ean || x.codigoBarras || x.code || '' }); });
     insumos = l; cargadoEn = Date.now(); return l;
   }
   const delProducto = (p) => insumos.filter(x => norm(x.name) === norm(p.name || p.nombre) || (p.codigoMP && String(x.codigoMP || '') === String(p.codigoMP)));
@@ -451,7 +455,7 @@
   async function abrir() {
     const el = raiz(); if (!el) return;
     est = leerEstado(); resultado = ''; quitado = null; pintar(); enlazar(el);
-    cargarInsumos(true).catch(() => toast('Sin datos', 'No pude leer el stock. Revisa la conexión.', 'warning'));
+    cargarInsumos(true).catch(() => { if (sesionLista()) toast('Sin datos', 'No pude leer el stock. Revisa la conexión.', 'warning'); });
     if (lector) lector.foco();
   }
   function iniciar() {

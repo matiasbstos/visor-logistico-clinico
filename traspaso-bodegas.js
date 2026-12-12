@@ -1,8 +1,8 @@
 /* ==========================================================================
    TRANSFERENCIAS ENTRE BODEGAS (v21.158)
    Pantalla del menú «Transferencias»: se elige bodega de origen y de destino, se marcan varios productos y la
-   cantidad de cada uno, y se mueven en un paso. Cada producto es una transacción propia (origen por FEFO +
-   destino + historial), igual que el traspaso de una fila de Existencias: conserva lote y vencimiento.
+   cantidad de cada uno, y se mueven en un paso (4.359: en lote, una transacción cada ~20 productos; origen por FEFO +
+   destino + historial por producto, igual que el traspaso de una fila de Existencias: conserva lote y vencimiento).
    ========================================================================== */
 (function (window, document) {
   'use strict';
@@ -102,69 +102,217 @@
     for (let n = 2; n < 6; n++) { const sn = await F.getDoc(ref); if (!sn.exists() || sn.data().status !== 'CUARENTENA') break; ref = F.doc(D, 'Insumos', `${base}_${n}`); }
     return ref;
   }
-  async function moverUno(id, desde, hasta, sel, nota, marca) {
-    desde = String(desde || '').trim().replace(/\s+/g, ' ');
-    hasta = String(hasta || '').trim().replace(/\s+/g, ' ');   /* v21.228: el destino nunca con espacios de más (partía el stock en dos «bodegas») */
-    sel = sel.map(x => ({ ...x, qty: Math.max(0, Math.floor(num(x.qty))) })); const qty = sel.reduce((s, x) => s + x.qty, 0);
-    if (!(qty > 0)) throw new Error('Cantidad inválida.');
-    const F = fs(), D = db();
-    const refO = F.doc(D, 'Insumos', id);
-    const snap = await F.getDoc(refO); if (!snap.exists()) throw new Error('El producto ya no existe.');
-    const d0 = snap.data();
-    // Si por reasignación en la compuerta el lote ya estaba en la misma bodega confirmada, no se resta ni suma sobre sí mismo: solo se deja trazado
-    if (desde && hasta && norm(desde) === norm(hasta)) {
-      const refH0 = marca && marca.idMov ? F.doc(D, 'Historial_Movimientos', marca.idMov) : F.doc(F.collection(D, 'Historial_Movimientos'));
-      await F.runTransaction(D, async (tx) => {
-        const o = await tx.get(refO); if (!o.exists()) throw new Error('El producto ya no existe.');
-        const m = await leerMarca(tx, F, D, marca);
-        const h = await tx.get(refH0); if (h.exists()) throw Object.assign(new Error('Ya estaba hecho.'), { ya: true });
-        const meta = armarMetaDestino(desde, hasta, (nota ? nota + ' · ' : '') + 'Misma bodega de origen y destino (sin descuento doble)', marca);
-        tx.set(refH0, { insumoName: o.data().name, quantity: 0, unidadesConfirmadas: qty, type: 'traspaso', subtipo: 'MISMA_BODEGA_DESTINO', user: ((window.firebaseAuth || window.auth || {}).currentUser || {}).email || 'Usuario', date: F.serverTimestamp(), document: (marca && marca.folio) || `CONF-${String(hasta).substring(0, 3).toUpperCase()}`, batch: sel.length === 1 ? String(sel[0].clave || '').split('|')[0] || 'S/L' : 'MULTI-LOTE', idInsumoOrigen: id, idInsumoDestino: id, ...meta, ...(marca && marca.numero ? { solicitud: marca.numero } : {}) });
-        escribirMarca(tx, F, m, marca);
-      });
-      return { destinoId: id, mismaBodega: true };
-    }
-    const refD = await buscarDestino(F, D, d0, hasta);
-    /* 4.355: si la ficha tiene stock ubicado, la salida baja también la Asignación (misma tx) */
-    const UA = window.SAR_Ubicar, idsA = UA && UA.idsAsignaciones ? ((await UA.idsAsignaciones([id]))[id] || []) : [];
-    // idMov (cola sin conexión): el movimiento usa ese id; si ya existe, la operación ya se aplicó (otra pestaña o reintento)
-    const refH = marca && marca.idMov ? F.doc(D, 'Historial_Movimientos', marca.idMov) : F.doc(F.collection(D, 'Historial_Movimientos'));
-    try { await F.runTransaction(D, async (tx) => {
+  /* ---------------- 4.359 (fase 1): confirmaciones en lote ----------------
+   * Antes cada línea era una operación completa en serie (~8-10 viajes a Firestore por línea). Ahora:
+   *  1) fuera de la tx, todo en paralelo: fichas de origen, destino de cada línea (≥ UMBRAL_BODEGA líneas a la misma bodega →
+   *     UNA consulta de esa bodega reutilizada) y asignaciones de ubicación de todas las fichas;
+   *  2) una transacción por lote de hasta TAM_LOTE líneas: todas las lecturas primero (en paralelo), luego las escrituras.
+   *     Cada ficha, destino y solicitud se lee UNA vez por lote y las líneas se aplican en orden sobre ese estado (mismo
+   *     resultado que en serie: saldos, lotes, historial con los mismos tipos, campos e ids). Cada línea conserva sus
+   *     validaciones (cuarentena, stock, marca de la solicitud, idMov): la que no pasa no se aplica y no frena a las demás.
+   *  Devuelve un resultado por línea, en el mismo orden: {ok, destinoId?, yaHecho?, folio?, error?, lote}. */
+  const TAM_LOTE = 20, UMBRAL_BODEGA = 4;
+  const limpiaB = (s) => String(s || '').trim().replace(/\s+/g, ' ');   /* v21.228: el destino nunca con espacios de más */
+  const kRef = (r) => r.path || ((r.coll || '') + '/' + r.id);
+  const esRed = (e) => /unavailable|deadline|network|offline|timeout/i.test(String((e && (e.code || '')) + ' ' + (e && e.message)));
+  const yaHecho = () => Object.assign(new Error('Ya estaba hecho.'), { ya: true });
+  const quien = () => ((window.firebaseAuth || window.auth || {}).currentUser || {}).email || 'Usuario';
+  /** Destino dentro de la lista de una bodega (ya leída): mismo criterio y orden que buscarDestino. */
+  async function destinoEnLista(F, D, d0, hasta, docs) {
+    const libre = (f) => docs.find(x => { const dx = x.data(); return f(dx) && dx.status !== 'CUARENTENA'; });
+    let x = libre(dx => dx.name === d0.name);
+    if (!x && d0.codigoMP) x = libre(dx => dx.codigoMP === d0.codigoMP);
+    if (x) return x.ref;
+    const base = `tras_${slug(d0.name)}__${slug(hasta)}`; let ref = F.doc(D, 'Insumos', base);
+    for (let n = 2; n < 6; n++) { const en = docs.find(y => y.id === ref.id), dx = en ? en.data() : (await F.getDoc(ref)).data(); if (!dx || dx.status !== 'CUARENTENA') break; ref = F.doc(D, 'Insumos', `${base}_${n}`); }
+    return ref;
+  }
+  /** Destinos de varias líneas en paralelo. → [{ref} | {err}] */
+  async function buscarDestinos(F, D, ls) {
+    const cuenta = new Map(); ls.forEach(l => cuenta.set(l.hasta, (cuenta.get(l.hasta) || 0) + 1));
+    const listas = new Map();
+    await Promise.all([...cuenta].filter(([, n]) => n >= UMBRAL_BODEGA).map(async ([h]) => { try { const q = await F.getDocs(F.query(F.collection(D, 'Insumos'), F.where('location', '==', h))); listas.set(h, q.docs || []); } catch (e) { /* cada línea busca por su cuenta */ } }));
+    return Promise.all(ls.map(l => (listas.has(l.hasta) ? destinoEnLista(F, D, l.d0, l.hasta, listas.get(l.hasta)) : buscarDestino(F, D, l.d0, l.hasta)).then(ref => ({ ref }), err => ({ err }))));
+  }
+  const leerCajasLinea = (tx, F, D, l) => {
+    const marca = l.marca;
+    if (!(marca && Array.isArray(marca.cajas) && marca.cajas.length && window.SAR_Bultos && window.SAR_Bultos.leerCajasTx)) return Promise.resolve(null);
+    /* v21.243: cajas pistoleadas en la misma transacción */
+    return window.SAR_Bultos.leerCajasTx(tx, F, D, marca.cajas, l.mover ? { ref: marca.numero || marca.folio || '', destino: marca.destinoCaja || '', soloTraslado: !!marca.soloTraslado, directo: !!marca.directo } : { ref: marca.numero });
+  };
+  /** Misma bodega de origen y destino (reasignación en la compuerta): no se resta ni suma sobre sí mismo, solo se deja trazado. */
+  async function moverMisma(F, D, l) {
+    const { id, desde, hasta, sel, qty, nota, marca } = l, refO = l.refO;
+    const refH0 = marca && marca.idMov ? F.doc(D, 'Historial_Movimientos', marca.idMov) : F.doc(F.collection(D, 'Historial_Movimientos'));
+    await F.runTransaction(D, async (tx) => {
       const o = await tx.get(refO); if (!o.exists()) throw new Error('El producto ya no existe.');
-      const d = o.data(); const sd = await tx.get(refD); const m = await leerMarca(tx, F, D, marca);
-      // Folio TRA-AAAA-NNNNN (estándar de correlativos): uno por operación si viene dado; si no, se toma aquí, en la misma transacción
-      const ctr = !(marca && marca.folio) && window.SAR_Folio ? await window.SAR_Folio.leer(tx, 'TRA') : null;
-      { const h = await tx.get(refH); if (h.exists()) throw Object.assign(new Error('Ya estaba hecho.'), { ya: true }); }   /* v21.230: siempre (un reintento del SDK tras confirmar no vuelve a mover) */
-      const cajasW = marca && Array.isArray(marca.cajas) && marca.cajas.length && window.SAR_Bultos && window.SAR_Bultos.leerCajasTx ? await window.SAR_Bultos.leerCajasTx(tx, F, D, marca.cajas, { ref: marca.numero || marca.folio || '', destino: marca.destinoCaja || '', soloTraslado: !!marca.soloTraslado, directo: !!marca.directo }) : null;   /* v21.243: cajas pistoleadas en la misma transacción */
-      const asgA = idsA.length ? await UA.leerAsignacionesTx(tx, idsA) : [];
-      if (d.status === 'CUARENTENA') throw new Error('En CUARENTENA: no se puede mover.');
-      if (qty > num(d.quantity)) throw new Error('Stock insuficiente.');
-      const { lotes, movidos } = sacarLotes(d, sel);
-      tx.update(refO, { quantity: num(d.quantity) - qty, batches: lotes, updatedAt: F.serverTimestamp() });
-      const ubicA = asgA.length ? UA.bajarAsignacionesTx(tx, asgA, movidos.map(x => ({ lote: x.batch, vence: x.expirationDate, q: x.used })), { op: refH.id, ubicacion: marca && marca.ubicacion }) : [];
-      const bodIdExtra = marca && marca.destinoBodegaId && hasta !== 'En tránsito' ? { bodegaId: String(marca.destinoBodegaId) } : {};
-      if (sd.exists()) {
-        const dd = sd.data(); const fin = num(dd.quantity) + qty, lim = num(dd.criticalLimit || dd.stock_minimo || 50);
-        tx.update(refD, { quantity: fin, isCritical: fin <= lim, batches: juntarLotes(lotesDe(dd), movidos), ...bodIdExtra, updatedAt: F.serverTimestamp() });
-      } else {
-        const lim = num(d.criticalLimit || d.stock_minimo || 50), nuevos = juntarLotes([], movidos), prox = [...nuevos].sort(window.fefoCompare || (() => 0))[0];
-        const base = { ...d }; delete base.sobregiro; delete base.sobregiroDetalle; delete base.provisional; delete base.bodegaId; delete base.ubicacionEstante; delete base.status; delete base.reservado; delete base.reservas;   /* v21.235: lo reservado por actas se queda en el origen */
-        tx.set(refD, { ...base, location: hasta, bodegaNombre: hasta, ...bodIdExtra, quantity: qty, isCritical: qty <= lim, criticalLimit: lim, batches: nuevos, batch: prox ? prox.batch : (d.batch || ''), expirationDate: prox && prox.expirationDate ? prox.expirationDate : (d.expirationDate || ''), updatedAt: F.serverTimestamp() });
+      const m = await leerMarca(tx, F, D, marca);
+      const h = await tx.get(refH0); if (h.exists()) throw yaHecho();
+      const meta = armarMetaDestino(desde, hasta, (nota ? nota + ' · ' : '') + 'Misma bodega de origen y destino (sin descuento doble)', marca);
+      tx.set(refH0, { insumoName: o.data().name, quantity: 0, unidadesConfirmadas: qty, type: 'traspaso', subtipo: 'MISMA_BODEGA_DESTINO', user: quien(), date: F.serverTimestamp(), document: (marca && marca.folio) || `CONF-${String(hasta).substring(0, 3).toUpperCase()}`, batch: sel.length === 1 ? String(sel[0].clave || '').split('|')[0] || 'S/L' : 'MULTI-LOTE', idInsumoOrigen: id, idInsumoDestino: id, ...meta, ...(marca && marca.numero ? { solicitud: marca.numero } : {}) });
+      escribirMarca(tx, F, m, marca);
+    });
+    return { destinoId: id, mismaBodega: true };
+  }
+  async function aplicarVarias(lineas, opc) {
+    const o = opc || {}, F = fs(), D = db(), N = lineas.length, out = new Array(N).fill(null), UA = window.SAR_Ubicar;
+    let hechas = 0, folioOp = '', nLote = 0;
+    const avisa = () => { if (o.alPaso) { try { o.alPaso(hechas, N); } catch (e) { /* solo la barra */ } } };
+    const L = [];
+    lineas.forEach((x, k) => {
+      const mover = x.tipo !== 'salida', sel = (x.sel || []).map(s => ({ ...s, qty: Math.max(0, Math.floor(num(s.qty))) })), qty = sel.reduce((t, s) => t + s.qty, 0);
+      if (!(qty > 0)) { out[k] = { ok: false, error: new Error('Cantidad inválida.') }; return; }
+      L.push({ ...x, k, mover, sel, qty, desde: mover ? limpiaB(x.desde) : x.desde, hasta: mover ? limpiaB(x.hasta) : '', refO: F.doc(D, 'Insumos', x.id) });
+    });
+    avisa();
+    // 1) fichas de origen de los traspasos (para buscar el destino), en paralelo
+    const d0s = new Map(await Promise.all([...new Set(L.filter(l => l.mover).map(l => l.id))].map(id => F.getDoc(F.doc(D, 'Insumos', id)).then(s => [id, { d: s.exists() ? s.data() : null }], err => [id, { err }]))));
+    const vivas = [];
+    for (const l of L) {
+      if (l.mover) {
+        const r = d0s.get(l.id);
+        if (r.err || !r.d) { out[l.k] = { ok: false, error: r.err || new Error('El producto ya no existe.') }; continue; }
+        l.d0 = r.d; l.misma = !!(l.desde && l.hasta && norm(l.desde) === norm(l.hasta));
       }
-      /* 4.325 + v21.280: registro único con metadatos de destino / reasignación de bodega de solicitud. */
-      const meta = armarMetaDestino(desde, hasta, nota, marca);
-      const bodO = String(d.location || desde || '').trim() || 'Bodega Central', docTra = (marca && marca.folio) || (ctr ? window.SAR_Folio.escribir(tx, ctr) : `TRASP-${String(desde).substring(0, 3)}-${String(hasta).substring(0, 3)}`);
-      window.SAR_Mov.registrar(tx, { ref: refH, type: 'traspaso', efecto: 'STOCK', insumoId: id, insumoName: d.name || d.code || 'S/N', delta: 0, deltaOrigen: -qty, deltaDestino: qty, quantity: qty, bodegaOrigen: bodO, bodegaDestino: hasta,
-        document: docTra, documento: docTra, batch: movidos.length === 1 ? String(movidos[0].batch ?? 'S/L') : 'MULTI-LOTE', lotes: movidos.map(x => ({ ...x, lote: String(x.batch ?? 'S/L'), vence: x.expirationDate || '', q: x.used })), idInsumoOrigen: id, idInsumoDestino: refD.id,
-        ...(ubicA.length ? { ubicaciones: ubicA } : {}), saldoAntes: num(d.quantity), saldoDespues: num(d.quantity) - qty, ...(d.codigoSAR ? { codigoSAR: d.codigoSAR } : {}), ...(meta.nota ? { nota: meta.nota } : {}), ...(meta.destinoId ? { destinoId: meta.destinoId } : {}), ...(meta.reasignadaBodega ? { reasignadaBodega: true, bodegaSolicitada: meta.bodegaSolicitada, bodegaConfirmada: meta.bodegaConfirmada } : {}), ...(marca && marca.numero ? { solicitud: marca.numero } : {}), ...(marca && marca.idMov ? { idMov: marca.idMov } : {}) });
-      escribirMarca(tx, F, m, marca, { transitoId: marca && marca.transito ? refD.id : '' }); if (cajasW) cajasW();
-    }); } catch (e) {
-      if (e && e.ya && !(marca && (marca.idMov || marca.numero))) return { destinoId: refD.id, yaHecho: true };   /* reintento automático tras confirmar: ya se hizo */
-      /* v21.230: con mala señal la confirmación puede llegar al servidor aunque el teléfono reciba error: si el movimiento existe, ya se hizo */
-      if (!e.ya && /unavailable|deadline|network|offline|timeout/i.test(String((e && (e.code || '')) + ' ' + (e && e.message)))) { try { const h = await F.getDoc(refH); if (h.exists()) return { destinoId: refD.id, yaHecho: true }; } catch (e2) { /* sigue el error original */ } }
-      throw e;
+      vivas.push(l);
     }
-    return { destinoId: refD.id };
+    for (const l of vivas.filter(x => x.misma)) { try { out[l.k] = { ok: true, ...(await moverMisma(F, D, l)) }; } catch (e) { out[l.k] = { ok: false, error: e }; } hechas++; avisa(); }
+    // 2) destinos y asignaciones de TODAS las líneas, en paralelo (4.355: la salida baja también la Asignación, en la misma tx)
+    const rest = vivas.filter(x => !x.misma), movs = rest.filter(l => l.mover);
+    const [idsA, dests] = await Promise.all([UA && UA.idsAsignaciones && rest.length ? UA.idsAsignaciones(rest.map(l => l.id)) : {}, buscarDestinos(F, D, movs)]);
+    movs.forEach((l, j) => { if (dests[j].err) l.errD = dests[j].err; else l.refD = dests[j].ref; });
+    const lotes = []; let act = [], cajasAct = new Set();
+    for (const l of rest) {
+      if (l.errD) { out[l.k] = { ok: false, error: l.errD }; hechas++; continue; }
+      l.idsA = (idsA && idsA[l.id]) || [];
+      // idMov (cola sin conexión): el movimiento usa ese id; si ya existe, la operación ya se aplicó (otra pestaña o reintento)
+      l.refH = l.mover && l.marca && l.marca.idMov ? F.doc(D, 'Historial_Movimientos', l.marca.idMov) : F.doc(F.collection(D, 'Historial_Movimientos'));
+      /* una misma caja en dos líneas: van en lotes distintos (cada lectura de caja ve lo que dejó la anterior, como en serie) */
+      const cj = (l.marca && Array.isArray(l.marca.cajas) ? l.marca.cajas : []).map(c => c.folio);
+      if (act.length >= (o.tam || TAM_LOTE) || cj.some(f => cajasAct.has(f))) { lotes.push(act); act = []; cajasAct = new Set(); }
+      act.push(l); cj.forEach(f => cajasAct.add(f));
+    }
+    if (act.length) lotes.push(act);
+    for (const ch of lotes) { nLote++; avisa(); await correrLote(ch, nLote); hechas += ch.length; }
+    hechas = N; avisa();
+    return out;
+
+    async function correrLote(ch, nl) {
+      let res = null, folioTx = '';
+      try {
+        await F.runTransaction(D, async (tx) => {
+          res = new Map(); folioTx = '';
+          const est = new Map(), sols = new Map(), asg = new Map();
+          ch.forEach(l => {
+            [l.refO, l.refD].forEach(rf => { if (rf && !est.has(kRef(rf))) est.set(kRef(rf), { ref: rf }); });
+            if (l.marca && l.marca.numero && !sols.has(l.marca.numero)) sols.set(l.marca.numero, { ref: F.doc(D, 'Solicitudes_Insumos', l.marca.numero) });
+            if (l.idsA.length && !asg.has(l.id)) asg.set(l.id, l.idsA);
+          });
+          // Folio TRA-AAAA-NNNNN: uno por operación si viene dado; si no, se toma aquí, en la misma transacción (uno solo para todo el lote)
+          const pideFolio = !folioOp && window.SAR_Folio && ch.some(l => l.mover && !(l.marca && l.marca.folio));
+          // LECTURAS: todas antes de escribir, en paralelo
+          const [, , hs, ctr, cajas] = await Promise.all([
+            Promise.all([...est.values()].map(async s => { const sn = await tx.get(s.ref); s.ex = sn.exists(); s.data = s.ex ? sn.data() : null; })),
+            Promise.all([...sols.values()].map(async s => { const sn = await tx.get(s.ref); s.ex = sn.exists(); s.data = s.ex ? sn.data() : null; s.lin = s.ex ? (s.data.lineas || []).map(x => ({ ...x })) : []; })),
+            Promise.all(ch.map(l => (l.mover ? tx.get(l.refH) : null))),   /* v21.230: siempre (un reintento del SDK tras confirmar no vuelve a mover) */
+            pideFolio ? window.SAR_Folio.leer(tx, 'TRA') : null,
+            Promise.all(ch.map(l => leerCajasLinea(tx, F, D, l).then(w => ({ w }), e => ({ e })))),
+            Promise.all([...asg].map(async ([id, ids]) => { asg.set(id, await UA.leerAsignacionesTx(tx, ids)); }))
+          ]);
+          const st = (rf) => est.get(kRef(rf));
+          const poner = (rf, campos, nuevo) => { const s = st(rf); if (nuevo) { s.data = { ...campos }; s.ex = true; s.nuevo = true; } else { s.data = { ...s.data, ...campos }; if (!s.nuevo) s.upd = { ...(s.upd || {}), ...campos }; } s.sucio = true; };
+          /* marca de la solicitud (v21.212 / v21.280): misma regla que leerMarca, sobre la solicitud leída una vez por lote */
+          const marcaL = (marca) => {
+            if (!marca || !marca.numero) return null; const s = sols.get(marca.numero);
+            if (!s.ex) throw new Error('La solicitud ya no existe.');
+            const l = s.lin[marca.i];
+            if (!l || (marca.nombre && norm(l.nombre) !== norm(marca.nombre))) throw new Error('La solicitud cambió: actualiza y vuelve a intentar.');
+            if (camposMarca(marca).every(c => (l[c] || []).includes(marca.grupo))) throw yaHecho();
+            return { s, l, sol: s.data };
+          };
+          const marcar = (m, marca, transitoId) => {
+            if (!m) return;
+            camposMarca(marca).forEach(c => { const prev = m.l[c] || []; if (!prev.includes(marca.grupo)) m.l[c] = prev.concat([marca.grupo]); });
+            if (transitoId) m.l.transito = { ...(m.l.transito || {}), [marca.grupo]: transitoId };
+            m.s.sucio = true;
+          };
+          ch.forEach((l, j) => {
+            let escribiendo = false;
+            try {
+              const so = st(l.refO); if (!so.ex) throw new Error('El producto ya no existe.');
+              const marca = l.marca, m = marcaL(marca);
+              if (hs[j] && hs[j].exists()) throw yaHecho();
+              if (cajas[j].e) throw cajas[j].e;
+              const d = so.data, asgA = asg.get(l.id) || [], qty = l.qty;
+              if (d.status === 'CUARENTENA') throw new Error(l.mover ? 'En CUARENTENA: no se puede mover.' : 'En CUARENTENA: no se puede entregar.');
+              if (qty > num(d.quantity)) throw new Error('Stock insuficiente.');
+              const { lotes, movidos } = sacarLotes(d, l.sel);
+              escribiendo = true;   /* desde aquí un error deja el lote completo sin aplicar (la tx no se confirma) */
+              poner(l.refO, { quantity: num(d.quantity) - qty, batches: lotes, updatedAt: F.serverTimestamp() });
+              const ubicA = asgA.length ? UA.bajarAsignacionesTx(tx, asgA, movidos.map(x => ({ lote: x.batch, vence: x.expirationDate, q: x.used })), { op: l.refH.id, ubicacion: marca && marca.ubicacion }) : [];
+              const lotesH = movidos.map(x => ({ ...x, lote: String(x.batch ?? 'S/L'), vence: x.expirationDate || '', q: x.used }));
+              if (l.mover) {
+                const { desde, hasta } = l, refD = l.refD, sd = st(refD);
+                const bodIdExtra = marca && marca.destinoBodegaId && hasta !== 'En tránsito' ? { bodegaId: String(marca.destinoBodegaId) } : {};
+                if (sd.ex) {
+                  const dd = sd.data, fin = num(dd.quantity) + qty, lim = num(dd.criticalLimit || dd.stock_minimo || 50);
+                  poner(refD, { quantity: fin, isCritical: fin <= lim, batches: juntarLotes(lotesDe(dd), movidos), ...bodIdExtra, updatedAt: F.serverTimestamp() });
+                } else {
+                  const lim = num(d.criticalLimit || d.stock_minimo || 50), nuevos = juntarLotes([], movidos), prox = [...nuevos].sort(window.fefoCompare || (() => 0))[0];
+                  const base = { ...d }; delete base.sobregiro; delete base.sobregiroDetalle; delete base.provisional; delete base.bodegaId; delete base.ubicacionEstante; delete base.status; delete base.reservado; delete base.reservas;   /* v21.235: lo reservado por actas se queda en el origen */
+                  poner(refD, { ...base, location: hasta, bodegaNombre: hasta, ...bodIdExtra, quantity: qty, isCritical: qty <= lim, criticalLimit: lim, batches: nuevos, batch: prox ? prox.batch : (d.batch || ''), expirationDate: prox && prox.expirationDate ? prox.expirationDate : (d.expirationDate || ''), updatedAt: F.serverTimestamp() }, true);
+                }
+                /* 4.325 + v21.280: registro único con metadatos de destino / reasignación de bodega de solicitud. */
+                const meta = armarMetaDestino(desde, hasta, l.nota, marca);
+                const bodO = String(d.location || desde || '').trim() || 'Bodega Central';
+                const docTra = (marca && marca.folio) || folioOp || (ctr ? (folioTx = folioTx || window.SAR_Folio.escribir(tx, ctr)) : `TRASP-${String(desde).substring(0, 3)}-${String(hasta).substring(0, 3)}`);
+                window.SAR_Mov.registrar(tx, { ref: l.refH, type: 'traspaso', efecto: 'STOCK', insumoId: l.id, insumoName: d.name || d.code || 'S/N', delta: 0, deltaOrigen: -qty, deltaDestino: qty, quantity: qty, bodegaOrigen: bodO, bodegaDestino: hasta,
+                  document: docTra, documento: docTra, batch: movidos.length === 1 ? String(movidos[0].batch ?? 'S/L') : 'MULTI-LOTE', lotes: lotesH, idInsumoOrigen: l.id, idInsumoDestino: refD.id,
+                  ...(ubicA.length ? { ubicaciones: ubicA } : {}), saldoAntes: num(d.quantity), saldoDespues: num(d.quantity) - qty, ...(d.codigoSAR ? { codigoSAR: d.codigoSAR } : {}), ...(meta.nota ? { nota: meta.nota } : {}), ...(meta.destinoId ? { destinoId: meta.destinoId } : {}), ...(meta.reasignadaBodega ? { reasignadaBodega: true, bodegaSolicitada: meta.bodegaSolicitada, bodegaConfirmada: meta.bodegaConfirmada } : {}), ...(marca && marca.numero ? { solicitud: marca.numero } : {}), ...(marca && marca.idMov ? { idMov: marca.idMov } : {}) });
+                marcar(m, marca, marca && marca.transito ? refD.id : '');
+                res.set(l.k, { ok: true, destinoId: refD.id, folio: docTra });
+              } else {
+                /* 4.325: registro único. El destino es el servicio que pidió (bodega ficticia SERVICIO:<nombre>). */
+                const sol = (m && m.sol) || {}, docSal = marca ? marca.numero : 'SALIDA', nota = l.nota;
+                window.SAR_Mov.registrar(tx, { ref: l.refH, type: 'SALIDA_SOLICITUD', efecto: 'STOCK', insumoId: l.id, insumoName: d.name || d.code || 'S/N', delta: -qty, quantity: qty, bodegaOrigen: String(d.location || l.desde || '').trim() || 'Bodega Central', bodegaDestino: window.SAR_Mov.servicio(sol.servicio || sol.solicitante || sol.requester || ''),
+                  document: docSal, documento: docSal, batch: movidos.length === 1 ? String(movidos[0].batch ?? 'S/L') : 'MULTI-LOTE', lotes: lotesH, idInsumoOrigen: l.id,
+                  ...(ubicA.length ? { ubicaciones: ubicA } : {}), saldoAntes: num(d.quantity), saldoDespues: num(d.quantity) - qty, ...(d.codigoSAR ? { codigoSAR: d.codigoSAR } : {}), ...(nota ? { nota, observacion: nota } : {}), ...(marca ? { solicitud: marca.numero } : {}) });
+                marcar(m, marca);
+                res.set(l.k, { ok: true });
+              }
+              if (cajas[j].w) cajas[j].w();
+            } catch (e) { if (escribiendo) throw e; res.set(l.k, { ok: false, error: e }); }
+          });
+          // ESCRITURAS: cada ficha y cada solicitud una sola vez, con el estado final del lote
+          est.forEach(s => { if (!s.sucio) return; if (s.nuevo) tx.set(s.ref, s.data); else tx.update(s.ref, s.upd); });
+          const ahora = new Date().toISOString();
+          sols.forEach(s => { if (s.sucio) tx.update(s.ref, { lineas: s.lin, actualizadoEn: ahora }); });
+        });
+        if (folioTx) folioOp = folioTx;
+        ch.forEach(l => {
+          const r = res.get(l.k);
+          /* reintento automático tras confirmar (sin solicitud ni idMov): ya se hizo */
+          out[l.k] = !r.ok && r.error && r.error.ya && l.mover && !(l.marca && (l.marca.idMov || l.marca.numero)) ? { ok: true, yaHecho: true, destinoId: l.refD.id, lote: nl } : { ...r, lote: nl };
+        });
+      } catch (e) {
+        /* el lote completo no se aplicó (o no hay certeza): cada línea queda informada. v21.230: con mala señal la confirmación
+           puede llegar al servidor aunque el teléfono reciba error: si el movimiento existe, ya se hizo */
+        await Promise.all(ch.map(async l => {
+          if (l.mover && !(e && e.ya) && esRed(e)) { try { const h = await F.getDoc(l.refH); if (h.exists()) { out[l.k] = { ok: true, yaHecho: true, destinoId: l.refD.id, lote: nl }; return; } } catch (e2) { /* sigue el error original */ } }
+          out[l.k] = { ok: false, error: e, lote: nl, loteCompleto: true };
+        }));
+      }
+    }
+  }
+  /** lineas = [{id, desde, hasta, sel:[{clave, qty}], nota, marca}] → resultados por línea (ver aplicarVarias). opc = {alPaso(hechas, total), tam}. */
+  function moverVarios(lineas, opc) { return aplicarVarias((lineas || []).map(x => ({ ...x, tipo: 'mover' })), opc); }
+  /** lineas = [{id, desde, sel, nota, marca}]: salida por lote elegido (pedidos que se consumen). */
+  function salidaVarios(lineas, opc) { return aplicarVarias((lineas || []).map(x => ({ ...x, tipo: 'salida' })), opc); }
+  /** Una línea (envoltorio de moverVarios): mismo contrato de siempre. → {destinoId, yaHecho?, mismaBodega?} o lanza el error. */
+  async function moverUno(id, desde, hasta, sel, nota, marca) {
+    const [r] = await moverVarios([{ id, desde, hasta, sel, nota, marca }]);
+    if (!r.ok) throw r.error;
+    const x = { ...r }; delete x.ok; delete x.folio; delete x.lote; return x;
   }
   /**
    * Regularización / Cierre de lotes cuyo origen ya fue descontado previamente por `SALIDA_SOLICITUD`
@@ -237,28 +385,10 @@
     });
     return { destinoId: refD.id };
   }
-  /** Salida por lote elegido (pedidos que se consumen y no van a una bodega de uso): descuenta y deja el movimiento. */
+  /** Salida por lote elegido (pedidos que se consumen y no van a una bodega de uso): descuenta y deja el movimiento. Envoltorio de salidaVarios. */
   async function salidaUno(id, desde, sel, nota, marca) {
-    sel = sel.map(x => ({ ...x, qty: Math.max(0, Math.floor(num(x.qty))) })); const qty = sel.reduce((s, x) => s + x.qty, 0);
-    if (!(qty > 0)) throw new Error('Cantidad inválida.');
-    const F = fs(), D = db(), refO = F.doc(D, 'Insumos', id), refH = F.doc(F.collection(D, 'Historial_Movimientos'));
-    const UA = window.SAR_Ubicar, idsA = UA && UA.idsAsignaciones ? ((await UA.idsAsignaciones([id]))[id] || []) : [];   /* 4.355 */
-    await F.runTransaction(D, async (tx) => {
-      const o = await tx.get(refO); if (!o.exists()) throw new Error('El producto ya no existe.'); const m = await leerMarca(tx, F, D, marca);
-      const cajasW = marca && Array.isArray(marca.cajas) && marca.cajas.length && window.SAR_Bultos && window.SAR_Bultos.leerCajasTx ? await window.SAR_Bultos.leerCajasTx(tx, F, D, marca.cajas, { ref: marca.numero }) : null;   /* v21.243: cajas pistoleadas en la misma transacción */
-      const asgA = idsA.length ? await UA.leerAsignacionesTx(tx, idsA) : [];
-      const d = o.data(); if (d.status === 'CUARENTENA') throw new Error('En CUARENTENA: no se puede entregar.');
-      if (qty > num(d.quantity)) throw new Error('Stock insuficiente.');
-      const { lotes, movidos } = sacarLotes(d, sel);
-      tx.update(refO, { quantity: num(d.quantity) - qty, batches: lotes, updatedAt: F.serverTimestamp() });
-      const ubicA = asgA.length ? UA.bajarAsignacionesTx(tx, asgA, movidos.map(x => ({ lote: x.batch, vence: x.expirationDate, q: x.used })), { op: refH.id, ubicacion: marca && marca.ubicacion }) : [];
-      /* 4.325: registro único. El destino es el servicio que pidió (bodega ficticia SERVICIO:<nombre>). */
-      const sol = (m && m.sol) || {}, docSal = marca ? marca.numero : 'SALIDA';
-      window.SAR_Mov.registrar(tx, { ref: refH, type: 'SALIDA_SOLICITUD', efecto: 'STOCK', insumoId: id, insumoName: d.name || d.code || 'S/N', delta: -qty, quantity: qty, bodegaOrigen: String(d.location || desde || '').trim() || 'Bodega Central', bodegaDestino: window.SAR_Mov.servicio(sol.servicio || sol.solicitante || sol.requester || ''),
-        document: docSal, documento: docSal, batch: movidos.length === 1 ? String(movidos[0].batch ?? 'S/L') : 'MULTI-LOTE', lotes: movidos.map(x => ({ ...x, lote: String(x.batch ?? 'S/L'), vence: x.expirationDate || '', q: x.used })), idInsumoOrigen: id,
-        ...(ubicA.length ? { ubicaciones: ubicA } : {}), saldoAntes: num(d.quantity), saldoDespues: num(d.quantity) - qty, ...(d.codigoSAR ? { codigoSAR: d.codigoSAR } : {}), ...(nota ? { nota, observacion: nota } : {}), ...(marca ? { solicitud: marca.numero } : {}) });
-      escribirMarca(tx, F, m, marca); if (cajasW) cajasW();
-    });
+    const [r] = await salidaVarios([{ id, desde, sel, nota, marca }]);
+    if (!r.ok) throw r.error;
   }
 
   let bodegas = [], items = [];
@@ -349,8 +479,10 @@
     const btn = document.getElementById('tb-ir'); btn.disabled = true; const ok = [], mal2 = [];
     const prog = P && P.iniciar ? P.iniciar('Moviendo productos…', []) : null;
     const folioOp = sel.length > 1 && window.SAR_Folio ? await window.SAR_Folio.siguiente('TRA') : '';   /* un solo TRA para toda la operación */
-    for (const [n, s] of sel.entries()) { if (prog) prog.paso(`Moviendo ${n + 1} de ${sel.length}: ${String(s.name).slice(0, 48)}`); try { const cj = cajasDe(s.id), marca = folioOp || cj.length ? { ...(folioOp ? { folio: folioOp } : {}), ...(cj.length ? { cajas: cj, destinoCaja: hasta, directo: true } : {}) } : undefined;
-        const rM = await moverUno(s.id, desde, hasta, s.lotes.map(l => ({ clave: l.clave, qty: l.qty })), nota, marca); lecturas = lecturas.filter(x => x.id !== s.id); ok.push({ ...s, destinoId: (rM && rM.destinoId) || '', d: (items.find(i => i.id === s.id) || {}).d || {}, cajas: cj, folio: folioOp }); } catch (e) { mal2.push({ ...s, err: (e && e.message) || String(e) }); } }
+    /* 4.359: todas las líneas en lote (destinos, cajas y asignaciones resueltos en paralelo; una transacción cada ~20 líneas) */
+    const lineasM = sel.map(s => { const cj = cajasDe(s.id); return { id: s.id, desde, hasta, sel: s.lotes.map(l => ({ clave: l.clave, qty: l.qty })), nota, cj, marca: folioOp || cj.length ? { ...(folioOp ? { folio: folioOp } : {}), ...(cj.length ? { cajas: cj, destinoCaja: hasta, directo: true } : {}) } : undefined }; });
+    const rs = await moverVarios(lineasM, { alPaso: (k, N) => { if (prog) prog.paso(`Moviendo ${k} de ${N}…`); } });
+    rs.forEach((r, n) => { const s = sel[n]; if (r.ok) { lecturas = lecturas.filter(x => x.id !== s.id); ok.push({ ...s, destinoId: r.destinoId || '', d: (items.find(i => i.id === s.id) || {}).d || {}, cajas: lineasM[n].cj, folio: folioOp }); } else mal2.push({ ...s, err: (r.error && r.error.message) || String(r.error) }); });
     out.innerHTML = `<div class="tb-res">${ok.length ? `<p class="tb-ok"><b>${ok.length} movido(s):</b> ${ok.map(s => `${esc(s.name)} (${s.qty})`).join(', ')}.</p>` : ''}${mal2.length ? `<p class="tb-mal"><b>No se movieron ${mal2.length}:</b> ${mal2.map(s => `${esc(s.name)} — ${esc(s.err)}`).join('; ')}.</p>` : ''}</div>`;
     if (prog) { if (mal2.length && !ok.length) prog.error('No se pudo mover'); else prog.listo(`${ok.length} producto(s) movido(s) a ${hasta}`, { aviso: false }); }
     btn.disabled = false;
@@ -384,5 +516,5 @@
   }
   if (document.readyState === 'loading') document.addEventListener('DOMContentLoaded', iniciar); else iniciar();
   if (typeof module !== 'undefined' && module.exports) module.exports = { sacarFEFO, sacarLotes, juntarLotes, armarMetaDestino };
-  window.SAR_Traspaso = { moverUno, acreditarDestinoYaDescontado, salidaUno, abrir, sacarFEFO, sacarLotes, juntarLotes, armarMetaDestino };
+  window.SAR_Traspaso = { moverUno, moverVarios, salidaVarios, acreditarDestinoYaDescontado, salidaUno, abrir, sacarFEFO, sacarLotes, juntarLotes, armarMetaDestino };
 })(typeof window !== 'undefined' ? window : {}, typeof document !== 'undefined' ? document : {});

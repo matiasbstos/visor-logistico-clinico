@@ -18,9 +18,13 @@
   const usuario = () => { const a = window.firebaseAuth; return (a && a.currentUser && a.currentUser.email) || ''; };
 
   /** ¿Hay internet de verdad? (wifi sin salida también cuenta como «sin conexión»). */
+  /*  4.359: un «sí» se recuerda 30 s (antes cada confirmación esperaba el ping, hasta 5 s); sin red del sistema (navigator.onLine) responde al tiro. */
+  let conOk = 0;
+  if (typeof window !== 'undefined' && window.addEventListener) window.addEventListener('offline', () => { conOk = 0; });
   async function hayConexion(ms) {
-    if (navigator.onLine === false) return false;
-    try { await Promise.race([fetch('https://firestore.googleapis.com/?ping=' + Date.now(), { mode: 'no-cors', cache: 'no-store' }), new Promise((_, r) => setTimeout(() => r(new Error('lento')), ms || 5000))]); return true; } catch (e) { return false; }
+    if (navigator.onLine === false) { conOk = 0; return false; }
+    if (Date.now() - conOk < 30000) return true;
+    try { await Promise.race([fetch('https://firestore.googleapis.com/?ping=' + Date.now(), { mode: 'no-cors', cache: 'no-store' }), new Promise((_, r) => setTimeout(() => r(new Error('lento')), ms || 5000))]); conOk = Date.now(); return true; } catch (e) { conOk = 0; return false; }
   }
   /** Guarda una operación para aplicarla después. op = { tipo, titulo, datos } */
   function encolar(op) {

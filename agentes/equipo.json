@@ -105,9 +105,16 @@
    "ejemplo": "Murdock, busca cómo otros hospitales rotulan las cajas de sueros.",
    "palabras": "investigar web norma referencia fuente gs1 iso sap",
    "modelo": "según la tarea",
-   "tareas": [],
+   "tareas": [
+    {
+     "fecha": "2026-12-12",
+     "tarea": "Referencias reui.io para la pantalla Equipo de agentes (Instagram y Pinterest bloqueados, informado)",
+     "ref": "v21.332",
+     "resultado": "aprobado"
+    }
+   ],
    "revisiones": {
-    "aprobado": 0,
+    "aprobado": 1,
     "observado": 0,
     "rechazado": 0
    }
@@ -572,7 +579,13 @@
    "ejemplo": "Molly, evalúa a los agentes de hoy: ¿cumplieron el encargo con evidencia?",
    "palabras": "evaluar agente veredicto evidencia presupuesto aprobado rechazado",
    "modelo": "haiku",
-   "tareas": [],
+   "tareas": [
+    {
+     "fecha": "2026-12-12",
+     "tarea": "Creada: evalúa cada entrega contra su encargo (taller Lauren Tan)",
+     "ref": "v21.332"
+    }
+   ],
    "revisiones": {
     "aprobado": 0,
     "observado": 0,

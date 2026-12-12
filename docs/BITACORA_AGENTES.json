@@ -198,6 +198,21 @@
     "ref": "v21.331",
     "resultado": "aprobado"
    }
+  ],
+  "murdock": [
+   {
+    "fecha": "2026-12-12",
+    "tarea": "Referencias reui.io para la pantalla Equipo de agentes (Instagram y Pinterest bloqueados, informado)",
+    "ref": "v21.332",
+    "resultado": "aprobado"
+   }
+  ],
+  "molly": [
+   {
+    "fecha": "2026-12-12",
+    "tarea": "Creada: evalúa cada entrega contra su encargo (taller Lauren Tan)",
+    "ref": "v21.332"
+   }
   ]
  }
 }

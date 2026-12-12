@@ -119,7 +119,7 @@
 
     function pie(sb) {
         const pie = sb.querySelector('.sidebar-footer'); if (!pie || pie.dataset.ml) return; pie.dataset.ml = '1';
-        const ids = [document.getElementById('menu-acerca'), pie.querySelector('[data-target="view-errores"]'), document.getElementById('menu-config')].filter(Boolean);
+        const ids = [document.getElementById('menu-acerca'), document.getElementById('menu-manual'), pie.querySelector('[data-target="view-errores"]'), document.getElementById('menu-config')].filter(Boolean);
         if (!ids.length) return;
         const abierto = !!estado.mas;
         const btn = mk('button', 'ml-mas-btn', '<i class="ph-bold ph-dots-three-circle"></i><span class="menu-label">Más opciones</span><i class="ph-bold ph-caret-up ml-chev"></i>');

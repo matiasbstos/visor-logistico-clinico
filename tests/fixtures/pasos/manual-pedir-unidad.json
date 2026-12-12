@@ -1,0 +1,57 @@
+[
+ {
+  "accion": "click",
+  "selector": "#si-h-pedir",
+  "nombre": "abrir-pedir",
+  "espera": 1500
+ },
+ {
+  "accion": "click",
+  "selector": "text=Insumos médicos",
+  "nombre": "insumos-medicos",
+  "espera": 1500
+ },
+ {
+  "accion": "escribir",
+  "selector": "#si-q-nom",
+  "texto": "Ana Pérez",
+  "captura": false
+ },
+ {
+  "accion": "escribir",
+  "selector": "#si-q-cor",
+  "texto": "ana.perez@cormumel.cl",
+  "captura": false
+ },
+ {
+  "accion": "click",
+  "selector": "#si-q-ok",
+  "nombre": "quien-pide",
+  "espera": 2000
+ },
+ {
+  "accion": "escribir",
+  "selector": "#si-bus",
+  "texto": "gasa",
+  "nombre": "buscar-gasa",
+  "espera": 1000
+ },
+ {
+  "accion": "click",
+  "selector": "text=GASA ESTERIL 10X10 >> nth=0",
+  "nombre": "producto-elegido",
+  "espera": 1200
+ },
+ {
+  "accion": "click",
+  "selector": "button:text-is(\"Agregar\")",
+  "nombre": "gasa-agregada",
+  "espera": 1200
+ },
+ {
+  "accion": "click",
+  "selector": "button:has-text(\"Cajas\"):visible >> nth=0",
+  "nombre": "elegir-cajas",
+  "espera": 1000
+ }
+]

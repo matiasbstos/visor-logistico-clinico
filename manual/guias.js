@@ -1,0 +1,77 @@
+/* ==========================================================================
+   MANUAL DEL VISOR · CONTENIDO DE LAS GUÍAS (v21.315, DECISIONES 4.350)
+   Solo datos. Toda función nueva agrega o actualiza su guía aquí (AGENTS.md, sección 4).
+   Cada guía: id, titulo, resumen, vistas (ids de vista donde sale «¿Cómo se usa?»), movil (true si es de teléfono),
+   pasos: [{ t: título corto, x: texto en lenguaje de bodega, img: 'archivo.webp' (en manual/img/), img390: opcional (teléfono) }].
+   Las capturas salen de tests/fixtures/pasos/manual-*.json con tools/manual-capturas.js (datos de ejemplo).
+   ========================================================================== */
+(function (w) {
+    'use strict';
+    w.SAR_ManualGuias = [
+        { id: 'ingresos-sin-oc', titulo: 'Ingresos sin OC', resumen: 'Recibir mercadería que llega sin orden de compra cargada: donación, préstamo, CENABAST, devolución.', vistas: ['view-movimientos'], pasos: [
+            { t: 'Elige por qué entra', x: 'En «Ingresos sin OC» toca el motivo: préstamo de otro centro, nos devuelven lo prestado, donación, CENABAST o producto encontrado. Sin motivo no se puede seguir.', img: 'ingresos-sin-oc-1.webp' },
+            { t: 'Completa el encabezado', x: 'Escribe proveedor, N° de guía y la bodega donde queda. Si el N° es de una OC que ya está en el Visor, el sistema te manda a recibirla en Seguimiento de OC.', img: 'ingresos-sin-oc-2.webp' },
+            { t: 'Pistolea el producto', x: 'Lee el código de barras del fabricante o la etiqueta BUL. Si el código es nuevo, elige el producto una sola vez y queda asociado.', img: 'ingresos-sin-oc-3.webp' },
+            { t: 'Pon lote, vencimiento y cantidad', x: 'Escribe lote y vencimiento (mes/año). Elige Unidades o Cajas. Si faltan menos de 90 días para vencer, el sistema avisa.', img: 'ingresos-sin-oc-4.webp' },
+            { t: 'Control al recibir', x: '«Todo conforme» viene marcado. Si algo está mal (caja aplastada, por ejemplo) desmárcalo y cuenta qué pasó: queda anotado. El stock entra igual.', img: 'ingresos-sin-oc-5.webp' },
+            { t: 'Revisa la lista y confirma', x: 'Abajo ves todos los productos de esta recepción. Si falta uno, agrégalo. Un solo botón «Confirmar recepción» lo guarda todo junto, o no guarda nada.', img: 'ingresos-sin-oc-6.webp' },
+            { t: 'Listo', x: 'Sale el aviso con el número de ingreso. Después puedes imprimir las etiquetas BUL de las cajas.', img: 'ingresos-sin-oc-7.webp' }
+        ] },
+        { id: 'regularizacion', titulo: 'Regularización de stock', resumen: 'Etiquetar stock antiguo que ya está en bodega pero no tiene etiqueta.', vistas: ['view-regularizacion'], pasos: [
+            { t: 'Abre Regularización', x: 'En Ingresos sin OC, pestaña «Regularización» (o menú Movimientos → Regularización de stock).', img: 'regularizacion-1.webp' },
+            { t: 'Busca el producto', x: 'Escribe el nombre o el código. Mira lo que el sistema ya tiene de ese lote: «Ya etiquetado» y el saldo que falta etiquetar.', img: 'regularizacion-2.webp' },
+            { t: 'Elige cómo está la caja', x: 'Caja cerrada, caja abierta o «Unidades sueltas (sin caja)». En sueltas se cuenta por unidad y sale una etiqueta por cada unidad.', img: 'regularizacion-3.webp' },
+            { t: 'Cuenta y guarda', x: 'Escribe lo que realmente contaste. Al guardar se ofrece imprimir las etiquetas ahora o después; las recientes se pueden reimprimir.', img: 'regularizacion-4.webp' }
+        ] },
+        { id: 'ubicaciones-etiquetas', titulo: 'Ubicaciones y etiquetas', resumen: 'Crear muebles, repisas, cajones, bandejas y espacios con su código de barras; crear zonas de uso (enfermería).', vistas: ['view-bodegas'], pasos: [
+            { t: 'Elige la bodega o crea una zona', x: 'En Bodegas → «Ubicaciones y etiquetas». Para un lugar que no es bodega (estación de enfermería) usa «Nueva zona de uso» y ponle nombre.', img: 'ubicaciones-etiquetas-1.webp' },
+            { t: 'Agrega un mueble', x: 'Elige tipo (mueble o estante), cuántas repisas y cajones lleva, y toca «Crear». El código se arma solo, por ejemplo ENF-M01-R2.', img: 'ubicaciones-etiquetas-2.webp' },
+            { t: 'Agrega repisas, bandejas y espacios', x: 'En cada fila escribe cuántas quieres y toca «Agregar» (repisa, bandeja, espacio). También hay Puerta y Estante dentro del mueble.', img: 'ubicaciones-etiquetas-3.webp' },
+            { t: 'Revisa el árbol', x: 'Cada ubicación se puede renombrar. Los códigos nunca se repiten ni se reutilizan.', img: 'ubicaciones-etiquetas-4.webp' },
+            { t: 'Imprime las etiquetas', x: 'Marca las ubicaciones y toca «Etiquetas». Ves la vista previa (100 × 60 mm) y sale el PDF para la Zebra.', img: 'ubicaciones-etiquetas-5.webp' }
+        ] },
+        { id: 'ubicar', titulo: 'Ubicar', resumen: 'Dejar productos en un mueble, repisa o bandeja leyendo con la pistola o la cámara del teléfono.', vistas: ['view-ubicar'], movil: true, pasos: [
+            { t: 'Abre Ubicar', x: 'En el menú Movimientos → Ubicar, o con el acceso «Ubicar» del teléfono.', img: 'ubicar-1.webp', img390: 'ubicar-1-m.webp' },
+            { t: 'Lee la ubicación', x: 'Pistolea la etiqueta del mueble, repisa o bandeja (o usa «Cámara»). Queda fija arriba; si lees otra, cambia.', img: 'ubicar-2.webp', img390: 'ubicar-2-m.webp' },
+            { t: 'Lee el producto', x: 'Pistolea la caja (BUL), la unidad (UNI) o el código. Si el producto está en varias bodegas, elige de dónde sale (el que vence primero va arriba) o «No estaba en el stock».', img: 'ubicar-3.webp', img390: 'ubicar-3-m.webp' },
+            { t: 'Pon cuántas dejas', x: 'Escribe las unidades y toca «Agregar a la lista». Cada lectura de lo mismo suma. Si ese producto ya tiene máximo en ese lugar, pregunta «¿Cuántas hay ahora antes de dejar?»: es opcional; si lo dejas vacío, Ubicar funciona como siempre.', img: 'ubicar-4.webp', img390: 'ubicar-4-m.webp' },
+            { t: 'Toca «Ubicar»', x: 'Se guardan todos los productos de la lista. Sale el aviso verde con cuántos quedaron en esa ubicación.', img: 'ubicar-5.webp', img390: 'ubicar-5-m.webp' }
+        ] },
+        { id: 'contar-reponer', titulo: 'Contar y reponer', resumen: 'Contar lo que queda en un mueble; lo que falta queda como consumo y se pide para volver al máximo.', vistas: ['view-punto-uso'], movil: true, pasos: [
+            { t: 'Abre y lee la ubicación', x: 'Menú Movimientos → «Contar y reponer», o el acceso del teléfono. En la pestaña «Contar ubicación» pistolea la etiqueta del lugar. El sistema NO te muestra lo esperado: cuenta lo que ves.', img: 'contar-reponer-1.webp', img390: 'contar-reponer-1-m.webp' },
+            { t: 'Cuenta los productos', x: 'Pistolea cada producto (suma 1 por lectura) o escribe la cantidad. Si hay algo que no esperábamos, se agrega. Aquí contar es obligatorio: «Revisar» no se activa hasta contar todo. Si no hay, escribe 0.', img: 'contar-reponer-2.webp', img390: 'contar-reponer-2-m.webp' },
+            { t: 'Revisa', x: 'Toca «Revisar»: ves esperado, contado y diferencia. Si falta, el motivo por defecto es «Consumo». Puedes cambiar el máximo del producto.', img: 'contar-reponer-3.webp', img390: 'contar-reponer-3-m.webp' },
+            { t: 'Confirma', x: 'El faltante se descuenta como consumo y se crea UNA solicitud de reposición por zona y día, con lo que falta para llegar al máximo.', img: 'contar-reponer-4.webp', img390: 'contar-reponer-4-m.webp' },
+            { t: 'Repón cuando llegue', x: 'En la pestaña «Reponer» lee la ubicación y el producto despachado, pon la cantidad y toca «Reponer». No deja si el producto o lote no es el despachado.', img: null }
+        ] },
+        { id: 'prestamos-otorgados', titulo: 'Préstamos otorgados', resumen: 'Prestar insumos a otro centro y seguir lo que falta por devolver.', vistas: ['view-actas-entrega'], pasos: [
+            { t: 'Crea un acta de entrega', x: 'En Actas de entrega toca «Emitir».', img: 'prestamos-otorgados-1.webp' },
+            { t: 'Motivo: Préstamo a otro centro', x: 'Cambia el Motivo de «Entrega» a «Préstamo a otro centro». Así no cuenta como consumo.', img: 'prestamos-otorgados-2.webp' },
+            { t: 'Elige el centro y los productos', x: 'El centro es obligatorio. Solo se prestan productos con ficha y stock en el sistema.', img: 'prestamos-otorgados-3.webp' },
+            { t: 'Mira lo pendiente', x: 'Pestaña «Préstamos otorgados»: por centro, producto, lote y acta ves prestado, devuelto y pendiente.', img: 'prestamos-otorgados-4.webp' },
+            { t: 'Cuando devuelven', x: 'La devolución se registra en Ingresos sin OC, motivo «Nos devuelven lo que prestamos».', img: null }
+        ] },
+        { id: 'existencias-lote-oc', titulo: 'Existencias: buscar por lote y OC', resumen: 'Buscar un producto por nombre, lote u orden de compra y ver cuándo llegó.', vistas: ['view-inventario'], pasos: [
+            { t: 'Elige cómo buscar', x: 'Arriba del buscador de Existencias hay tres opciones: Nombre, Lote u Orden de compra.', img: 'existencias-lote-oc-1.webp' },
+            { t: 'Busca por lote', x: 'Escribe el lote (da lo mismo mayúsculas, guiones o puntos). Con 3 o más caracteres busca parecidos.', img: 'existencias-lote-oc-2.webp' },
+            { t: 'Busca por orden de compra', x: 'Escribe el N° de la OC o solo parte de él (por ejemplo 1030).', img: 'existencias-lote-oc-3.webp' },
+            { t: 'Abre el detalle del producto', x: 'Toca «Detalle del producto».', img: 'existencias-lote-oc-4.webp' },
+            { t: 'Mira «Llegadas por lote»', x: 'Por cada lote: cuándo llegó, con qué OC y de qué proveedor. La OC es un enlace a Seguimiento de OC.', img: 'existencias-lote-oc-5.webp' }
+        ] },
+        { id: 'otra-guia', titulo: 'Recibir otra guía con la OC cerrada', resumen: 'Llegó otra guía de despacho de una orden que ya estaba cerrada o completa.', vistas: ['view-seguimiento-oc'], pasos: [
+            { t: 'Abre la orden', x: 'En Seguimiento de OC busca la orden y ábrela.', img: 'otra-guia-1.webp' },
+            { t: 'Toca «Recibir otra guía»', x: 'Sale en el aviso de siguiente paso cuando la orden está cerrada o sin pendientes. No reabre la orden.', img: 'otra-guia-2.webp' },
+            { t: 'Lee la guía y recibe', x: 'El N° de guía es obligatorio. Si esa guía ya se recibió en esta orden, el sistema no la repite. Si llega de más, queda anotado «de más».', img: 'otra-guia-3.webp' }
+        ] },
+        { id: 'unidad-etiquetas-entrega', titulo: 'Unidad al pedir y etiquetas al entregar', resumen: 'Pedir en unidades o en cajas, y etiquetar lo que se entrega.', vistas: ['view-solicitudes-insumos', 'view-solicitud-insumos'], pasos: [
+            { t: 'Al pedir: unidades o cajas', x: 'En la página «Pedir insumos», cada línea del pedido tiene Unidades o Cajas. Con cajas ves la equivalencia en unidades.', img: null, img390: 'unidad-etiquetas-entrega-1-m.webp' },
+            { t: 'Al entregar: confirma', x: 'En Solicitudes recibidas, toca «Confirmar entrega».', img: 'unidad-etiquetas-entrega-2.webp' },
+            { t: '¿Cómo va empacado?', x: 'Revisa cajas y unidades por caja (vienen de la ficha) y toca «Imprimir etiquetas». Se abre el editor de etiquetas ya lleno.', img: 'unidad-etiquetas-entrega-3.webp' },
+            { t: 'Nota', x: 'Esto solo crea etiquetas: el stock no cambia. Si el producto y lote ya tiene etiqueta, aparece «Ya tiene etiqueta».', img: null }
+        ] },
+        { id: 'etiqueta-recepcion', titulo: 'Etiqueta con fecha de recepción', resumen: 'Qué trae la etiqueta de caja y cómo imprimirla.', vistas: ['view-bultos'], pasos: [
+            { t: 'Abre Bultos y etiquetas', x: 'Menú Bodegas → Bultos y etiquetas. Elige la caja.', img: 'etiqueta-recepcion-1.webp' },
+            { t: 'Mira la vista previa', x: 'Arriba dice «RECIBIDO dd-mm-aaaa»; abajo, la línea «OC · REC · proveedor». Todo va en negrita para que la Zebra lo imprima bien.', img: 'etiqueta-recepcion-2.webp' }
+        ] }
+    ];
+})(window);

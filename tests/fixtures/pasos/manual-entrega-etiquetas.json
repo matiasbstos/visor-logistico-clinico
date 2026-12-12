@@ -1,0 +1,7 @@
+[
+  { "accion": "click", "selector": "text=SOL-@anio-0004 >> nth=0", "nombre": "abrir-solicitud" },
+  { "accion": "esperar", "selector": "[data-compuerta]:visible", "nombre": "bandeja" },
+  { "accion": "click", "selector": "[data-compuerta]:visible >> nth=0", "nombre": "compuerta", "espera": 1200 },
+  { "accion": "click", "selector": "text=Confirmar ingreso y cerrar solicitud", "nombre": "confirmada", "espera": 2500 },
+  { "accion": "esperar", "selector": "#ee-si", "nombre": "como-va-empacado" }
+]

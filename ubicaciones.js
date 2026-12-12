@@ -274,7 +274,7 @@
   function etiquetas(bodegaNombre, nodos, bodegaId) {
     return (nodos || []).map(u => {
       const c = CLASES[u.tipo], cont = !u.padre, tipoTxt = (cont || !u.nombre ? `${c ? c.nom : 'Ubicación'}${u.n ? ' ' + (c && c.ancho ? u.n : u.n) : ''}` : String(u.nombre)).toUpperCase();
-      return { codigo: u.codigo, lugar: String(u.ruta || u.nombre || u.codigo), zona: String(bodegaNombre || ''), ruta: rutaLegible(bodegaNombre, u), tipoTxt, bodega: String(bodegaNombre || ''), qr: urlQR(u.bodegaId || bodegaId, u.codigo) };
+      return { codigo: u.codigo, lugar: String(u.ruta || u.nombre || u.codigo), zona: String(bodegaNombre || ''), ruta: rutaLegible(bodegaNombre, u), tipoTxt, contenido: limpiarContenido(u.contenido), bodega: String(bodegaNombre || ''), qr: urlQR(u.bodegaId || bodegaId, u.codigo) };
     });
   }
   /* ---- 4.352: diseño de la etiqueta 100×60 (mm), el mismo para el PDF y la vista previa ---- */
@@ -298,6 +298,8 @@
     return out.some(x => anchoTxt(x, pt) > COL) ? envolver(segs.join(' · '), pt, COL) : out;
   }
   const mejorTam = (segs) => { for (let pt = 24; pt >= 11; pt--) { const l = lineasLugar(segs, pt); if (l.length <= (pt > 20 ? 1 : 2) && l.every(x => anchoTxt(x, pt) <= COL)) return { lineas: l, pt }; } return null; };
+  /** Contenido habitual (4.356): texto corto opcional, ≤ 40 caracteres, una sola línea. */
+  const limpiarContenido = (t) => String(t == null ? '' : t).replace(/\s+/g, ' ').trim().slice(0, 40);
   function disenoEtiqueta(e) {
     const segs = String(e.lugar || e.codigo || '').toUpperCase().split(' · ').filter(Boolean);
     /* lo más legible: se quita contexto de arriba (pasa a la ruta corta) hasta que el lugar quede en ≥ 16 pt, o el más grande posible */
@@ -309,9 +311,9 @@
     const cands = [[zona].concat(arriba).filter(Boolean).join(' · ')].concat(arriba.map((_, i) => (i ? '… · ' : '') + arriba.slice(i).join(' · ')));
     const corta = cands.find(t => t && anchoTxt(t, 8) <= COL) || recortar(cands[cands.length - 1], 8, COL);
     const cap = nom.pt * PT * 0.72, lh = nom.pt * PT * 1.15, alto = cap + (nom.lineas.length - 1) * lh, y1 = 11.2 + (28 - 11.2 - alto) / 2 + cap;
-    const ptCod = Math.max(9, Math.min(16, Math.floor(2 * COL / anchoTxt(e.codigo, 1)) / 2));
+    const conTxt = limpiarContenido(e.contenido), ptCod = Math.max(9, Math.min(conTxt ? 10 : 16, Math.floor(2 * COL / anchoTxt(e.codigo, 1)) / 2));
     let ptTipo = 11; while (ptTipo > 7 && anchoTxt(e.tipoTxt, ptTipo) > 70) ptTipo -= 0.5;
-    return { nombre: { lineas: nom.lineas, pt: nom.pt, y: nom.lineas.map((_, i) => y1 + i * lh) }, corta: { txt: corta, pt: 8, y: 30.4 }, cod: { pt: ptCod, y: 36.6 },
+    return { nombre: { lineas: nom.lineas, pt: nom.pt, y: nom.lineas.map((_, i) => y1 + i * lh) }, corta: { txt: corta, pt: 8, y: 30.4 }, con: conTxt ? { txt: recortar(conTxt, 7.5, COL), pt: 7.5, y: 33.2 } : null, cod: { pt: ptCod, y: 36.6 },
       tipo: { txt: recortar(e.tipoTxt, ptTipo, 70), pt: ptTipo, y: 9.2 }, qr: { x: 76, y: 13.4, lado: 21 }, barras: { y: 38.8, alto: 12.4 }, pie: { pt: 8, y: 56.4 }, linea: 10.6 };
   }
   /** Matriz del QR con la librería de bultos.js (qrcode-generator); null si aún no carga. */
@@ -341,6 +343,7 @@
       d.setLineWidth(0.35); d.line(3, g.linea, 97, g.linea);
       d.setFontSize(g.nombre.pt); g.nombre.lineas.forEach((l, i) => d.text(l, 3, g.nombre.y[i]));
       if (g.corta.txt) { d.setFontSize(g.corta.pt); d.text(g.corta.txt, 3, g.corta.y); }
+      if (g.con) { d.setFontSize(g.con.pt); d.text(g.con.txt, 3, g.con.y); }
       d.setFontSize(g.cod.pt); d.text(e.codigo, 3, g.cod.y);
       const mq = matrizQR(e.qr || urlQR('', e.codigo));
       if (mq) { const cel = g.qr.lado / mq.length; mq.forEach((f, r) => f.forEach((on, c) => { if (on) d.rect(g.qr.x + c * cel, g.qr.y + r * cel, cel + 0.02, cel + 0.02, 'F'); })); }
@@ -364,7 +367,7 @@
     else qr = `<span class="ubi-etq__qr ubi-etq__qr--sin" style="left:${n(g.qr.x)}cqw;top:${n(g.qr.y)}cqw;width:${n(g.qr.lado)}cqw;height:${n(g.qr.lado)}cqw">QR</span>`;
     return `<div class="ubi-etq" role="img" aria-label="Etiqueta ${esc(e.codigo)}: ${esc(e.lugar || e.ruta || '')}"><img src="assets/logo/horizontal.svg" alt="" class="ubi-etq__logo">
       ${txt('UBICACIÓN', 7, 97, 4.4, true)}${txt(g.tipo.txt, g.tipo.pt, 97, g.tipo.y, true)}<i class="ubi-etq__linea" style="top:${n(g.linea - 0.175)}cqw"></i>
-      ${g.nombre.lineas.map((l, i) => txt(l, g.nombre.pt, 3, g.nombre.y[i])).join('')}${g.corta.txt ? txt(g.corta.txt, 8, 3, g.corta.y) : ''}${txt(e.codigo, g.cod.pt, 3, g.cod.y)}
+      ${g.nombre.lineas.map((l, i) => txt(l, g.nombre.pt, 3, g.nombre.y[i])).join('')}${g.corta.txt ? txt(g.corta.txt, 8, 3, g.corta.y) : ''}${g.con ? txt(g.con.txt, g.con.pt, 3, g.con.y) : ''}${txt(e.codigo, g.cod.pt, 3, g.cod.y)}
       ${qr}${bar}<span class="ubi-etq__t ubi-etq__pie" style="top:${n(g.pie.y - sub(8))}cqw;font-size:${n(8 * PT)}cqw">${esc(e.codigo)}</span></div>`;   // guardian-ok: solo números y texto escapado
   }
 
@@ -387,6 +390,7 @@
       <label class="ubi-chk"><input type="checkbox" data-sel="${esc(u.codigo)}"${est.sel.has(u.codigo) ? ' checked' : ''} aria-label="Marcar ${esc(u.codigo)}"></label>
       <code class="ubi-cod">${esc(u.codigo)}</code>
       ${admin ? `<input type="text" class="form-control ubi-nom" maxlength="60" value="${esc(u.nombre)}" data-ren="${esc(u.codigo)}" aria-label="Nombre de ${esc(u.codigo)}" title="${esc(c ? c.nom : '')}">` : `<span class="ubi-nom-t">${esc(u.nombre)}</span>`}
+      ${admin ? `<input type="text" class="form-control ubi-con" maxlength="40" value="${esc(u.contenido || '')}" placeholder="Contenido habitual (opcional)" data-con="${esc(u.codigo)}" aria-label="Contenido habitual de ${esc(u.codigo)}" title="Se imprime bajo el nombre en la etiqueta">` : (u.contenido ? `<span class="ubi-con-t">${esc(u.contenido)}</span>` : '')}
       ${admin ? `<details class="ubi-med"><summary>Medidas</summary>${['ancho', 'alto', 'fondo'].map(k => `<label>${k[0].toUpperCase() + k.slice(1)}<input type="number" class="form-control" min="0" max="1000" step="0.5" inputmode="decimal" value="${u.medidas && u.medidas[k] != null ? Number(u.medidas[k]) : ''}" data-med="${esc(u.codigo)}" data-k="${k}" aria-label="${k} en cm de ${esc(u.codigo)}"> cm</label>`).join('')}</details>` : ''}
       <span class="ubi-acc">${sumar}<button type="button" class="btn btn-outline btn-sm" data-etq="${esc(u.codigo)}" title="${u.nivelTipo === 'contenedor' ? 'Etiquetas de todo el ' + esc(c.nom.toLowerCase()) : 'Etiqueta de esta ubicación'}"><i class="ph-bold ph-printer" aria-hidden="true"></i><span>${u.nivelTipo === 'contenedor' ? 'Etiquetas' : 'Etiqueta'}</span></button>${admin ? `<button type="button" class="btn btn-outline btn-sm ubi-quitar" data-quitar="${esc(u.codigo)}" aria-label="Quitar ${esc(u.codigo)}"><i class="ph-bold ph-archive" aria-hidden="true"></i></button>` : ''}</span>
     </div>`;
@@ -442,7 +446,7 @@
   /* ---------- 4.352 asistente para crear (una pantalla por paso, opciones grandes) ---------- */
   const PASOS_INT = (a) => (a.clase === 'estante' || a.clase === 'cajonera' ? [a.clase] : ['puertas'].concat(!a.puertas || a.iguales ? ['int-0'] : Array.from({ length: a.puertas }, (_, i) => 'int-' + i)));
   const pasosAsis = (a) => ['que', 'nombre'].concat(a.clase ? PASOS_INT(a) : []).concat(['formula']);
-  const asisNuevo = () => ({ paso: 0, clase: '', nombre: '', puertas: 2, iguales: true, interiores: [{ repisas: 2, cajones: 0, bandejas: 0, espacios: 0, divisiones: 0 }], niveles: 4, bandejas: 3, espacios: 0, gavetas: 4, divisiones: 0, formula: { ...FORMULA } });
+  const asisNuevo = () => ({ paso: 0, clase: '', nombre: '', contenidos: {}, puertas: 2, iguales: true, interiores: [{ repisas: 2, cajones: 0, bandejas: 0, espacios: 0, divisiones: 0 }], niveles: 4, bandejas: 3, espacios: 0, gavetas: 4, divisiones: 0, formula: { ...FORMULA } });
   const planDeAsis = (a, ctx) => planAsistente({ ...a, prefijo: ctx.prefijo, bodegaId: ctx.bodega.id, existentes: ctx.existentes });
   function contador(campo, valor, txt, max, ayuda) {
     return `<div class="ubi-cont"><div><b>${esc(txt)}</b>${ayuda ? `<small>${esc(ayuda)}</small>` : ''}</div><div class="ubi-cont__ctl">
@@ -457,11 +461,17 @@
     const raizP = plan.find(u => !plan.some(x => x.codigo === u.padre));
     return raizP ? `<ul class="ubi-asis__arbol">${rama(raizP)}</ul>` : '';
   }
+  /** Último paso (4.356): contenido habitual opcional por ubicación; solo lo escrito se guarda. */
+  function contenidosHTML(a, plan) {
+    const c = a.contenidos || {};
+    return `<details class="ubi-asis__con"${Object.keys(c).some(k => c[k]) || plan.length <= 8 ? ' open' : ''}><summary>Contenido habitual (opcional)</summary><small>Se imprime bajo el nombre en la etiqueta. Máximo 40 letras; déjalo vacío si no aplica.</small>
+      ${plan.map(u => `<label class="ubi-asis__conf"><span>${esc(u.padre ? u.nombre : u.ruta)} <code>${esc(u.codigo)}</code></span><input class="form-control" maxlength="40" data-acon="${esc(u.codigo)}" value="${esc(c[u.codigo] || '')}" autocomplete="off"></label>`).join('')}</details>`;
+  }
   function formulaHTML(a, ctx) {
     let plan = null, err = ''; try { plan = planDeAsis(a, ctx); } catch (e) { err = e.message; }
     const hondo = plan ? plan.reduce((m, u) => (u.ruta.split(' · ').length >= m.ruta.split(' · ').length ? u : m), plan[0]) : null;
     return err ? `<p class="ubi-asis__err" role="alert">${esc(err)}</p>` : `<div class="ubi-asis__ej"><small>Ejemplo</small><b>${esc(hondo.ruta)}</b><span>→ <code>${esc(hondo.codigo)}</code></span></div>
-      <p class="ubi-asis__total"><b>${plan.length}</b> ubicaci${plan.length === 1 ? 'ón' : 'ones'} = <b>${plan.length}</b> etiqueta${plan.length === 1 ? '' : 's'} 100×60</p>${arbolPrevHTML(plan)}`;
+      ${contenidosHTML(a, plan)}<p class="ubi-asis__total"><b>${plan.length}</b> ubicaci${plan.length === 1 ? 'ón' : 'ones'} = <b>${plan.length}</b> etiqueta${plan.length === 1 ? '' : 's'} 100×60</p>${arbolPrevHTML(plan)}`;
   }
   function pasoHTML(a, ctx) {
     const pasos = pasosAsis(a), id = pasos[a.paso], q = QUE[a.clase] || QUE.otro, F = a.formula;
@@ -499,6 +509,7 @@
     ov.addEventListener('input', (e) => {
       const t = e.target;
       if (t.id === 'ubi-asis-nom') { a.nombre = t.value; return; }
+      if (t.dataset.acon) { a.contenidos[t.dataset.acon] = limpiarContenido(t.value); return; }
       if (t.dataset.pal) { a.formula[t.dataset.pal] = t.value; prev(); }
     });
     ov.addEventListener('change', (e) => {
@@ -521,6 +532,7 @@
       if (nav.dataset.a === 'sig') { if (pasosAsis(a)[a.paso] === 'nombre' && !String(a.nombre).trim()) a.nombre = nombreSugerido(a.clase, ctx.existentes); a.paso++; pintarA(); return; }
       if (nav.dataset.a === 'crear') {
         let plan; try { plan = planDeAsis(a, ctx); } catch (er) { toast('Revisa los datos', er.message, 'warning'); return; }
+        plan.forEach(u => { const c = limpiarContenido((a.contenidos || {})[u.codigo]); if (c) u.contenido = c; });
         nav.disabled = true; const ok = await ctx.alCrear(plan); if (ok) ov.remove(); else nav.disabled = false;
       }
     });
@@ -539,6 +551,11 @@
         const m = medidasDe({ ...(u.medidas || {}), [t.dataset.k]: t.value });
         const r = await conProgreso('Guardando medidas…', async () => { await escribir(est.bodegaId, [[u.codigo, { medidas: m, actualizadoEn: new Date().toISOString() }, true]]); return `${u.codigo}: ${['ancho', 'alto', 'fondo'].map(k => m[k] == null ? '—' : m[k]).join(' × ')} cm`; });
         if (r) u.medidas = m; return;
+      }
+      if (t.dataset.con) {
+        const u = est.nodos.find(x => x.codigo === t.dataset.con); if (!u) return; const c = limpiarContenido(t.value); t.value = c; if (c === limpiarContenido(u.contenido)) return;
+        const r = await conProgreso('Guardando el contenido…', async () => { await escribir(est.bodegaId, [[u.codigo, { contenido: c, actualizadoEn: new Date().toISOString() }, true]]); return `${u.codigo}: ${c ? '«' + c + '»' : 'sin contenido'}`; });
+        if (r) u.contenido = c; return;
       }
       if (t.dataset.ren) {
         const u = est.nodos.find(x => x.codigo === t.dataset.ren); if (!u || t.value.trim() === u.nombre) return;
@@ -618,7 +635,7 @@
   if (typeof document !== 'undefined' && document.readyState) { if (document.readyState === 'loading') document.addEventListener('DOMContentLoaded', iniciar); else iniciar(); }
 
   const api = { RESERVADOS, CLASES, QUE, FORMULA, formulaDe, medidasDe, nombreSugerido, planAsistente, prefijoReservado, prefijoValido, sugerirPrefijo, codigoDe, parseCodigo, siguiente, planHijos, planContenedor, descendientes, renombrar, aArchivar, arbol, rutaLegible, activa, esArbol,
-    cargar, crear, archivar, guardarNombre, asegurarEnfermeria, crearZona, prefijoLibre, etiquetas, urlQR, disenoEtiqueta, anchoTxt, medidasBarras, pdf, previaHTML, previsualizar, abrirAsistente, pasosAsis, montar };
+    cargar, crear, archivar, guardarNombre, asegurarEnfermeria, crearZona, prefijoLibre, etiquetas, urlQR, disenoEtiqueta, limpiarContenido, anchoTxt, medidasBarras, pdf, previaHTML, previsualizar, abrirAsistente, pasosAsis, montar };
   window.SAR_Ubicaciones = api;
   if (typeof module !== 'undefined' && module.exports) module.exports = api;
 })(typeof window !== 'undefined' ? window : globalThis, typeof document !== 'undefined' ? document : {});

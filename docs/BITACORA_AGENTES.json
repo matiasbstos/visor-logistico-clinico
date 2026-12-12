@@ -101,6 +101,11 @@
   ],
   "frankie": [
    {
+    "fecha": "2026-12-12",
+    "tarea": "Limpieza: versión alineada (APP_VERSION, excelUtils) y precache sin repetidos",
+    "ref": "v21.323"
+   },
+   {
     "fecha": "2026-12-07",
     "tarea": "Dependencias del escáner inteligente (triaje) para retirarlo",
     "ref": ""
@@ -128,6 +133,11 @@
    }
   ],
   "howard": [
+   {
+    "fecha": "2026-12-12",
+    "tarea": "Etiqueta de ubicación: contenido habitual opcional bajo el nombre",
+    "ref": "v21.323"
+   },
    {
     "fecha": "2026-12-11",
     "tarea": "Rol: etiqueta con fecha de recepción y negrita",

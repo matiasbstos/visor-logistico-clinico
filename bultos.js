@@ -572,7 +572,7 @@
       const plan = planCajas({ total: enCajas, porCaja: sel.porCaja, subPor: sel.tieneSub ? sel.subPor : 0 });
       const nG = plan.length, nI = plan.reduce((t, x) => t + x.hijos.length, 0);
       const dif = conteo && sel.sistema != null && sel.insumoId ? num(sel.total) - num(sel.sistema) - num(sel.reservado) : null;
-      formHost.innerHTML = `${p.agregar ? `<p class="si-v">Etiquetas nuevas para la ${sel.oc ? 'OC <b>' + esc(sel.oc) + '</b>' : 'misma recepción'}${sel.rec ? ' (' + esc(sel.rec) + ')' : ''}: escribe el <b>lote y vencimiento</b> de estas cajas.</p>` : ''}${conteo ? '<p class="si-v">Para productos que <b>ya están en el sistema</b> y no tienen etiqueta: cuenta lo que hay, compara con el sistema y crea las etiquetas. No es un ingreso nuevo.</p>' : ''}
+      formHost.innerHTML = `${p.agregar ? `<p class="si-v">Etiquetas nuevas para la ${sel.oc ? 'OC <b>' + esc(sel.oc) + '</b>' : 'misma recepción'}${sel.rec ? ' (' + esc(sel.rec) + ')' : ''}: escribe el <b>lote y vencimiento</b> de estas cajas.</p>` : ''}${p.entrega && !conteo ? `<p class="si-v bu-entrega">Entrega <b>${esc(p.entrega.doc || '')}</b>${p.entrega.origen || p.entrega.destino ? ` · ${esc(p.entrega.origen || '—')} → ${esc(p.entrega.destino || '—')}` : ''}. Revisa y corrige antes de imprimir: <b>el stock no cambia aquí</b>. Si corriges el lote o el vencimiento, se corrige también en Existencias (sin cambiar la cantidad).</p>` : ''}${conteo ? '<p class="si-v">Para productos que <b>ya están en el sistema</b> y no tienen etiqueta: cuenta lo que hay, compara con el sistema y crea las etiquetas. No es un ingreso nuevo.</p>' : ''}
         ${sel.recienIngresado ? `<div class="bu-rec-banner"><span class="bu-tag bu-tag--new">RECIÉN INGRESADO</span><span>Datos cargados del último ingreso registrado (${esc(sel.bodega || 'Bodega Central')}). Verifica las cajas y genera la etiqueta.</span></div>` : ''}
         ${lineas ? `<label class="bu-l">Producto de esta recepción<select id="bu-lin" class="si-in">${lineas.map((l, i) => `<option value="${i}"${i === sel.idx ? ' selected' : ''}>${esc(l.nombre)} · ${num(l.total)} u.${l.lote ? ' · lote ' + esc(l.lote) : ''}${l.hecho ? ' ✔' : ''}</option>`).join('')}</select></label>`
           : `<label class="bu-l">Producto${conteo ? ' (elige el lote que estás contando)' : ''}<input id="bu-q" class="si-in" placeholder="Busca por nombre o haz clic en un ingreso abajo…" value="${esc(sel.nombre || '')}" autocomplete="off"></label><div id="bu-sug" class="bu-sug"></div>`}
@@ -645,7 +645,13 @@
           }
           const enC = Math.max(0, num(sel.total) - (conteo ? num(sel.sueltas) : 0));
           let l = [];
-          if (enC > 0) l = await crear({ ...sel, total: enC, subPor: sel.tieneSub ? sel.subPor : 0, cajas: conteo && !(num(sel.porCaja) > 0) ? sel.cajas : 0, origen: conteo ? 'conteo' : (sel.rec ? 'recepcion' : 'manual') });
+          const gC = { ...sel, total: enC, subPor: sel.tieneSub ? sel.subPor : 0, cajas: conteo && !(num(sel.porCaja) > 0) ? sel.cajas : 0, origen: conteo ? 'conteo' : (p.entrega ? 'entrega' : (sel.rec ? 'recepcion' : 'manual')) };
+          if (enC > 0 && !conteo && cambiaLoteEntrega(sel)) {   /* 4.348: corregir lote/venc. al etiquetar una entrega = flujo 4.324 C4 (REASIGNA_LOTE, sin tocar la cantidad) */
+            const P1 = window.SAR_Progreso, a0 = sel._antes, okL = P1 && P1.confirmar ? await P1.confirmar({ titulo: '¿Cambiar el lote en Existencias?', texto: '<b>Esto cambia el lote en Existencias</b>, no solo la etiqueta.', lineas: [`Lote <b>${esc(loteN(a0.lote))}</b> → <b>${esc(loteN(sel.lote))}</b>${fechaN(a0.vence) !== fechaN(sel.vence) ? ` · vence ${esc(a0.vence ? fechaCL(a0.vence) : '—')} → <b>${esc(sel.vence ? fechaCL(sel.vence) : '—')}</b>` : ''}`, `Se mueven las unidades de estas etiquetas (${num(enC)} u.) al lote corregido.`, 'La cantidad total no cambia. Queda en el historial como «Lote reasignado» (REASIGNA_LOTE).'], si: 'Cambiar lote', no: 'Cancelar' }) : window.confirm('¿Cambiar el lote también en Existencias? La cantidad no cambia.');
+            if (!okL) { btn.disabled = false; return; }
+            const rE = await crearEntrega(gC); l = rE.l;
+            if (rE.error) toast('No se cambió el lote', rE.error + ' Las etiquetas quedaron con el lote del sistema; corrígelas en Impresión de etiquetas.', 'warning');
+          } else if (enC > 0) l = await crear(gC);
           if (lineas) { lineas[sel.idx].hecho = true; const sig = lineas.findIndex(x => !x.hecho); if (sig >= 0) { sel = { ...lineas[sig], idx: sig }; } }
           if (l.length) {
             const P = window.SAR_Progreso, nI = l.filter(b => b.nivel === 'interior').length;
@@ -1536,6 +1542,21 @@
     });
   }
 
+  /** v21.313 (4.348): ¿el usuario corrigió el lote o vencimiento que traía la entrega? (solo si la línea está ligada a Existencias) */
+  function cambiaLoteEntrega(sel) { const a = sel && sel._antes; return !!(a && sel.insumoId && (loteN(sel.lote) !== loteN(a.lote) || fechaN(sel.vence) !== fechaN(a.vence))); }
+  /** v21.313 (4.348): etiquetas de una entrega con el lote/venc. corregido. Se crean con el lote que tiene el sistema y luego se corrigen con
+   *  reasignarLote (misma transacción para ficha + historial, REASIGNA_LOTE delta 0, resguardos de 4.324 C4). No toca `quantity`.
+   *  Si la corrección falla, las etiquetas quedan con el lote del sistema y se devuelve {error}. */
+  async function crearEntrega(g) {
+    if (!cambiaLoteEntrega(g)) return { l: await crear(g) };
+    const a = g._antes, l = await crear({ ...g, lote: loteN(a.lote), vence: venceG(a.vence) });
+    try {
+      const r = await reasignarLote(l.filter(b => !esUnidad(b)).map(b => b.folio), { lote: loteN(g.lote), vence: venceG(g.vence) }, { antes: { lote: loteN(a.lote), vence: venceG(a.vence) } });
+      l.forEach(b => { b.lote = loteN(g.lote); b.vence = venceG(g.vence); });
+      return { l, reasigna: r };
+    } catch (e) { return { l, error: (e && e.message) || String(e) }; }
+  }
+
   /** Corrige los datos impresos de una etiqueta o de todo su grupo (mismo producto y lote). No cambia el stock. */
   function editar(grupo, uno, alGuardar) {
     const a = uno || grupo[0], unaSola = !!uno, puedeCant = unaSola && a.estado === 'CERRADA' && a.nivel !== 'interior' && !a.subcajas;   /* v21.238: con cajas interiores la cantidad sale de ellas */
@@ -1682,6 +1703,6 @@
     inp.addEventListener('input', () => { clearTimeout(tm); tm = setTimeout(() => registrar('nada'), 250); });
     pintar(''); setTimeout(() => inp.focus(), 50); return ov;
   }
-  window.SAR_Bultos = { armarGrupoBultosCaja, armarUnidadesSueltas, esImpresa, anulado, resumenImpresionCaja, modalSeleccionImpresion, prefAgregar, reasignarLote, moverLote, unidadesEtiquetas, esTag, avisoTag, esUnidad, uds, foliosPosibles, leerLeido, sacarUnidades, eventoCaja, corregirQueda, marcarVacia, volverACerrada, topeCaja, rechazoSacar, fefo, vencida, armarUnidad, filaEvento, docEvento, abiertaInfo, fechaEtiqueta, lineaOrigen, htmlVistaPreviaEtiqueta, reservarFolios, reservarTramo, quedanReservados, leerCajasTx, leerConCamara, leer, sacar, probarPistola, hojaPrueba, code39, i2de5, planCajas, registrarConteo, diferencias, enLote, porOC, abrirEtiquetas, editar, imprimir, marcarImpresas, estadoImp, estadoOC, faltantesOC, desdeRecepcion, repartirEnCajas, cargarQR, matrizQR, abrir, etiquetar, escanear, ofrecerRecepcion, pdf, crear, listar, sugerirPorCaja, repartirCajas, folioDe, digitos, resumirConteo, ultimosIngresosDe, cargarUltimosIngresos, registrarUltimoIngreso, marcarIngresoImpreso, renderBloqueUltimosIngresos };
+  window.SAR_Bultos = { crearEntrega, cambiaLoteEntrega, armarGrupoBultosCaja, armarUnidadesSueltas, esImpresa, anulado, resumenImpresionCaja, modalSeleccionImpresion, prefAgregar, reasignarLote, moverLote, unidadesEtiquetas, esTag, avisoTag, esUnidad, uds, foliosPosibles, leerLeido, sacarUnidades, eventoCaja, corregirQueda, marcarVacia, volverACerrada, topeCaja, rechazoSacar, fefo, vencida, armarUnidad, filaEvento, docEvento, abiertaInfo, fechaEtiqueta, lineaOrigen, htmlVistaPreviaEtiqueta, reservarFolios, reservarTramo, quedanReservados, leerCajasTx, leerConCamara, leer, sacar, probarPistola, hojaPrueba, code39, i2de5, planCajas, registrarConteo, diferencias, enLote, porOC, abrirEtiquetas, editar, imprimir, marcarImpresas, estadoImp, estadoOC, faltantesOC, desdeRecepcion, repartirEnCajas, cargarQR, matrizQR, abrir, etiquetar, escanear, ofrecerRecepcion, pdf, crear, listar, sugerirPorCaja, repartirCajas, folioDe, digitos, resumirConteo, ultimosIngresosDe, cargarUltimosIngresos, registrarUltimoIngreso, marcarIngresoImpreso, renderBloqueUltimosIngresos };
   if (typeof module !== 'undefined' && module.exports) module.exports = window.SAR_Bultos;
 })(typeof window !== 'undefined' ? window : globalThis, typeof document !== 'undefined' ? document : { body: null, addEventListener() {} });

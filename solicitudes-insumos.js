@@ -55,6 +55,8 @@
       l.nombre = String(l.nombre || '').slice(0, 300); l.cantidad = ent(l.cantidad); if ('entregar' in l) l.entregar = ent(l.entregar); if ('reiterado' in l) l.reiterado = ent(l.reiterado, 365);
       if ('aliasComun' in l) { l.aliasComun = String(l.aliasComun || '').replace(/\s+/g, ' ').trim().slice(0, 90); if (!l.aliasComun) delete l.aliasComun; }
       l.foto = FOTO_OK.test(String(l.foto || '')) ? l.foto : ''; if (!l.foto) delete l.foto;
+      if (l.unidad === 'caja') l.cajas = Math.max(1, ent(l.cajas, 9999)); else { delete l.unidad; delete l.cajas; }   /* 4.348 */
+      if ('porCaja' in l) { l.porCaja = ent(l.porCaja, 1e5); if (!l.porCaja) delete l.porCaja; }
       if (l.estado && !['pendiente', 'ok', 'parcial', 'no_hay'].includes(l.estado)) delete l.estado;
       if (Array.isArray(l.seleccion)) l.seleccion = l.seleccion.map(z => ({ ...z, qty: ent(z.qty), lote: String(z.lote || ''), bodega: String(z.bodega || ''), clave: String(z.clave || ''), vence: String(z.vence || ''), insumoId: String(z.insumoId || ''), ...(Array.isArray(z.bultos) ? { bultos: z.bultos.slice(0, 50).map(c => ({ folio: String(c.folio || '').slice(0, 20), qty: ent(c.qty), sub: ent(c.sub) })) } : {}) })); else delete l.seleccion;
       return l;
@@ -83,13 +85,21 @@
     const k = norm(n.nombre); if (!k) return lineas;
     const al = String(n.aliasComun || '').replace(/\s+/g, ' ').trim().slice(0, 90);
     const x = lineas.find(l => norm(l.nombre) === k && !!l.manual === !!n.manual);
-    if (x) { x.cantidad += Math.max(1, Math.floor(num(n.cantidad) || 1)); if (al) x.aliasComun = al; }
+    if (x) { fijarCant(x, cantVisible(x) + Math.max(1, Math.floor(num(n.cantidad) || 1))); if (al) x.aliasComun = al; }
     else lineas.push({ nombre: String(n.nombre).trim(), cantidad: Math.max(1, Math.floor(num(n.cantidad) || 1)), manual: !!n.manual, ...(al ? { aliasComun: al } : {}) });
     return lineas;
   }
+  /** v21.313 (4.348): quien pide elige Unidades o Cajas. `cantidad` sigue en UNIDADES (reparto y stock); con cajas se guarda además
+   *  `cajas` (lo pedido) y `porCaja` (u/caja de la ficha, si se conoce). Sin u/caja en la ficha, `cantidad` = cajas y lo ajusta bodega. */
+  function cantVisible(l) { return l && l.unidad === 'caja' ? Math.max(1, Math.floor(num(l.cajas) || 1)) : Math.max(1, Math.floor(num(l && l.cantidad) || 1)); }
+  function fijarCant(l, n) { const v = Math.max(1, Math.min(9999, Math.floor(num(n) || 1))); if (l.unidad === 'caja') { const pc = Math.floor(num(l.porCaja)); l.cajas = v; l.cantidad = pc > 0 ? v * pc : v; } else l.cantidad = v; return l; }
+  function fijarUnidad(l, unidad) { if (!l) return l; const v = cantVisible(l); if (unidad === 'caja') l.unidad = 'caja'; else { delete l.unidad; delete l.cajas; } return fijarCant(l, v); }
+  function textoPide(l) { if (!l || l.unidad !== 'caja') return ''; const c = cantVisible(l), pc = Math.floor(num(l.porCaja)), cj = `${c} caja${c === 1 ? '' : 's'}`; return pc > 0 ? `${cj} = ${c * pc} u. (${pc} u./caja)` : `${cj} (la ficha no dice cuántas u. trae la caja)`; }
+  function ponerPorCaja(l) { const it = (insumos || []).find(x => x.id === l.insumoId), pc = Math.floor(num(it && it.unidadesPorCaja)); if (pc > 0) { l.porCaja = pc; fijarCant(l, cantVisible(l)); } }
+  function equivUnidad(l) { const pc = Math.floor(num(l && l.porCaja)); return l && l.unidad === 'caja' ? textoPide(l) : (pc > 0 ? `1 caja = ${pc} u.` : ''); }
   /** Texto para pegar en WhatsApp / picking. */
   function textoPicking(s, info) {
-    const L = (s.lineas || []).map((l, i) => { if (l.soloConteo) return null; const x = info && info[i]; return `${i + 1}. ${l.nombre} × ${l.cantidad}${x && x.ubicacion ? ` · ${x.ubicacion}` : ''}${x && x.stock != null ? ` (hay ${x.stock})` : ''}`; });
+    const L = (s.lineas || []).map((l, i) => { if (l.soloConteo) return null; const x = info && info[i]; return `${i + 1}. ${l.nombre} × ${l.cantidad}${l.unidad === 'caja' ? ` (${textoPide(l)})` : ''}${x && x.ubicacion ? ` · ${x.ubicacion}` : ''}${x && x.stock != null ? ` (hay ${x.stock})` : ''}`; });
     return `Solicitud ${s.correlativo || s.numero}${catDe(s.categoria) ? ' · ' + catDe(s.categoria).t : ''} · ${s.bodega || ''}\nPide: ${s.solicitante || s.requester}${s.correo ? ' <' + s.correo + '>' : ''}${s.servicio ? ' (' + s.servicio + ')' : ''}\n${L.filter(Boolean).join('\n')}${s.nota ? '\nNota: ' + s.nota : ''}`;
   }
   /** Stock y ubicación de una línea a partir de los insumos leídos: coincide por id o por nombre. */
@@ -124,7 +134,7 @@
       bodegasActivas = rawDest.map(b => (typeof b === 'string' ? { id: '', name: b } : { id: String(b.id || ''), name: String(b.name || b.nombre || '').trim().replace(/\s+/g, ' '), type: String(b.type || '') })).filter(b => b.name && b.name !== 'En tránsito').sort((a, b) => a.name.localeCompare(b.name, 'es'));
       destinosStaff = inferirDestinosPorDefecto(bodegasActivas, x.destinos || {});
       Object.keys(x.productos || {}).forEach(b => (x.productos[b] || []).forEach(p => insumos.push({
-        id: p.i || '', name: p.n, location: b, codigoMP: p.c || '',
+        id: p.i || '', name: p.n, location: b, codigoMP: p.c || '', ...(p.pc ? { unidadesPorCaja: p.pc } : {}),
         ...(p.t ? { tipoInsumo: p.t } : {}),
         ...(Array.isArray(p.al) && p.al.length ? { aliases: p.al } : {}),
         ...(p.ap ? { alias_principal: p.ap } : {})
@@ -167,7 +177,7 @@
       : [x.alias_principal, ...(Array.isArray(x.aliases) ? x.aliases : [])].filter(Boolean).filter((v, i, a) => a.indexOf(v) === i).join(', ');
     return txt ? `<small class="sar-alias-sub">También conocido como: ${esc(txt)}</small>` : '';
   };
-  const listaDe = (bodega, cat) => { const m = new Map(); insumos.filter(i => i.location === bodega && i.status !== 'CUARENTENA').forEach(i => { const k = norm(i.name), t = tipoDe(i); if (!k || (!(!cat || cat === '*' || t === cat))) return; const al = aliasDeItem(i); if (!m.has(k)) m.set(k, { nombre: i.name, id: i.id, codigo: i.codigoMP || i.codigoSAR || i.code || '', tipo: t, aliases: al.aliases, alias_principal: al.alias_principal }); else { const ex = m.get(k); if ((!ex.aliases || !ex.aliases.length) && al.aliases && al.aliases.length) { ex.aliases = al.aliases; ex.alias_principal = al.alias_principal; } } }); return [...m.values()].sort((a, b) => a.nombre.localeCompare(b.nombre, 'es')); };
+  const listaDe = (bodega, cat) => { const m = new Map(); insumos.filter(i => i.location === bodega && i.status !== 'CUARENTENA').forEach(i => { const k = norm(i.name), t = tipoDe(i); if (!k || (!(!cat || cat === '*' || t === cat))) return; const al = aliasDeItem(i); if (!m.has(k)) m.set(k, { nombre: i.name, id: i.id, codigo: i.codigoMP || i.codigoSAR || i.code || '', tipo: t, aliases: al.aliases, alias_principal: al.alias_principal, pc: Math.floor(num(i.unidadesPorCaja)) || 0 }); else { const ex = m.get(k); if ((!ex.aliases || !ex.aliases.length) && al.aliases && al.aliases.length) { ex.aliases = al.aliases; ex.alias_principal = al.alias_principal; } } }); return [...m.values()].sort((a, b) => a.nombre.localeCompare(b.nombre, 'es')); };
 
   // ---------------- catálogo público para quien pide ----------------
   // Quien pide sin cuenta no puede leer Insumos ni el Catálogo. Al abrir la bandeja (cada 6 h) o «Descargar para usar sin internet»,
@@ -189,7 +199,7 @@
         if (v) [x.descripcion, x.insumoName].forEach(t => { const k = norm(t); if (k) n[k] = v; });
       }
     } catch (e) { /* sin fotos */ }
-    const productos = {}; bodegas.forEach(b => { const l = listaDe(b); if (l.length) productos[b] = l.map(p => ({ n: p.nombre, i: p.id, ...(p.codigo ? { c: String(p.codigo) } : {}), ...(p.tipo !== 'medico' ? { t: p.tipo } : {}), ...(Array.isArray(p.aliases) && p.aliases.length ? { al: p.aliases.slice(0, 8) } : {}), ...(p.alias_principal ? { ap: p.alias_principal } : {}) })); });
+    const productos = {}; bodegas.forEach(b => { const l = listaDe(b); if (l.length) productos[b] = l.map(p => ({ n: p.nombre, i: p.id, ...(p.codigo ? { c: String(p.codigo) } : {}), ...(p.tipo !== 'medico' ? { t: p.tipo } : {}), ...(Array.isArray(p.aliases) && p.aliases.length ? { al: p.aliases.slice(0, 8) } : {}), ...(p.alias_principal ? { ap: p.alias_principal } : {}), ...(p.pc > 0 ? { pc: p.pc } : {}) })); });
     const bodegasDestino = bodegasActivas.map(b => ({ id: b.id, name: b.name, ...(b.type ? { type: b.type } : {}) }));
     await f.setDoc(f.doc(f.collection(db(), COL), ID_PUB), { tipo: 'CATALOGO_PUBLICO', bodegas: Object.keys(productos).sort(), bodegasDestino, productos, fotos: { c, n }, destinos: destinosStaff, actualizado: new Date().toISOString() });
     try { localStorage.setItem('si-pub', String(Date.now())); } catch (e) { /* sin almacenamiento */ }
@@ -369,7 +379,7 @@
           <div class="si-man"><label class="btn btn-secondary si-fbtn${manual.foto ? ' si-fbtn--ok' : ''}"><input type="file" accept="image/*" hidden id="si-mf">${manual.foto ? '<img src="' + manual.foto + '" alt="">Cambiar foto' : IC_CAM + 'Foto (opcional)'}</label><button type="button" class="btn btn-primary" id="si-ma">Agregar</button></div>
         </div>` : ''}</div>
       <h3 class="si-h">Tu solicitud (${lineas.length})</h3>
-      <div class="si-car">${lineas.map((l, i) => `<div class="si-fila si-fila--al">${l.foto ? `<img class="si-lfoto" src="${esc(l.foto)}" alt="">` : ''}<div class="si-fn"><span>${esc(l.nombre)}${l.manual ? ' <em>escrito a mano</em>' : ''}</span>${l.manual ? '' : `<input type="text" class="si-in si-in--alias" data-al="${Number(i)}" maxlength="80" value="${esc(l.aliasComun || '')}" placeholder="Nombre común / cómo lo conoces (opcional)" autocomplete="off" aria-label="Nombre común opcional de ${esc(l.nombre)}">`}</div><span class="si-q"><button type="button" data-m="${Number(i)}" aria-label="Uno menos">−</button><input class="si-qn" type="number" min="1" inputmode="numeric" value="${num(l.cantidad)}" data-qn="${Number(i)}" aria-label="Cantidad de ${esc(l.nombre)}"><button type="button" data-p="${Number(i)}" aria-label="Uno más">+</button></span><button type="button" class="si-x" data-x="${Number(i)}" aria-label="Quitar">✕</button></div>`).join('') || '<p class="si-v">Aún no agregas nada.</p>'}</div>
+      <div class="si-car">${lineas.map((l, i) => `<div class="si-fila si-fila--al">${l.foto ? `<img class="si-lfoto" src="${esc(l.foto)}" alt="">` : ''}<div class="si-fn"><span>${esc(l.nombre)}${l.manual ? ' <em>escrito a mano</em>' : ''}</span><span class="si-uni" role="group" aria-label="Pides ${esc(l.nombre)} en"><button type="button" data-un="${Number(i)}" data-v="u" aria-pressed="${l.unidad !== 'caja'}"${l.unidad !== 'caja' ? ' class="on"' : ''}>Unidades</button><button type="button" data-un="${Number(i)}" data-v="caja" aria-pressed="${l.unidad === 'caja'}"${l.unidad === 'caja' ? ' class="on"' : ''}>Cajas</button>${equivUnidad(l) ? `<small class="si-eq">${esc(equivUnidad(l))}</small>` : ''}</span>${l.manual ? '' : `<input type="text" class="si-in si-in--alias" data-al="${Number(i)}" maxlength="80" value="${esc(l.aliasComun || '')}" placeholder="Nombre común / cómo lo conoces (opcional)" autocomplete="off" aria-label="Nombre común opcional de ${esc(l.nombre)}">`}</div><span class="si-q"><button type="button" data-m="${Number(i)}" aria-label="Uno menos">−</button><input class="si-qn" type="number" min="1" inputmode="numeric" value="${cantVisible(l)}" data-qn="${Number(i)}" aria-label="${l.unidad === 'caja' ? 'Cajas' : 'Unidades'} de ${esc(l.nombre)}"><button type="button" data-p="${Number(i)}" aria-label="Uno más">+</button></span><button type="button" class="si-x" data-x="${Number(i)}" aria-label="Quitar">✕</button></div>`).join('') || '<p class="si-v">Aún no agregas nada.</p>'}</div>
       <label class="si-l">Nota (opcional)<input id="si-not" class="si-in" value="${esc(form.nota)}" placeholder="Ej: urgente para hoy"></label>
       <button type="button" class="btn btn-primary si-env" id="si-env"${enviando ? ' disabled' : ''}>${editando ? 'Guardar cambios' : 'Enviar solicitud'}</button>
       <p class="si-v" id="si-red"></p><div id="si-mias"></div></div>`;
@@ -470,7 +480,7 @@
   function editar(n) {
     const x = misDatos[n]; if (!x || x.estado !== 'NUEVA') { toast('Solicitud', 'Bodega ya empezó a prepararla: no se puede cambiar.', 'warning'); return; }
     editando = { numero: n, col: x._col || COL, ver: x.correlativo || n, historial: x.historial || [] };
-    catSel = x.categoria || '*'; bodegaSel = resolverBodegaSolicitada(x) || x.bodega || ''; lineas = (x.lineas || []).map(l => ({ nombre: l.nombre, cantidad: l.cantidad, manual: !!l.manual, ...(l.insumoId ? { insumoId: l.insumoId } : {}), ...(l.foto ? { foto: l.foto } : {}), ...(l.aliasComun ? { aliasComun: l.aliasComun } : {}) }));
+    catSel = x.categoria || '*'; bodegaSel = resolverBodegaSolicitada(x) || x.bodega || ''; lineas = (x.lineas || []).map(l => ({ nombre: l.nombre, cantidad: l.cantidad, manual: !!l.manual, ...(l.insumoId ? { insumoId: l.insumoId } : {}), ...(l.foto ? { foto: l.foto } : {}), ...(l.aliasComun ? { aliasComun: l.aliasComun } : {}), ...(l.unidad === 'caja' ? { unidad: 'caja', cajas: l.cajas } : {}), ...(num(l.porCaja) > 0 ? { porCaja: l.porCaja } : {}) }));
     form.nota = x.nota || ''; form.servicio = x.servicio || form.servicio; busca = ''; pintarPide(); window.scrollTo && window.scrollTo(0, 0);
   }
   function registrarAliasesDeLineas(ls) {
@@ -538,7 +548,7 @@
       if (e.target.id === 'si-mt') { manual.nombre = e.target.value; pintarSug(); return; }
       if (e.target.id === 'si-bus') { busca = e.target.value; eligiendo = ''; pintarRes(); }
       if (e.target.id === 'si-mq') { misQ = e.target.value; pintarMiasLista(); }
-      if (e.target.dataset && e.target.dataset.qn !== undefined) { const l = lineas[+e.target.dataset.qn]; if (l) l.cantidad = Math.max(1, Math.min(9999, Math.floor(num(e.target.value) || 1))); }
+      if (e.target.dataset && e.target.dataset.qn !== undefined) { const l = lineas[+e.target.dataset.qn]; if (l) { fijarCant(l, e.target.value); const eq = e.target.closest('.si-fila') && e.target.closest('.si-fila').querySelector('.si-eq'); if (eq) eq.textContent = equivUnidad(l); } }
       if (e.target.dataset && e.target.dataset.al !== undefined) { const l = lineas[+e.target.dataset.al]; if (l) { const v = String(e.target.value || '').slice(0, 90); if (v.trim()) l.aliasComun = v; else delete l.aliasComun; } }
     });
     r.addEventListener('submit', async (e) => {
@@ -553,7 +563,7 @@
       if (b.dataset.elige) { const k = norm(b.dataset.elige); eligiendo = eligiendo === k ? '' : k; pintarRes(); const i = document.getElementById('si-pq-in'); if (i) { i.focus({ preventScroll: true }); i.select(); i.closest('.si-pr').scrollIntoView({ block: 'nearest', behavior: 'smooth' }); } return; }
       if (b.dataset.mq) { const i = document.getElementById('si-mc'); if (i) { i.value = Math.max(1, Math.floor(num(i.value) || 1) + Number(b.dataset.mq)); manual.cantidad = Number(i.value); } return; }
       if (b.dataset.pq) { const i = document.getElementById('si-pq-in'); if (i) i.value = Math.max(1, Math.floor(num(i.value) || 1) + Number(b.dataset.pq)); return; }
-      if (b.dataset.add) { const qi = document.getElementById('si-pq-in'), ai = document.getElementById('si-pq-alias'), cant = Math.max(1, Math.min(9999, Math.floor(num(qi && qi.value) || 1))), alTxt = String((ai && ai.value) || '').replace(/\s+/g, ' ').trim(); eligiendo = ''; agregarLinea(lineas, { nombre: b.dataset.add, cantidad: cant, ...(alTxt ? { aliasComun: alTxt } : {}) }); if (lineas.length) { const l = lineas.find(x => norm(x.nombre) === norm(b.dataset.add)); if (l && b.dataset.id) l.insumoId = b.dataset.id; } busca = ''; pintarPide(); const sb = document.getElementById('si-bus'); if (sb) sb.focus({ preventScroll: true }); toast('Agregado', `${cant} × ${esc(b.dataset.add)}`, 'success'); }
+      if (b.dataset.add) { const qi = document.getElementById('si-pq-in'), ai = document.getElementById('si-pq-alias'), cant = Math.max(1, Math.min(9999, Math.floor(num(qi && qi.value) || 1))), alTxt = String((ai && ai.value) || '').replace(/\s+/g, ' ').trim(); eligiendo = ''; agregarLinea(lineas, { nombre: b.dataset.add, cantidad: cant, ...(alTxt ? { aliasComun: alTxt } : {}) }); if (lineas.length) { const l = lineas.find(x => norm(x.nombre) === norm(b.dataset.add)); if (l && b.dataset.id) { l.insumoId = b.dataset.id; ponerPorCaja(l); } } busca = ''; pintarPide(); const sb = document.getElementById('si-bus'); if (sb) sb.focus({ preventScroll: true }); toast('Agregado', `${cant} × ${esc(b.dataset.add)}`, 'success'); }
       else if (b.id === 'si-noesta') { manualAbierto = true; manual.nombre = manual.nombre || busca.trim(); busca = ''; pintarPide(); const t = document.getElementById('si-mt'); if (t) { t.focus(); t.setSelectionRange(t.value.length, t.value.length); } }
       else if (b.id === 'si-man-x') { manualAbierto = false; manual = { nombre: '', cantidad: 1, foto: '' }; pintarPide(); const t = document.getElementById('si-bus'); if (t) t.focus(); }
       else if (b.id === 'si-ma') {
@@ -563,9 +573,10 @@
         if (!manual.foto && (nom.split(/\s+/).length < 3 || nom.length < 15)) { toast('Más detalle', 'Sin foto, describe un poco más: qué es, marca, medida o para qué se usa.', 'warning'); return; }
         lineas.push({ nombre: nom, cantidad: manual.cantidad, manual: true, foto: manual.foto }); manual = { nombre: '', cantidad: 1, foto: '' }; manualAbierto = false; pintarPide();
       }
-      else if (b.dataset.sug) { agregarLinea(lineas, { nombre: b.dataset.sug, cantidad: manual.cantidad || 1 }); const l = lineas.find(x => norm(x.nombre) === norm(b.dataset.sug)); if (l && b.dataset.id) l.insumoId = b.dataset.id; manual = { nombre: '', cantidad: 1, foto: '' }; manualAbierto = false; pintarPide(); }
-      else if (b.dataset.p !== undefined) { lineas[+b.dataset.p].cantidad++; pintarPide(); }
-      else if (b.dataset.m !== undefined) { const l = lineas[+b.dataset.m]; l.cantidad = Math.max(1, l.cantidad - 1); pintarPide(); }
+      else if (b.dataset.sug) { agregarLinea(lineas, { nombre: b.dataset.sug, cantidad: manual.cantidad || 1 }); const l = lineas.find(x => norm(x.nombre) === norm(b.dataset.sug)); if (l && b.dataset.id) { l.insumoId = b.dataset.id; ponerPorCaja(l); } manual = { nombre: '', cantidad: 1, foto: '' }; manualAbierto = false; pintarPide(); }
+      else if (b.dataset.un !== undefined) { fijarUnidad(lineas[+b.dataset.un], b.dataset.v); pintarPide(); }
+      else if (b.dataset.p !== undefined) { const l = lineas[+b.dataset.p]; fijarCant(l, cantVisible(l) + 1); pintarPide(); }
+      else if (b.dataset.m !== undefined) { const l = lineas[+b.dataset.m]; fijarCant(l, cantVisible(l) - 1); pintarPide(); }
       else if (b.dataset.x !== undefined) { lineas.splice(+b.dataset.x, 1); pintarPide(); }
       else if (b.id === 'si-env') enviar();
       else if (b.id === 'si-q-ok') {
@@ -879,7 +890,7 @@
               ? ` · <b>en camino a ${esc(destSol || s.bodega)}</b>`
               : ` · <b>descontado en origen · pendiente ingreso a ${esc(destSol || s.bodega)}</b>`))
           : '';
-        return `<div class="si-ln${decid ? ' si-ln--ok' : ''}" data-i="${num(i)}"><div class="si-lh">${l.foto ? `<span class="prod-img"><img src="${esc(l.foto)}" alt="${esc(l.nombre)}"></span>` : IM ? IM.thumb(l.nombre, { codigo: (insumos.find(x => x.id === l.insumoId) || {}).codigoMP || '' }) : ''}<div class="si-ln-t"><b>${esc(l.nombre)}</b>${l.manual ? ' <em>escrito a mano</em>' : ''}${num(l.reiterado) > 1 ? ` <em class="si-reit">Sigue faltando · ${num(l.reiterado)}.º día</em>` : ''}<small>Pide <b>${num(l.cantidad)}</b> · hay ${num(hay)} en otras bodegas${estadoMovTxt /* guardian-ok: escapado */}</small></div>${chipL(l) /* guardian-ok: chipL escapa */}</div>
+        return `<div class="si-ln${decid ? ' si-ln--ok' : ''}" data-i="${num(i)}"><div class="si-lh">${l.foto ? `<span class="prod-img"><img src="${esc(l.foto)}" alt="${esc(l.nombre)}"></span>` : IM ? IM.thumb(l.nombre, { codigo: (insumos.find(x => x.id === l.insumoId) || {}).codigoMP || '' }) : ''}<div class="si-ln-t"><b>${esc(l.nombre)}</b>${l.manual ? ' <em>escrito a mano</em>' : ''}${num(l.reiterado) > 1 ? ` <em class="si-reit">Sigue faltando · ${num(l.reiterado)}.º día</em>` : ''}<small>Pide <b>${l.unidad === 'caja' ? esc(textoPide(l)) : num(l.cantidad)}</b> · hay ${num(hay)} en otras bodegas${estadoMovTxt /* guardian-ok: escapado */}</small></div>${chipL(l) /* guardian-ok: chipL escapa */}</div>
             ${ab(s) && ver ? (cands.length ? `<table class="si-tb si-lt"><thead><tr><th>Sale de (origen)</th><th>Lote</th><th>Vence</th><th>Hay</th><th>Sacar</th></tr></thead><tbody>${cands.map((c, j) => `<tr${(cajasL[keyL(s.numero, i)] || []).some(x => x.insumoId === c.insumoId && x.clave === c.clave) ? ' class="si-tr-caja" title="Lote de la caja pistoleada"' : ''}><td>${esc(c.bodega)}${c.estante ? ' · ' + esc(c.estante) : ''}</td><td>${esc(c.lote)}<small class="si-vm"> · vence ${esc(fmtV(c.vence))}</small></td><td>${esc(fmtV(c.vence))}</td><td>${num(c.disp)}</td><td><input type="number" min="0" max="${num(c.disp)}" value="${escritas[s.numero + '|' + i + '|' + c.insumoId + '|' + c.clave] !== undefined ? esc(escritas[s.numero + '|' + i + '|' + c.insumoId + '|' + c.clave]) : num(pre[j])}" class="si-q-in" data-j="${num(j)}" data-g="${esc(s.numero + '|' + i + '|' + c.insumoId + '|' + c.clave)}" inputmode="numeric" aria-label="Cantidad a sacar del lote ${esc(c.lote)}"></td></tr>`).join('')}</tbody></table>` : '<p class="si-v">No está en el inventario con ese nombre: asócialo al producto que corresponde.</p>') + asocHTML(s, l, i)
             + (window.SAR_Bultos && window.SAR_Bultos.leer && window.SAR_Bultos.sacar && cands.length ? pistHTML(s, l, i, cands) : '')
             + `<div class="si-lb"><button type="button" class="btn btn-primary btn-sm" data-ok="${num(i)}"${cands.length ? '' : ' disabled'}>Confirmar</button><button type="button" class="btn btn-secondary btn-sm" data-nh="${num(i)}">No hay</button></div>`
@@ -1136,7 +1147,16 @@
     pintarBandeja();
     if (mal || errs.length) { toast('Cierre incompleto', `${errs.slice(0, 2).join(' · ')}. Puedes reintentar sin duplicar lotes ya ingresados.`, 'error'); return; }
     try { const f = fs(), sn = await f.getDoc(f.doc(f.collection(db(), s._col || COL), n)); if (sn.exists() && sn.data().estado === 'ENTREGADA') correoSolicitud(limpiarSol(sn.data(), n), 'cerrada'); } catch (e) { /* secundario */ }
-    avisar({ titulo: `Solicitud ${s.correlativo || n} cerrada`, texto: eleccion.reasignada ? `Ingresada en ${esc(eleccion.destino)} (solicitada: ${esc(bodegaSolicitada)}).` : `Ingresada en ${esc(eleccion.destino)}.`, estado: 'cerrada' });
+    avisar({ titulo: `Solicitud ${s.correlativo || n} cerrada`, texto: eleccion.reasignada ? `Ingresada en ${esc(eleccion.destino)} (solicitada: ${esc(bodegaSolicitada)}).` : `Ingresada en ${esc(eleccion.destino)}.`, estado: 'cerrada' });    etiquetarEntrega(s, tareas, eleccion.destino);
+  }
+  /** v21.313 (4.348): tras confirmar la entrega, cómo va empacado y etiquetas (editor de Bultos prellenado; no toca el stock).
+   *  Las etiquetas quedan ligadas a la ficha del destino (donde quedó el stock) si se encuentra. */
+  function etiquetarEntrega(s, tareas, destino) {
+    const E = window.SAR_EtqEntrega; if (!E || !tareas || !tareas.length) return;
+    const items = tareas.map(t => { const orig = insumos.find(i => i.id === t.x.insumoId) || {}, dest = insumos.find(i => i.location === destino && norm(i.name) === norm(orig.name || t.l.nombre)) || {};
+      return { nombre: orig.name || t.l.nombre, insumoId: dest.id || t.x.insumoId || '', codigoMP: dest.codigoMP || orig.codigoMP || '', lote: t.x.lote, vence: t.x.vence, cantidad: t.x.qty, porCaja: num(dest.unidadesPorCaja) || num(orig.unidadesPorCaja) || num(t.l.porCaja), bultos: (t.x.bultos || []).map(c => c.folio) }; });
+    const origen = [...new Set(tareas.map(t => t.x.bodega).filter(Boolean))].join(', ');
+    setTimeout(() => E.ofrecer({ tipo: 'solicitud', doc: s.correlativo || s.numero, origen, destino }, items).catch(e => console.warn('[Solicitudes] etiquetas', e)), 400);
   }
   /** Vista previa (Dry-Run) y regularización idempotente de solicitudes de Aseo ya descontadas en origen sin ingreso a Bodega de Aseo (v21.280). */
   async function abrirModalRegularizarAseo() {
@@ -1435,6 +1455,6 @@
   }
 
   function recordarMia(n) { try { const m = JSON.parse(localStorage.getItem('si-mias') || '[]'); m.unshift(n); localStorage.setItem('si-mias', JSON.stringify(m.slice(0, 20))); } catch (e) { /* sin almacenamiento */ } }
-  window.SAR_Solicitudes = { _prueba: { procesar, recibir, correoSolicitud, coincide, coincideProducto, buscarEn, limpiarSol, movidaL, recibidaL, inferirDestinosPorDefecto, resolverBodegaSolicitada, planificarTareasCierre, detectarSolicitudesAseoSinIngreso, set solicitudes(v) { solicitudes = v; } }, repintar: () => pintarPide(), recordarMia, misSolicitudes: () => misLista.slice(), limpiarSol, TIPO, COL, abrirPide, abrirBandeja, publicarCatalogo, numeroSolicitud, agregarLinea, textoPicking, infoLinea, lotesCandidatos, repartir, estadoLinea, comprometido, filasInforme, parecidos, CAB_INFORME, leerTodas, pintarAuditoria };
+  window.SAR_Solicitudes = { _prueba: { procesar, recibir, correoSolicitud, coincide, coincideProducto, buscarEn, limpiarSol, movidaL, recibidaL, inferirDestinosPorDefecto, resolverBodegaSolicitada, planificarTareasCierre, detectarSolicitudesAseoSinIngreso, set solicitudes(v) { solicitudes = v; } }, repintar: () => pintarPide(), recordarMia, misSolicitudes: () => misLista.slice(), limpiarSol, TIPO, COL, abrirPide, abrirBandeja, publicarCatalogo, numeroSolicitud, agregarLinea, cantVisible, fijarCant, fijarUnidad, textoPide, equivUnidad, textoPicking, infoLinea, lotesCandidatos, repartir, estadoLinea, comprometido, filasInforme, parecidos, CAB_INFORME, leerTodas, pintarAuditoria };
   if (typeof module !== 'undefined' && module.exports) module.exports = window.SAR_Solicitudes;
 })(typeof window !== 'undefined' ? window : globalThis, typeof document !== 'undefined' ? document : { body: null });

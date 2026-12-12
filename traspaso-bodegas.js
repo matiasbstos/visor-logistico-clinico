@@ -343,7 +343,7 @@
     const prog = P && P.iniciar ? P.iniciar('Moviendo productos…', []) : null;
     const folioOp = sel.length > 1 && window.SAR_Folio ? await window.SAR_Folio.siguiente('TRA') : '';   /* un solo TRA para toda la operación */
     for (const [n, s] of sel.entries()) { if (prog) prog.paso(`Moviendo ${n + 1} de ${sel.length}: ${String(s.name).slice(0, 48)}`); try { const cj = cajasDe(s.id), marca = folioOp || cj.length ? { ...(folioOp ? { folio: folioOp } : {}), ...(cj.length ? { cajas: cj, destinoCaja: hasta, directo: true } : {}) } : undefined;
-        await moverUno(s.id, desde, hasta, s.lotes.map(l => ({ clave: l.clave, qty: l.qty })), nota, marca); lecturas = lecturas.filter(x => x.id !== s.id); ok.push(s); } catch (e) { mal2.push({ ...s, err: (e && e.message) || String(e) }); } }
+        const rM = await moverUno(s.id, desde, hasta, s.lotes.map(l => ({ clave: l.clave, qty: l.qty })), nota, marca); lecturas = lecturas.filter(x => x.id !== s.id); ok.push({ ...s, destinoId: (rM && rM.destinoId) || '', d: (items.find(i => i.id === s.id) || {}).d || {}, cajas: cj, folio: folioOp }); } catch (e) { mal2.push({ ...s, err: (e && e.message) || String(e) }); } }
     out.innerHTML = `<div class="tb-res">${ok.length ? `<p class="tb-ok"><b>${ok.length} movido(s):</b> ${ok.map(s => `${esc(s.name)} (${s.qty})`).join(', ')}.</p>` : ''}${mal2.length ? `<p class="tb-mal"><b>No se movieron ${mal2.length}:</b> ${mal2.map(s => `${esc(s.name)} — ${esc(s.err)}`).join('; ')}.</p>` : ''}</div>`;
     if (prog) { if (mal2.length && !ok.length) prog.error('No se pudo mover'); else prog.listo(`${ok.length} producto(s) movido(s) a ${hasta}`, { aviso: false }); }
     btn.disabled = false;
@@ -351,6 +351,13 @@
     else await cargarItems(desde);
     pintar(); const o2 = document.getElementById('tb-res'); if (o2) o2.innerHTML = out.innerHTML;
     if (mal2.length) t('Transferencia', `${mal2.length} producto(s) no se pudieron mover; revisa el detalle.`, 'warning');
+    etiquetarTransferencia(ok, desde, hasta);
+  }
+  /** v21.313 (4.348): tras mover, cómo va empacado y etiquetas (editor de Bultos prellenado; no toca el stock). Ligadas a la ficha del destino. */
+  function etiquetarTransferencia(ok, desde, hasta) {
+    const E = window.SAR_EtqEntrega; if (!E || !ok.length) return;
+    const items = []; ok.forEach(s => s.lotes.filter(l => l.qty > 0).forEach(l => { const [lote, vence] = String(l.clave).split('|'); items.push({ nombre: s.name, insumoId: s.destinoId || s.id, codigoMP: s.d.codigoMP || '', lote, vence: vence || '', cantidad: l.qty, porCaja: num(s.d.unidadesPorCaja), bultos: (s.cajas || []).map(c => c.folio) });   /* cajas pistoleadas: ya venían etiquetadas */ }));
+    setTimeout(() => E.ofrecer({ tipo: 'transferencia', doc: ok[0].folio || 'Transferencia', origen: desde, destino: hasta }, items).catch(e => console.warn('[Traspaso] etiquetas', e)), 400);
   }
   function limpiar() { items = []; lecturas = []; const el = root(); if (el) el.innerHTML = ''; }
   async function abrir() {

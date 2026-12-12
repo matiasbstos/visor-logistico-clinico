@@ -8267,4 +8267,23 @@ body[data-user-role="enfermero"] .solo-personal, body[data-user-role="transitori
   .ubr-der .ubr-pie:empty { display: none; }
   .ubr-der .ubr-lista { min-width: 0; }
   .ubr-der #pdu-lista { display: flex; flex-direction: column; gap: 8px; }
+/* v21.313 (4.348): unidad al pedir (Unidades / Cajas) y empaque al entregar */
+.si-uni { display: flex; flex-wrap: wrap; align-items: center; gap: 4px; margin-top: 6px; }
+.si-uni button { min-height: 32px; padding: 4px 12px; border: 1px solid #cbd5e1; background: #fff; border-radius: 999px; font-size: .82rem; color: #334155; cursor: pointer; }
+.si-uni button.on { background: var(--primary, #1a3668); border-color: var(--primary, #1a3668); color: #fff; font-weight: 700; }
+.si-uni .si-eq { flex-basis: 100%; font-size: .78rem; color: #475569; }
+.ee-tb td small { display: block; color: #475569; font-size: .78rem; }
+.ee-tb .ee-l { display: flex; flex-direction: column; gap: 2px; min-width: 72px; }
+.ee-tb .ee-l span { display: none; font-size: .75rem; color: #475569; }
+.ee-tb .ee-l .si-in { width: 100%; max-width: 110px; }
+.ee-ya td { color: #64748b; background: #f8fafc; }
+.ee-av { color: #92400e; }
+.bu-entrega { background: #f0f7e6; border-left: 3px solid var(--brand-green, #8cc63f); padding: 8px 10px; border-radius: 6px; }
+@media (max-width: 600px) {
+  .ee-tb thead { display: none; }
+  .ee-tb tr { display: grid; grid-template-columns: 1fr 1fr; gap: 6px; padding: 8px 0; border-bottom: 1px solid #e2e8f0; }
+  .ee-tb td { border: 0; padding: 0; }
+  .ee-tb td:first-child, .ee-ya td { grid-column: 1 / -1; }
+  .ee-tb .ee-l span { display: block; }
+  .ee-tb .ee-l .si-in { max-width: none; }
 }

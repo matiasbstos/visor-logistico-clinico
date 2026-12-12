@@ -1727,7 +1727,11 @@
                     if (!busca.has(k)) {
                         const r = await BF.resolver({ lista, nombre, codigoMP: cod, bodega: central, interactivo: !!interactivo });
                         if (r.cancelado) throw new Error(`«${nombre}»: elige el producto que ya existe o explica por qué es distinto. No se guardó la recepción.`);
-                        busca.set(k, r.ficha ? f.doc(f.collection(db(), 'Insumos'), r.ficha.id) : null);
+                        let sinBodega = null;   /* fichas antiguas sin location ni bodegaNombre: la búsqueda por bodega no las ve; antes sí se encontraban por nombre exacto o ID */
+                        if (!r.ficha) for (const [campo, val] of [['name', nombre], ['codigoMP', cod]]) { if (sinBodega || !val) continue;
+                            const s0 = await f.getDocs(f.query(f.collection(db(), 'Insumos'), f.where(campo, '==', val), f.limit(10)));
+                            s0.forEach(x => { const z = x.data(); if (!sinBodega && !z.location && !z.bodegaNombre && !z.fusionadoEn) sinBodega = x.id; }); }
+                        busca.set(k, r.ficha ? f.doc(f.collection(db(), 'Insumos'), r.ficha.id) : (sinBodega ? f.doc(f.collection(db(), 'Insumos'), sinBodega) : null));
                         decide.set(k, { nombre: r.ficha ? String(r.ficha.name || nombre) : '', motivo: r.motivo || '' });
                     }
                     refsDet.push(busca.get(k));

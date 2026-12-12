@@ -47,6 +47,11 @@
    "modelo": "según la tarea",
    "tareas": [
     {
+     "fecha": "2026-12-12",
+     "tarea": "Auditó Regularización con simulación: 8 hallazgos (corrección por la sesión)",
+     "ref": "v21.327"
+    },
+    {
      "fecha": "2026-12-11",
      "tarea": "Revisó Ingresos sin OC: 5 fallas corregidas",
      "ref": "v21.310"
@@ -55,11 +60,6 @@
      "fecha": "2026-12-11",
      "tarea": "Revisó Ubicar: 6 fallas",
      "ref": "v21.309"
-    },
-    {
-     "fecha": "2026-12-11",
-     "tarea": "Revisó Contar y reponer: 6 fallas",
-     "ref": "v21.311"
     }
    ]
   },

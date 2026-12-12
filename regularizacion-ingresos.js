@@ -24,6 +24,12 @@
   const slug = (t) => norm(t).replace(/[^a-z0-9]+/g, '-').replace(/^-|-$/g, '').slice(0, 60);
   const toast = (t, m, tipo) => { if (typeof window.showToast === 'function') window.showToast(t, m, tipo || 'info'); };
   const hoyISO = () => new Date().toISOString().slice(0, 10);
+  /** 4.358: confirmación (SAR_Progreso o confirm del navegador). */
+  async function preguntar(o, plano) {
+    const P = window.SAR_Progreso;
+    if (P && P.confirmar) return !!(await P.confirmar(o));
+    return typeof window.confirm === 'function' ? !!window.confirm(plano) : true;
+  }
   /* Una transacción de Firestore admite 500 escrituras: 450 interiores + caja + 2 fichas + historial + REG + correlativo caben en una. */
   const MAX_INTERIORES = 450;
 
@@ -39,6 +45,14 @@
   function canonLote(raw) {
     return String(raw == null ? '' : raw).trim().toUpperCase().replace(/[^A-Z0-9]/g, '');
   }
+
+  /** 4.358 (B.A.): el lote escrito «ab 123» se guarda con el nombre del lote que ya existe (AB-123), nunca como otro lote. */
+  function loteExistenteCanonico(lote, existentes) {
+    const c = canonLote(lote);
+    if (!c || c === 'SL') return lote;
+    return (existentes || []).find(x => x && canonLote(x) === c) || lote;
+  }
+  const esFecha = (v) => /^\d{4}-\d{2}-\d{2}/.test(String(v || ''));
 
   function distanciaLevenshtein(a, b) {
     if (a === b) return 0;
@@ -87,22 +101,25 @@
    * Si una caja principal está activa, su `contenido` ya refleja el saldo vivo; las interiores solo
    * suman si quedaron independizadas/huérfanas (sin padre activo en esa bodega).
    */
-  function sumarBultosActivosLote(bultos, filtro) {
+  /** Etiquetas activas de un producto + lote (+ bodega). El lote se compara canónico (4.358: «ab 123» = AB-123). */
+  function bultosActivosLote(bultos, filtro) {
     const f = filtro || {};
     const nProd = norm(f.nombre || '');
-    const nLote = normalizarLote(f.lote || 'S/L', false) || 'S/L';
+    const nLote = canonLote(normalizarLote(f.lote || 'S/L', false) || 'S/L');
     const nBod = f.bodega ? normBod(f.bodega) : '';
-    const candidatos = (Array.isArray(bultos) ? bultos : []).filter(b => {
+    return (Array.isArray(bultos) ? bultos : []).filter(b => {
       if (!b || b.tipo !== 'bulto') return false;
       if (b.anulado || b.estado === 'ANULADA' || b.estado === 'VACIA' || b.estado === 'ENTREGADA') return false;   // ENTREGADA: la unidad ya salió
       if (!(num(b.contenido) > 0)) return false;
       const matchProd = (f.insumoId && b.insumoId && b.insumoId === f.insumoId) || (nProd && norm(b.nombre) === nProd);
       if (!matchProd) return false;
-      const bLote = normalizarLote(b.lote || 'S/L', false) || 'S/L';
-      if (bLote !== nLote) return false;
+      if (canonLote(normalizarLote(b.lote || 'S/L', false) || 'S/L') !== nLote) return false;
       if (nBod && normBod(b.bodega) !== nBod) return false;
       return true;
     });
+  }
+  function sumarBultosActivosLote(bultos, filtro) {
+    const candidatos = bultosActivosLote(bultos, filtro);
     const padresActivos = new Set(candidatos.filter(b => b.nivel !== 'interior').map(b => b.folio));
     let sumaUnidades = 0, interioresHuerfanos = 0;
     candidatos.forEach(b => {
@@ -168,12 +185,15 @@
     return { rectificaciones, camposRectificados: Object.keys(rectificaciones) };
   }
 
+  /** 4.358 (B.A.): REG hecha desde Ubicar: no tiene etiquetas; se anula revirtiendo el excedente y bajando su asignación. */
+  const esRegUbicarSinEtiquetas = (r) => !!r && r.origen === 'ubicar' && !r.bultoPadre && !(Array.isArray(r.bultosInteriores) && r.bultosInteriores.length);
+
   /** Verifica si una regularización puede anularse (solo si ningún bulto madre o interior ha tenido egresos). */
   function puedeAnularRegularizacion(regDoc, bultosActuales) {
     if (!regDoc) return { ok: false, motivo: 'No se encontró el registro de regularización.' };
     if (regDoc.estado === 'ANULADA') return { ok: false, motivo: 'Esta regularización ya fue anulada.' };
     const lista = Array.isArray(bultosActuales) ? bultosActuales : [];
-    if (!lista.length) return { ok: false, motivo: 'No se encontraron los bultos asociados para verificar egresos.' };
+    if (!lista.length && !esRegUbicarSinEtiquetas(regDoc)) return { ok: false, motivo: 'No se encontraron los bultos asociados para verificar egresos.' };
     for (const b of lista) {
       if (!b) continue;
       if (b.estado === 'ENTREGADA') return { ok: false, motivo: `La etiqueta ${b.folio} ya salió (entregada).` };
@@ -242,7 +262,7 @@
     return {
       type: 'ANULACION_REGULARIZACION', efecto: 'STOCK',
       insumoId: reg.insumoId, insumoName: reg.nombre, delta: rev.deltaGlobal, quantity: exc, ...extra,
-      document: folio, regularizacionId: folio, revierteA: 'reg-' + folio, batch: String(reg.lote || 'S/L'),
+      document: folio, regularizacionId: folio, revierteA: reg.movId || ('reg-' + folio), batch: String(reg.lote || 'S/L'),
       cantidad_contada_original: ent(reg.cantidad_contada), cantidad_ratificada_conservada: ent(reg.cantidad_ratificada), cantidad_excedente_revertida: exc,
       observacion: `Anulación de regularización ${folio}: se revierte únicamente el excedente (-${exc} u.)${rev.reubicado ? ` y se devuelven ${rev.devolverAOrigen} u. a ${reg.bodegaOrigenReubicacion}` : ''}.`,
       user
@@ -287,6 +307,14 @@
   let histLoteMeta = new Map(); // norm(nombre)|LOTE -> { proveedor, oc }
   let recientesReg = [];
   let guardando = false;
+  /* 4.358 (B.A.): id de la operación de guardado. Nace al abrir el formulario, se conserva si el guardado falla o se corta
+     (el reintento es la misma operación) y se renueva solo al limpiar tras guardar. La tx lee Contadores/regop-<id>: si existe, no vuelve a sumar. */
+  const OP_KEY = 'sar-reg-op';
+  const nuevoOpReg = () => 'r' + Date.now().toString(36) + Math.random().toString(36).slice(2, 8);
+  const guardarOpReg = () => { try { if (window.sessionStorage) window.sessionStorage.setItem(OP_KEY, opReg); } catch (e) { /* sin almacenamiento */ } };
+  let opReg = (() => { try { const v = window.sessionStorage && window.sessionStorage.getItem(OP_KEY); if (v) return v; } catch (e) { /* sin almacenamiento */ } return nuevoOpReg(); })();
+  guardarOpReg();
+  function renovarOpReg() { opReg = nuevoOpReg(); guardarOpReg(); }
   let autoNombre = null;   // nombre completado desde el lote (se puede deshacer)
 
   // Foto de los valores precargados desde BD cuando coincide Producto + Lote
@@ -326,6 +354,17 @@
     return [];
   }
 
+  /** 4.358 (B.A.): etiquetas (cajas, interiores y unidades) de UN producto: por insumoId y, para las antiguas sin insumoId, por nombre.
+   *  Reemplaza al listado general limitado a 5000, que con más etiquetas dejaba fuera lo ya etiquetado (ratificaba dos veces). */
+  async function etiquetasDeProducto(insumoId, nombre) {
+    const F = fs(), D = db(), col = F.collection(D, 'Contadores'), out = new Map(), qs = [];
+    if (insumoId) qs.push(F.query(col, F.where('tipo', '==', 'bulto'), F.where('insumoId', '==', insumoId), F.limit(5000)));
+    if (nombre) qs.push(F.query(col, F.where('tipo', '==', 'bulto'), F.where('nombre', '==', nombre), F.limit(5000)));
+    const sns = await Promise.all(qs.map(q => F.getDocs(q)));
+    sns.forEach(sn => (sn.docs || []).forEach(d => { const x = d.data(); out.set(x.folio || d.id, x); }));
+    return [...out.values()];
+  }
+
   async function recargarDatos() {
     const F = fs(), D = db();
     if (!F || !D) return;
@@ -333,7 +372,9 @@
       F.getDocs(F.query(F.collection(D, 'Insumos'), F.limit(10000))).catch(() => ({ docs: [] })),
       F.getDocs(F.collection(D, 'Bodegas')).catch(() => ({ docs: [] })),
       (window.SAR_Bultos && window.SAR_Bultos.listar ? window.SAR_Bultos.listar(5000, { unidades: true }) : Promise.resolve([])).catch(() => []),
-      F.getDocs(F.query(F.collection(D, 'Contadores'), F.where('tipo', '==', 'regularizacion'), F.limit(40))).catch(() => ({ docs: [] })),
+      /* 4.358: las 40 más recientes (índice Contadores tipo + creadoEnISO desc); mientras el índice no esté desplegado, la consulta antigua */
+      F.getDocs(F.query(F.collection(D, 'Contadores'), F.where('tipo', '==', 'regularizacion'), F.orderBy('creadoEnISO', 'desc'), F.limit(40)))
+        .catch(() => F.getDocs(F.query(F.collection(D, 'Contadores'), F.where('tipo', '==', 'regularizacion'), F.limit(40)))).catch(() => ({ docs: [] })),
       F.getDocs(F.query(F.collection(D, 'Historial_Movimientos'), F.orderBy('date', 'desc'), F.limit(250))).catch(() => ({ docs: [] }))
     ]);
 
@@ -824,6 +865,7 @@
   /** Tras guardar, el formulario queda en blanco para el siguiente producto (pedido del usuario, 07-12).
    *  Se conserva solo la bodega elegida: lo normal es seguir contando en la misma bodega. */
   async function limpiarFormulario() {
+    renovarOpReg();   // 4.358: lo siguiente es otra operación
     ['reg-insumo', 'reg-lote', 'reg-vence', 'reg-cantidad', 'reg-obs', 'reg-oc', 'reg-proveedor', 'reg-codigoMP', 'reg-tipoCompra', 'reg-talla-otra'].forEach(id => { const el = $(id); if (el) { el.value = ''; el.disabled = false; } });
     ['reg-sin-lote', 'reg-sin-vence'].forEach(id => { const el = $(id); if (el) el.checked = false; });
     if ($('reg-u-interior')) $('reg-u-interior').value = '1';
@@ -844,7 +886,8 @@
   /** Calcula el contexto vivo actual (pendiente aplicable, rectificaciones, reubicación de bodega, ratificado/excedente y etiquetas). */
   function evaluarContextoActual() {
     const nom = nombreEfectivoFormulario();
-    const lote = loteEfectivoFormulario() || 'S/L';
+    const info = buscarInfoProducto(nom);
+    const lote = loteExistenteCanonico(loteEfectivoFormulario() || 'S/L', info.lotes.map(x => x.lote));   // 4.358: «ab 123» → AB-123
     const vence = venceEfectivoFormulario();
     const categoria = String(($('reg-categoria') && $('reg-categoria').value) || 'General').trim();
     const proveedor = String(($('reg-proveedor') && $('reg-proveedor').value) || '').trim();
@@ -856,7 +899,6 @@
     const cantidadContada = cantRaw === '' ? 0 : ent(cantRaw);
     const uInterior = Math.max(1, ent(($('reg-u-interior') && $('reg-u-interior').value) || 1));
 
-    const info = buscarInfoProducto(nom);
     const loteEnBodActual = info.lotes.find(x => x.lote === lote && normBod(x.bodega) === normBod(bodega)) || null;
     const loteEnBodOrigen = (basePrecargada.existeLote && basePrecargada.bodega)
       ? (info.lotes.find(x => x.lote === lote && normBod(x.bodega) === normBod(basePrecargada.bodega)) || null)
@@ -1196,20 +1238,57 @@
       await recargarDatos();
       const ctxFresco = evaluarContextoActual();
 
-      // 2. Folios BUL (1 Caja Principal + N Interiores). El folio REG se toma DENTRO de la transacción (SAR_Folio.leer/escribir).
+      // 2. Fichas de Insumos (destino y, si hay reubicación, origen)
+      const fichaDestino = insumosCache.find(i => norm(i.name) === norm(ctxFresco.nom) && normBod(i.location) === normBod(ctxFresco.bodega)) || null;
+      const insumoDestinoId = fichaDestino ? fichaDestino.id : `ing_${slug(ctxFresco.nom)}__${slug(ctxFresco.bodega)}`;
+      const insumoDestinoRef = F.doc(D, 'Insumos', insumoDestinoId);
+      const esReubicacion = ctxFresco.modoBodega === 'reubicar' && ctxFresco.cantidad_ratificada > 0 && ctxFresco.loteEnBodOrigen && ctxFresco.loteEnBodOrigen.insumoId !== insumoDestinoId;
+      const insumoOrigenRef = esReubicacion ? F.doc(D, 'Insumos', ctxFresco.loteEnBodOrigen.insumoId) : null;
+
+      // Lote de referencia para el pendiente: el de origen si se reubica; si no, el de la bodega destino
+      const refInsumoId = esReubicacion ? ctxFresco.loteEnBodOrigen.insumoId : insumoDestinoId;
+      const refBodega = esReubicacion ? ctxFresco.loteEnBodOrigen.bodega : ctxFresco.bodega;
+
+      // 3. 4.358 (B.A.): verificaciones antes de reservar folios (antes pasaban sin aviso)
+      const loteSis = esReubicacion ? ctxFresco.loteEnBodOrigen : ctxFresco.loteEnBodActual;
+      //  a) lote parecido a uno existente (no igual): impide guardar sin confirmar
+      const parecido = canonLote(ctxFresco.lote) !== 'SL' ? buscarLoteSimilar(ctxFresco.lote, ctxFresco.info.lotes.map(x => x.lote)) : null;
+      if (parecido && !(await preguntar({ titulo: '¿Es otro lote?', texto: `Escribiste el lote <b>${esc(ctxFresco.lote)}</b> y este producto ya tiene <b>${esc(parecido.loteExistente)}</b>.`,
+        lineas: ['Si es el mismo, cancela y usa el lote registrado.', 'Si sigues, quedará como un lote distinto.'], si: 'Es otro lote', no: 'Cancelar', peligro: true },
+      `El producto ya tiene el lote ${parecido.loteExistente}. ¿Guardar ${ctxFresco.lote} como otro lote?`))) return;
+      //  b) vencimiento: «sin vencimiento» nunca borra la fecha del lote; otra fecha solo como rectificación confirmada y registrada
+      let rectVence = false;
+      if (loteSis && esFecha(loteSis.vence)) {
+        const vSis = normVenceISO(loteSis.vence);
+        if (!ctxFresco.vence) ctxFresco.vence = vSis;
+        else if (normVenceISO(ctxFresco.vence) !== vSis) {
+          if (!(await preguntar({ titulo: '¿Rectificar el vencimiento del lote?', texto: `El lote <b>${esc(ctxFresco.lote)}</b> vence <b>${esc(vSis)}</b> en el sistema y escribiste <b>${esc(ctxFresco.vence)}</b>.`,
+            lineas: ['Si sigues, el lote completo queda con la fecha nueva y la rectificación queda registrada en la regularización.', 'Si te equivocaste, cancela y corrige la fecha.'], si: 'Rectificar vencimiento', no: 'Cancelar', peligro: true },
+          `El lote ${ctxFresco.lote} vence ${vSis}. ¿Rectificar a ${ctxFresco.vence}?`))) return;
+          rectVence = true;
+          ctxFresco.rectificaciones = { ...(ctxFresco.rectificaciones || {}), vence: { anterior: vSis, nuevo: normVenceISO(ctxFresco.vence) } };
+        }
+      }
+      //  c) el lote ya tiene etiquetas activas y lo contado da excedente: ¿stock adicional o la misma caja otra vez?
+      const filtroEtq = { insumoId: refInsumoId, nombre: ctxFresco.nom, lote: ctxFresco.lote, bodega: refBodega };
+      const etqLista = await etiquetasDeProducto(refInsumoId, ctxFresco.nom).catch(() => bultosCache);
+      const etqPrev = bultosActivosLote(etqLista, filtroEtq), sumPrev = sumarBultosActivosLote(etqLista, filtroEtq).sumaUnidades;
+      const excPrev = calcularRatificacionYExcedente(ctxFresco.cantidadContada, calcularEstadoPendienteLote(loteSis ? loteSis.stockActual : 0, sumPrev).pendiente).cantidad_excedente;
+      if (sumPrev > 0 && excPrev > 0) {
+        const fol = etqPrev.filter(b => b.nivel !== 'interior').map(b => b.folio), lst = fol.length ? fol : etqPrev.map(b => b.folio);
+        const txtF = lst.slice(0, 6).join(', ') + (lst.length > 6 ? ` y ${lst.length - 6} más` : '');
+        if (!(await preguntar({ titulo: '¿Es stock adicional?', texto: `Este lote ya tiene <b>${num(sumPrev)} u.</b> etiquetadas (${esc(txtF)}). ¿Es stock adicional?`,
+          lineas: [`Con ${num(ctxFresco.cantidadContada)} u. contadas quedarían <b>+${num(excPrev)} u.</b> de excedente sobre el stock.`, 'Si es una caja ya etiquetada, cancela: no se regulariza dos veces.'], si: 'Sí, es stock adicional', no: 'Cancelar', peligro: true },
+        `Este lote ya tiene ${sumPrev} u. etiquetadas (${txtF}). ¿Es stock adicional (+${excPrev} u.)?`))) return;
+      }
+
+      // 4. Folios BUL (1 Caja Principal + N Interiores). El folio REG se toma DENTRO de la transacción (SAR_Folio.leer/escribir).
       const sueltas = estadoCajaFisica === 'SUELTA';   // unidades sin caja: solo etiquetas UNI (mismo contador que BUL)
       const totalFoliosBul = (sueltas ? 0 : 1) + ctxFresco.nInteriores;
       const { anio, ini } = await B.reservarFolios(totalFoliosBul);
       const folBul = (k) => `${sueltas ? 'UNI' : 'BUL'}-${anio}-${String(ini + k).padStart(6, '0')}`;
       const folioPadre = sueltas ? '' : folBul(0);
       const foliosHijos = Array.from({ length: ctxFresco.nInteriores }, (_, idx) => folBul(idx + (sueltas ? 0 : 1)));
-
-      // 3. Fichas de Insumos (destino y, si hay reubicación, origen)
-      const fichaDestino = insumosCache.find(i => norm(i.name) === norm(ctxFresco.nom) && normBod(i.location) === normBod(ctxFresco.bodega)) || null;
-      const insumoDestinoId = fichaDestino ? fichaDestino.id : `ing_${slug(ctxFresco.nom)}__${slug(ctxFresco.bodega)}`;
-      const insumoDestinoRef = F.doc(D, 'Insumos', insumoDestinoId);
-      const esReubicacion = ctxFresco.modoBodega === 'reubicar' && ctxFresco.cantidad_ratificada > 0 && ctxFresco.loteEnBodOrigen && ctxFresco.loteEnBodOrigen.insumoId !== insumoDestinoId;
-      const insumoOrigenRef = esReubicacion ? F.doc(D, 'Insumos', ctxFresco.loteEnBodOrigen.insumoId) : null;
 
       const codigoSAR = window.SAR_CodigoSAR ? await window.SAR_CodigoSAR.asignar(ctxFresco.nom).catch(() => '') : '';
       const codigoLote = window.SAR_CodigoSAR ? await window.SAR_CodigoSAR.asignarLote(ctxFresco.nom, ctxFresco.lote, ctxFresco.vence).catch(() => '') : '';
@@ -1220,26 +1299,30 @@
       const ahoraISO = new Date().toISOString();
       const userEmail = usuario();
       const venceGuardar = ctxFresco.vence || 'N/A';
-      // Lote de referencia para el pendiente: el de origen si se reubica; si no, el de la bodega destino
-      const refInsumoId = esReubicacion ? ctxFresco.loteEnBodOrigen.insumoId : insumoDestinoId;
-      const refBodega = esReubicacion ? ctxFresco.loteEnBodOrigen.bodega : ctxFresco.bodega;
       // Sello por ficha + lote: dos regularizaciones del mismo lote a la vez chocan y la segunda se repite con lo etiquetado por la primera
-      const selloRef = F.doc(F.collection(D, 'Contadores'), 'regsello-' + slug(refInsumoId + '-' + ctxFresco.lote));
+      const selloRef = F.doc(F.collection(D, 'Contadores'), 'regsello-' + slug(refInsumoId + '-' + canonLote(ctxFresco.lote)));
+      const opId = opReg, opRef = F.doc(F.collection(D, 'Contadores'), 'regop-' + opId);
 
       // 4. Transacción (AGENTS.md regla 7): se releen las fichas, se recalcula ratificado/excedente con el stock del momento
       //    y en la MISMA confirmación quedan Insumos + Historial (SAR_Mov) + Contadores/reg-… + Caja Principal + Interiores + correlativo REG.
       const r = await F.runTransaction(D, async (tx) => {
+        // 4.358 (B.A.): reintento de la misma operación (respuesta cortada, doble envío): devuelve lo ya guardado sin escribir
+        const snapOp = await tx.get(opRef);
+        if (snapOp.exists()) return { ya: true, ...snapOp.data() };
         const snapDestino = await tx.get(insumoDestinoRef);
         const snapOrigen = insumoOrigenRef ? await tx.get(insumoOrigenRef) : null;
         const ctrReg = window.SAR_Folio ? await window.SAR_Folio.leer(tx, 'REG') : null;
         const snapSello = await tx.get(selloRef);
         // Lo ya etiquetado se vuelve a contar en cada intento (lectura fuera de la transacción; el sello garantiza el orden)
-        const bultosAhora = await B.listar(5000, { unidades: true }).catch(() => bultosCache);
+        // 4.358: solo las etiquetas de este producto, no el listado general limitado a 5000
+        const bultosAhora = await etiquetasDeProducto(refInsumoId, ctxFresco.nom).catch(() => B.listar(5000, { unidades: true }).catch(() => bultosCache));
         const yaEtiquetado = sumarBultosActivosLote(bultosAhora, { insumoId: refInsumoId, nombre: ctxFresco.nom, lote: ctxFresco.lote, bodega: refBodega }).sumaUnidades;
 
         // Pendiente con el stock real del lote de referencia (origen si se reubica; si no, destino) menos lo ya etiquetado
         const docRef = esReubicacion ? (snapOrigen && snapOrigen.exists() ? snapOrigen.data() : null) : (snapDestino.exists() ? snapDestino.data() : null);
-        const loteRefQ = docRef ? lotesDeInsumoDoc(docRef).filter(l => l.batch === ctxFresco.lote).reduce((s, l) => s + l.quantity, 0) : 0;
+        // 4.358: el lote se escribe con el nombre que ya tiene en la ficha («ab 123» → AB-123)
+        [docRef, snapDestino.exists() ? snapDestino.data() : null].forEach(dx => { const l0 = dx && canonLote(ctxFresco.lote) !== 'SL' && lotesDeInsumoDoc(dx).find(l => canonLote(l.batch) === canonLote(ctxFresco.lote)); if (l0) ctxFresco.lote = l0.batch; });
+        const loteRefQ = docRef ? lotesDeInsumoDoc(docRef).filter(l => canonLote(l.batch) === canonLote(ctxFresco.lote)).reduce((s, l) => s + l.quantity, 0) : 0;
         const est = calcularEstadoPendienteLote(loteRefQ, yaEtiquetado);
         const re = calcularRatificacionYExcedente(ctxFresco.cantidad_contada, est.pendiente);
         const reubica = esReubicacion && re.cantidad_ratificada > 0 && !!(snapOrigen && snapOrigen.exists());
@@ -1293,10 +1376,11 @@
             batch: l.batch, quantity: l.quantity, expirationDate: l.expirationDate || 'N/A',
             ...(l.provider ? { provider: l.provider } : {}), ...(l.codigoLote ? { codigoLote: l.codigoLote } : {}), ...(ent(l.porCaja) > 0 ? { porCaja: ent(l.porCaja) } : {})
           }));
-          const idxLote = lotesDest.findIndex(l => l.batch === ctxFresco.lote);
+          const idxLote = lotesDest.findIndex(l => canonLote(l.batch) === canonLote(ctxFresco.lote));
           if (idxLote >= 0) {
             lotesDest[idxLote].quantity += sumarEnDestino;
-            lotesDest[idxLote].expirationDate = venceGuardar;   // rectificación del lote (sin tocar OC históricas)
+            // 4.358: nunca N/A encima de una fecha; otra fecha solo como rectificación confirmada (queda en rectificaciones.vence)
+            if (esFecha(venceGuardar) && (rectVence || !esFecha(lotesDest[idxLote].expirationDate))) lotesDest[idxLote].expirationDate = venceGuardar;
             if (ctxFresco.proveedor) lotesDest[idxLote].provider = ctxFresco.proveedor;
             if (codigoLote && !lotesDest[idxLote].codigoLote) lotesDest[idxLote].codigoLote = codigoLote;
           } else if (sumarEnDestino > 0) {
@@ -1354,8 +1438,15 @@
           ...(reubica ? { bodegaOrigenReubicacion: ctxFresco.loteEnBodOrigen.bodega, insumoOrigenReubicacionId: ctxFresco.loteEnBodOrigen.insumoId } : {}),
           rectificaciones: ctxFresco.rectificaciones, bultoPadre: folioPadre, bultosInteriores: foliosHijos, ...(sueltas ? { unidadesSueltas: true } : {})
         });
+        tx.set(opRef, { tipo: 'regop', op: opId, folio: folioReg, creadoEnISO: ahoraISO, creadoPor: userEmail, nombre: ctxFresco.nom, lote: ctxFresco.lote,
+          cantidad_ratificada: re.cantidad_ratificada, cantidad_excedente: re.cantidad_excedente, bultoPadre: folioPadre });
         return { folioReg, re, grupo };
       });
+      if (r.ya) {
+        toast('Ya estaba guardada', `Esta operación ya se había guardado como ${r.folio} (${r.nombre || ''} · lote ${r.lote || ''}). No se volvió a sumar.`, 'info');
+        try { await recargarDatos(); await limpiarFormulario(); pintarRecientes(); } catch (e) { console.warn('[Regularización] no se pudo refrescar la pantalla:', e); }
+        return;
+      }
       const folioReg = r.folioReg, grupoBultos = r.grupo;
       ctxFresco.cantidad_ratificada = r.re.cantidad_ratificada;
       ctxFresco.cantidad_excedente = r.re.cantidad_excedente;
@@ -1453,12 +1544,17 @@
     const snaps0 = await Promise.all(folios0.map(fo => F.getDoc(refBul(fo))));
     const check0 = puedeAnularRegularizacion(reg0, snaps0.map(s => (s.exists() ? s.data() : null)).filter(Boolean));
     if (!check0.ok) { toast('No se puede anular', check0.motivo, 'warning'); return; }
+    // 4.358 (B.A.): REG hecha desde Ubicar: sin etiquetas; se baja la asignación de esa ubicación con la función común de ubicar.js
+    const sinEtq = esRegUbicarSinEtiquetas(reg0), U = window.SAR_Ubicar, deUbicar = sinEtq && !!reg0.ubicacion;
+    if (deUbicar && !(U && U.idsAsignaciones && U.leerAsignacionesTx && U.bajarAsignacionesTx)) { toast('No se puede anular', 'Esta regularización se hizo desde Ubicar y el módulo Ubicar no está cargado. Recarga la página e intenta de nuevo.', 'warning'); return; }
+    const idsAsig = deUbicar ? ((await U.idsAsignaciones([reg0.insumoId]))[reg0.insumoId] || []) : [];
     const rev0 = calcularReversionAnulacion(reg0);
     const confirmar = P && P.confirmar ? await P.confirmar({
       titulo: `¿Anular regularización ${esc(folioReg)}?`,
       texto: `<b>${esc(reg0.nombre)}</b> · Lote <b>${esc(reg0.lote)}</b> (${esc(reg0.bodega)}).`,
       lineas: [
-        `Se anularán ${folios0.length} etiqueta(s) (${esc(reg0.bultoPadre)} y sus interiores).`,
+        sinEtq ? `Hecha desde Ubicar, sin etiquetas${deUbicar ? `: se bajarán hasta ${ent(reg0.cantidad_contada)} u. de la ubicación <b>${esc(reg0.ubicacion)}</b>` : ''}.`
+          : `Se anularán ${folios0.length} etiqueta(s) (${esc(reg0.bultoPadre)} y sus interiores).`,
         `Reversión exacta en stock: se descontará únicamente el excedente (<b>-${ent(reg0.cantidad_excedente)} u.</b>), nunca las ${ent(reg0.cantidad_ratificada)} u. ratificadas.`,
         ...(rev0.reubicado ? [`Se devolverán <b>${rev0.devolverAOrigen} u.</b> reubicadas a ${esc(reg0.bodegaOrigenReubicacion)}.`] : [])
       ],
@@ -1485,6 +1581,8 @@
       const snapDest = await tx.get(insDestRef);
       const insOrigRef = rev.reubicado && reg.insumoOrigenReubicacionId ? F.doc(D, 'Insumos', reg.insumoOrigenReubicacionId) : null;
       const snapOrig = insOrigRef ? await tx.get(insOrigRef) : null;
+      const asigs = deUbicar ? (await U.leerAsignacionesTx(tx, idsAsig)).filter(a => String(a.codigo || '').toUpperCase() === String(reg.ubicacion).toUpperCase()
+        && canonLote(a.lote) === canonLote(reg.lote) && (!reg.bodegaId || a.bodegaId === reg.bodegaId)) : [];
 
       // 1. Destino: se descuenta SOLO el excedente (+ lo trasladado si vino de otra bodega)
       if (rev.descontarEnDestino > 0) {
@@ -1516,9 +1614,11 @@
         const h = (Array.isArray(b.historial) ? b.historial : []).concat([{ accion: 'ANULADA', por: userEmail, en: ahoraISO, ref: folioReg }]).slice(-40);
         tx.set(refBul(b.folio), { estado: 'ANULADA', anulado: true, contenido: 0, anuladaEn: ahoraISO, anuladaPor: userEmail, historial: h, actualizado: ahoraISO }, { merge: true });
       });
+      // 3b. REG de Ubicar: la asignación de esa ubicación baja lo que se contó ahí (nunca bajo 0)
+      const bajadas = deUbicar ? U.bajarAsignacionesTx(tx, asigs, [{ lote: reg.lote, q: ent(reg.cantidad_contada) }], { ubicacion: reg.ubicacion, op: 'anul-' + folioReg }) : [];
       // 4. Regularización ANULADA + movimiento inverso inmutable (SAR_Mov)
       tx.set(regRef, { estado: 'ANULADA', anuladaEn: ahoraISO, anuladaPor: userEmail }, { merge: true });
-      window.SAR_Mov.registrar(tx, { ...armarMovAnulacion(reg, rev, userEmail), ref: F.doc(F.collection(D, 'Historial_Movimientos'), 'anul-' + folioReg) }, { f: F, db: D });
+      window.SAR_Mov.registrar(tx, { ...armarMovAnulacion(reg, rev, userEmail), ...(bajadas.length ? { ubicaciones: bajadas } : {}), ref: F.doc(F.collection(D, 'Historial_Movimientos'), 'anul-' + folioReg) }, { f: F, db: D });
       return { exc: ent(reg.cantidad_excedente) };
     }).catch(e => { toast('No se pudo anular', (e && e.message) || String(e), 'warning'); return null; });
     if (!res) return;
@@ -1619,6 +1719,8 @@
     sumarBultosActivosLote,
     calcularEstadoPendienteLote,
     calcularRatificacionYExcedente,
+    loteExistenteCanonico,
+    bultosActivosLote,
     calcularRectificaciones,
     puedeAnularRegularizacion,
     calcularReversionAnulacion,

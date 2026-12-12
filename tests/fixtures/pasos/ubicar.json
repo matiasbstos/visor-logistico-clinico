@@ -1,0 +1,20 @@
+[
+  { "accion": "esperar", "selector": "#ubi-enf", "captura": false },
+  { "accion": "click", "selector": "#ubi-enf", "nombre": "crear-enfermeria", "espera": 1500 },
+  { "accion": "escribir", "selector": "#ubi-nuevo [name=repisas]", "texto": "3", "captura": false },
+  { "accion": "escribir", "selector": "#ubi-nuevo [name=cajones]", "texto": "1", "nombre": "form-mueble" },
+  { "accion": "click", "selector": "#ubi-nuevo button[type=submit]", "nombre": "mueble-creado", "espera": 1500 },
+  { "accion": "escribir", "selector": "[data-num=\"ENF-M01-R2\"]", "texto": "4", "captura": false },
+  { "accion": "click", "selector": "[data-agregar=\"ENF-M01-R2\"]", "nombre": "repisa2-4-bandejas", "espera": 1500 },
+  { "accion": "escribir", "selector": "[data-num=\"ENF-M01-R2-B1\"]", "texto": "2", "captura": false },
+  { "accion": "click", "selector": "[data-agregar=\"ENF-M01-R2-B1\"]", "nombre": "bandeja1-2-espacios", "espera": 1500 },
+  { "accion": "click", "selector": "[data-etq=\"ENF-M01\"]", "nombre": "vista-previa-etiquetas", "espera": 1200 },
+  { "accion": "click", "selector": "[data-x=\"cerrar\"]", "captura": false },
+  { "accion": "vista", "vista": "#view-ubicar", "nombre": "ubicar-inicio", "espera": 1500 },
+  { "accion": "pistola", "selector": "#ubr-lector .lc-in", "folio": "ENF-M01-R2", "nombre": "leer-ubicacion", "espera": 1500 },
+  { "accion": "pistola", "selector": "#ubr-lector .lc-in", "folio": "4623801", "nombre": "leer-gasa-origen", "espera": 1200 },
+  { "accion": "click", "selector": "[data-lc=\"ok\"]", "nombre": "gasa-agregada", "espera": 900 },
+  { "accion": "pistola", "selector": "#ubr-lector .lc-in", "folio": "4623807", "espera": 1200, "captura": false },
+  { "accion": "click", "selector": "[data-lc=\"ok\"]", "nombre": "lista-2-productos", "espera": 900 },
+  { "accion": "click", "selector": "#ubr-ir", "nombre": "ubicado", "espera": 2500 }
+]

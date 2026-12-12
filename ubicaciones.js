@@ -227,7 +227,9 @@
   }
   /** Vista previa en pantalla (misma disposición que el PDF). */
   function previaHTML(e) {
-    const P = window.SAR_Precintos, svg = P && P.barrasSVG ? P.barrasSVG(e.codigo, 40, true) : '';
+    const P = window.SAR_Precintos, a = P && P.barrasB ? P.barrasB(e.codigo) : [], tot = a.reduce((x, y) => x + y, 0); let x = 10, r = '';
+    a.forEach((w, i) => { if (i % 2 === 0) r += `<rect x="${Number(x)}" y="0" width="${Number(w)}" height="40"/>`; x += w; });   // 10 módulos libres a cada lado
+    const svg = tot ? `<svg viewBox="0 0 ${Number(tot + 20)} 40" preserveAspectRatio="none" aria-hidden="true"><g fill="#000">${r}</g></svg>` : '';
     return `<div class="ubi-etq" role="img" aria-label="Etiqueta ${esc(e.codigo)}"><div class="ubi-etq__cab"><img src="assets/logo/horizontal.svg" alt="" class="ubi-etq__logo"><span class="ubi-etq__tipo"><small>UBICACIÓN</small><b>${esc(e.tipoTxt)}</b></span></div>
       <div class="ubi-etq__ruta">${esc(String(e.ruta).toUpperCase())}</div><div class="ubi-etq__cod">${esc(e.codigo)}</div><div class="ubi-etq__bar">${svg}</div><div class="ubi-etq__pie">${esc(e.codigo)}</div></div>`;   // guardian-ok: barrasSVG solo dibuja rectángulos y escapa el texto
   }

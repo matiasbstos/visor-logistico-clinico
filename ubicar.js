@@ -373,7 +373,7 @@
     const el = document.getElementById('ubr-ubic'), u = est.ubicacion; if (!el) return;
     el.className = 'ubr-ubic' + (u ? ' ubr-ubic--ok' : '');
     el.innerHTML = u ? `<span class="ubr-paso-n" aria-hidden="true"><i class="ph-bold ph-map-pin"></i></span><div class="ubr-ubic-t"><small>Ubicación · ${esc(u.bodegaNombre)}</small><b>${esc(u.ruta)}</b><code>${esc(u.codigo)}</code></div><button type="button" class="btn btn-outline btn-sm" id="ubr-cambiar">Cambiar</button>`
-      : '<span class="ubr-paso-n" aria-hidden="true">1</span><div class="ubr-ubic-t"><b>Lee la ubicación</b><small>Pistolea la etiqueta del mueble, repisa, cajón o bandeja, o presiona «Abrir cámara».</small></div>';
+      : '<span class="ubr-paso-n" aria-hidden="true">1</span><div class="ubr-ubic-t"><b>Lee la ubicación</b><small>Pistolea la etiqueta del mueble, repisa, cajón o bandeja o usa la cámara.</small></div>';
     const inp = raiz() && raiz().querySelector('.lc-in'); if (inp) inp.placeholder = u ? 'Pistolea el producto: caja, unidad o código…' : 'Pistolea la etiqueta de la ubicación…';
     const p2 = document.getElementById('ubr-paso2'); if (p2) p2.classList.toggle('ubr-off', !u);
   }

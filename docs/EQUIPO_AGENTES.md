@@ -43,6 +43,15 @@ Creado el 06-12-2026 a partir del taller de Lauren Tan (SpaceXAI) sobre equipos 
 | **Watson** | Dr. John Watson, el cronista | Después de publicar: confirma en sarinventario.web.app la versión servida, que no haya errores de carga, y deja el acta del cambio |
 | **Hudson** | Mrs. Hudson, la casera | Cada pocos días: convierte los errores repetidos en controles automáticos y mantiene el mapa de funciones |
 
+## Wiggins: ahorro de tokens (11-12)
+El usuario pidió un agente que evite el sobreuso de las sesiones. **Wiggins** (`.claude/agents/wiggins.md`, modelo haiku) se usa antes de lanzar agentes:
+- decide qué se hace sin agente;
+- elige el modelo (haiku para buscar, sonnet para implementar pantallas, opus solo para stock, reglas o seguridad);
+- elige revisores según el riesgo (no todos para todo);
+- deja encargos cortos con archivos y líneas exactas, y limita el trabajo y el largo de la entrega.
+
+Todos los agentes cumplen la sección 0.1 de AGENTS.md. Regla práctica: no más de 2–3 agentes a la vez, y tras un corte por límite se retoma el mismo agente.
+
 ## Flujo de cada entrega
 1. **Mycroft** revisa el tablero y define la ruta.
 2. **Hannibal o Leonard** planifican, si el cambio es grande.

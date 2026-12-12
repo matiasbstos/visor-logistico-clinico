@@ -17,6 +17,14 @@ Directiva maestra para cualquier agente o desarrollador que trabaje en este repo
 
 ---
 
+## 0.1 USO EFICIENTE (todo agente lo cumple; lo vigila «Wiggins», `.claude/agents/wiggins.md`)
+- Haz solo lo que pide el encargo. Si ves otro problema, anótalo en una línea en tu entrega; no lo arregles ni lo investigues salvo que bloquee tu tarea.
+- Empieza por los archivos y líneas que trae el encargo. Busca con `grep -n` y lee por tramos con `sed -n` o con offset; no leas archivos completos de más de 500 líneas ni recorras el repo entero.
+- No repitas trabajo: si una prueba, una captura o un dato ya está en el scratchpad o en el informe de otro agente, úsalo.
+- Corre las suites y `tools/guardian.js` una vez al final, y otra solo si cambiaste algo después.
+- Haz commit y push apenas tengas algo que funcione: si te corta el límite de uso, lo hecho no se pierde.
+- Entrega corta: lo pedido, archivo:línea, resultado y lo que falta. Sin repetir el encargo ni pegar código.
+
 ## 1. PILARES ARQUITECTÓNICOS
 
 1. **Persistencia**:

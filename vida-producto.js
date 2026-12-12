@@ -42,6 +42,7 @@
     PRESTAMO_OTORGADO: ['Prestado a otro centro (por devolver)', 'sal'], RETORNO_PRESTAMO: ['Devolución de un préstamo otorgado (vuelve al SAR)', 'ing'], ANULACION_PRESTAMO: ['Acta de préstamo anulada (stock devuelto)', 'ing'],   /* 4.338 */ REGULARIZA_SOBREGIRO: ['Adeudado regularizado (sin cambio de stock)', 'mov'],
     EDICION_ACTA: ['Acta modificada', 'mov'], RESERVA_ACTA: ['Reservado para acta por confirmar', 'mov'], LIBERA_RESERVA: ['Reserva liberada (acta eliminada)', 'mov'], CIERRE_BODEGA: ['Cierre de bodega (traslado)', 'mov'], TRASPASO: ['Traspaso entre bodegas', 'mov'], ASIGNACION_BODEGA: ['Bodega asignada', 'mov'], RENOMBRE_BODEGA: ['Bodega renombrada', 'mov'],
     REGULARIZACION: ['Regularización de stock y etiquetado', 'aju'], ANULACION_REGULARIZACION: ['Anulación de regularización', 'aju'],   /* 4.328 */
+    EDITA_FICHA: ['Ficha del producto corregida (sin cambio de stock)', 'mov'],   /* 4.357 */
     REASIGNA_LOTE: ['Lote reasignado (sin cambio de stock)', 'mov'],   /* 4.324: lote o vencimiento corregido en la etiqueta */
     INGRESO_LEVANTAMIENTO: ['Ingreso por levantamiento (LEV)', 'ing'], INGRESO_PRESTAMO: ['Préstamo recibido de otro centro', 'ing'], INGRESO_DONACION: ['Ingreso por donación', 'ing'], CORRECCION_INGRESO: ['Corrección de un ingreso', 'aju'], REINICIO_TOTAL: ['Reinicio total (stock dado de baja)', 'baj'], APERTURA_CAJA: ['Caja abierta', 'mov'], ETIQUETA_UNI: ['Unidades etiquetadas (UNI)', 'mov'], DESCARTE_VENCIDO: ['Descarte de vencidos', 'baj'], CONSUMO_UBICACION: ['Consumo en el punto de uso (conteo de ubicación)', 'sal']
   };
@@ -150,7 +151,7 @@
     cat.forEach(c => { const cod = soloDig(c.codigoMP); if ((cod && p.codigos.has(cod)) || norm(c.descripcion) === norm(sel.nombre) || norm(c.insumoName) === norm(sel.nombre)) { if (cod) p.codigos.add(cod); [c.descripcion, c.insumoName].forEach(n => { if (n) p.nombres.add(norm(n)); }); } });
     const insumos = (window.insumosDataCache || []).filter(i => coincide(i.name, i.codigoMP || i.code, p));
     insumos.forEach(i => p.nombres.add(norm(i.name)));
-    const nombresReales = [...new Set([sel.nombre, ...insumos.map(i => i.name), ...cat.filter(c => coincide(c.descripcion, c.codigoMP, p)).map(c => c.insumoName).filter(Boolean)])].slice(0, 10);
+    const nombresReales = [...new Set([sel.nombre, ...insumos.map(i => i.name), ...insumos.flatMap(i => Array.isArray(i.nombresAnteriores) ? i.nombresAnteriores : []) /* 4.357: historial con el nombre antiguo */, ...cat.filter(c => coincide(c.descripcion, c.codigoMP, p)).map(c => c.insumoName).filter(Boolean)])].slice(0, 10);
     const [ocs, actas, historial, cajas] = await Promise.all([
       f.getDocs(f.collection(db(), 'Seguimiento_OC')).then(sn => { const l = []; sn.forEach(d => l.push({ id: d.id, ...d.data() })); return l; }).catch(() => []),
       f.getDocs(f.query(f.collection(db(), 'Actas_Entrega'), f.orderBy('creadoEn', 'desc'), f.limit(400))).then(sn => { const l = []; sn.forEach(d => l.push(d.data())); return l; }).catch(() => []),

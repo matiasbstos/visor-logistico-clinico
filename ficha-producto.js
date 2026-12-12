@@ -186,7 +186,7 @@
     try {
       const sn = await f.getDocs(f.query(f.collection(db(), 'Insumos'), f.limit(5000))), docs = [];
       sn.forEach(d => { const x = { id: d.id, ...d.data() }; if (coincide(x, nombre, codigo)) docs.push(x); });
-      const nombres = [...new Set([nombre, ...docs.map(d => d.name)].filter(Boolean))].slice(0, 6), movs = [], vistos = new Set();
+      const nombres = [...new Set([nombre, ...docs.map(d => d.name), ...docs.flatMap(d => Array.isArray(d.nombresAnteriores) ? d.nombresAnteriores : []) /* 4.357 */].filter(Boolean))].slice(0, 6), movs = [], vistos = new Set();
       const sumar = (hs) => hs.forEach(d => { if (vistos.has(d.id)) return; vistos.add(d.id); const m = d.data(); if (m.sinEfectoStock) return; movs.push({ ...m, _f: fechaDe(m.date || m.timestamp || m.fecha) }); });
       for (const n of nombres) { sumar(await f.getDocs(f.query(f.collection(db(), 'Historial_Movimientos'), f.where('insumoName', '==', n), f.limit(300)))); }
       /* 4.339: las llegadas aparte (un producto con mucho movimiento puede tener su primer ingreso fuera de los 300 de arriba) */

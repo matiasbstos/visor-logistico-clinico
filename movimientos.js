@@ -93,6 +93,7 @@
     ASIGNACION_BODEGA: T(0, 'info', 'Bodega asignada'),
     UBICACION: T(0, 'info', 'Ubicado en mueble o estante (sin cambio de stock)'),   /* 4.344: Ubicar dentro de la misma bodega */
     RENOMBRE_BODEGA: T(0, 'info', 'Bodega renombrada'),
+    EDITA_FICHA: T(0, 'info', 'Ficha del producto corregida (sin cambio de stock)'),   /* 4.357: nombre / u. por caja desde el editor de etiquetas */
     ACTA_PRUEBA: T(0, 'info', 'Acta de prueba (sin efecto en stock)'),
     EDICION_PLANTILLA_BANDEJA: T(0, 'info', 'Plantilla de bandeja editada')
   };

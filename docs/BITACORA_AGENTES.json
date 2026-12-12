@@ -155,6 +155,13 @@
     "tarea": "Manual dentro del Visor: 10 guías, 51 capturas",
     "ref": "v21.317"
    }
+  ],
+  "stuart": [
+   {
+    "fecha": "2026-12-12",
+    "tarea": "Editor de etiquetas: corrige nombre y u/caja en la ficha del producto",
+    "ref": "v21.325"
+   }
   ]
  }
 }

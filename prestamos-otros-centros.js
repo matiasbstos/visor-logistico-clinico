@@ -27,7 +27,8 @@
 
   async function devolver(p, qty) {
     const f = fs(), r0 = aplicarDevolucion(p, qty); if (r0.error) { toast('Devolución', r0.error, 'error'); return false; }
-    const ref = f.doc(f.collection(db(), 'Contadores'), p.id), insRef = f.doc(f.collection(db(), 'Insumos'), p.insumoId), hist = f.doc(f.collection(db(), 'Historial_Movimientos'));
+    const sig = window.SAR_Fusion && p.insumoId ? await window.SAR_Fusion.seguir(p.insumoId).catch(() => null) : null;   /* fusión segura: préstamo de una ficha unida → la que quedó */
+    const ref = f.doc(f.collection(db(), 'Contadores'), p.id), insRef = f.doc(f.collection(db(), 'Insumos'), (sig && sig.id) || p.insumoId), hist = f.doc(f.collection(db(), 'Historial_Movimientos'));
     try {
       await f.runTransaction(db(), async (tx) => {
         /* v21.281 (B.A. #3): el préstamo se lee DENTRO de la transacción; con dos clics o dos sesiones el segundo ve lo ya devuelto. */
@@ -39,7 +40,7 @@
         tx.update(insRef, { quantity: stock - q, batches: dl.batches, updatedAt: f.serverTimestamp() });
         tx.update(ref, { devuelto: r.devuelto, estado: r.estado, updatedAt: f.serverTimestamp() });
         /* 4.325: registro único. Bodega real → PRESTAMO (devuelto al centro que prestó). */
-        window.SAR_Mov.registrar(tx, { ref: hist, type: 'DEVOLUCION_PRESTAMO', efecto: 'STOCK', insumoName: p.insumoName || d.name || 'S/N', insumoId: p.insumoId, idInsumoOrigen: p.insumoId, quantity: q, delta: -q,
+        window.SAR_Mov.registrar(tx, { ref: hist, type: 'DEVOLUCION_PRESTAMO', efecto: 'STOCK', insumoName: p.insumoName || d.name || 'S/N', insumoId: insRef.id, idInsumoOrigen: insRef.id, quantity: q, delta: -q,
           bodegaOrigen: String(d.location || '').trim() || 'Bodega Central', bodegaDestino: 'PRESTAMO', batch: String(p.batch || ''), lotes: [{ lote: String(p.batch || 'S/L'), vence: '', q }],
           origenCentro: p.centro, destination: p.centro, centro: p.centro, prestamoId: p.id, user: usuario(), document: 'S/N', saldoAntes: stock, saldoDespues: stock - q, ...(d.codigoSAR ? { codigoSAR: d.codigoSAR } : {}) });
       });

@@ -147,7 +147,7 @@ window.SAR_buscarInsumoCentral = async function (nombre) {
     const snap = await F.getDocs(F.query(F.collection(d, 'Insumos'), F.where('name', '==', nombre), F.limit(25)));
     if (snap.empty) return null;
     /* v21.228: con repetidos del mismo nombre, el de Central con MÁS stock (antes el primero, que podía ser un provisional en 0) */
-    const docs = snap.docs.filter(x => x.data().status !== 'CUARENTENA').sort((a, b) => (Number(b.data().quantity) || 0) - (Number(a.data().quantity) || 0));
+    const docs = snap.docs.filter(x => x.data().status !== 'CUARENTENA' && !x.data().fusionadoEn).sort((a, b) => (Number(b.data().quantity) || 0) - (Number(a.data().quantity) || 0));
     if (!docs.length) return null;
     const central = docs.find(x => /central/i.test(String(x.data().location || ''))) || docs.find(x => !x.data().location) || docs[0];
     return { id: central.id, ref: F.doc(d, 'Insumos', central.id) };
@@ -3349,7 +3349,7 @@ document.addEventListener('DOMContentLoaded', () => {
                     }
                 }
 
-                globalInventorySnapshots = snapshot.docs;
+                globalInventorySnapshots = snapshot.docs.filter(d => !(d.data() || {}).fusionadoEn);   /* fusión segura: las fichas unidas (FUSIONADO) no se listan */
                 window.globalInventorySnapshots = globalInventorySnapshots;
                 if (window.SAR_AliasInsumos) window.SAR_AliasInsumos.hidratarLista(globalInventorySnapshots);
                 applyInventoryFilters();
@@ -3671,7 +3671,7 @@ document.addEventListener('DOMContentLoaded', () => {
                 }
                 // 2) mismo producto en otras bodegas
                 const sn = await getDocs(query(collection(db, 'Insumos'), where('name', '==', d.name)));
-                const otros = []; sn.forEach(x => { if (x.id !== id) otros.push(x.data()); });
+                const otros = []; sn.forEach(x => { if (x.id !== id && !x.data().fusionadoEn) otros.push(x.data()); });
                 if (!otros.length) return;
                 const fecha = (v) => { const f = A && A.parseFecha(v); return f ? f.toLocaleDateString('es-CL') : '—'; };
                 const tot = otros.reduce((t, o) => t + (Number(o.quantity) || 0), 0) + a.total;
@@ -3907,7 +3907,7 @@ document.addEventListener('DOMContentLoaded', () => {
                     const sn = await getDocs(query(insumosRef, finalId ? where('code', '==', finalId) : where('name_lowercase', '==', cleanName.toLowerCase()), limit(20)));
                     const sn2 = finalId ? null : await getDocs(query(insumosRef, where('name', '==', cleanName), limit(20))).catch(() => null);   /* registros antiguos sin name_lowercase */
                     const docsI = [...new Map([...sn.docs, ...(sn2 ? sn2.docs : [])].map(d => [d.id, d])).values()];
-                    const cand = docsI.filter(d => { const x = d.data(), l = String(x.location || '').trim(); return x.status !== 'CUARENTENA' && (l === bodega || (!l && /central/i.test(bodega))); })
+                    const cand = docsI.filter(d => { const x = d.data(), l = String(x.location || '').trim(); return x.status !== 'CUARENTENA' && !x.fusionadoEn && (l === bodega || (!l && /central/i.test(bodega))); })
                         .sort((a, b) => (Number(b.data().quantity) || 0) - (Number(a.data().quantity) || 0));
                     const ref = cand.length ? cand[0].ref : doc(insumosRef);
                     let nuevo = false;
@@ -5180,7 +5180,7 @@ document.addEventListener('DOMContentLoaded', () => {
         } else {
             /* v21.245 (B.A.): la lista en memoria puede no estar al día (cola al volver internet): se busca en Firestore antes de crear uno nuevo,
                y si no existe se usa un id fijo por nombre y bodega, así dos ingresos en cola del mismo producto nuevo no crean dos fichas */
-            try { const qs = await getDocs(query(collection(db, 'Insumos'), where('name_lowercase', '==', nombreInput.trim().toLowerCase()), limit(10))); qs.forEach(x => { if (!insumoId && _nb(x.data().location || x.data().ubicacion || 'Bodega Central') === _nb(destinoNombre)) insumoId = x.id; }); } catch (eQ) { /* sin red: id fijo */ }
+            try { const qs = await getDocs(query(collection(db, 'Insumos'), where('name_lowercase', '==', nombreInput.trim().toLowerCase()), limit(10))); qs.forEach(x => { if (!insumoId && _nb(x.data().location || x.data().ubicacion || 'Bodega Central') === _nb(destinoNombre)) insumoId = x.data().fusionadoEn || x.id; });   /* ficha unida → la que quedó (misma bodega) */ } catch (eQ) { /* sin red: id fijo */ }
             const sl = (t) => String(t || '').normalize('NFD').replace(/[\u0300-\u036f]/g, '').toLowerCase().replace(/[^a-z0-9]+/g, '-').replace(/^-|-$/g, '').slice(0, 60);
             if (!insumoId) insumoId = `ing_${sl(nombreInput)}__${sl(destinoNombre)}`;
         }
@@ -13177,7 +13177,7 @@ function doGet(e) {
      *  sin cuarentena, el de más stock. Igual para contar, corregir y mermar (antes la corrección podía caer en otra bodega). */
     async function tomaRegistro(nombre, ubic) {
         const u = String(ubic || 'Bodega Central').trim(), sn = await getDocs(query(collection(db, 'Insumos'), where('name_lowercase', '==', String(nombre || '').trim().toLowerCase()), limit(10)));
-        const ok = sn.docs.filter(d => { const x = d.data(), l = String(x.location || '').trim(); return x.status !== 'CUARENTENA' && (l === u || (!l && /central/i.test(u))); })
+        const ok = sn.docs.filter(d => { const x = d.data(), l = String(x.location || '').trim(); return x.status !== 'CUARENTENA' && !x.fusionadoEn && (l === u || (!l && /central/i.test(u))); })
             .sort((a, b) => (String(b.data().location || '').trim() === u) - (String(a.data().location || '').trim() === u) || (Number(b.data().quantity) || 0) - (Number(a.data().quantity) || 0));
         return { empty: !ok.length, docs: ok.slice(0, 1) };
     }

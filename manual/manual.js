@@ -21,7 +21,7 @@
     function guia(id) {
         const g = porId(id), r = raiz(); if (!g || !r) return indice();
         r.innerHTML = `<div class="man-wrap"><button type="button" class="man-volver" data-x="v">← Todas las guías</button><h2>${esc(g.titulo)}</h2><p class="man-sub">${esc(g.resumen)}</p>
-          <ol class="man-pasos">${g.pasos.map((p, i) => `<li class="man-paso"><span class="man-num" aria-hidden="true">${i + 1}</span><div class="man-cu"><h3>${esc(p.t)}</h3><p>${esc(p.x)}</p>${p.img ? `<div class="man-imgs">${img(p.img, '', 'Paso ' + (i + 1) + ': ' + p.t)}${img(p.img390, 'man-m', 'Paso ' + (i + 1) + ' en el teléfono')}</div><p class="man-nota">${NOTA}</p>` : ''}</div></li>`).join('')}</ol></div>`;
+          <ol class="man-pasos">${g.pasos.map((p, i) => `<li class="man-paso"><span class="man-num" aria-hidden="true">${i + 1}</span><div class="man-cu"><h3>${esc(p.t)}</h3><p>${esc(p.x)}</p>${(p.img || p.img390) ? `<div class="man-imgs">${img(p.img, '', 'Paso ' + (i + 1) + ': ' + p.t)}${img(p.img390, 'man-m', 'Paso ' + (i + 1) + ' en el teléfono')}</div><p class="man-nota">${NOTA}</p>` : ''}</div></li>`).join('')}</ol></div>`;
         r.querySelector('[data-x="v"]').addEventListener('click', indice);
         r.scrollIntoView && r.scrollIntoView({ block: 'start' });
     }

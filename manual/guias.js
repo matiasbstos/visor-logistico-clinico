@@ -38,19 +38,18 @@
             { t: 'Toca «Ubicar»', x: 'Se guardan todos los productos de la lista. Sale el aviso verde con cuántos quedaron en esa ubicación.', img: 'ubicar-5.webp', img390: 'ubicar-5-m.webp' }
         ] },
         { id: 'contar-reponer', titulo: 'Contar y reponer', resumen: 'Contar lo que queda en un mueble; lo que falta queda como consumo y se pide para volver al máximo.', vistas: ['view-punto-uso'], movil: true, pasos: [
-            { t: 'Abre Contar y reponer', x: 'Menú Movimientos → «Contar y reponer», o el acceso del teléfono. Parte en la pestaña «Contar ubicación».', img: 'contar-reponer-1.webp', img390: 'contar-reponer-1-m.webp' },
-            { t: 'Lee la ubicación', x: 'Pistolea la etiqueta del lugar. El sistema NO te muestra lo esperado: cuenta lo que ves.', img: 'contar-reponer-2.webp', img390: 'contar-reponer-2-m.webp' },
-            { t: 'Cuenta los productos', x: 'Pistolea cada producto (suma 1 por lectura) o escribe la cantidad. Si hay algo que no esperábamos, se agrega.', img: 'contar-reponer-3.webp', img390: 'contar-reponer-3-m.webp' },
-            { t: 'Revisa', x: 'Toca «Revisar»: ves esperado, contado y diferencia. Si falta, el motivo por defecto es «Consumo». Puedes cambiar el máximo del producto.', img: 'contar-reponer-4.webp', img390: 'contar-reponer-4-m.webp' },
-            { t: 'Confirma', x: 'El faltante se descuenta como consumo y se crea UNA solicitud de reposición por zona y día, con lo que falta para llegar al máximo.', img: 'contar-reponer-5.webp', img390: 'contar-reponer-5-m.webp' },
-            { t: 'Repón cuando llegue', x: 'En la pestaña «Reponer» lee la ubicación y el producto despachado, pon la cantidad y toca «Reponer». No deja si el producto o lote no es el despachado.', img: 'contar-reponer-6.webp' }
+            { t: 'Abre y lee la ubicación', x: 'Menú Movimientos → «Contar y reponer», o el acceso del teléfono. En la pestaña «Contar ubicación» pistolea la etiqueta del lugar. El sistema NO te muestra lo esperado: cuenta lo que ves.', img: 'contar-reponer-1.webp', img390: 'contar-reponer-1-m.webp' },
+            { t: 'Cuenta los productos', x: 'Pistolea cada producto (suma 1 por lectura) o escribe la cantidad. Si hay algo que no esperábamos, se agrega. Aquí contar es obligatorio.', img: 'contar-reponer-2.webp', img390: 'contar-reponer-2-m.webp' },
+            { t: 'Revisa', x: 'Toca «Revisar»: ves esperado, contado y diferencia. Si falta, el motivo por defecto es «Consumo». Puedes cambiar el máximo del producto.', img: 'contar-reponer-3.webp', img390: 'contar-reponer-3-m.webp' },
+            { t: 'Confirma', x: 'El faltante se descuenta como consumo y se crea UNA solicitud de reposición por zona y día, con lo que falta para llegar al máximo.', img: 'contar-reponer-4.webp', img390: 'contar-reponer-4-m.webp' },
+            { t: 'Repón cuando llegue', x: 'En la pestaña «Reponer» lee la ubicación y el producto despachado, pon la cantidad y toca «Reponer». No deja si el producto o lote no es el despachado.', img: null }
         ] },
         { id: 'prestamos-otorgados', titulo: 'Préstamos otorgados', resumen: 'Prestar insumos a otro centro y seguir lo que falta por devolver.', vistas: ['view-actas-entrega'], pasos: [
             { t: 'Crea un acta de entrega', x: 'En Actas de entrega toca «Emitir».', img: 'prestamos-otorgados-1.webp' },
             { t: 'Motivo: Préstamo a otro centro', x: 'Cambia el Motivo de «Entrega» a «Préstamo a otro centro». Así no cuenta como consumo.', img: 'prestamos-otorgados-2.webp' },
             { t: 'Elige el centro y los productos', x: 'El centro es obligatorio. Solo se prestan productos con ficha y stock en el sistema.', img: 'prestamos-otorgados-3.webp' },
             { t: 'Mira lo pendiente', x: 'Pestaña «Préstamos otorgados»: por centro, producto, lote y acta ves prestado, devuelto y pendiente.', img: 'prestamos-otorgados-4.webp' },
-            { t: 'Cuando devuelven', x: 'La devolución se registra en Ingresos sin OC, motivo «Nos devuelven lo que prestamos».', img: 'prestamos-otorgados-5.webp' }
+            { t: 'Cuando devuelven', x: 'La devolución se registra en Ingresos sin OC, motivo «Nos devuelven lo que prestamos».', img: null }
         ] },
         { id: 'existencias-lote-oc', titulo: 'Existencias: buscar por lote y OC', resumen: 'Buscar un producto por nombre, lote u orden de compra y ver cuándo llegó.', vistas: ['view-inventario'], pasos: [
             { t: 'Elige cómo buscar', x: 'Arriba del buscador de Existencias hay tres opciones: Nombre, Lote u Orden de compra.', img: 'existencias-lote-oc-1.webp' },
@@ -65,7 +64,7 @@
             { t: 'Lee la guía y recibe', x: 'El N° de guía es obligatorio. Si esa guía ya se recibió en esta orden, el sistema no la repite. Si llega de más, queda anotado «de más».', img: 'otra-guia-3.webp' }
         ] },
         { id: 'unidad-etiquetas-entrega', titulo: 'Unidad al pedir y etiquetas al entregar', resumen: 'Pedir en unidades o en cajas, y etiquetar lo que se entrega.', vistas: ['view-solicitudes-insumos', 'view-solicitud-insumos'], pasos: [
-            { t: 'Al pedir: unidades o cajas', x: 'En cada línea del pedido elige Unidades o Cajas. Con cajas ves la equivalencia en unidades.', img: 'unidad-etiquetas-entrega-1.webp' },
+            { t: 'Al pedir: unidades o cajas', x: 'En la página «Pedir insumos», cada línea del pedido tiene Unidades o Cajas. Con cajas ves la equivalencia en unidades.', img: null, img390: 'unidad-etiquetas-entrega-1-m.webp' },
             { t: 'Al entregar: confirma', x: 'En Solicitudes recibidas, toca «Confirmar entrega».', img: 'unidad-etiquetas-entrega-2.webp' },
             { t: '¿Cómo va empacado?', x: 'Revisa cajas y unidades por caja (vienen de la ficha) y toca «Imprimir etiquetas». Se abre el editor de etiquetas ya lleno.', img: 'unidad-etiquetas-entrega-3.webp' },
             { t: 'Nota', x: 'Esto solo crea etiquetas: el stock no cambia. Si el producto y lote ya tiene etiqueta, aparece «Ya tiene etiqueta».', img: null }

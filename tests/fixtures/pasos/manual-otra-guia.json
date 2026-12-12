@@ -1,0 +1,7 @@
+[
+  { "accion": "esperar", "selector": ".soc-card", "captura": false },
+  { "accion": "click", "selector": "button:has-text(\"Recibidas\")", "nombre": "filtro-recibidas", "espera": 1200 },
+  { "accion": "click", "selector": ".soc-arch-fila[data-oc=\"1298355-904-ag26\"]", "nombre": "orden-abierta", "espera": 1500 },
+  { "accion": "esperar", "selector": "#soc-recep-extra", "nombre": "boton-otra-guia" },
+  { "accion": "click", "selector": "#soc-recep-extra", "nombre": "ventana-recepcion", "espera": 1500 }
+]

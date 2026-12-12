@@ -185,6 +185,7 @@
         { id: 'pedir', t: 'Pedir insumos', d: 'Para que los servicios pidan insumos desde el teléfono.', url: new URL('solicitar.html', window.location.href).href, ico: 'assets/icon-pedidos-192.png', roles: null },
         { id: 'conteo', t: 'Conteo e ingreso', d: 'Para los contadores: levantamiento caja por caja con tag «CONTADO» (rol contador).', url: new URL('solicitar.html?modo=contar', window.location.href).href, ico: 'assets/icon-conteo-192.png', roles: PERSONAL.concat(['contador']) },
         { id: 'ubicar', t: 'Ubicar', d: 'Lee la etiqueta del mueble o estante y después los productos que dejas ahí.', url: new URL('./', window.location.href).href.replace(/#.*$/, '') + '#view-ubicar', ico: 'assets/icon-192.png', roles: PERSONAL },
+        { id: 'contar-ubicacion', t: 'Contar y reponer', d: 'Cuenta una ubicación (descuenta el consumo y pide lo que falta) o deja en su lugar lo que llegó.', url: new URL('./', window.location.href).href.replace(/#.*$/, '') + '#view-punto-uso', ico: 'assets/icon-192.png', roles: PERSONAL },
         { id: 'fotos', t: 'Fotos SAR', d: 'Para sacar y cambiar fotos de productos y cajas (solo superadministrador).', url: URL_FOTOS(), ico: 'assets/icon-fotos-192.png', roles: ['superadmin'] }];
     const rolActual = () => String((document && document.body && document.body.dataset.userRole) || '').toLowerCase();
     /** Accesos que ve un rol (por defecto, el de la sesión). Puro respecto del rol. */

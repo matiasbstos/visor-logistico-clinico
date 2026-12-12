@@ -38,6 +38,8 @@
   const lotesDe = (d) => (Array.isArray(d.batches) && d.batches.length ? d.batches.map(b => ({ ...b })) : (num(d.quantity) > 0 ? [{ batch: d.batch || 'S/L', quantity: num(d.quantity), expirationDate: d.expirationDate || '' }] : []));
   /** Id fijo de la asignación: producto (ficha) + lote + ubicación. */
   const idAsignacion = (bodegaId, codigo, insumoId, lote) => `ub_${slug(bodegaId)}__${String(codigo).toUpperCase()}__${String(insumoId).replace(/[/\s]/g, '_').slice(0, 120)}__${slug(loteK(lote)) || 'sl'}`;
+  /** Id fijo del máximo (4.346): producto (ficha) + ubicación; doc modelo 'maximo' en Asignaciones_Ubicacion (sin cantidad ni lote). */
+  const idMaximo = (bodegaId, codigo, insumoId) => `mx_${slug(bodegaId)}__${String(codigo).toUpperCase()}__${String(insumoId).replace(/[/\s]/g, '_').slice(0, 120)}`;
   /** Clave para sumar lecturas: mismo producto + lote + origen (y misma caja si vino de una etiqueta). */
   const claveLinea = (l) => [l.tipo, l.tipo === 'regulariza' ? norm(l.nombre) : l.insumoId, loteK(l.lote), l.tipo === 'regulariza' ? String(l.vence || '') : '', l.caja ? l.caja.folio : ''].join('|');
   /** Puro: agrega una lectura a la lista; si ya está (misma clave y sin ubicar), suma. Devuelve {lineas, linea, sumada}. */
@@ -93,6 +95,23 @@
     (sn.docs || []).forEach(x => { const a = x.data(); if (a.bodegaId === bodegaId && loteK(a.lote) === loteK(lote)) t += ent(a.cantidad); });
     return t;
   }
+  /** Unidades del producto en esa ubicación, sin contar la asignación `excluir` (para proponer el máximo). */
+  async function enUbicacion(F, D, insumoId, u, excluir) {
+    const sn = await F.getDocs(F.query(F.collection(D, 'Asignaciones_Ubicacion'), F.where('insumoId', '==', insumoId), F.limit(500))); let t = 0;
+    (sn.docs || []).forEach(x => { const a = x.data(); if (x.id !== excluir && a.modelo !== 'maximo' && a.bodegaId === u.bodegaId && String(a.codigo || '').toUpperCase() === String(u.codigo).toUpperCase()) t += ent(a.cantidad); });
+    return t;
+  }
+  /** «Reponer» (4.346): la línea despachada de la solicitud (l.reponer = {solId, li, grupo}) baja su pendiente. Lanza si ya no queda. */
+  function cerrarPorReponer(ssol, l, q) {
+    if (!ssol.exists()) throw new Error('La solicitud de reposición ya no existe.');
+    const s = ssol.data(), ls = (s.lineas || []).map(x => ({ ...x })), x = ls[l.reponer.li];
+    const sel = x && (x.seleccion || []).find(z => `${z.insumoId}|${z.clave}` === l.reponer.grupo);
+    if (!sel || !(x.movidos || []).includes(l.reponer.grupo)) throw new Error(`${l.nombre}: esa línea de la solicitud no está despachada.`);
+    const rep = { ...(x.repuesto || {}) }, queda = ent(sel.qty) - ent(rep[l.reponer.grupo]);
+    if (q > queda) throw new Error(`${l.nombre}: del lote ${loteK(sel.lote)} quedan ${queda} u. por reponer aquí (pediste ${q}).`);
+    rep[l.reponer.grupo] = ent(rep[l.reponer.grupo]) + q; x.repuesto = rep; ls[l.reponer.li] = x;
+    return { lineas: ls, repuestoEn: new Date().toISOString() };
+  }
   const histRef = (F, D, est, l) => F.doc(D, 'Historial_Movimientos', `ubic-${est.opId}-${l.id}`);
   function asignacionDoc(prev, u, insumoId, l, q, extra) {
     const a = prev || {};
@@ -112,8 +131,14 @@
     const d0 = s0.data(), misma = normBod(d0.location) === normBod(u.bodegaNombre);
     const refD = misma ? refO : await buscarDestino(F, D, d0, u.bodegaNombre);
     const refA = F.doc(D, 'Asignaciones_Ubicacion', idAsignacion(u.bodegaId, u.codigo, refD.id, l.lote));
+    /* 4.346: máximo por producto y ubicación (lo cargado, o el escrito en la línea) y cierre de lo «por reponer» de una solicitud */
+    const refMx = l.reponer ? null : F.doc(D, 'Asignaciones_Ubicacion', idMaximo(u.bodegaId, u.codigo, refD.id));
+    const otrosLotes = refMx ? await enUbicacion(F, D, refD.id, u, refA.id) : 0;
+    const refSol = l.reponer ? F.doc(D, 'Solicitudes_Insumos', l.reponer.solId) : null;
     return F.runTransaction(D, async (tx) => {
       const h = await tx.get(refH); if (h.exists()) return { ya: true, folio: h.data().document || '' };
+      const smx = refMx ? await tx.get(refMx) : null, ssol = refSol ? await tx.get(refSol) : null;
+      const cierre = ssol ? cerrarPorReponer(ssol, l, q) : null;
       const so = await tx.get(refO); if (!so.exists()) throw new Error(`${l.nombre}: la ficha de origen ya no existe.`);
       const sd = misma ? so : await tx.get(refD), sa = await tx.get(refA);
       const ctr = !misma && !est.folio && window.SAR_Folio ? await window.SAR_Folio.leer(tx, 'TRA') : null;
@@ -151,7 +176,11 @@
           document: folio, documento: folio, lotes: movidos.map(x => ({ ...x, lote: String(x.batch ?? 'S/L'), vence: x.expirationDate || '', q: x.used })), idInsumoOrigen: l.insumoId, idInsumoDestino: refD.id,
           saldoAntes: num(d.quantity), saldoDespues: num(d.quantity) - q, nota: `Ubicar: ${q} u. a ${ruta}` }, { f: F, db: D });
       }
-      tx.set(refA, asignacionDoc(sa.exists() ? sa.data() : null, u, refD.id, { ...l, vence: lb.expirationDate }, q, { histId }));
+      const asg = asignacionDoc(sa.exists() ? sa.data() : null, u, refD.id, { ...l, vence: lb.expirationDate }, q, { histId });
+      tx.set(refA, asg);
+      if (refMx) { const m0 = smx.exists() ? ent(smx.data().max) : 0, max = ent(l.max) > 0 ? ent(l.max) : Math.max(m0, otrosLotes + asg.cantidad);
+        if (max !== m0) tx.set(refMx, { modelo: 'maximo', bodegaId: u.bodegaId, codigo: u.codigo, ruta, insumoId: refD.id, insumoName: d.name || l.nombre, max, actualizadoPor: usuario(), actualizadoEn: new Date().toISOString() }); }
+      if (cierre) tx.update(refSol, cierre);
       if (cajasW) cajasW();
       return { folio, tipo: misma ? 'ubicacion' : 'traspaso', destinoId: refD.id };
     });
@@ -354,7 +383,7 @@
     el.innerHTML = (resultado ? `<div class="ubr-res" role="status"><i class="ph-bold ph-check-circle" aria-hidden="true"></i><b>${esc(resultado)}</b></div>` : '') +
       (quitado ? `<div class="ubr-desh" role="status"><span>Quitaste ${esc(quitado.linea.nombre)}</span><button type="button" class="btn btn-outline btn-sm" id="ubr-deshacer">Deshacer</button></div>` : '') +
       (l.length ? l.map(x => { const h = est.hechas[x.id];
-        return `<div class="ubr-lin${h ? ' ubr-lin--ok' : ''}">${window.SAR_Imagenes ? window.SAR_Imagenes.thumb(x.nombre, {}) : ''}<div class="ubr-lin-t"><b>${esc(x.nombre)}</b>${x.controlado ? ' <span class="ubr-ctrl">Controlado</span>' : ''}<small>Lote ${esc(loteK(x.lote))}${x.vence ? ' · vence ' + esc(x.vence) : ''} · ${x.tipo === 'regulariza' ? 'No estaba en el stock (regulariza)' : 'desde ' + esc(x.bodegaOrigen || '')}${x.caja ? ' · ' + esc(x.caja.folio) : ''}</small></div>
+        return `<div class="ubr-lin${h ? ' ubr-lin--ok' : ''}">${window.SAR_Imagenes ? window.SAR_Imagenes.thumb(x.nombre, {}) : ''}<div class="ubr-lin-t"><b>${esc(x.nombre)}</b>${x.controlado ? ' <span class="ubr-ctrl">Controlado</span>' : ''}<small>Lote ${esc(loteK(x.lote))}${x.vence ? ' · vence ' + esc(x.vence) : ''} · ${x.tipo === 'regulariza' ? 'No estaba en el stock (regulariza)' : 'desde ' + esc(x.bodegaOrigen || '')}${x.caja ? ' · ' + esc(x.caja.folio) : ''}</small>${!h && !x.intentada && x.tipo !== 'regulariza' ? `<label class="ubr-max">Máximo aquí<input type="number" class="form-control" min="1" inputmode="numeric" data-max="${esc(x.id)}" value="${x.max ? Number(ent(x.max)) : ''}" placeholder="${Number(ent(x.qty))}" aria-label="Máximo de ${esc(x.nombre)} en esta ubicación"></label>` : ''}</div>
           ${!h && x.intentada ? `<span class="ubr-hecho ubr-pend"><i class="ph-bold ph-clock" aria-hidden="true"></i> ${Number(ent(x.qty))} u. · sin confirmar (vuelve a «Ubicar»)</span><button type="button" class="ubr-x" data-quitar="${esc(x.id)}" aria-label="Quitar ${esc(x.nombre)}"><i class="ph-bold ph-x" aria-hidden="true"></i></button>` : h ? `<span class="ubr-hecho"><i class="ph-bold ph-check" aria-hidden="true"></i> ${ent(x.qty)} u. ubicadas</span>` : `<div class="ubr-cant"><button type="button" class="btn btn-outline" data-menos="${esc(x.id)}" aria-label="Una menos">−</button><input type="number" class="form-control" min="1" value="${ent(x.qty)}" data-cant="${esc(x.id)}" inputmode="numeric" aria-label="Cantidad de ${esc(x.nombre)}"><button type="button" class="btn btn-outline" data-mas="${esc(x.id)}" aria-label="Una más">+</button></div><button type="button" class="ubr-x" data-quitar="${esc(x.id)}" aria-label="Quitar ${esc(x.nombre)}"><i class="ph-bold ph-x" aria-hidden="true"></i></button>`}</div>`; }).join('')
         : `<div class="ubr-vacio"><i class="ph-bold ph-package" aria-hidden="true"></i><span>${est.ubicacion ? 'Lee los productos que dejas aquí. Cada lectura se suma a la lista.' : 'Primero lee la ubicación.'}</span></div>`);
     if (window.SAR_Imagenes && window.SAR_Imagenes.rellenar) try { window.SAR_Imagenes.rellenar(el); } catch (e) { /* sin fotos */ }
@@ -415,7 +444,8 @@
         quitado = { linea: { ...l0, intentada: false, id: 'l' + azar(8) }, idx: i }; guardarEstado(); pintarLista(); clearTimeout(tmQuitado); tmQuitado = setTimeout(() => { quitado = null; pintarLista(); }, 8000); return; }
       const mm = q('[data-menos]') || q('[data-mas]'); if (mm) { const id = mm.dataset.menos || mm.dataset.mas, x = est.lineas.find(l => l.id === id); if (!x || est.hechas[id] || x.intentada) return; x.qty = Math.max(1, ent(x.qty) + (mm.dataset.mas ? 1 : -1)); guardarEstado(); pintarLista(); }
     });
-    el.addEventListener('change', (e) => { const id = e.target.dataset && e.target.dataset.cant; if (!id) return; const x = est.lineas.find(l => l.id === id); if (!x || est.hechas[id] || x.intentada) { pintarLista(); return; } x.qty = Math.max(1, ent(e.target.value) || 1); guardarEstado(); pintarLista(); });
+    el.addEventListener('change', (e) => { const mx = e.target.dataset && e.target.dataset.max; if (mx) { const x = est.lineas.find(l => l.id === mx); if (x && !est.hechas[mx] && !x.intentada) { x.max = ent(e.target.value) || 0; if (!x.max) delete x.max; guardarEstado(); } return; }
+      const id = e.target.dataset && e.target.dataset.cant; if (!id) return; const x = est.lineas.find(l => l.id === id); if (!x || est.hechas[id] || x.intentada) { pintarLista(); return; } x.qty = Math.max(1, ent(e.target.value) || 1); guardarEstado(); pintarLista(); });
     el.addEventListener('input', (e) => { if (e.target.id === 'ubr-buscar') buscarNombre(e.target.value); });
   }
   async function abrir() {
@@ -434,7 +464,7 @@
   }
   if (typeof document !== 'undefined' && document.readyState) { if (document.readyState === 'loading') document.addEventListener('DOMContentLoaded', iniciar); else iniciar(); }
 
-  const api = { abrir, ubicar, ubicarLinea, quitarLinea, resolverUbicacion, agregarLinea, claveLinea, filasStock, idAsignacion, resumen, nuevoEstado, asignacionesDe, marcarExistencias, _estado: () => est };
+  const api = { abrir, ubicar, ubicarLinea, quitarLinea, resolverUbicacion, agregarLinea, claveLinea, filasStock, idAsignacion, idMaximo, cerrarPorReponer, resumen, nuevoEstado, asignacionesDe, marcarExistencias, _estado: () => est };
   window.SAR_Ubicar = api;
   if (typeof module !== 'undefined' && module.exports) module.exports = api;
 })(typeof window !== 'undefined' ? window : globalThis, typeof document !== 'undefined' ? document : {});

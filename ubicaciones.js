@@ -43,10 +43,13 @@
     estante: { L: 'E', nom: 'Estante', nivel: 'contenedor', ancho: 2 },
     repisa: { L: 'R', nom: 'Repisa', nivel: 'nivel' },
     cajon: { L: 'C', nom: 'Cajón', nivel: 'nivel' },
+    puerta: { L: 'P', nom: 'Puerta', nivel: 'puerta', letra: true },   /* 4.346: Puerta A, B… (código P1, P2) */
+    estanten: { L: 'S', nom: 'Estante', nivel: 'nivel' },               /* 4.346: estante 1, 2… dentro de un mueble o puerta (código S1) */
     bandeja: { L: 'B', nom: 'Bandeja', nivel: 'bandeja' },
     espacio: { L: 'E', nom: 'Espacio', nivel: 'espacio' }
   };
-  const HIJOS = { contenedor: ['repisa', 'cajon'], nivel: ['bandeja'], bandeja: ['espacio'], espacio: [] };
+  const HIJOS = { contenedor: ['repisa', 'cajon', 'puerta', 'estanten'], puerta: ['estanten', 'repisa', 'cajon', 'bandeja'], nivel: ['bandeja'], bandeja: ['espacio'], espacio: [] };
+  const letra = (n) => (n >= 1 && n <= 26 ? String.fromCharCode(64 + n) : String(n));
   /** Código de un nodo: contenedor = PREFIJO-M01; los demás = código del padre + -R2 / -C1 / -B3 / -E1. */
   const codigoDe = (base, tipo, n) => { const c = CLASES[tipo]; return `${base}-${c.L}${c.ancho ? pad2(n) : n}`; };
 
@@ -58,12 +61,12 @@
     t = t.toUpperCase().replace(/\s+/g, '');
     if (!t || t.length > 24) return null;
     const fin = (pre, partes) => (prefijoReservado(pre) ? null : { codigo: [pre].concat(partes.filter(Boolean)).join('-'), prefijo: pre, bodegaId });
-    let m = /^([A-Z][A-Z0-9]{0,3})-([ME]\d{2})(?:-([RC]\d{1,2})(?:-(B\d{1,2})(?:-(E\d{1,2}))?)?)?$/.exec(t);
+    let m = /^([A-Z][A-Z0-9]{0,3})-([ME]\d{2})(?:-(P\d{1,2}))?(?:-([RCS]\d{1,2}))?(?:-(B\d{1,2}))?(?:-(E\d{1,2}))?$/.exec(t);   /* 4.346: puerta (P) y estante (S) */
     if (m) return fin(m[1], m.slice(2));
     m = /^([A-Z][A-Z0-9]{0,3})-([A-J]\d{2})(?:-(\d{1,2}))?$/.exec(t);   // antiguos: BS-A01, BS-A01-2
     if (m) return fin(m[1], m.slice(2));
     if (t.includes('-')) return null;
-    m = /^([A-Z][A-Z0-9]{0,3}?)([ME]\d{2})(?:([RC]\d{1,2})(?:(B\d{1,2})(?:(E\d{1,2}))?)?)?$/.exec(t);   // sin guion (pistola configurada sin «-»)
+    m = /^([A-Z][A-Z0-9]{0,3}?)([ME]\d{2})(P\d{1,2})?([RCS]\d{1,2})?(B\d{1,2})?(E\d{1,2})?$/.exec(t);   // sin guion (pistola configurada sin «-»)
     if (m) return fin(m[1], m.slice(2));
     m = /^([A-Z][A-Z0-9]{0,3}?)([A-J]\d{2})(\d)?$/.exec(t);
     if (m) return fin(m[1], m.slice(2));
@@ -79,7 +82,7 @@
     return n;
   }
   function nodo(o) {
-    const c = CLASES[o.tipo], nombre = String(o.nombre || '').trim().replace(/\s+/g, ' ').slice(0, 60) || `${c.nom} ${o.n}`;
+    const c = CLASES[o.tipo], nombre = String(o.nombre || '').trim().replace(/\s+/g, ' ').slice(0, 60) || `${c.nom} ${c.letra ? letra(o.n) : o.n}`;
     return { codigo: o.codigo, tipo: o.tipo, nivelTipo: c.nivel, nombre, n: o.n, orden: o.n, padre: o.padre || '', ruta: o.rutaPadre ? `${o.rutaPadre} · ${nombre}` : nombre,
       archivada: false, activo: true, bodegaId: o.bodegaId || '', prefijo: o.prefijo || '', modelo: 'arbol' };
   }
@@ -175,6 +178,28 @@
     return { id: 'zona-enfermeria', ...datos };
   }
 
+  /** Puro (4.346): prefijo libre para una zona nueva: sugerido por el nombre y, si ya lo usa otra bodega, iniciales o un número. */
+  function prefijoLibre(nombre, usados) {
+    const u = new Set((usados || []).map(x => String(x || '').toUpperCase())), base = sugerirPrefijo(nombre);
+    const ini = String(nombre || '').normalize('NFD').replace(/[̀-ͯ]/g, '').toUpperCase().replace(/[^A-Z0-9 ]/g, '').split(/\s+/).filter(w => w.length > 2).map(w => w[0]).join('').slice(0, 4);
+    const cands = [base, ini].concat([2, 3, 4, 5, 6, 7, 8, 9].map(n => base.slice(0, 3) + n));
+    return cands.find(p => prefijoValido(p) && !u.has(p)) || base;
+  }
+  /** Zona de uso con nombre libre (4.346): «Estación de enfermería», «Sala de procedimientos»… Es una bodega de tipo uso con su propio
+   *  stock; `abasteceId` = bodega que la repone (por defecto la Bodega Transitoria). Si ya existe una con ese nombre, la devuelve. */
+  async function crearZona(nombre, opc) {
+    const n = String(nombre || '').trim().replace(/\s+/g, ' ').slice(0, 60); if (n.length < 3) throw new Error('Escribe el nombre de la zona (3 letras o más).');
+    const f = fs(), D = db(), sn = await f.getDocs(f.collection(D, 'Bodegas')), todas = []; let ya = null;
+    sn.forEach(d => { const x = { id: d.id, ...d.data() }; todas.push(x); if (!ya && norm(x.name) === norm(n)) ya = x; });
+    if (ya) return ya;
+    const o = opc || {}, ab = todas.find(b => b.id === o.abasteceId) || todas.find(b => /transitoria/.test(norm(b.name))) || todas.find(b => norm(b.name) === 'bodega central') || null;
+    const id = 'zona-' + (norm(n).replace(/[^a-z0-9]+/g, '-').replace(/^-|-$/g, '').slice(0, 50) || 'uso');
+    const datos = { name: n, type: 'uso', tipoZona: 'uso', stockObligatorio: false, isActive: true, usaEstantes: true, prefijo: prefijoLibre(n, todas.map(b => b.prefijo)), managerName: n, managerId: id,
+      ...(ab ? { abasteceId: ab.id, abasteceNombre: String(ab.name || '') } : {}), createdAt: f.serverTimestamp(), creadaPor: usuario() };
+    await f.setDoc(f.doc(f.collection(D, 'Bodegas'), id), datos);
+    return { id, ...datos };
+  }
+
   // ---------------- etiqueta Zebra 100×60 ----------------
   const PUNTO = 25.4 / 203;   // un punto de la Zebra ZD230 (203 dpi)
   /** Puro: módulo y posición del Code 128 para que quepa con 10 módulos libres a cada lado en `ancho` mm (bordes en puntos de la impresora). */
@@ -264,6 +289,10 @@
       <div class="ubi-cab"><div><h3><i class="ph-bold ph-map-pin-area" aria-hidden="true"></i> Ubicaciones y etiquetas</h3><p class="act-hint">Muebles y estantes con sus repisas, cajones, bandejas y espacios. Cada uno tiene un código fijo y su etiqueta para la pistola; después usa <a href="#view-ubicar">Ubicar</a> para dejar productos en ellos.</p></div></div>
       <div class="ubi-barra"><label class="ubi-lab">Bodega o zona<select id="ubi-bod" class="form-control">${est.bodegas.map(x => `<option value="${esc(x.id)}"${x.id === est.bodegaId ? ' selected' : ''}>${esc(nombreBod(x))}${x.prefijo ? ' · ' + esc(x.prefijo) : ''}</option>`).join('')}</select></label>
         ${admin && !hayEnf ? '<button type="button" class="btn btn-outline" id="ubi-enf"><i class="ph-bold ph-first-aid-kit" aria-hidden="true"></i> Crear zona Enfermería</button>' : ''}</div>
+      ${admin ? `<form class="ubi-zona" id="ubi-zona" autocomplete="off"><strong>Nueva zona de uso</strong><small>Cualquier lugar fuera de las bodegas (estación de enfermería, sala de procedimientos…): tiene su propio stock, se cuenta y se repone.</small>
+        <label class="ubi-lab">Nombre<input class="form-control" name="nombre" maxlength="60" placeholder="Estación de enfermería" required></label>
+        <label class="ubi-lab">La repone<select class="form-control" name="abastece">${est.bodegas.filter(x => x.type !== 'uso').map(x => `<option value="${esc(x.id)}"${/transitoria/.test(norm(x.name)) ? ' selected' : ''}>${esc(nombreBod(x))}</option>`).join('')}</select></label>
+        <button type="submit" class="btn btn-primary"><i class="ph-bold ph-plus" aria-hidden="true"></i> Crear zona</button></form>` : ''}
       ${!b ? '<p class="ubi-vacio">No hay bodegas activas.</p>' : `
       ${!prefijoValido(pre) ? `<div class="ubi-pre">${admin ? `<label class="ubi-lab">Prefijo de los códigos<input type="text" id="ubi-prefijo" class="form-control" maxlength="4" value="${esc(prefijoValido(pre) ? pre : sugerirPrefijo(nombreBod(b)))}"></label><button type="button" class="btn btn-primary" id="ubi-pre-ok">Guardar prefijo</button><small>1 a 4 letras o números, empieza con letra. No se usan BUL, UNI, SAR, PI ni MP.</small>` : '<p class="ubi-vacio">Esta bodega aún no tiene prefijo de códigos. Pídeselo a un administrador.</p>'}</div>` : ''}
       ${admin && prefijoValido(pre) ? `<form class="ubi-nuevo" id="ubi-nuevo" autocomplete="off"><strong>Agregar</strong>
@@ -313,6 +342,8 @@
       }
     });
     el.addEventListener('submit', async (e) => {
+      if (e.target.id === 'ubi-zona') { e.preventDefault(); const fz = e.target, nom = fz.elements.nombre.value, abId = fz.elements.abastece ? fz.elements.abastece.value : '';
+        const r = await conProgreso('Creando la zona…', async () => { const b = await crearZona(nom, { abasteceId: abId }); est.bodegaId = b.id; return `${b.name} lista (prefijo ${b.prefijo})`; }); if (r) { await cargarBodegas(); await recargar(); pintar(); } return; }
       if (e.target.id !== 'ubi-nuevo') return; e.preventDefault();
       await recargar(); let plan; try { plan = planDesdeForm(e.target); } catch (er) { toast('Revisa los datos', er.message, 'warning'); return; }
       const r = await conProgreso('Creando ubicaciones…', async () => { await crear(est.bodegaId, plan); return `${plan[0].nombre} (${plan[0].codigo}): ${plan.length} ubicaciones`; });
@@ -373,7 +404,7 @@
   if (typeof document !== 'undefined' && document.readyState) { if (document.readyState === 'loading') document.addEventListener('DOMContentLoaded', iniciar); else iniciar(); }
 
   const api = { RESERVADOS, CLASES, prefijoReservado, prefijoValido, sugerirPrefijo, codigoDe, parseCodigo, siguiente, planHijos, planContenedor, descendientes, renombrar, aArchivar, arbol, rutaLegible, activa, esArbol,
-    cargar, crear, archivar, guardarNombre, asegurarEnfermeria, etiquetas, medidasBarras, pdf, previaHTML, montar };
+    cargar, crear, archivar, guardarNombre, asegurarEnfermeria, crearZona, prefijoLibre, etiquetas, medidasBarras, pdf, previaHTML, montar };
   window.SAR_Ubicaciones = api;
   if (typeof module !== 'undefined' && module.exports) module.exports = api;
 })(typeof window !== 'undefined' ? window : globalThis, typeof document !== 'undefined' ? document : {});

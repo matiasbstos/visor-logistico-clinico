@@ -382,7 +382,7 @@
     insumosCache = []; idsInsumos = new Map();
     (insSnap.docs || []).forEach(d => {
       const x = d.data();
-      idsInsumos.set(d.id, x.status === 'CUARENTENA' ? '\u0000cuarentena' : norm(x.name));
+      idsInsumos.set(d.id, (x.status === 'CUARENTENA' || x.status === 'FUSIONADO' || x.fusionadoEn) ? '\u0000cuarentena' : norm(x.name));
       if (x.status === 'CUARENTENA') return;
       insumosCache.push({
         id: d.id,
@@ -1241,12 +1241,14 @@
       let ctxFresco = evaluarContextoActual();
 
       // 2. Fichas de Insumos (destino y, si hay reubicación, origen)
-      let fichaDestino = insumosCache.find(i => norm(i.name) === norm(ctxFresco.nom) && normBod(i.location) === normBod(ctxFresco.bodega)) || null;
+      /* una sola ficha con ese nombre en la bodega: esa; si hay varias (duplicados), se pregunta */
+      const exactas = insumosCache.filter(i => norm(i.name) === norm(ctxFresco.nom) && normBod(i.location) === normBod(ctxFresco.bodega));
+      let fichaDestino = exactas.length === 1 || !window.SAR_BuscarFicha ? exactas[0] || null : null;
       /* Leslie (fase A): antes de crear una ficha, «¿Es este producto?» (ID MP → código de barras → nombre → alias → parecido) */
       let motivoNueva = '';
       const BF = window.SAR_BuscarFicha;
       if (!fichaDestino && BF && BF.resolver) {
-        const rf = await BF.resolver({ lista: insumosCache, nombre: ctxFresco.nom, codigoMP: String(($('reg-codigoMP') && $('reg-codigoMP').value) || ''), bodega: ctxFresco.bodega });
+        const rf = await BF.resolver({ lista: insumosCache, nombre: ctxFresco.nom, codigoMP: String(($('reg-codigoMP') && $('reg-codigoMP').value) || ''), bodega: ctxFresco.bodega, confirmarNombre: true });   /* B.A.: otro nombre nunca se toma en silencio */
         if (rf.cancelado) return;
         if (rf.ficha) {
           if ($('reg-insumo')) $('reg-insumo').value = rf.ficha.name;
@@ -1257,7 +1259,8 @@
       }
       /* guardia: si el id fijo ya es de OTRO producto (u otra ficha en cuarentena), se usa el siguiente libre: __2, __3… */
       let insumoDestinoId = fichaDestino ? fichaDestino.id : `ing_${slug(ctxFresco.nom)}__${slug(ctxFresco.bodega)}`;
-      if (!fichaDestino) { const base = insumoDestinoId; for (let n = 2; idsInsumos.has(insumoDestinoId) && idsInsumos.get(insumoDestinoId) !== norm(ctxFresco.nom); n++) insumoDestinoId = `${base}__${n}`; }
+      /* con «Es un producto distinto» nunca se reutiliza un id existente (sería sumar a la ficha rechazada) */
+      if (!fichaDestino) { const base = insumoDestinoId; for (let n = 2; idsInsumos.has(insumoDestinoId) && (!!motivoNueva || idsInsumos.get(insumoDestinoId) !== norm(ctxFresco.nom)); n++) insumoDestinoId = `${base}__${n}`; }
       const insumoDestinoRef = F.doc(D, 'Insumos', insumoDestinoId);
       const esReubicacion = ctxFresco.modoBodega === 'reubicar' && ctxFresco.cantidad_ratificada > 0 && ctxFresco.loteEnBodOrigen && ctxFresco.loteEnBodOrigen.insumoId !== insumoDestinoId;
       const insumoOrigenRef = esReubicacion ? F.doc(D, 'Insumos', ctxFresco.loteEnBodOrigen.insumoId) : null;
@@ -1328,7 +1331,7 @@
         if (snapOp.exists()) return { ya: true, ...snapOp.data() };
         const snapDestino = await tx.get(insumoDestinoRef);
         /* guardia en la transacción: una ficha nueva nunca se suma a otra que ya ocupa ese id con otro nombre */
-        if (!fichaDestino && snapDestino.exists() && (snapDestino.data().status === 'CUARENTENA' || norm(snapDestino.data().name) !== norm(ctxFresco.nom)))
+        if (!fichaDestino && snapDestino.exists() && (!!motivoNueva || snapDestino.data().status === 'CUARENTENA' || !!snapDestino.data().fusionadoEn || norm(snapDestino.data().name) !== norm(ctxFresco.nom)))
           throw new Error(`El código interno de «${ctxFresco.nom}» ya es de otro producto (${snapDestino.data().name || insumoDestinoId}). Vuelve a guardar: se usará uno nuevo.`);
         const snapOrigen = insumoOrigenRef ? await tx.get(insumoOrigenRef) : null;
         const ctrReg = window.SAR_Folio ? await window.SAR_Folio.leer(tx, 'REG') : null;

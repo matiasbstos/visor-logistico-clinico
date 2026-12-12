@@ -5,6 +5,12 @@
 const path = require('path'), assert = require('assert');
 const R = path.join(__dirname, '..') + '/';
 globalThis.window = globalThis;
+globalThis.document = { readyState: 'complete', addEventListener() {}, getElementById: () => null, querySelector: () => null, querySelectorAll: () => [], body: { dataset: { userRole: 'operador' }, getAttribute: () => 'operador' }, dispatchEvent() {} };
+globalThis.CustomEvent = class { constructor(t, o) { this.type = t; this.detail = o && o.detail; } };
+const almacen = {}; globalThis.localStorage = { getItem: (k) => almacen[k] ?? null, setItem: (k, v) => { almacen[k] = String(v); }, removeItem: (k) => { delete almacen[k]; } };
+Object.defineProperty(globalThis, 'navigator', { value: { onLine: true }, configurable: true });
+window.addEventListener = () => {}; window.showToast = () => {}; window.showAlertCenter = () => {};
+window.firebaseAuth = { currentUser: { email: 'op@sar.cl', uid: 'u1' } };
 const { crear } = require('./apoyo/fsmem.js');
 const BF = require(R + 'buscar-ficha.js');
 const I = require(R + 'ingresos-sin-oc.js');
@@ -15,7 +21,7 @@ const BC = 'Bodega Central';
 const lista = [
   { id: 'a', name: 'SUERO FISIOLÓGICO 0,9% 500 ML', codigoMP: '1234567', quantity: 40, location: BC },
   { id: 'b', name: 'SUERO FISIOLOGICO 0,9% 250 ML', quantity: 10, location: BC },
-  { id: 'c', name: 'GUANTE NITRILO TALLA M', quantity: 100, location: BC },
+  { id: 'c', name: 'GUANTE NITRILO TALLA M', codigoMP: '4242424', quantity: 100, location: BC },
   { id: 'd', name: 'GUANTE NITRILO TALLA L', quantity: 80, location: BC, nombresAnteriores: ['GUANTE NITRILO GRANDE'] },
   { id: 'e', name: 'JERINGA 10 ML', quantity: 5, location: BC, aliases: ['JERINGA DIEZ'] },
   { id: 'f', name: 'JERINGA 10 ML', quantity: 7, location: 'Bodega Urgencia' },
@@ -25,9 +31,28 @@ const lista = [
 ];
 const ids = (c) => c.map(x => x.id + ':' + x.nivel).join(' ');
 
-t('ID MP manda: mismo codigoMP con otro nombre es nivel 1 y automática', () => {
-  const c = BF.candidatos(lista, { nombre: 'SF 0,9% 500ML BOLSA', codigoMP: '1234567', bodega: BC });
-  assert.strictEqual(c[0].id, 'a'); assert.strictEqual(c[0].nivel, 1); assert.strictEqual(BF.automatica(c).id, 'a');
+t('B.A. 1: el ID MP solo no basta (puede ser compartido): con otro nombre se pregunta; con nombre igual o parecido, automática', () => {
+  const c = BF.candidatos(lista, { nombre: 'GUANTE LATEX TALLA M', codigoMP: '4242424', bodega: BC });
+  assert.strictEqual(c[0].id, 'c'); assert.strictEqual(c[0].nivel, 1); assert.strictEqual(BF.automatica(c), null, 'látex ≠ nitrilo');
+  assert.strictEqual(BF.automatica(BF.candidatos(lista, { nombre: 'SUERO FISIOLOGICOS 0,9% 500 ML', codigoMP: '1234567', bodega: BC })).id, 'a', 'parecido + ID');
+});
+t('B.A. 1: confirmarNombre: la automática con otro nombre se pregunta (Regularización no cambia el nombre en silencio)', async () => {
+  const orig = BF.preguntar; let p = 0; BF.preguntar = async () => { p++; return { cancelado: true }; };
+  try {
+    const q = { lista, nombre: 'SUERO FISIOLOGICOS 0,9% 500 ML', codigoMP: '1234567', bodega: BC };
+    assert.strictEqual((await BF.resolver(q)).ficha.id, 'a'); assert.strictEqual(p, 0);
+    assert.ok((await BF.resolver({ ...q, confirmarNombre: true })).cancelado); assert.strictEqual(p, 1);
+  } finally { BF.preguntar = orig; }
+});
+t('B.A. 2: sin pantalla (cola) solo el mismo nombre o nombre anterior y único; solo ID MP o varias exactas → ficha nueva', async () => {
+  const orig = BF.preguntar; BF.preguntar = async () => { throw new Error('no debía preguntar'); };
+  try {
+    const q = (o) => BF.resolver({ lista, bodega: BC, interactivo: false, ...o });
+    assert.strictEqual((await q({ nombre: 'guante nitrilo grande' })).ficha.id, 'd', 'nombre anterior');
+    assert.ok((await q({ nombre: 'GUANTE LATEX TALLA M', codigoMP: '4242424' })).nueva, 'solo ID MP');
+    assert.ok((await q({ nombre: 'SUERO FISIOLOGICOS 0,9% 500 ML', codigoMP: '1234567' })).nueva, 'ID + parecido: no se adivina');
+    assert.ok((await BF.resolver({ lista: lista.concat([{ id: 'e2', name: 'Jeringa 10 mL', location: BC }]), nombre: 'JERINGA 10 ML', bodega: BC, interactivo: false })).nueva, 'dos exactas');
+  } finally { BF.preguntar = orig; }
 });
 t('Nombre igual sin tildes/mayúsculas/espacios/signos: nivel 3 y automática; 250 mL nunca es candidata de 500 mL', () => {
   const c = BF.candidatos(lista, { nombre: 'suero fisiologico 0.9 % 500ml', bodega: BC });
@@ -90,6 +115,47 @@ t('Ingresos sin OC: elegir la ficha existente suma ahí; «distinto» exige moti
     assert.ok(m.get(0).nueva && !m.get(0).motivo, 'sin candidatas: ficha nueva sin preguntar');
   } finally { BF.preguntar = orig; }
   assert.strictEqual(fs.todos('Insumos').length, lista.length, 'resolver no escribe');
+});
+
+// ---------- Seguimiento de OC (recepcionConStock real sobre fsmem) ----------
+async function oc(F, N) {
+  const ID = 'oc-' + Math.random().toString(36).slice(2, 7);
+  await F.setDoc(F.doc(F.db, 'Seguimiento_OC', ID), { numeroOC: '1-1-SE26', proveedor: 'PROV', columnas: [{ key: 'SAR', centro: 'SAR', memo: '1' }], lineas: [{ descripcion: N, dist: { SAR: 100 }, recibido: {}, ingresado: {}, entregado: {} }], recepciones: [] });
+  return { id: ID, ...(await F.getDoc(F.doc(F.db, 'Seguimiento_OC', ID))).data() };
+}
+function so() {
+  const F = crear(); window.firebaseFirestore = F; window.firebaseDb = F.db;
+  for (const m of ['movimientos.js', 'seguimiento-oc.js']) delete require.cache[require.resolve(R + m)];
+  require(R + 'movimientos.js'); return { F, SO: require(R + 'seguimiento-oc.js') };
+}
+const recep = (SO, o, N, extra) => SO.recepcionConStock(o, { key: 'SAR', incidencias: [], hora: '10:00', fecha: '2026-12-12', ingresaStock: true, central: BC, texto: 'x', titulo: 'x', notificar: false, det: [{ i: 0, cantidad: 6, insumoName: N, lote: 'L1', vence: '2027-06' }], recId: 'REC-' + Math.random().toString(36).slice(2, 7), ...(extra || {}) });
+t('B.A. 3: Seguimiento: la ficha antigua sin bodega se usa solo sin candidatas; nunca en cuarentena ni si dijo «distinto»', async () => {
+  const orig = BF.preguntar;
+  try {
+    let { F, SO } = so(); const N = 'TORUNDA ALGODON';
+    await F.setDoc(F.doc(F.db, 'Insumos', 'vieja'), { name: N, quantity: 2 });
+    await recep(SO, await oc(F, N), N); assert.strictEqual(F.todos('Insumos').find(x => x.id === 'vieja').quantity, 8, 'sin candidatas: la antigua sin bodega');
+    ({ F, SO } = so());
+    await F.setDoc(F.doc(F.db, 'Insumos', 'vieja'), { name: N, quantity: 2, status: 'CUARENTENA' });
+    await recep(SO, await oc(F, N), N); assert.strictEqual(F.todos('Insumos').find(x => x.id === 'vieja').quantity, 2, 'en cuarentena: no');
+    ({ F, SO } = so());
+    await F.setDoc(F.doc(F.db, 'Insumos', 'vieja'), { name: N, quantity: 2 });
+    await F.setDoc(F.doc(F.db, 'Insumos', 'par'), { name: 'TORUNDAS ALGODON', quantity: 1, location: BC });
+    BF.preguntar = async () => ({ nueva: true, motivo: 'Torunda de otra medida' });
+    await recep(SO, await oc(F, N), N, { interactivo: true });
+    assert.strictEqual(F.todos('Insumos').find(x => x.id === 'vieja').quantity, 2, '«distinto»: no la antigua');
+    const n = F.todos('Insumos').find(x => x.creadoConMotivo === 'Torunda de otra medida'); assert.ok(n && n.quantity === 6 && n.creadoPor === 'op@sar.cl');
+  } finally { BF.preguntar = orig; }
+});
+t('B.A. 4: Seguimiento: tras_<slug>__<bodega> ocupado por otro nombre o en cuarentena salta a __2', async () => {
+  const { F, SO } = so(); const N = 'APOSITO TRANSPARENTE';
+  await F.setDoc(F.doc(F.db, 'Insumos', 'tras_aposito-transparente__bodega-central'), { name: 'OTRA COSA', quantity: 9, location: 'Bodega Urgencia' });
+  await recep(SO, await oc(F, N), N);
+  assert.strictEqual(F.todos('Insumos').find(x => x.id === 'tras_aposito-transparente__bodega-central').quantity, 9, 'no se tocó');
+  assert.strictEqual(F.todos('Insumos').find(x => x.id === 'tras_aposito-transparente__bodega-central__2').quantity, 6);
+  assert.strictEqual(await BF.idLibre('b', async (id) => id === 'b' ? { name: 'X', status: 'CUARENTENA' } : null, 'X', false), 'b__2', 'cuarentena');
+  assert.strictEqual(await BF.idLibre('b', async (id) => id === 'b' ? { name: 'X' } : null, 'X', true), 'b__2', '«distinto»: nunca el existente');
+  assert.strictEqual(await BF.idLibre('b', async (id) => id === 'b' ? { name: 'X' } : null, 'X', false), 'b', 'mismo nombre: se reutiliza');
 });
 
 (async () => {

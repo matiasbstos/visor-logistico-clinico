@@ -59,19 +59,24 @@
       const nombre = String(i.name || '');
       const ci = compacto(nombre), mi = medidas(nombre);
       const choca = !!(med && mi && med !== mi);   /* tallas/medidas distintas nunca son candidatas (ni con el mismo ID MP o código) */
+      /* relación de nombres: igual (sin tildes/espacios/signos) · anterior (nombresAnteriores) · alias · parecido (≤ 6 %, mismas medidas) */
+      let rel = '';
+      if (c && ci === c) rel = 'igual';
+      else if (c && Array.isArray(i.nombresAnteriores) && i.nombresAnteriores.some(a => compacto(a) === c)) rel = 'anterior';
+      else if (c && [i.alias_principal, ...(Array.isArray(i.aliases) ? i.aliases : [])].some(a => a && compacto(a) === c)) rel = 'alias';
+      else if (c && ci && mi === med && ci.slice(0, 2) === c.slice(0, 2)) { const tope = Math.max(1, Math.floor(Math.min(c.length, ci.length) * 0.06)); if (lev(c, ci, tope) <= tope) rel = 'parecido'; }
+      const porNombre = rel === 'igual' || rel === 'anterior';
       let nivel = 0, exacta = false;
-      if (!choca && mp.length >= 4 && digitos(i.codigoMP) === mp) { nivel = 1; exacta = true; }
+      /* B.A.: un ID MP puede ser compartido (glucosado/fisiológico 500, nitrilo/látex): solo es exacta si además el nombre coincide o se parece */
+      if (!choca && mp.length >= 4 && digitos(i.codigoMP) === mp) { nivel = 1; exacta = porNombre || rel === 'parecido'; }
       else if (!choca && g && (gtinsDe(i).has(g) || (q.gtinInsumoId && i.id === q.gtinInsumoId))) nivel = 2;
-      else if (c && ci === c) { nivel = 3; exacta = true; }
-      else if (c && Array.isArray(i.nombresAnteriores) && i.nombresAnteriores.some(a => compacto(a) === c)) { nivel = 4; exacta = true; }
-      else if (c && [i.alias_principal, ...(Array.isArray(i.aliases) ? i.aliases : [])].some(a => a && compacto(a) === c)) nivel = 4;
-      else if (c && ci && mi === med && ci.slice(0, 2) === c.slice(0, 2)) {   /* parecido: mismos números y medidas */
-        const tope = Math.max(1, Math.floor(Math.min(c.length, ci.length) * 0.06));
-        if (lev(c, ci, tope) <= tope) nivel = 5;
-      }
+      else if (rel === 'igual') { nivel = 3; exacta = true; }
+      else if (rel === 'anterior') { nivel = 4; exacta = true; }
+      else if (rel === 'alias') nivel = 4;
+      else if (rel === 'parecido') nivel = 5;
       if (!nivel) continue;
       const prev = out.get(i.id);
-      if (!prev || nivel < prev.nivel) out.set(i.id, { ficha: i, id: i.id, nombre, codigoMP: digitos(i.codigoMP), bodega: bodegaDe(i), stock: num(i.quantity), nivel, razon: RAZON[nivel], exacta });
+      if (!prev || nivel < prev.nivel) out.set(i.id, { ficha: i, id: i.id, nombre, codigoMP: digitos(i.codigoMP), bodega: bodegaDe(i), stock: num(i.quantity), nivel, razon: RAZON[nivel] + (nivel === 1 && !exacta ? ' (otro nombre)' : ''), exacta, porNombre });
     }
     return [...out.values()].sort((a, b) => a.nivel - b.nivel || b.stock - a.stock);
   }
@@ -147,20 +152,35 @@
     });
   }
 
-  /** Decide la ficha antes de crear una nueva. q = {lista?, nombre, codigoMP, gtin, bodega, interactivo (por defecto true)}.
+  /** Decide la ficha antes de crear una nueva. q = {lista?, nombre, codigoMP, gtin, bodega, interactivo (por defecto true), confirmarNombre}.
    *  → {ficha, auto} | {nueva: true, motivo, candidatos} | {cancelado: true}
-   *  Sin candidatas: nueva sin motivo. Sin pantalla (cola sin conexión): la mejor coincidencia exacta, o nueva. */
+   *  Sin candidatas: nueva sin motivo. confirmarNombre: si la automática tiene otro nombre, se pregunta (no se cambia el nombre en silencio).
+   *  Sin pantalla (cola sin conexión, B.A.): solo una ficha con el mismo nombre o nombre anterior; si hay más de una, o solo coincide el
+   *  ID MP o el código, ficha nueva (no se adivina). */
   async function resolver(q, ctx) {
     q = q || {};
     const cands = await buscar(q, ctx);
     if (!cands.length) return { nueva: true, motivo: '', candidatos: 0 };
-    const a = automatica(cands); if (a) return { ficha: a.ficha, auto: true };
-    if (q.interactivo === false) { const ex = cands.find(x => x.exacta); return ex ? { ficha: ex.ficha, auto: true } : { nueva: true, motivo: '', candidatos: cands.length }; }
+    if (q.interactivo === false) { const pn = cands.filter(x => x.porNombre); return pn.length === 1 ? { ficha: pn[0].ficha, auto: true } : { nueva: true, motivo: '', candidatos: cands.length }; }
+    const a = automatica(cands);
+    if (a && !(q.confirmarNombre && compacto(a.nombre) !== compacto(q.nombre))) return { ficha: a.ficha, auto: true };
     const r = await api.preguntar(q, cands);   /* api.preguntar: reemplazable en pruebas */
     return r.nueva ? { ...r, candidatos: cands.length } : r;
   }
 
-  const api = { norm, compacto, medidas, candidatos, automatica, leerBodega, buscar, resolver, preguntar, MOTIVO_MIN };
+  /** Id libre para una ficha nueva: base, base__2, base__3… Salta el id que ya existe con otro nombre, en cuarentena o fusionado y,
+   *  si la persona dijo «Es un producto distinto» (distinto = true), cualquier id que ya exista. leer(id) → datos o null (puede ser async). */
+  async function idLibre(base, leer, nombre, distinto) {
+    let id = base;
+    for (let n = 2; n < 50; n++) {
+      const d = await leer(id);
+      if (!d || (!distinto && !excluida(d) && compacto(d.name) === compacto(nombre))) return id;
+      id = `${base}__${n}`;
+    }
+    return id;
+  }
+
+  const api = { norm, compacto, medidas, excluida, candidatos, automatica, leerBodega, buscar, resolver, preguntar, idLibre, MOTIVO_MIN };
   window.SAR_BuscarFicha = api;
   if (typeof module !== 'undefined' && module.exports) module.exports = api;
 })(typeof window !== 'undefined' ? window : globalThis);

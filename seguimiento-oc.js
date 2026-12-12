@@ -1727,12 +1727,20 @@
                     if (!busca.has(k)) {
                         const r = await BF.resolver({ lista, nombre, codigoMP: cod, bodega: central, interactivo: !!interactivo });
                         if (r.cancelado) throw new Error(`«${nombre}»: elige el producto que ya existe o explica por qué es distinto. No se guardó la recepción.`);
-                        let sinBodega = null;   /* fichas antiguas sin location ni bodegaNombre: la búsqueda por bodega no las ve; antes sí se encontraban por nombre exacto o ID */
-                        if (!r.ficha) for (const [campo, val] of [['name', nombre], ['codigoMP', cod]]) { if (sinBodega || !val) continue;
-                            const s0 = await f.getDocs(f.query(f.collection(db(), 'Insumos'), f.where(campo, '==', val), f.limit(10)));
-                            s0.forEach(x => { const z = x.data(); if (!sinBodega && !z.location && !z.bodegaNombre && !z.fusionadoEn) sinBodega = x.id; }); }
-                        busca.set(k, r.ficha ? f.doc(f.collection(db(), 'Insumos'), r.ficha.id) : (sinBodega ? f.doc(f.collection(db(), 'Insumos'), sinBodega) : null));
-                        decide.set(k, { nombre: r.ficha ? String(r.ficha.name || nombre) : '', motivo: r.motivo || '' });
+                        /* fichas antiguas sin location ni bodegaNombre (la búsqueda por bodega no las ve): solo si no hubo candidatas ni «distinto»,
+                           solo por nombre exacto y nunca una en cuarentena o fusionada (B.A.) */
+                        let sinBodega = null;
+                        if (!r.ficha && !r.candidatos && !r.motivo) {
+                            const s0 = await f.getDocs(f.query(f.collection(db(), 'Insumos'), f.where('name', '==', nombre), f.limit(10)));
+                            s0.forEach(x => { const z = x.data(); if (!sinBodega && !z.location && !z.bodegaNombre && !BF.excluida({ id: x.id, ...z })) sinBodega = x.id; });
+                        }
+                        let ref = r.ficha ? f.doc(f.collection(db(), 'Insumos'), r.ficha.id) : (sinBodega ? f.doc(f.collection(db(), 'Insumos'), sinBodega) : null), nueva = false;
+                        if (!ref) {   /* ficha nueva: el id fijo ocupado por otro nombre, en cuarentena o fusionado (o cualquiera, si dijo «distinto») salta a __2 */
+                            const id = await BF.idLibre(`tras_${slug(nombre)}__${slug(central)}`, async (x) => { const s1 = await f.getDoc(f.doc(f.collection(db(), 'Insumos'), x)); return s1.exists() ? s1.data() : null; }, nombre, !!r.motivo);
+                            ref = f.doc(f.collection(db(), 'Insumos'), id); nueva = true;
+                        }
+                        busca.set(k, ref);
+                        decide.set(k, { nombre: r.ficha ? String(r.ficha.name || nombre) : '', motivo: r.motivo || '', nueva });
                     }
                     refsDet.push(busca.get(k));
                 }
@@ -1741,7 +1749,7 @@
                 const nombre0 = String(d.insumoName || '').trim(), cod = String((oc.lineas[d.i] || {}).codigoMP || '').trim(); let ref = refsDet[jd];
                 const dec = decide.get(nombre0 + '\u0001' + cod) || {}, nombre = dec.nombre || nombre0;
                 if (!ref) ref = f.doc(f.collection(db(), 'Insumos'), `tras_${slug(nombre)}__${slug(central)}`);
-                const g = grupos.get(ref.path) || { ref, nombre, codigo: cod, ingresos: [], lineas: [], ...(dec.motivo ? { motivo: dec.motivo } : {}) };
+                const g = grupos.get(ref.path) || { ref, nombre, codigo: cod, ingresos: [], lineas: [], ...(dec.motivo ? { motivo: dec.motivo } : {}), ...(dec.nueva ? { nueva: true } : {}) };
                 g.ingresos.push({ cantidad: d.cantidad, lote: (d.lote || '').trim().toUpperCase() || 'S/L', vence: d.vence || 'N/A', porCaja: (() => { const pc = num(d.cajas) > 0 && d.cantidad % num(d.cajas) === 0 ? d.cantidad / num(d.cajas) : 0; if (!pc) return 0;
                     /* «Cajas o bultos»: si el producto ya tiene unidades por caja (o el nombre lo dice, «CAJA 50») y no calza, eran bultos: no se guarda */
                     const conocido = num(g.unidadesPorCaja) || (window.SAR_Bultos && window.SAR_Bultos.sugerirPorCaja ? num(window.SAR_Bultos.sugerirPorCaja(g.nombre || d.insumoName || '')) : 0);
@@ -1777,6 +1785,8 @@
             const cuadresEv = [];   /* v21.228: lo adeudado que se descontó al ingresar (para poder anular la recepción sin perder unidades) */
             lecturas.forEach(([g, snap]) => {
                 const actual = snap.exists() ? snap.data() : null, m = mezclarIngreso(actual, g.ingresos);
+                if (g.nueva && actual && (g.motivo || window.SAR_BuscarFicha.excluida(actual) || window.SAR_BuscarFicha.compacto(actual.name) !== window.SAR_BuscarFicha.compacto(g.nombre)))
+                    throw new Error(`«${g.nombre}»: el código interno de la ficha nueva ya es de otro producto. Vuelve a guardar la recepción.`);
                 const limite = num(actual && (actual.criticalLimit || actual.stock_minimo)) || 50;
                 const prox = m.batches[0];
                 /* v21.228: lo adeudado (entregado antes sin stock en el sistema) se descuenta primero de lo que ingresa */

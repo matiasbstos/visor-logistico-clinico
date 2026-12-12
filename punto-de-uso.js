@@ -276,8 +276,8 @@
   function pintar() {
     const el = raiz(); if (!el) return;
     el.innerHTML = `<div class="ubr pdu"><div class="pdu-modos" role="tablist"><button type="button" role="tab" class="btn ${est.modo === 'contar' ? 'btn-primary' : 'btn-outline'}" data-modo="contar" aria-selected="${est.modo === 'contar'}"><i class="ph-bold ph-hash" aria-hidden="true"></i> Contar ubicación</button><button type="button" role="tab" class="btn ${est.modo === 'reponer' ? 'btn-primary' : 'btn-outline'}" data-modo="reponer" aria-selected="${est.modo === 'reponer'}"><i class="ph-bold ph-arrow-line-down" aria-hidden="true"></i> Reponer</button></div><!-- guardian-ok: solo booleanos y clases fijas -->
-      ${ubicHTML()}<!-- guardian-ok: ubicHTML escapa cada dato --><div id="pdu-lector"></div><button type="button" class="btn btn-outline lc-big ubr-cam" id="pdu-cam"><i class="ph-bold ph-camera" aria-hidden="true"></i> Abrir cámara</button>
-      <div class="ubr-lista" id="pdu-lista" aria-live="polite"></div></div>`;   // guardian-ok: ubicHTML escapa cada dato
+      <div class="ubr-izq">${ubicHTML()}<!-- guardian-ok: ubicHTML escapa cada dato --><div id="pdu-lector"></div><button type="button" class="btn btn-outline lc-big ubr-cam" id="pdu-cam"><i class="ph-bold ph-camera" aria-hidden="true"></i> Abrir cámara</button></div>
+      <div class="ubr-der"><div class="ubr-lista" id="pdu-lista" aria-live="polite"></div></div></div>`;   // guardian-ok: ubicHTML escapa cada dato
     lector = LC() ? LC().montar(el.querySelector('#pdu-lector'), { placeholder: est.ubicacion ? 'Pistolea el producto…' : 'Pistolea la etiqueta de la ubicación…', alLeer, alUbicacion, sinCantidad: true, camaraLibre: true, productos: () => insumos }) : null;
     pintarLista();
   }

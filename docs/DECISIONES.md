@@ -2282,3 +2282,9 @@ Pedido del usuario (11-12): contar lo que queda en una ubicación de cualquier l
 - **Reponer** (cambio del usuario al punto 6: no se ubica solo): lo despachado de esa solicitud queda «por reponer» en su ubicación; quien lo deja lee la ubicación (ve lo pendiente), lee el producto (debe ser el producto y lote despachado; si no, avisa y no deja), cantidad → «Reponer»: `SAR_Ubicar.ubicarLinea` con `reponer` registra el movimiento (UBICACION o traspaso según dónde esté el stock), suma la Asignación y cierra `lineas[i].repuesto[grupo]` en la misma tx; idempotente (`ubic-<opId>-<línea>`). Exige que la solicitud esté «Recibida» en la zona.
 - Pruebas: `tests/punto-de-uso.js`.
 - **Fase 2 (pendiente)**: actas y otras salidas desde una zona bajan la Asignación; alerta «ubicado sin respaldo»; auto-aceptar por ubicación; al aprobar un sobrante, sumarlo también a la Asignación; «Pedir reconteo» propio para la solicitud PDU.
+
+### 4.347 Ubicar y Contar en escritorio: dos columnas (v21.312)
+Pedido del usuario (11-12): «Ubicar» está pensado para el teléfono; en la web debe ir acorde a los espacios disponibles (en escritorio todo iba en una columna de ~700 px y sobraba la mitad derecha). Solo presentación (CSS + dos contenedores `.ubr-izq`/`.ubr-der` en `ubicar.js` y `punto-de-uso.js`; ids y lógica intactos).
+- **≥1024 px**: `#view-ubicar` y `#view-punto-uso` a ancho completo con dos columnas. Izquierda: paso 1 (ubicación fija, sticky) y paso 2 (producto). Derecha: el botón principal (Ubicar / Revisar / Confirmar / Reponer) con su total, fijo arriba (`position: sticky`), y debajo la lista o el resumen.
+- **Cámara**: en escritorio se oculta el botón grande «Abrir cámara» (queda el «Cámara» del campo de lectura, que ya la abre). En teléfono (<1024 px) todo queda igual (`display: contents` en los contenedores; barra inferior fija como antes).
+

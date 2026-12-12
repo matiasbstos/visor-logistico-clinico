@@ -373,7 +373,7 @@
     const el = document.getElementById('ubr-ubic'), u = est.ubicacion; if (!el) return;
     el.className = 'ubr-ubic' + (u ? ' ubr-ubic--ok' : '');
     el.innerHTML = u ? `<span class="ubr-paso-n" aria-hidden="true"><i class="ph-bold ph-map-pin"></i></span><div class="ubr-ubic-t"><small>Ubicación · ${esc(u.bodegaNombre)}</small><b>${esc(u.ruta)}</b><code>${esc(u.codigo)}</code></div><button type="button" class="btn btn-outline btn-sm" id="ubr-cambiar">Cambiar</button>`
-      : '<span class="ubr-paso-n" aria-hidden="true">1</span><div class="ubr-ubic-t"><b>Lee la ubicación</b><small>Pistolea la etiqueta del mueble, repisa, cajón o bandeja, o presiona «Abrir cámara».</small></div>';
+      : '<span class="ubr-paso-n" aria-hidden="true">1</span><div class="ubr-ubic-t"><b>Lee la ubicación</b><small>Pistolea la etiqueta del mueble, repisa, cajón o bandeja o usa la cámara.</small></div>';
     const inp = raiz() && raiz().querySelector('.lc-in'); if (inp) inp.placeholder = u ? 'Pistolea el producto: caja, unidad o código…' : 'Pistolea la etiqueta de la ubicación…';
     const p2 = document.getElementById('ubr-paso2'); if (p2) p2.classList.toggle('ubr-off', !u);
   }
@@ -419,13 +419,13 @@
   function pintar() {
     const el = raiz(); if (!el) return;
     el.innerHTML = `<div class="ubr">
-      <div id="ubr-ubic"></div>
+      <div class="ubr-izq"><div id="ubr-ubic"></div>
       <div id="ubr-lector"></div>
       <button type="button" class="btn btn-primary lc-big ubr-cam" id="ubr-cam"><i class="ph-bold ph-camera" aria-hidden="true"></i> Abrir cámara</button>
       <div class="ubr-paso2" id="ubr-paso2"><div class="ubr-paso2-h"><span class="ubr-paso-n" aria-hidden="true">2</span><b>Lee el producto</b><small>Caja (BUL), unidad (UNI) o código del producto. Sin etiqueta, búscalo por nombre:</small></div>
-        <input type="search" class="form-control" id="ubr-buscar" placeholder="Buscar producto por nombre o ID…" autocomplete="off" aria-label="Buscar producto por nombre"><div id="ubr-res-b" class="ubr-res-b"></div></div>
-      <div class="ubr-lista" id="ubr-lista" aria-live="polite"></div>
-      <div class="ubr-pie" id="ubr-pie"></div></div>`;
+        <input type="search" class="form-control" id="ubr-buscar" placeholder="Buscar producto por nombre o ID…" autocomplete="off" aria-label="Buscar producto por nombre"><div id="ubr-res-b" class="ubr-res-b"></div></div></div>
+      <div class="ubr-der"><div class="ubr-lista" id="ubr-lista" aria-live="polite"></div>
+      <div class="ubr-pie" id="ubr-pie"></div></div></div>`;
     lector = LC() ? LC().montar(el.querySelector('#ubr-lector'), { placeholder: 'Pistolea la etiqueta de la ubicación…', alLeer, alUbicacion, sinCantidad: true, camaraLibre: true, productos: () => insumos }) : null;
     pintarUbic(); pintarLista();
   }

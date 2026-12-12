@@ -8253,3 +8253,18 @@ body[data-user-role="enfermero"] .solo-personal, body[data-user-role="transitori
 @media (max-width: 480px) { .ubr-pie { margin: 0 -16px; padding: 10px 16px; } .ubr-pie .lc-big { min-width: 130px; } .ubr-ubic--ok { top: 56px; } }
 @media (prefers-reduced-motion: reduce) { .ubr-lin, .ubr-res { transition: none; } }
 .ubr-pend { color: #B45309; }
+
+/* v21.312 · Ubicar y Contar en escritorio: dos columnas (pasos | lista y botón principal). Teléfono sin cambios. */
+.ubr-izq, .ubr-der { display: contents; }
+@media (min-width: 1024px) {
+  .ubr-pag { max-width: none; }
+  .ubr { display: grid; grid-template-columns: minmax(340px, 5fr) minmax(420px, 7fr); column-gap: 24px; row-gap: 12px; align-items: start; padding-bottom: 24px; }
+  .ubr > .pdu-modos { grid-column: 1 / -1; max-width: 480px; }
+  .ubr-izq, .ubr-der { display: flex; flex-direction: column; gap: 12px; min-width: 0; }
+  .ubr-ubic--ok { top: 72px; }
+  .ubr-cam { display: none; }
+  .ubr-der .ubr-pie, .ubr-der .ubr-lista > .ubr-pie { position: sticky; top: 72px; bottom: auto; order: -1; border: 1px solid var(--id-borde, #E2E8F0); border-radius: var(--shape-card); box-shadow: var(--id-sombra); background: #fff; }
+  .ubr-der .ubr-pie:empty { display: none; }
+  .ubr-der .ubr-lista { min-width: 0; }
+  .ubr-der #pdu-lista { display: flex; flex-direction: column; gap: 8px; }
+}

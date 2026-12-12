@@ -3,6 +3,11 @@
  "agentes": {
   "ba": [
    {
+    "fecha": "2026-12-12",
+    "tarea": "Auditó Regularización con simulación: 8 hallazgos (corrección por la sesión)",
+    "ref": "v21.327"
+   },
+   {
     "fecha": "2026-12-11",
     "tarea": "Revisó Ingresos sin OC: 5 fallas corregidas",
     "ref": "v21.310"

@@ -15,6 +15,7 @@ const almacen = {}; globalThis.localStorage = { getItem: (k) => almacen[k] ?? nu
 require(R + 'movimientos.js'); require(R + 'correlativos.js'); require(R + 'precintos-inventario.js');
 require(R + 'bultos.js'); require(R + 'traspaso-bodegas.js');
 const Ub = require(R + 'ubicaciones.js'), L = require(R + 'lector-codigos.js'), UB = require(R + 'ubicar.js');
+const PU = require(R + 'punto-de-uso.js');
 const { doc, setDoc, getDoc } = F, db = F.db;
 const ver = async (col, id) => { const s = await getDoc(doc(db, col, id)); return s.exists() ? s.data() : null; };
 const movs = () => F.todos('Historial_Movimientos');
@@ -252,6 +253,63 @@ t('etiqueta 100×60: ruta legible, código, Code 128 con ≥ 10 módulos libres 
     assert.ok(Math.abs(mod / (25.4 / 203) - Math.round(mod / (25.4 / 203))) < 1e-6, 'módulo entero en puntos de la impresora');
   }
   delete window.jspdf;
+});
+
+// ---------------- 4.351: conteo opcional antes de dejar ----------------
+/** 30 GASA ya ubicadas en ENF-M01-R2 (máximo 30) y una operación nueva que deja 10 más, con `ref` como lo carga la pantalla. */
+async function conUbicadas() {
+  const est = await escenario(); rol('operador'); sumar(est, linea({ qty: 30 })); assert.strictEqual((await UB.ubicar(est)).ok, 1);
+  const e2 = UB.nuevoEstado(est.ubicacion); sumar(e2, linea({ qty: 10 }));
+  const f = (await PU.cargarUbicacion(e2.ubicacion)).find(x => x.nombre === 'GASA ESTERIL');
+  e2.lineas[0].ref = { insumoId: f.insumoId, nombre: f.nombre, esperado: f.esperado, max: f.max }; e2.lineas[0].contado = '';
+  assert.deepStrictEqual([f.esperado, f.max], [30, 30]); assert.ok(UB.muestraConteo(e2, e2.lineas[0]), 'ofrece el conteo');
+  return { e2, enf: f.insumoId };
+}
+const enUb = async (e) => (await PU.cargarUbicacion(e.ubicacion)).find(x => x.nombre === 'GASA ESTERIL').esperado;
+const tipos = () => movs().map(m => m.type);
+t('4.351 Ubicar sin conteo: igual que hoy (sin consumo ni ajuste, solo el traspaso)', async () => {
+  const { e2, enf } = await conUbicadas(), m0 = movs().length;
+  const r = await UB.ubicar(e2); assert.strictEqual(r.ok, 1); assert.deepStrictEqual(r.errores, []);
+  assert.strictEqual(movs().length, m0 + 1); assert.ok(!tipos().includes('CONSUMO_UBICACION')); assert.strictEqual(F.todos('Solicitudes_Ajuste').length, 0);
+  assert.strictEqual(await enUb(e2), 40); assert.strictEqual((await ver('Insumos', enf)).quantity, 40); assert.ok(!e2.conteos);
+});
+t('4.351 Ubicar con conteo menor: primero CONSUMO_UBICACION (FEFO, Consumo) y después ubica; sin solicitud de reposición', async () => {
+  const { e2, enf } = await conUbicadas(); e2.lineas[0].contado = 25;
+  const r = await UB.ubicar(e2); assert.strictEqual(r.ok, 1, JSON.stringify(r.errores.map(x => x.mensaje)));
+  const c = movs().filter(m => m.type === 'CONSUMO_UBICACION'); assert.strictEqual(c.length, 1);
+  assert.deepStrictEqual([c[0].quantity, c[0].motivo, c[0].esperado, c[0].contado, c[0].bodegaDestino], [5, 'Consumo', 30, 25, 'CONSUMO']);
+  assert.ok(c[0].id.startsWith('pdu-ubc-' + e2.opId + '-'));
+  assert.strictEqual(await enUb(e2), 35, '30 − 5 consumidas + 10 dejadas'); assert.strictEqual((await ver('Insumos', enf)).quantity, 35);
+  assert.strictEqual(F.todos('Solicitudes_Insumos').length, 0, 'justo está reponiendo: no se pide reposición');
+  assert.strictEqual(e2.conteos[enf].tipo, 'consumo');
+});
+t('4.351 Ubicar con conteo mayor: solicitud de ajuste pendiente (sin tocar stock) y ubica', async () => {
+  const { e2, enf } = await conUbicadas(); e2.lineas[0].contado = 33;
+  const r = await UB.ubicar(e2); assert.strictEqual(r.ok, 1);
+  const aj = F.todos('Solicitudes_Ajuste'); assert.strictEqual(aj.length, 1); assert.deepStrictEqual([aj[0].status, aj[0].cantidad, aj[0].esperado, aj[0].contado], ['pendiente', 3, 30, 33]);
+  assert.ok(!tipos().includes('CONSUMO_UBICACION')); assert.strictEqual((await ver('Insumos', enf)).quantity, 40, 'el sobrante no suma: solo lo dejado');
+  assert.strictEqual(await enUb(e2), 40); assert.strictEqual(F.todos('Solicitudes_Insumos').length, 0);
+});
+t('4.351 la ubicación cambió: no cuenta ni ubica, pide volver a contar', async () => {
+  const { e2 } = await conUbicadas(); e2.lineas[0].ref.esperado = 28; e2.lineas[0].contado = 20;
+  const r = await UB.ubicar(e2); assert.strictEqual(r.ok, 0); assert.ok(/cambió/.test(r.errores[0].mensaje));
+  assert.ok(!tipos().includes('CONSUMO_UBICACION')); assert.strictEqual(await enUb(e2), 30); assert.strictEqual(e2.lineas[0].contado, ''); assert.strictEqual(e2.lineas[0].intentada, false);
+});
+t('4.351 reintento no duplica: corte en el conteo, error al ubicar y estado local perdido', async () => {
+  const { e2, enf } = await conUbicadas(); e2.lineas[0].contado = 25;
+  db.cortarRespuesta = true; const r1 = await UB.ubicar(e2); assert.strictEqual(r1.ok, 0); assert.ok(r1.errores[0].corte);
+  const copia = JSON.parse(JSON.stringify(e2)); assert.ok(copia.lineas[0].intentada && !copia.conteos);
+  copia.lineas[0].qty = 999; copia.lineas[0].intentada = false; const r2 = await UB.ubicar(copia); assert.strictEqual(r2.ok, 0, 'no hay 999 en la bodega');
+  assert.strictEqual(copia.conteos[enf].tipo, 'consumo'); assert.ok(!UB.muestraConteo(copia, copia.lineas[0]), 'ya contado: no se ofrece de nuevo');
+  delete copia.conteos; copia.lineas[0].qty = 10; const r3 = await UB.ubicar(copia); assert.strictEqual(r3.ok, 1, JSON.stringify(r3.errores.map(x => x.mensaje)));
+  assert.strictEqual(movs().filter(m => m.type === 'CONSUMO_UBICACION').length, 1, 'un solo consumo'); assert.strictEqual((await ver('Insumos', enf)).quantity, 35); assert.strictEqual(await enUb(copia), 35);
+});
+t('4.351 Contar y reponer: contar cada producto es obligatorio (sin conteo no se confirma)', async () => {
+  const { e2, enf } = await conUbicadas();
+  assert.deepStrictEqual(PU.sinContar([{ contado: '' }, { contado: 0 }, { contado: 3 }, {}]).length, 2);
+  const est = { ubicacion: e2.ubicacion, opId: 'oblig', filas: [{ insumoId: enf, nombre: 'GASA ESTERIL', esperado: 30, contado: '' }] };
+  await assert.rejects(PU.confirmar(est), /Falta contar GASA ESTERIL/); assert.ok(!tipos().includes('CONSUMO_UBICACION'), 'vacío no se toma como 0');
+  est.filas[0].contado = 0; const r = await PU.confirmar(est); assert.strictEqual(r.resultados[0].tipo, 'consumo'); assert.strictEqual(r.resultados[0].q, 30);
 });
 
 (async () => {

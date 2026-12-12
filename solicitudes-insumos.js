@@ -89,7 +89,7 @@
     else lineas.push({ nombre: String(n.nombre).trim(), cantidad: Math.max(1, Math.floor(num(n.cantidad) || 1)), manual: !!n.manual, ...(al ? { aliasComun: al } : {}) });
     return lineas;
   }
-  /** v21.313 (4.348): quien pide elige Unidades o Cajas. `cantidad` sigue en UNIDADES (reparto y stock); con cajas se guarda además
+  /** v21.314 (4.348): quien pide elige Unidades o Cajas. `cantidad` sigue en UNIDADES (reparto y stock); con cajas se guarda además
    *  `cajas` (lo pedido) y `porCaja` (u/caja de la ficha, si se conoce). Sin u/caja en la ficha, `cantidad` = cajas y lo ajusta bodega. */
   function cantVisible(l) { return l && l.unidad === 'caja' ? Math.max(1, Math.floor(num(l.cajas) || 1)) : Math.max(1, Math.floor(num(l && l.cantidad) || 1)); }
   function fijarCant(l, n) { const v = Math.max(1, Math.min(9999, Math.floor(num(n) || 1))); if (l.unidad === 'caja') { const pc = Math.floor(num(l.porCaja)); l.cajas = v; l.cantidad = pc > 0 ? v * pc : v; } else l.cantidad = v; return l; }
@@ -1149,7 +1149,7 @@
     try { const f = fs(), sn = await f.getDoc(f.doc(f.collection(db(), s._col || COL), n)); if (sn.exists() && sn.data().estado === 'ENTREGADA') correoSolicitud(limpiarSol(sn.data(), n), 'cerrada'); } catch (e) { /* secundario */ }
     avisar({ titulo: `Solicitud ${s.correlativo || n} cerrada`, texto: eleccion.reasignada ? `Ingresada en ${esc(eleccion.destino)} (solicitada: ${esc(bodegaSolicitada)}).` : `Ingresada en ${esc(eleccion.destino)}.`, estado: 'cerrada' });    etiquetarEntrega(s, tareas, eleccion.destino);
   }
-  /** v21.313 (4.348): tras confirmar la entrega, cómo va empacado y etiquetas (editor de Bultos prellenado; no toca el stock).
+  /** v21.314 (4.348): tras confirmar la entrega, cómo va empacado y etiquetas (editor de Bultos prellenado; no toca el stock).
    *  Las etiquetas quedan ligadas a la ficha del destino (donde quedó el stock) si se encuentra. */
   function etiquetarEntrega(s, tareas, destino) {
     const E = window.SAR_EtqEntrega; if (!E || !tareas || !tareas.length) return;

@@ -1542,9 +1542,9 @@
     });
   }
 
-  /** v21.313 (4.348): ¿el usuario corrigió el lote o vencimiento que traía la entrega? (solo si la línea está ligada a Existencias) */
+  /** v21.314 (4.348): ¿el usuario corrigió el lote o vencimiento que traía la entrega? (solo si la línea está ligada a Existencias) */
   function cambiaLoteEntrega(sel) { const a = sel && sel._antes; return !!(a && sel.insumoId && (loteN(sel.lote) !== loteN(a.lote) || fechaN(sel.vence) !== fechaN(a.vence))); }
-  /** v21.313 (4.348): etiquetas de una entrega con el lote/venc. corregido. Se crean con el lote que tiene el sistema y luego se corrigen con
+  /** v21.314 (4.348): etiquetas de una entrega con el lote/venc. corregido. Se crean con el lote que tiene el sistema y luego se corrigen con
    *  reasignarLote (misma transacción para ficha + historial, REASIGNA_LOTE delta 0, resguardos de 4.324 C4). No toca `quantity`.
    *  Si la corrección falla, las etiquetas quedan con el lote del sistema y se devuelve {error}. */
   async function crearEntrega(g) {

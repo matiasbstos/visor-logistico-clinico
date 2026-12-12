@@ -1,4 +1,4 @@
-/* Etiquetas al entregar (v21.313, DECISIONES 4.348).
+/* Etiquetas al entregar (v21.314, DECISIONES 4.348).
    Al confirmar una entrega (Solicitudes recibidas, Actas de entrega, Transferencias) se indica cómo va empacado
    (cajas, u/caja, cajas interiores y sus u.) y se ofrece «Imprimir etiquetas»: abre el editor de Bultos (SAR_Bultos.etiquetar)
    PRELLENADO para corregir antes de imprimir. Aquí NO se toca el stock: solo etiquetas. Si el producto/lote ya tiene etiqueta

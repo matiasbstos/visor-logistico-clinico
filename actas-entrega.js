@@ -1386,7 +1386,7 @@
     }
 
     /** Acciones de un acta (confirmar, subir firmada, ver firmada, descargar, editar, eliminar) sobre los botones que entregue el selector. */
-    /** v21.313 (4.348): tras confirmar, cómo va empacado y etiquetas de lo entregado (editor de Bultos prellenado; no toca el stock). */
+    /** v21.314 (4.348): tras confirmar, cómo va empacado y etiquetas de lo entregado (editor de Bultos prellenado; no toca el stock). */
     function etiquetarActa(numero) {
         const E = window.SAR_EtqEntrega, a = historial.find(x => x.numero === numero); if (!E || !a) return;
         const items = [];

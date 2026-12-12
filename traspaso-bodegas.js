@@ -353,7 +353,7 @@
     if (mal2.length) t('Transferencia', `${mal2.length} producto(s) no se pudieron mover; revisa el detalle.`, 'warning');
     etiquetarTransferencia(ok, desde, hasta);
   }
-  /** v21.313 (4.348): tras mover, cómo va empacado y etiquetas (editor de Bultos prellenado; no toca el stock). Ligadas a la ficha del destino. */
+  /** v21.314 (4.348): tras mover, cómo va empacado y etiquetas (editor de Bultos prellenado; no toca el stock). Ligadas a la ficha del destino. */
   function etiquetarTransferencia(ok, desde, hasta) {
     const E = window.SAR_EtqEntrega; if (!E || !ok.length) return;
     const items = []; ok.forEach(s => s.lotes.filter(l => l.qty > 0).forEach(l => { const [lote, vence] = String(l.clave).split('|'); items.push({ nombre: s.name, insumoId: s.destinoId || s.id, codigoMP: s.d.codigoMP || '', lote, vence: vence || '', cantidad: l.qty, porCaja: num(s.d.unidadesPorCaja), bultos: (s.cajas || []).map(c => c.folio) });   /* cajas pistoleadas: ya venían etiquetadas */ }));

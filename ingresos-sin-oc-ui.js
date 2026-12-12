@@ -271,7 +271,7 @@
     leerEncabezado();
     return { opId: rec.opId, folio: rec.folio, motivo: rec.motivo, origen: rec.motivo === 'devolucion' ? rec.centroDev : rec.origen, documento: rec.documento, oc: rec.motivo === 'cenabast' ? rec.oc : '',
       destino: rec.destino, ...(rec.motivo === 'donacion' ? { acta: rec.acta || (actaArchivo ? { nombre: actaArchivo.name, mime: actaArchivo.type, tamano: actaArchivo.size } : null) } : {}), ...(rec.excepcionOC ? { excepcionOC: rec.excepcionOC } : {}),
-      lineas: rec.lineas.map(l => { const x = { ...l }; delete x.id; return x; }) };
+      lineas: rec.lineas.map(l => ({ ...l })) };   /* l.id viaja: es la marca de idempotencia de cada línea (tras un corte se puede agregar o quitar productos) */
   }
   function errores(lista) { const e = $('ing-errores'); if (!e) return; e.hidden = !lista.length; e.innerHTML = lista.length ? `<b>Antes de confirmar:</b><ul>${lista.slice(0, 6).map(x => `<li>${esc(x)}</li>`).join('')}</ul>` : ''; }
   async function confirmar() {
@@ -293,7 +293,8 @@
         terminar(null); return;
       }
       const res = await I().confirmar(r, { alFolio: (fo) => { rec.folio = fo; guardar(); } });
-      toast(res.repetido ? 'Ya estaba confirmada' : 'Recepción confirmada', res.repetido ? 'Esta recepción ya había quedado grabada (no se duplicó).' : `${res.folio || 'Ingreso'}: ${r.lineas.length} producto(s), ${fmt(res.unidades)} unidades en ${r.destino.nombre}.`, 'success');
+      const ya = Array.isArray(res.yaEstaban) ? res.yaEstaban : [];
+      toast(res.repetido ? 'Ya estaba confirmada' : 'Recepción confirmada', res.repetido ? 'Esta recepción ya había quedado grabada (no se duplicó).' : `${res.folio || 'Ingreso'}: ${r.lineas.length - ya.length} producto(s), ${fmt(res.unidades)} unidades en ${r.destino.nombre}.` + (ya.length ? ` Ya estaban grabados (no se duplicaron): ${ya.join(', ')}.` : ''), 'success');
       terminar(res, r);
     } catch (e) {
       console.error('[Ingresos sin OC]', e);

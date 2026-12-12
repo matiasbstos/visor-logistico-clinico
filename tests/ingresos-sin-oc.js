@@ -174,7 +174,7 @@ t('Nos devuelven lo que prestamos: cierra el pendiente en la misma transacción 
   const r = rec({ motivo: 'devolucion', origen: '', lineas: [linea('GASA 10X10', 12, 'G1', '01/2029', { insumoId: 'g1', prestamoId: 'prestamo-otorgado-AE-2026-0040-0' }), linea('GASA 10X10', 8, 'G9', '03/2029', { insumoId: 'g1', prestamoId: 'prestamo-otorgado-AE-2026-0040-0' })] });
   await E.I.confirmar(r); await E.I.confirmar(r);
   const p = E.F.todos('Contadores').find(x => x.id === 'prestamo-otorgado-AE-2026-0040-0'); assert.strictEqual(p.devuelto, 20); assert.strictEqual(p.estado, 'DEVUELTO');
-  assert.strictEqual(E.stock('g1'), 100); assert.strictEqual(E.movs().filter(m => m.type === 'RETORNO_PRESTAMO').length, 2); assert.ok(E.F.db.__store.has('Historial_Movimientos/ing-op1-0-prestamo-otorgado-AE-2026-0040-0'), 'movId único por préstamo'); assert.ok(!E.F.todos('Contadores').some(x => x.tipo === 'prestamo-recibido'), 'no queda como préstamo recibido');
+  assert.strictEqual(E.stock('g1'), 100); assert.strictEqual(E.movs().filter(m => m.type === 'RETORNO_PRESTAMO').length, 2); assert.ok(E.F.db.__store.has(`Historial_Movimientos/ing-op1-${E.I.idsLinea(r.lineas)[0]}-prestamo-otorgado-AE-2026-0040-0`), 'movId único por préstamo'); assert.ok(!E.F.todos('Contadores').some(x => x.tipo === 'prestamo-recibido'), 'no queda como préstamo recibido');
   await assert.rejects(() => E.I.confirmar({ ...r, opId: 'op9', lineas: [r.lineas[0]] }), /pendiente|devolver/i, 'no se devuelve más de lo prestado'); assert.strictEqual(E.stock('g1'), 100); assert.deepStrictEqual(E.fallas, []);
 });
 t('Controlados: bloqueados para el operador; el administrador sí; «Producto encontrado» va a Regularización', async () => {
@@ -194,10 +194,48 @@ t('Cola sin internet («ingreso-lote»): aplicar dos veces la misma operación n
   const E = entorno(); const d = rec({ opId: 'opCola', lineas: [linea('VENDA', 5, 'V', '01/2029')] });
   assert.ok(E.colas['ingreso-lote'], 'ejecutor registrado'); await E.colas['ingreso-lote'](d, { id: 'op-cola-1' }); await E.colas['ingreso-lote'](d, { id: 'op-cola-1' });
   assert.strictEqual(E.movs().length, 1); assert.strictEqual(E.movs()[0].sinConexion, true);
-  assert.ok(E.F.db.__store.has('Historial_Movimientos/ing-opCola-0'), 'id fijo con el opId de la recepción');
+  assert.ok(E.F.db.__store.has(`Historial_Movimientos/ing-opCola-${E.I.idsLinea(d.lineas)[0]}`), 'id fijo con el opId de la recepción');
 });
 
 /** Préstamos otorgados (trabajo B). Si prestamos-otorgados.js ya está en el repositorio se usa el real; si no, un doble con su contrato. */
+// ================= B.A. 11-12: fallas tras un corte, GTIN repetido, controlado con otro nombre, cuarentena =================
+t('Devolución: tras un corte el usuario quita una línea y reconfirma → no se re-suma el otro préstamo (id estable por línea)', async () => {
+  const E = entorno(); window.SAR_PrestamosOtorgados = PO();
+  await E.sembrar('Insumos', 'g1', { name: 'GASA 10X10', location: 'Bodega Central', quantity: 80, batches: [{ batch: 'G1', quantity: 80, expirationDate: '2029-01-31' }] });
+  for (const [id, q] of [['prestamo-otorgado-AE-1-0', 10], ['prestamo-otorgado-AE-2-0', 30]]) await E.sembrar('Contadores', id, { tipo: 'prestamo-otorgado', estado: 'PENDIENTE', centro: 'CESFAM', insumoId: 'g1', insumoName: 'GASA 10X10', lote: 'G1', cantidad: q, devuelto: 0, acta: id, retornos: [] });
+  const L0 = linea('GASA 10X10', 10, 'G1', '01/2029', { id: 'a1', insumoId: 'g1', prestamoId: 'prestamo-otorgado-AE-1-0' }), L1 = linea('GASA 10X10', 10, 'G1', '01/2029', { id: 'b2', insumoId: 'g1', prestamoId: 'prestamo-otorgado-AE-2-0' });
+  const r = rec({ motivo: 'devolucion', origen: '', lineas: [L0, L1] });
+  E.F.db.cortarRespuesta = true; await E.I.confirmar(r).catch(() => {}); assert.strictEqual(E.stock('g1'), 100);
+  const rr = await E.I.confirmar({ ...r, lineas: [L1] }); assert.strictEqual(rr.repetido, true);
+  assert.strictEqual(E.stock('g1'), 100); assert.strictEqual(E.F.todos('Contadores').find(x => x.id === 'prestamo-otorgado-AE-2-0').devuelto, 10); assert.deepStrictEqual(E.fallas, []);
+});
+t('Tras un corte, agregar un producto a la MISMA recepción graba solo el nuevo e informa cuáles ya estaban', async () => {
+  const E = entorno(); await E.sembrar('Insumos', 'g1', { name: 'GUANTE M', location: 'Bodega Central', quantity: 100, batches: [] });
+  const r = rec({ lineas: [linea('GUANTE M', 500, 'NT', '03/2028', { id: 'l1' })] });
+  E.F.db.cortarRespuesta = true; await E.I.confirmar(r).catch(() => {});
+  const res = await E.I.confirmar({ ...r, lineas: [...r.lineas, linea('SUERO 500 ML', 48, 'SF', '11/2027', { id: 'l2' })] });
+  assert.strictEqual(res.repetido, false); assert.deepStrictEqual(res.yaEstaban, ['GUANTE M']); assert.strictEqual(res.unidades, 48);
+  assert.strictEqual(E.stock('g1'), 600); assert.strictEqual(E.F.todos('Insumos').find(x => x.name === 'SUERO 500 ML').quantity, 48); assert.strictEqual(E.movs().length, 2); assert.deepStrictEqual(E.fallas, []);
+});
+t('El mismo código del fabricante en dos productos distintos de una recepción: se rechaza con aviso', async () => {
+  const E = entorno(); const g = { gtin14: '07801234567894', nivel: 'unidad', porEnvase: 1 };
+  await assert.rejects(() => E.I.confirmar(rec({ lineas: [linea('GASA 10X10', 5, 'G', '01/2029', { gtin: g }), linea('SUERO 500 ML', 5, 'S', '01/2029', { gtin: g })] })), (e) => e.code === 'sar/ingreso-incompleto' && /dos productos distintos/.test(e.message));
+  nada(E); assert.ok(!E.F.todos('Contadores').some(x => x.tipo === 'gtin'));
+  await E.I.confirmar(rec({ opId: 'op2', lineas: [linea('GASA 10X10', 5, 'G', '01/2029', { gtin: g }), linea('Gasa 10x10', 3, 'G2', '02/2029', { gtin: g })] }));   /* mismo producto, dos lotes: sí */
+});
+t('Ficha nueva con nombre parecido a un controlado (MORFINA 10MG AMPOLLA): el operador no la crea; el administrador sí', async () => {
+  const E = entorno(); await E.sembrar('Insumos', 'mor', { name: 'MORFINA 10 MG', location: 'Bodega Central', quantity: 4, controlado: 'estupefaciente', batches: [] });
+  const r = rec({ lineas: [linea('MORFINA 10MG AMPOLLA', 10, 'M1', '01/2029')] });
+  await assert.rejects(() => E.I.confirmar(r), (e) => e.code === 'sar/controlado'); nada(E); assert.strictEqual(E.F.todos('Insumos').length, 1);
+  document.body.dataset.userRole = 'admin'; await E.I.confirmar(r); assert.strictEqual(E.F.todos('Insumos').length, 2);
+});
+t('Ficha ing_<producto>__<bodega> en CUARENTENA: el ingreso crea otra ficha con id alternativo fijo (__2)', async () => {
+  const E = entorno(); const id = E.I.idFichaNueva('SUERO RINGER', 'Bodega Central');
+  await E.sembrar('Insumos', id, { name: 'SUERO RINGER', location: 'Bodega Central', status: 'CUARENTENA', quantity: 12, batches: [] });
+  const res = await E.I.confirmar(rec({ lineas: [linea('SUERO RINGER', 48, 'B', '01/2028')] }));
+  assert.deepStrictEqual(res.fichas, [id + '__2']); assert.strictEqual(E.stock(id), 12); assert.strictEqual(E.stock(id + '__2'), 48);
+  await E.I.confirmar(rec({ opId: 'op2', lineas: [linea('SUERO RINGER', 2, 'B', '01/2028')] })); assert.strictEqual(E.stock(id + '__2'), 50); assert.deepStrictEqual(E.fallas, []);
+});
 function PO() {
   try { delete require.cache[require.resolve(R + 'prestamos-otorgados.js')]; require(R + 'prestamos-otorgados.js'); if (window.SAR_PrestamosOtorgados) return window.SAR_PrestamosOtorgados; } catch (e) { /* aún no publicado */ }
   const F = () => window.firebaseFirestore, D = () => window.firebaseDb;

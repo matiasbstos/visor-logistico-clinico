@@ -107,6 +107,7 @@
       validarLinea(l, hoy).forEach(x => e.push(`Producto ${i + 1} (${limpio(l.nombre) || 'sin nombre'}): ${x}`));
       if (r.motivo === 'devolucion' && !txt(l.prestamoId)) e.push(`Producto ${i + 1}: elige el préstamo que te devuelven.`);
     });
+    gtinRepetidos(ls).forEach(x => e.push(`El código ${x.gtin14} está en dos productos distintos (${x.nombres.join(' y ')}): cada código es de un solo producto. Revisa cuál corresponde.`));
     if (r.excepcionOC && !(limpio(r.excepcionOC.motivo).length >= 10)) e.push('La excepción a la OC cargada necesita un motivo (10 caracteres o más).');
     return e;
   }
@@ -134,6 +135,33 @@
   const documentosOC = (rec) => [...new Set([rec.oc, rec.documento].map(limpio).filter(Boolean))];
   const idFichaNueva = (nombre, destino) => `ing_${slug(nombre)}__${slug(destino)}`;
   const esCuarentena = (x) => !!x && x.status === 'CUARENTENA';
+  /** Id estable de cada línea (B.A. 11-12): el que trae la pantalla (l.id) o, si no trae, uno derivado del contenido (sin la cantidad:
+   *  corregir la cantidad tras un corte no crea otra línea). Dos líneas iguales sin id se distinguen por su orden de aparición. Puro. */
+  function idsLinea(lineas) {
+    const vistos = new Map();
+    return lineas.map(l => {
+      const propio = String(l.id == null ? '' : l.id).toLowerCase().replace(/[^a-z0-9]/g, '').slice(0, 24);
+      let base = propio;
+      if (!base) { const t = [norm(l.nombre), limpio(l.lote).toUpperCase(), limpio(l.vence), limpio(l.insumoId), limpio(l.prestamoId), l.sinLote ? 1 : 0].join('|'); let h = 5381; for (let i = 0; i < t.length; i++) h = ((h * 33) ^ t.charCodeAt(i)) >>> 0; base = 'h' + h.toString(36); }
+      const n = vistos.get(base) || 0; vistos.set(base, n + 1);
+      return n ? `${base}x${n}` : base;
+    });
+  }
+  /** Mismo código del fabricante en dos productos distintos de una recepción. Puro. → [{ gtin14, nombres }] */
+  function gtinRepetidos(lineas) {
+    const m = new Map();
+    (lineas || []).forEach(l => { const g = l && l.gtin && String(l.gtin.gtin14 || ''); if (!/^\d{14}$/.test(g)) return; const s = m.get(g) || new Map(); s.set(norm(l.nombre), limpio(l.nombre)); m.set(g, s); });
+    return [...m.entries()].filter(([, s]) => s.size > 1).map(([gtin14, s]) => ({ gtin14, nombres: [...s.values()] }));
+  }
+  /** ¿El nombre de una ficha nueva se parece a un controlado existente? (misma primera palabra del controlado, sin tildes ni espacios) → ficha o null */
+  function controladoParecido(lista, nombre) {
+    const compacto = norm(nombre).replace(/[^a-z0-9]/g, '');
+    return (lista || []).find(i => {
+      if (!i || i.controlado == null || i.controlado === false || String(i.controlado).trim() === '') return false;
+      const pal = (norm(i.name).match(/[a-z]{4,}/) || [])[0];
+      return !!pal && compacto.includes(pal);
+    }) || null;
+  }
 
   // ---------------- fichas (antes de la transacción) ----------------
   /** Busca la ficha de cada línea por nombre NORMALIZADO y bodega (sin tildes ni mayúsculas; también nombres anteriores). Una ficha en
@@ -148,7 +176,12 @@
       if (txt(l.insumoId)) { out.set(k, { id: l.insumoId, nueva: false, fija: true }); continue; }
       let x = buscar(lista, l.nombre);
       if (!x && !fresca) { try { lista = await leerTodo(); x = buscar(lista, l.nombre); } catch (e) { /* sin red: ficha por nombre */ } }
-      out.set(k, x ? { id: x.id, nueva: false } : { id: idFichaNueva(l.nombre, destino), nueva: true });
+      if (x) { out.set(k, { id: x.id, nueva: false }); continue; }
+      /* ficha nueva: si su id fijo ya existe (p. ej. quedó en CUARENTENA), se usa el siguiente libre: <id>__2, __3… (determinista) */
+      const base = idFichaNueva(l.nombre, destino); let id = base;
+      for (let n = 2; (lista || []).some(i => i && i.id === id && (esCuarentena(i) || norm(i.name) !== norm(l.nombre))); n++) id = `${base}__${n}`;
+      const pc = controladoParecido(lista, l.nombre);
+      out.set(k, { id, nueva: true, ...(pc ? { pareceControlado: pc.name || '' } : {}) });
     }
     return out;
   }
@@ -171,7 +204,8 @@
     const PO = window.SAR_PrestamosOtorgados;
     if (rec.motivo === 'devolucion' && !(PO && PO.leerParaRetorno && PO.aplicarRetorno)) throw error('Disponible al publicar préstamos otorgados.', 'sar/sin-prestamos-otorgados');
     const destino = limpio(rec.destino.nombre), destinoId = limpio(rec.destino.id), origen = limpio(rec.origen);
-    const lineas = rec.lineas.map((l, k) => ({ ...l, k, q: cantidadDe(l), ...loteVence(l), nombre: limpio(l.nombre).toUpperCase() }));
+    const idsL = idsLinea(rec.lineas);
+    const lineas = rec.lineas.map((l, k) => ({ ...l, k, idL: idsL[k], q: cantidadDe(l), ...loteVence(l), nombre: limpio(l.nombre).toUpperCase() }));
 
     // --- antes de la transacción: fichas, códigos SAR y de lote, folio ING (cada uno se toma una vez y se guarda) ---
     const fichas = await resolverFichas({ ...rec, lineas }, ctx);
@@ -183,17 +217,19 @@
     if (!folio && window.SAR_Gobernanza && window.SAR_Gobernanza.codigo) { try { folio = await window.SAR_Gobernanza.codigo('ING'); if (folio && ctx.alFolio) ctx.alFolio(folio); } catch (e) { folio = ''; } }
     const docTexto = [folio, rec.documento ? `${M.etiquetaDoc || 'Documento'} ${limpio(rec.documento)}` : '', rec.oc ? 'OC ' + limpio(rec.oc).toUpperCase() : ''].filter(Boolean).join(' · ') + (rec.folioProvisional ? ` (hecho sin conexión: ${rec.folioProvisional})` : '');
     const ref = (c, id) => f.doc(f.collection(db, c), id);
-    const marca = ref('Historial_Movimientos', 'ing-' + rec.opId + '-0');
+    /* idempotencia POR LÍNEA: el movimiento ing-<opId>-<idLinea> es su marca (tras un corte se puede agregar o quitar productos a la misma recepción) */
+    const marcaDe = (l) => ref('Historial_Movimientos', `ing-${rec.opId}-${l.idL}`);
     const grupos = new Map();   /* id de ficha → { id, ref, nueva, lineas[] } */
-    lineas.forEach(l => { const fi = fichas.get(l.k); const g = grupos.get(fi.id) || { id: fi.id, ref: ref('Insumos', fi.id), nueva: fi.nueva, fija: !!fi.fija, lineas: [] }; g.lineas.push(l); grupos.set(fi.id, g); });
+    lineas.forEach(l => { const fi = fichas.get(l.k); const g = grupos.get(fi.id) || { id: fi.id, ref: ref('Insumos', fi.id), nueva: fi.nueva, fija: !!fi.fija, pareceControlado: fi.pareceControlado, lineas: [] }; g.lineas.push(l); grupos.set(fi.id, g); });
     const conGtin = lineas.filter(l => l.gtin && /^\d{14}$/.test(String(l.gtin.gtin14 || '')));
     const idCat = (l) => l.codigoMP ? String(l.codigoMP).replace(/\D/g, '') : (slug(l.nombre) || 'manual');
     let res = { repetido: false, folio, movimientos: 0, fichas: [...grupos.keys()], unidades: lineas.reduce((t, l) => t + l.q, 0) };
 
     await f.runTransaction(db, async (tx) => {
-      res = { ...res, repetido: false, movimientos: 0 };
+      res = { ...res, repetido: false, movimientos: 0, yaEstaban: [] };
       // ===== LECTURAS =====
-      if ((await tx.get(marca)).exists()) { res.repetido = true; return; }
+      const ya = new Set();   /* k de las líneas que ya quedaron grabadas en un intento anterior */
+      if (rec.motivo !== 'devolucion') { for (const l of lineas) if ((await tx.get(marcaDe(l))).exists()) ya.add(l.k); if (ya.size === lineas.length) { res.repetido = true; return; } }
       for (const n of documentosOC(rec)) {
         const so = await tx.get(ref('Seguimiento_OC', slug(n)));
         if (so.exists()) {
@@ -213,20 +249,23 @@
         if (g.fija && !d) throw error(`${g.lineas[0].nombre}: la ficha del préstamo ya no existe en Existencias.`, 'sar/sin-ficha');
         const controlado = d && d.controlado != null && d.controlado !== false && String(d.controlado).trim() !== '';
         if (controlado && !ROLES_CONTROLADOS.includes(rol)) throw error(`${d.name || g.lineas[0].nombre} es medicamento controlado: solo un administrador lo ingresa en esta pantalla.`, 'sar/controlado');
+        if (!d && g.pareceControlado != null && !ROLES_CONTROLADOS.includes(rol) && g.lineas.some(l => !ya.has(l.k))) throw error(`${g.lineas[0].nombre} se parece a un medicamento controlado (${g.pareceControlado}): solo un administrador crea esa ficha en esta pantalla.`, 'sar/controlado', { parecido: g.pareceControlado });
       }
       for (const l of conGtin) {
         const s = gtinSnaps.get(l.gtin.gtin14); if (!s.exists()) continue;
         const x = s.data(), cs = codSAR.get(l.nombre) || '', mismo = (x.codigoSAR && cs) ? x.codigoSAR === cs : norm(x.nombre) === norm(l.nombre);
         if (!mismo) throw error(`El código ${l.gtin.gtin14} ya está asociado a «${x.nombre || x.codigoSAR}». No se cambia: revisa el producto o quita el código.`, 'sar/gtin-de-otro', { gtin14: l.gtin.gtin14 });
       }
-      /* devolución: la marca de idempotencia es el retorno ya anotado en el préstamo (retornos[].op = <opId>-<k>); esa línea no vuelve a sumar stock */
-      const yaRet = new Set();
+      /* devolución: la marca de idempotencia es el retorno ya anotado en el préstamo (retornos[].op = <opId>-<idLinea>-0); esa línea no vuelve a sumar stock */
+      const yaRet = ya;
       for (const l of lineas) if (rec.motivo === 'devolucion') {
         const e = retornos.get(l.prestamoId); if (!e || !e.existe) throw error('El préstamo que te devuelven ya no existe.', 'sar/sin-prestamo');
         const pid = e.datos && e.datos.insumoId; if (pid && grupos.has(pid) === false) throw error('La línea no corresponde a la ficha del préstamo.', 'sar/prestamo-ficha');
-        if ((Array.isArray(e.datos.retornos) ? e.datos.retornos : []).some(x => x && x.op === `${rec.opId}-${l.k}`)) yaRet.add(l.k);
+        if ((Array.isArray(e.datos.retornos) ? e.datos.retornos : []).some(x => x && x.op === `${rec.opId}-${l.idL}-0`)) yaRet.add(l.k);
       }
       if (rec.motivo === 'devolucion' && yaRet.size === lineas.length) { res.repetido = true; return; }
+      res.yaEstaban = lineas.filter(l => ya.has(l.k)).map(l => l.nombre);
+      res.unidades = lineas.filter(l => !ya.has(l.k)).reduce((t, l) => t + l.q, 0);
 
       // ===== ESCRITURAS =====
       const ahora = new Date().toISOString(), cuadra = window.SAR_CuadreIngreso;
@@ -255,12 +294,12 @@
           const tome = Math.min(cuadPend, saldo + l.q), despues = saldo + l.q - tome; cuadPend -= tome;
           const control = l.control && l.control.conforme === false ? { conforme: false, reparo: limpio(l.control.reparo).slice(0, 500), embalaje: l.control.embalaje !== false, producto: l.control.producto !== false, ...(l.control.frio === false ? { frio: false } : {}) } : { conforme: true };
           if (rec.motivo === 'devolucion') {
-            const r = PO.aplicarRetorno(tx, retornos.get(l.prestamoId), { cantidad: l.q, lote: l.lote, venc: l.vence === 'N/A' ? '' : l.vence, bodegaDestino: bodegaReal, insumoId: g.id, insumoName: (antes && antes.name) || l.nombre, user, opId: rec.opId, k: l.k, movId: `ing-${rec.opId}-${l.k}-${l.prestamoId}`, documento: docTexto || '' }, { f, db });
+            const r = PO.aplicarRetorno(tx, retornos.get(l.prestamoId), { cantidad: l.q, lote: l.lote, venc: l.vence === 'N/A' ? '' : l.vence, bodegaDestino: bodegaReal, insumoId: g.id, insumoName: (antes && antes.name) || l.nombre, user, opId: `${rec.opId}-${l.idL}`, k: 0, movId: `ing-${rec.opId}-${l.idL}-${l.prestamoId}`, documento: docTexto || '' }, { f, db });
             if (r && r.yaAplicado) throw error('La devolución cambió mientras se confirmaba: vuelve a intentarlo.', 'sar/retorno-cambio');   /* nunca stock sin su movimiento */
             res.movimientos++;
           } else {
             SM.registrar(tx, {
-              ref: ref('Historial_Movimientos', `ing-${rec.opId}-${l.k}`), type: M.tipo, efecto: 'STOCK', insumoId: g.id, idInsumoDestino: g.id, insumoName: (antes && antes.name) || l.nombre,
+              ref: marcaDe(l), type: M.tipo, efecto: 'STOCK', insumoId: g.id, idInsumoDestino: g.id, insumoName: (antes && antes.name) || l.nombre,
               quantity: l.q, delta: l.q, bodegaOrigen: rec.motivo === 'prestamo' ? SM.centro(origen) : 'PROVEEDOR', bodegaDestino: bodegaReal, saldoAntes: saldo, saldoDespues: despues,
               ...(folio ? { codigoIngreso: folio } : {}), ...(codLote.get(l.k) ? { codigoLote: codLote.get(l.k) } : {}), ...(cs ? { codigoSAR: cs } : {}),
               batch: l.lote, lotes: [{ lote: l.lote, vence: l.vence === 'N/A' ? '' : l.vence, q: l.q }], expirationDate: l.vence === 'N/A' ? '' : l.vence, destination: destino,
@@ -274,14 +313,14 @@
             res.movimientos++;
           }
           if (rec.motivo === 'prestamo') {
-            tx.set(ref('Contadores', `prestamo-ing-${rec.opId}-${l.k}`), { tipo: 'prestamo-recibido', estado: 'PENDIENTE', centro: origen || 'S/I', insumoId: g.id, insumoName: (antes && antes.name) || l.nombre, batch: l.lote,
+            tx.set(ref('Contadores', `prestamo-ing-${rec.opId}-${l.idL}`), { tipo: 'prestamo-recibido', estado: 'PENDIENTE', centro: origen || 'S/I', insumoId: g.id, insumoName: (antes && antes.name) || l.nombre, batch: l.lote,
               cantidad: l.q, devuelto: 0, documento: limpio(rec.documento), ingreso: folio || '', creadoPor: user, fecha: f.serverTimestamp(), updatedAt: f.serverTimestamp() });
           }
           saldo = despues;
         }
       }
       /* código del fabricante: índice (solo si no existía) y catálogo del producto */
-      for (const l of conGtin) {
+      for (const l of conGtin.filter(x => !ya.has(x.k))) {
         const s = gtinSnaps.get(l.gtin.gtin14), cs = codSAR.get(l.nombre) || '', fichaId = fichas.get(l.k).id;
         const alta = { gtin14: String(l.gtin.gtin14), nivel: l.gtin.nivel === 'caja' ? 'caja' : 'unidad', porEnvase: Math.max(1, Math.floor(num(l.gtin.porEnvase)) || 1), alta: ahora, por: user };
         if (!s.exists()) tx.set(ref('Contadores', 'gtin-' + l.gtin.gtin14), { tipo: 'gtin', ...alta, codigoSAR: cs, insumoId: fichaId, nombre: l.nombre, nombreNorm: norm(l.nombre) });
@@ -327,7 +366,7 @@
   if (typeof window.document !== 'undefined' || typeof document !== 'undefined') { if (!registrarCola()) { let n = 0; const t = setInterval(() => { if (registrarCola() || ++n > 40) clearInterval(t); }, 500); if (t && t.unref) t.unref(); } }
 
   const nuevoOpId = () => 'is' + Date.now().toString(36) + Math.random().toString(36).slice(2, 7);
-  const api = { MOTIVOS, MAX_LINEAS, ROLES_CONTROLADOS, norm, normBod, slug, vencimiento, cantidadDe, validarLinea, validar, loteVence, mezclar, documentosOC, idFichaNueva, resolverFichas, confirmar, subirActa, registrarCola, nuevoOpId };
+  const api = { MOTIVOS, MAX_LINEAS, ROLES_CONTROLADOS, norm, normBod, slug, vencimiento, cantidadDe, validarLinea, validar, loteVence, mezclar, documentosOC, idFichaNueva, idsLinea, gtinRepetidos, controladoParecido, resolverFichas, confirmar, subirActa, registrarCola, nuevoOpId };
   window.SAR_IngresosSinOC = api;
   if (typeof module !== 'undefined' && module.exports) module.exports = api;
 })(typeof window !== 'undefined' ? window : globalThis);

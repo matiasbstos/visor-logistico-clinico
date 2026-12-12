@@ -2315,3 +2315,6 @@ Pedido del usuario: quien va por iniciativa propia a dejar un producto puede, en
 - Idempotente: ids `pdu-ubc-<opId de Ubicar>-<producto>` en `Historial_Movimientos` / `Solicitudes_Ajuste` y `est.conteos` en el estado local; un corte, un error al ubicar o el estado local perdido no duplican el consumo.
 - **Contar y reponer** (`punto-de-uso.js`): «Revisar» queda deshabilitado (y avisa) mientras falte contar algún producto; `confirmar` rechaza filas sin conteo (antes un vacío se tomaba como 0 y consumía todo). Para «no hay» se escribe 0.
 - Reglas de Firestore: sin cambios. Pruebas: `tests/ubicar.js` (sin conteo, conteo menor, conteo mayor, ubicación cambió, reintento, obligatorio en Contar).
+
+### 4.353 Versión del sitio en la barra lateral (v21.319)
+Pedido del usuario: «que en la barra lateral, en algún apartado, aparezca la versión del sitio». Se muestra «Versión 21.xxx» al pie del recuadro «Estado Red SAR». Se lee del `?v=` de los archivos cargados (el mismo número de `CACHE_NAME` en sw.js), así que no hay que mantenerla a mano; queda también en `window.SAR_VERSION`. Si el número no coincide con el último publicado, falta Ctrl+F5.

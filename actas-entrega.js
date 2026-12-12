@@ -1386,13 +1386,24 @@
     }
 
     /** Acciones de un acta (confirmar, subir firmada, ver firmada, descargar, editar, eliminar) sobre los botones que entregue el selector. */
+    /** v21.314 (4.348): tras confirmar, cómo va empacado y etiquetas de lo entregado (editor de Bultos prellenado; no toca el stock). */
+    function etiquetarActa(numero) {
+        const E = window.SAR_EtqEntrega, a = historial.find(x => x.numero === numero); if (!E || !a) return;
+        const items = [];
+        (a.items || []).forEach(i => {
+            const ls = Array.isArray(i.lotes) && i.lotes.length ? i.lotes : [{ batch: (i.loteElegido || {}).batch || 'S/L', used: i.cantidad, expirationDate: (i.loteElegido || {}).expirationDate || '' }];
+            ls.forEach(b => items.push({ nombre: i.nombre, insumoId: i.id || '', codigoMP: i.codigo || i.codigoMP || '', lote: b.batch, vence: b.expirationDate || '', cantidad: num(b.used != null ? b.used : b.quantity), porCaja: num(b.porCaja) || num(i.porCaja),
+                bultos: (Array.isArray(i.cajas) ? i.cajas : []).filter(c => String(c.lote || '').toUpperCase() === String(b.batch || '').toUpperCase()).map(c => c.folio) }));
+        });
+        setTimeout(() => E.ofrecer({ tipo: 'acta', doc: a.numero, origen: a.bodegaOrigen || '', destino: a.centro || '' }, items).catch(e => console.warn('[Actas] etiquetas', e)), 600);
+    }
     function accionesActa($$) {
         $$('.act-conf').forEach(b => b.addEventListener('click', async () => {
             const a = historial.find(x => x.numero === b.dataset.n); if (!a) return;
             if (!(await preg({ titulo: `Confirmar la entrega ${a.numero}`, texto: `A <b>${esc(a.centro)}</b>. Vas a subir el acta firmada (PDF o foto). Al guardarla se <b>descuentan</b> del stock de ${esc(a.bodegaOrigen)} los ${(a.items || []).length} productos del acta.`, si: 'Subir acta firmada', no: 'Cancelar' }))) return;
             const file = await pedirArchivo(); if (!file) return;
             const prog = window.SAR_Progreso.iniciar('Confirmando la entrega…', ['Subiendo el acta firmada y descontando el stock…']);
-            try { await confirmarEntrega(a, file, usuarioEmail()); if (window.SAR_Avisos) file.arrayBuffer().then(buf => window.SAR_Avisos.avisarActa('confirmacion', a, { firmada: { bytes: new Uint8Array(buf), mime: file.type, nombre: file.name } })).then(av => { if (av && av.estado === 'enviado') toast('Correo enviado', `Aviso de la entrega ${a.numero} enviado con el acta firmada.`, 'success'); else if (av && av.estado !== 'sin_configurar') toast('Correo no enviado', av.detalle || 'No se pudo enviar el aviso.', 'warning'); }).catch(() => {}); await Promise.all([cargarStock(), cargarHistorial()]); pintar(); prog.listo(`Entrega ${a.numero} confirmada · stock descontado`, { informe: true }); }
+            try { await confirmarEntrega(a, file, usuarioEmail()); if (window.SAR_Avisos) file.arrayBuffer().then(buf => window.SAR_Avisos.avisarActa('confirmacion', a, { firmada: { bytes: new Uint8Array(buf), mime: file.type, nombre: file.name } })).then(av => { if (av && av.estado === 'enviado') toast('Correo enviado', `Aviso de la entrega ${a.numero} enviado con el acta firmada.`, 'success'); else if (av && av.estado !== 'sin_configurar') toast('Correo no enviado', av.detalle || 'No se pudo enviar el aviso.', 'warning'); }).catch(() => {}); await Promise.all([cargarStock(), cargarHistorial()]); pintar(); prog.listo(`Entrega ${a.numero} confirmada · stock descontado`, { informe: true }); etiquetarActa(a.numero); }
             catch (e) { prog.error(); toast('No se confirmó', e.message || String(e), 'error'); }
         }));
         $$('.act-firm').forEach(b => b.addEventListener('click', async () => {

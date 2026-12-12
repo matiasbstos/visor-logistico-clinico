@@ -84,7 +84,7 @@ t('salidaVarios: salida por lote con marca; salidaUno sigue igual', async () => 
   nuevo(); await sembrar(6);
   const rs = await T.salidaVarios([1, 2, 3].map(i => ({ id: pid(i), desde: BC, sel: [{ clave: 'A' + i + '|2027-01-31', qty: 4 }], nota: 'entregado', marca: { numero: 'S1', i, grupo: 'g' + i, campo: 'movidos', nombre: 'PROD ' + i } })));
   assert.deepStrictEqual(rs.map(r => r.ok), [true, true, false]); assert.strictEqual(txs, 1);
-  const h = hist().find(x => x.insumoId === pid(1)); assert.strictEqual(h.type, 'SALIDA_SOLICITUD'); assert.strictEqual(h.bodegaDestino, 'SERVICIO:URGENCIA'.replace('URGENCIA', h.bodegaDestino.slice(9)));
+  const h = hist().find(x => x.insumoId === pid(1)); assert.strictEqual(h.type, 'SALIDA_SOLICITUD'); assert.match(h.bodegaDestino, /^SERVICIO:/);
   await assert.rejects(T.salidaUno(pid(1), BC, [{ clave: 'A1|2027-01-31', qty: 4 }], 'x', { numero: 'S1', i: 1, grupo: 'g1', campo: 'movidos', nombre: 'PROD 1' }), /Ya estaba hecho/);
   assert.strictEqual(ver('Insumos', pid(1)).quantity, 26);
 });

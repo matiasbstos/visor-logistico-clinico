@@ -942,35 +942,40 @@ document.addEventListener('DOMContentLoaded', () => {
                     let sinCambio = false;
                     const AM = window.SAR_ActasMerma;
                     let fechaIngresoFallback = '';
+                    /* 4.359: la fecha de ingreso del lote y las asignaciones se leen a la vez (antes, una tras otra) */
+                    let pFecha = null;
                     if (AM && cantidadParsed < 0) {
                         const preEv = AM.evaluarCausalAjuste({ motivo: opts && opts.motivo, cantidad: cantidadParsed, vence: (opts && opts.vence) || '' });
                         if (preEv.aplica || !(opts && opts.motivo)) {
-                            fechaIngresoFallback = await AM.buscarFechaIngresoLote(insumoNombre, docId, (opts && opts.lote) || '').catch(() => '');
+                            pFecha = Promise.resolve().then(() => AM.buscarFechaIngresoLote(insumoNombre, docId, (opts && opts.lote) || '')).catch(() => '');
                         }
                     }
                     let movIdFinal = '';
                     /* 4.355: un ajuste negativo baja también la Asignación de su ubicación (FEFO; nunca negativa) y un sobrante de punto de uso aprobado la sube, en la misma tx */
-                    const UAj = window.SAR_Ubicar, idsAj = UAj && UAj.idsAsignaciones && (cantidadParsed < 0 || (opts && opts.conteo != null)) ? ((await UAj.idsAsignaciones([docId]).catch(() => ({})))[docId] || []) : [];
+                    const UAj = window.SAR_Ubicar, pIds = UAj && UAj.idsAsignaciones && (cantidadParsed < 0 || (opts && opts.conteo != null)) ? Promise.resolve().then(() => UAj.idsAsignaciones([docId])).catch(() => ({})) : null;
+                    const [fechaPre, mapaAj] = await Promise.all([pFecha, pIds]);
+                    if (pFecha) fechaIngresoFallback = fechaPre;
+                    const idsAj = mapaAj ? (mapaAj[docId] || []) : [];
                     let solAj = null;
                     let actaMermaGenerada = null;
                     await runTransaction(db, async (transaction) => {
                         sinCambio = false;
                         const insumoRef = doc(db, 'Insumos', docId);
-                        const insumoSnap = await transaction.get(insumoRef);
-                        if (!insumoSnap.exists()) {
-                            throw new Error("El insumo no existe en la base de datos.");
-                        }
                         /* v21.230: la solicitud se lee y se marca aprobada DENTRO de la transacción (dos clics o dos personas no la aplican dos veces) */
                         const solRef = opts && opts.solicitudId ? doc(db, 'Solicitudes_Ajuste', opts.solicitudId) : null;
-                        if (solRef) { const ss = await transaction.get(solRef); solAj = ss.exists() ? ss.data() : null; if (!ss.exists()) throw new Error('La solicitud no existe.'); if (ss.data().status !== 'pendiente') { const e = new Error('Esta solicitud ya fue procesada.'); e.ya = true; throw e; } if (ss.data().tipo === 'SOLICITUD_INSUMOS') throw new Error('Esto es una solicitud de insumos, no un ajuste.'); if (opts.cantidadVista != null && Number(ss.data().cantidad) !== Number(opts.cantidadVista)) throw new Error('La solicitud cambió mientras la revisabas: vuelve a abrirla.'); }   /* v21.247 */
                         const movRef = opts && opts.idMov ? doc(db, 'Historial_Movimientos', 'aju-' + opts.idMov) : doc(collection(db, 'Historial_Movimientos'));
                         movIdFinal = movRef.id;
-                        if (opts && opts.idMov) { const ms = await transaction.get(movRef); if (ms.exists()) { const e = new Error('Este ajuste ya estaba aplicado.'); e.ya = true; throw e; } }
                         /* v21.278: leer contador AM-AAAA antes de escribir (requisito de transacciones Firestore) */
                         const anioAm = new Date().getFullYear();
                         const ctrAmRef = (AM && cantidadParsed < 0) ? doc(collection(db, 'Contadores'), 'acta-merma-' + anioAm) : null;
-                        const ctrAmSnap = ctrAmRef ? await transaction.get(ctrAmRef) : null;
-                        const asgAj = idsAj.length ? await UAj.leerAsignacionesTx(transaction, idsAj) : [], usadosAj = []; let loteSum = null;
+                        /* 4.359: todas las lecturas a la vez (antes, una tras otra); las validaciones siguen en el mismo orden */
+                        const [insumoSnap, ss, ms, ctrAmSnap, asgAj] = await Promise.all([transaction.get(insumoRef), solRef ? transaction.get(solRef) : null, opts && opts.idMov ? transaction.get(movRef) : null, ctrAmRef ? transaction.get(ctrAmRef) : null, idsAj.length ? UAj.leerAsignacionesTx(transaction, idsAj) : []]);
+                        const usadosAj = []; let loteSum = null;
+                        if (!insumoSnap.exists()) {
+                            throw new Error("El insumo no existe en la base de datos.");
+                        }
+                        if (solRef) { solAj = ss.exists() ? ss.data() : null; if (!ss.exists()) throw new Error('La solicitud no existe.'); if (ss.data().status !== 'pendiente') { const e = new Error('Esta solicitud ya fue procesada.'); e.ya = true; throw e; } if (ss.data().tipo === 'SOLICITUD_INSUMOS') throw new Error('Esto es una solicitud de insumos, no un ajuste.'); if (opts.cantidadVista != null && Number(ss.data().cantidad) !== Number(opts.cantidadVista)) throw new Error('La solicitud cambió mientras la revisabas: vuelve a abrirla.'); }   /* v21.247 */
+                        if (ms && ms.exists()) { const e = new Error('Este ajuste ya estaba aplicado.'); e.ya = true; throw e; }
 
                         const dataActual = insumoSnap.data();
                         const stockReal = Number(dataActual.quantity) || 0;   /* v21.281 (B.A. #9): «"10"» o null no rompen la suma */

@@ -1704,14 +1704,20 @@
         const grupos = new Map();
         if (ingresaStock) {
             paso(`Buscando los productos en ${central}…`);
-            for (const d of det) {
-                const nombre = String(d.insumoName || '').trim(); if (!nombre) throw new Error('Indica el producto del inventario de cada línea recibida.');
+            if (det.some(d => !String(d.insumoName || '').trim())) throw new Error('Indica el producto del inventario de cada línea recibida.');
+            /* 4.359: la ficha de cada línea se busca a la vez (antes, una tras otra); los grupos se arman después, en el mismo orden */
+            const busca = new Map(), refDe = (d) => { const nombre = String(d.insumoName || '').trim(), cod = String((oc.lineas[d.i] || {}).codigoMP || '').trim(), k = nombre + '\u0001' + cod;
+                if (!busca.has(k)) busca.set(k, (async () => {
                 const snap = await f.getDocs(f.query(f.collection(db(), 'Insumos'), f.where('name', '==', nombre), f.limit(10)));
                 /* v21.228: si hay repetidos con el mismo nombre, se suma al de esa bodega con más stock (antes: al primero, que podía ser un provisional en 0) */
                 let ref = null, mejor = -1; snap.forEach(x => { const dx = x.data(), l = String(dx.location || '').trim(), p = (l === String(central).trim() ? 1e9 : 0) + num(dx.quantity); if ((l === String(central).trim() || (!l && !String(dx.bodegaNombre || '').trim())) && dx.status !== 'CUARENTENA' && p > mejor) { mejor = p; ref = f.doc(f.collection(db(), 'Insumos'), x.id); } });
-                const cod = String((oc.lineas[d.i] || {}).codigoMP || '').trim();
                 // Si el producto ya estaba en el sistema con ese ID (p. ej. ingresado a mano en un acta), se suma a ese mismo insumo
                 if (!ref && cod) { const s2 = await f.getDocs(f.query(f.collection(db(), 'Insumos'), f.where('codigoMP', '==', cod), f.limit(10))); s2.forEach(x => { const l = x.data().location; if (!ref && (l === central || !l)) ref = f.doc(f.collection(db(), 'Insumos'), x.id); }); }
+                return ref; })());
+                return busca.get(k); };
+            const refsDet = await Promise.all(det.map(refDe));
+            for (const [jd, d] of det.entries()) {
+                const nombre = String(d.insumoName || '').trim(), cod = String((oc.lineas[d.i] || {}).codigoMP || '').trim(); let ref = refsDet[jd];
                 if (!ref) ref = f.doc(f.collection(db(), 'Insumos'), `tras_${slug(nombre)}__${slug(central)}`);
                 const g = grupos.get(ref.path) || { ref, nombre, codigo: cod, ingresos: [], lineas: [] };
                 g.ingresos.push({ cantidad: d.cantidad, lote: (d.lote || '').trim().toUpperCase() || 'S/L', vence: d.vence || 'N/A', porCaja: (() => { const pc = num(d.cajas) > 0 && d.cantidad % num(d.cajas) === 0 ? d.cantidad / num(d.cajas) : 0; if (!pc) return 0;
@@ -1724,8 +1730,9 @@
         let yaRegistrada = false, intentoPropio = false;
         const colsList = Array.isArray(columnas) && columnas.length > 1 ? columnas : null;
         await f.runTransaction(db(), async (tx) => {
-            const os = await tx.get(ocRef); if (!os.exists()) throw new Error('La orden ya no existe.');
-            const lecturas = []; for (const g of grupos.values()) lecturas.push([g, await tx.get(g.ref)]);
+            /* 4.359: la orden y todas las fichas se leen a la vez */
+            const [os, lecturas] = await Promise.all([tx.get(ocRef), Promise.all([...grupos.values()].map(async g => [g, await tx.get(g.ref)]))]);
+            if (!os.exists()) throw new Error('La orden ya no existe.');
             const fresca = os.data();
             /* v21.230: si esta recepción (mismo N° REC) ya quedó guardada —reintento tras un corte—, no se vuelve a ingresar */
             if ((fresca.recepciones || []).some(r => r && r.recId === recId)) { yaRegistrada = true; return; }
@@ -1790,13 +1797,18 @@
         const grupos = new Map();
         if (conStock) {
             paso(`Buscando los productos en ${central}…`);
-            for (const d of ev.detalle) {
+            /* 4.359: las búsquedas de todas las líneas a la vez; los errores y grupos, en el mismo orden */
+            const refsAn = await Promise.all(ev.detalle.map(async d => {
                 const nombre = String(d.insumoName || '').trim();
                 const cod = String(((oc.lineas || [])[d.i] || {}).codigoMP || '').trim();
                 let ref = d.idInsumo ? f.doc(f.collection(db(), 'Insumos'), d.idInsumo) : null;   /* v21.228: el mismo registro al que entró */
                 if (!ref) { let mejor = -1; const s1 = await f.getDocs(f.query(f.collection(db(), 'Insumos'), f.where('name', '==', nombre), f.limit(10)));
                   s1.forEach(x => { const dx = x.data(), l = String(dx.location || '').trim(), p = (l === String(central).trim() ? 1e9 : 0) + num(dx.quantity); if ((l === String(central).trim() || !l) && p > mejor) { mejor = p; ref = f.doc(f.collection(db(), 'Insumos'), x.id); } }); }
                 if (!ref && cod) { const s2 = await f.getDocs(f.query(f.collection(db(), 'Insumos'), f.where('codigoMP', '==', cod), f.limit(10))); s2.forEach(x => { const l = x.data().location; if (!ref && (l === central || !l)) ref = f.doc(f.collection(db(), 'Insumos'), x.id); }); }
+                return ref;
+            }));
+            for (const [jd, d] of ev.detalle.entries()) {
+                const nombre = String(d.insumoName || '').trim(), ref = refsAn[jd];
                 if (!ref) throw new Error(`No se encontró "${nombre}" en ${central}.`);
                 const g = grupos.get(ref.path) || { ref, nombre, quitar: [] };
                 g.quitar.push(d); grupos.set(ref.path, g);
@@ -1807,9 +1819,10 @@
             const os = await tx.get(ocRef); if (!os.exists()) throw new Error('La orden ya no existe.');
             const fresca = os.data();
             const r0 = (fresca.recepciones || []).find(r => r.recId === recId); if (!r0 || r0.anulada) throw new Error('Esa recepción ya estaba anulada.');
-            const lecturas = []; for (const g of grupos.values()) lecturas.push([g, await tx.get(g.ref)]);
+            /* 4.359: fichas y actas se leen a la vez (antes, una tras otra) */
+            const lecturas = await Promise.all([...grupos.values()].map(async g => [g, await tx.get(g.ref)]));
             /* v21.230: estado actual de las actas cuya deuda se cuadró al recibir (una anulada no vuelve a ser deuda) */
-            const estadoActa = {}; for (const a of [...new Set((Array.isArray(ev.cuadres) ? ev.cuadres : []).flatMap(c => (c.cubiertas || []).map(x => x.acta)).filter(x => x && x !== '(sin acta)'))]) { try { const sa = await tx.get(f.doc(f.collection(db(), 'Actas_Entrega'), a)); estadoActa[a] = sa.exists() ? (sa.data().estado || 'EMITIDA') : 'EMITIDA'; } catch (e) { estadoActa[a] = 'EMITIDA'; } }
+            const estadoActa = {}; await Promise.all([...new Set((Array.isArray(ev.cuadres) ? ev.cuadres : []).flatMap(c => (c.cubiertas || []).map(x => x.acta)).filter(x => x && x !== '(sin acta)'))].map(async a => { try { const sa = await tx.get(f.doc(f.collection(db(), 'Actas_Entrega'), a)); estadoActa[a] = sa.exists() ? (sa.data().estado || 'EMITIDA') : 'EMITIDA'; } catch (e) { estadoActa[a] = 'EMITIDA'; } }));
             const lineas = (fresca.lineas || []).map(l => ({ ...l, recibido: { ...(l.recibido || {}) }, ingresado: { ...(l.ingresado || {}) }, entregado: { ...(l.entregado || {}) } }));
             ev.detalle.forEach(d => {
                 const k = d.columna || key, l = lineas[d.i]; if (!l) throw new Error('Una línea de la recepción ya no existe en la orden.');

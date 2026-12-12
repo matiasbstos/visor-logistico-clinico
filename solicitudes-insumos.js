@@ -981,7 +981,7 @@
   async function procesar(n, sDoc, opc) {
     const desdeCola = !!(opc && opc.desdeCola);
     const s = sDoc || solicitudes.find(x => x.numero === n); if (!s) return { hecho: true }; if (ocupado.has(n)) return { reintentar: 'ocupada' }; const T = window.SAR_Traspaso, P = window.SAR_Progreso;
-    if (!T || !T.moverUno || !T.salidaUno) { if (!desdeCola) toast('Procesar', 'El módulo de traspasos aún no carga. Espera un momento.', 'warning'); return { reintentar: 'módulo sin cargar' }; }
+    if (!T || !T.moverVarios || !T.salidaVarios) { if (!desdeCola) toast('Procesar', 'El módulo de traspasos aún no carga. Espera un momento.', 'warning'); return { reintentar: 'módulo sin cargar' }; }
     if (s.conteo && s.conteo.estado !== 'aplicado') { toast('Inventario', 'Primero acepta el inventario (o espera el reconteo).', 'warning'); return { mal: 'Falta aceptar el inventario de la solicitud.' }; }
     if (!desdeCola && window.SAR_Cola && !(await window.SAR_Cola.hayConexion())) { if (!sDoc) encolarSol('solicitud-procesar', n, `Procesar ${s.correlativo || n}`); return; }   /* v21.244: sin internet queda en cola y se procesa sola al volver */
     const repo = esRepo(s), destSol = resolverBodegaSolicitada(s) || String(s.bodega || '').trim(), tareas = [];
@@ -990,23 +990,21 @@
     const L = (s.lineas || []).filter(l => !l.soloConteo), ok = L.filter(l => l.estado === 'ok').length, par = L.filter(l => l.estado === 'parcial').length, nh = L.filter(l => l.estado === 'no_hay').length, u = tareas.reduce((t, z) => t + num(z.x.qty), 0);
     if (!sDoc) { const si = P && P.confirmar ? await P.confirmar({ titulo: `¿Procesar ${esc(s.correlativo || n)}?`, texto: `Para <b>${esc(s.solicitante || s.requester)}</b>${s.servicio ? ' · ' + esc(s.servicio) : ''}.`, lineas: [`${ok} completo(s)${par ? ` · ${par} parcial(es)` : ''}${nh ? ` · ${nh} sin stock (quedan avisados)` : ''}`, u ? (repo ? `Salen <b>${u}</b> u. de sus bodegas de origen y quedan <b>en camino</b> hacia <b>${esc(destSol)}</b> hasta confirmar entrega y bodega destino.` : `Se entregan <b>${u}</b> u.: salen del stock por lote.`) : 'No hay nada que mover.', 'Quien pidió verá la solicitud como «Procesada».'], si: 'Procesar' }) : confirm('¿Procesar?'); if (!si) return; }
     let deRed = 0; ocupado.add(n); pintarBandeja(); const folioTra = repo && tareas.length && window.SAR_Folio ? await window.SAR_Folio.siguiente('TRA') : ''; const nota = `Solicitud ${s.correlativo || n}`, prog = P && tareas.length ? P.iniciar('Procesando la solicitud…', []) : null; let mal = 0; const errs = [];
-    for (const [k, t] of tareas.entries()) {
-      if (prog) prog.paso(`${k + 1} de ${tareas.length}: ${t.l.asociado || t.l.nombre}`);
-      const marca = { numero: n, i: t.i, grupo: grupoDe(t.x), campo: 'movidos', nombre: t.l.nombre, transito: repo, ...(destSol ? { bodegaSolicitada: destSol } : {}), ...(folioTra ? { folio: folioTra } : {}), ...(Array.isArray(t.x.bultos) && t.x.bultos.length ? { cajas: t.x.bultos.map(bx => ({ folio: bx.folio, qty: num(bx.qty) })), ...(repo ? { destinoCaja: destSol } : {}) } : {}) };   /* v21.243: cajas en la misma transacción */
-      let movido = false;
-      try { if (repo) await T.moverUno(t.x.insumoId, t.x.bodega, TRANSITO, [{ clave: t.x.clave, qty: num(t.x.qty) }], nota + ' · en camino a ' + destSol, marca); else await T.salidaUno(t.x.insumoId, t.x.bodega, [{ clave: t.x.clave, qty: num(t.x.qty) }], nota + ' · entregado a ' + (s.solicitante || '') + (s.servicio ? ' (' + s.servicio + ')' : ''), marca); movido = true; }
-      catch (e) { if (!e.ya) { mal++; errs.push(`${t.l.nombre}: ${e.message || e}`); if (/unavailable|offline|network|failed to fetch|deadline|timeout|sin conexi/i.test(String((e && (e.code || '')) + ' ' + (e && e.message)))) deRed++; } }
-      void movido;
-    }
+    /* 4.359: todas las líneas en lote (una transacción cada ~20 lotes; antes, una operación completa por lote, en serie) */
+    const lineasP = tareas.map(t => ({ id: t.x.insumoId, desde: t.x.bodega, ...(repo ? { hasta: TRANSITO } : {}), sel: [{ clave: t.x.clave, qty: num(t.x.qty) }], nota: repo ? nota + ' · en camino a ' + destSol : nota + ' · entregado a ' + (s.solicitante || '') + (s.servicio ? ' (' + s.servicio + ')' : ''),
+      marca: { numero: n, i: t.i, grupo: grupoDe(t.x), campo: 'movidos', nombre: t.l.nombre, transito: repo, ...(destSol ? { bodegaSolicitada: destSol } : {}), ...(folioTra ? { folio: folioTra } : {}), ...(Array.isArray(t.x.bultos) && t.x.bultos.length ? { cajas: t.x.bultos.map(bx => ({ folio: bx.folio, qty: num(bx.qty) })), ...(repo ? { destinoCaja: destSol } : {}) } : {}) } }));   /* v21.243: cajas en la misma transacción */
+    const tocadosP = new Set(lineasP.map(x => x.id));
+    const rsP = lineasP.length ? await (repo ? T.moverVarios : T.salidaVarios)(lineasP, { alPaso: (k, N) => { if (prog) prog.paso(`${k} de ${N} lotes…`); } }) : [];
+    rsP.forEach((r, k) => { if (r.ok) { if (r.destinoId) tocadosP.add(r.destinoId); return; } const e = r.error || {}; if (!e.ya) { mal++; errs.push(`${tareas[k].l.nombre}: ${e.message || e}`); if (/unavailable|offline|network|failed to fetch|deadline|timeout|sin conexi/i.test(String((e && (e.code || '')) + ' ' + (e && e.message)))) deRed++; } });
     try {
       const f = fs(), sn = await f.getDoc(f.doc(f.collection(db(), COL), n)), x = sn.exists() ? limpiarSol(sn.data(), n) : null;
       if (x && (x.lineas || []).filter(l => !l.soloConteo).every(movidaL) && x.estado !== 'LISTA' && x.estado !== 'ENTREGADA') { const ahora = new Date().toISOString(); await f.updateDoc(f.doc(f.collection(db(), COL), n), { estado: 'LISTA', ...(destSol && !x.bodegaSolicitada ? { bodegaSolicitada: destSol } : {}), historial: (x.historial || []).concat([{ estado: 'LISTA', por: usuario(), en: ahora }]) }); }
     } catch (e) { mal++; errs.push(e.message || String(e)); }
     ocupado.delete(n); if (prog) { if (mal) prog.error(); else prog.listo(repo ? `En camino a ${destSol}` : 'Entregado', { aviso: false }); }
-    try { await cargarBase(); } catch (e) { errorBase(e); } pintarBandeja();
+    if (!mal) avisar({ titulo: `Solicitud ${s.correlativo || n} procesada`, texto: repo ? `${u} u. en camino a ${esc(destSol)}.` : `${esc(s.solicitante || '')} ya lo ve.`, estado: 'procesada' });   /* 4.359: el aviso antes de releer */
+    await refrescarTocados([...tocadosP]); pintarBandeja();
     if (mal) { if (deRed === mal && desdeCola) return { reintentar: 'sin conexión' }; toast('Procesar', `${mal} lote(s) no se movieron: ${esc(errs.slice(0, 2).join(' · '))}. Revisa y toca «Reintentar».`, 'error'); return { mal: errs.slice(0, 3).join(' · ') }; }
     try { const f = fs(), sn = await f.getDoc(f.doc(f.collection(db(), COL), n)); if (sn.exists() && sn.data().estado === 'LISTA') correoSolicitud(limpiarSol(sn.data(), n), 'procesada'); } catch (e) { /* el correo es secundario */ }
-    avisar({ titulo: `Solicitud ${s.correlativo || n} procesada`, texto: repo ? `${u} u. en camino a ${esc(destSol)}.` : `${esc(s.solicitante || '')} ya lo ve.`, estado: 'procesada' });
     return { hecho: true };
   }
   /** Compuerta de Confirmación obligatoria al cierre / entrega (v21.280): elige o reasigna la bodega destino entre todas las activas. */
@@ -1075,42 +1073,51 @@
     });
   }
   async function ejecutarTareasHaciaDestino(s, tareas, destinoConfirmado, destinoId, bodegaSolicitada, opc) {
-    const T = window.SAR_Traspaso, n = s.numero, notaBase = (opc && opc.nota) || `Solicitud ${s.correlativo || n} · ingreso confirmado`;
+    const T = window.SAR_Traspaso, n = s.numero, notaBase = (opc && opc.nota) || `Solicitud ${s.correlativo || n} · ingreso confirmado`, prog = opc && opc.prog;
     const folioOp = tareas.length && window.SAR_Folio ? await window.SAR_Folio.siguiente('TRA') : '';
-    let mal = 0, deRed = 0; const errs = [];
-    for (const t of tareas) {
-      const marcaBase = {
-        numero: n, i: t.i, grupo: t.g, nombre: t.l.nombre,
-        bodegaSolicitada: bodegaSolicitada || destinoConfirmado,
-        ...(destinoId ? { destinoBodegaId: destinoId } : {}),
-        ...(folioOp ? { folio: folioOp } : {}),
-        ...(Array.isArray(t.x.bultos) && t.x.bultos.length ? { cajas: t.x.bultos.map(bx => ({ folio: bx.folio, qty: num(bx.qty) })), destinoCaja: destinoConfirmado, soloTraslado: t.modo === 'desde_transito' } : {})
-      };
+    let mal = 0, deRed = 0; const errs = [], tocados = new Set();
+    const fallo = (t, e) => { if (e && e.ya) return; mal++; errs.push(`${t.l.nombre}: ${(e && e.message) || e}`); if (/unavailable|offline|network|failed to fetch|deadline|timeout|sin conexi/i.test(String((e && (e.code || '')) + ' ' + (e && e.message)))) deRed++; };
+    const marcaDe = (t) => ({
+      numero: n, i: t.i, grupo: t.g, nombre: t.l.nombre,
+      bodegaSolicitada: bodegaSolicitada || destinoConfirmado,
+      ...(destinoId ? { destinoBodegaId: destinoId } : {}),
+      ...(folioOp ? { folio: folioOp } : {}),
+      ...(Array.isArray(t.x.bultos) && t.x.bultos.length ? { cajas: t.x.bultos.map(bx => ({ folio: bx.folio, qty: num(bx.qty) })), destinoCaja: destinoConfirmado, soloTraslado: t.modo === 'desde_transito' } : {})
+    });
+    /* 4.359: traspasos en lote (una transacción cada ~20 lotes, barra real «k de N»); lo ya descontado en origen (regularización) sigue de a uno */
+    const mov = tareas.filter(t => t.modo !== 'ya_descontado'), yaD = tareas.filter(t => t.modo === 'ya_descontado');
+    const lineas = mov.map(t => (t.modo === 'desde_transito'
+      ? { id: t.tid, desde: TRANSITO, hasta: destinoConfirmado, sel: [{ clave: t.x.clave, qty: num(t.x.qty) }], nota: notaBase, marca: { ...marcaDe(t), campo: 'recibidos' } }
+      : { id: t.x.insumoId, desde: t.x.bodega, hasta: destinoConfirmado, sel: [{ clave: t.x.clave, qty: num(t.x.qty) }], nota: notaBase, marca: { ...marcaDe(t), campos: ['movidos', 'recibidos'] } }));
+    const rs = lineas.length ? await T.moverVarios(lineas, { alPaso: (k) => { if (prog) prog.paso(`Ingresando ${k} de ${tareas.length}…`); } }) : [];
+    rs.forEach((r, j) => { tocados.add(lineas[j].id); if (r.ok) { if (r.destinoId) tocados.add(r.destinoId); } else fallo(mov[j], r.error); });
+    for (const [j, t] of yaD.entries()) {
+      if (prog) prog.paso(`Ingresando ${lineas.length + j + 1} de ${tareas.length}…`);
       try {
-        if (t.modo === 'desde_transito') {
-          await T.moverUno(t.tid, TRANSITO, destinoConfirmado, [{ clave: t.x.clave, qty: num(t.x.qty) }], notaBase, { ...marcaBase, campo: 'recibidos' });
-        } else if (t.modo === 'ya_descontado') {
-          const catFallback = s.categoria === 'aseo' ? 'ASEO' : s.categoria === 'oficina' ? 'OFICINA' : 'GENERAL';
-          await T.acreditarDestinoYaDescontado(t.x.insumoId, { name: t.l.asociado || t.l.nombre, category: catFallback, tipoInsumo: s.categoria || 'aseo' }, destinoConfirmado, t.x, notaBase, { ...marcaBase, campo: 'recibidos' });
-        } else {
-          await T.moverUno(t.x.insumoId, t.x.bodega, destinoConfirmado, [{ clave: t.x.clave, qty: num(t.x.qty) }], notaBase, { ...marcaBase, campos: ['movidos', 'recibidos'] });
-        }
-      } catch (e) {
-        if (!e.ya) {
-          mal++;
-          errs.push(`${t.l.nombre}: ${e.message || e}`);
-          if (/unavailable|offline|network|failed to fetch|deadline|timeout|sin conexi/i.test(String((e && (e.code || '')) + ' ' + (e && e.message)))) deRed++;
-        }
-      }
+        const catFallback = s.categoria === 'aseo' ? 'ASEO' : s.categoria === 'oficina' ? 'OFICINA' : 'GENERAL';
+        const r = await T.acreditarDestinoYaDescontado(t.x.insumoId, { name: t.l.asociado || t.l.nombre, category: catFallback, tipoInsumo: s.categoria || 'aseo' }, destinoConfirmado, t.x, notaBase, { ...marcaDe(t), campo: 'recibidos' });
+        if (r && r.destinoId) tocados.add(r.destinoId);
+      } catch (e) { fallo(t, e); }
     }
-    return { mal, deRed, errs };
+    return { mal, deRed, errs, tocados: [...tocados] };
+  }
+  /** 4.359: tras confirmar, relee SOLO las fichas tocadas (antes: todo Insumos, hasta 10.000 documentos). Sin base cargada o en la vista pública, la carga completa de siempre. */
+  async function refrescarTocados(ids) {
+    const lista = [...new Set((ids || []).filter(Boolean))];
+    if (!cargado || publica() || !lista.length) { try { await cargarBase(); } catch (e) { errorBase(e); } return; }
+    try {
+      const f = fs(), sns = await Promise.all(lista.map(id => f.getDoc(f.doc(f.collection(db(), 'Insumos'), id))));
+      const nuevos = [];
+      sns.forEach((sn, k) => { const id = lista[k], pos = insumos.findIndex(x => x.id === id); if (!sn.exists()) { if (pos >= 0) insumos.splice(pos, 1); return; } const x = sn.data(), it = { id, ...x, location: String(x.location || x.bodegaNombre || '').trim().replace(/\s+/g, ' ') }; if (pos >= 0) insumos[pos] = it; else insumos.push(it); nuevos.push(it); });
+      if (window.SAR_AliasInsumos && nuevos.length) window.SAR_AliasInsumos.hidratarLista(nuevos);
+    } catch (e) { try { await cargarBase(); } catch (e2) { errorBase(e2); } }
   }
   /** Compuerta de cierre/entrega: valida bodega destino obligatoria, mueve/acredita stock y cierra la solicitud con trazabilidad completa. */
   async function abrirCompuertaDestino(n) {
     const s = solicitudes.find(x => x.numero === n); if (!s) return;
     if (ocupado.has(n)) return;
     const T = window.SAR_Traspaso, P = window.SAR_Progreso;
-    if (!T || !T.moverUno || !T.acreditarDestinoYaDescontado) { toast('Traspasos', 'El módulo de traspasos aún no carga. Intenta nuevamente.', 'warning'); return; }
+    if (!T || !T.moverVarios || !T.acreditarDestinoYaDescontado) { toast('Traspasos', 'El módulo de traspasos aún no carga. Intenta nuevamente.', 'warning'); return; }
     if (!bodegasActivas.length) { try { await cargarBase(); } catch (e) { /* sigue con lo que haya */ } }
     const bodegaSolicitada = resolverBodegaSolicitada(s) || String(s.bodega || '').trim();
     const tareas = planificarTareasCierre(s);
@@ -1124,7 +1131,7 @@
     if (!eleccion) return;
     ocupado.add(n); pintarBandeja();
     const prog = P && tareas.length ? P.iniciar(`Ingresando en ${eleccion.destino}…`, []) : null;
-    const { mal, errs } = await ejecutarTareasHaciaDestino(s, tareas, eleccion.destino, eleccion.destinoId, bodegaSolicitada, { nota: `Solicitud ${s.correlativo || n} · entrega confirmada` });
+    const { mal, errs, tocados } = await ejecutarTareasHaciaDestino(s, tareas, eleccion.destino, eleccion.destinoId, bodegaSolicitada, { nota: `Solicitud ${s.correlativo || n} · entrega confirmada`, prog });
     try {
       const f = fs(), refS = f.doc(f.collection(db(), s._col || COL), n), sn = await f.getDoc(refS), x = sn.exists() ? limpiarSol(sn.data(), n) : null;
       const pendRest = x ? planificarTareasCierre(x) : [];
@@ -1146,11 +1153,12 @@
     } catch (e) { errs.push(e.message || String(e)); }
     ocupado.delete(n);
     if (prog) { if (mal) prog.error(); else prog.listo(`Ingresado en ${eleccion.destino}`, { aviso: false }); }
-    try { await cargarBase(); } catch (e) { errorBase(e); }
-    pintarBandeja();
-    if (mal || errs.length) { toast('Cierre incompleto', `${errs.slice(0, 2).join(' · ')}. Puedes reintentar sin duplicar lotes ya ingresados.`, 'error'); return; }
+    if (mal || errs.length) { await refrescarTocados(tocados); pintarBandeja(); toast('Cierre incompleto', `${errs.slice(0, 2).join(' · ')}. Puedes reintentar sin duplicar lotes ya ingresados.`, 'error'); return; }
+    /* 4.359: «cerrada» se avisa al tiro; después se releen solo las fichas tocadas */
+    avisar({ titulo: `Solicitud ${s.correlativo || n} cerrada`, texto: eleccion.reasignada ? `Ingresada en ${esc(eleccion.destino)} (solicitada: ${esc(bodegaSolicitada)}).` : `Ingresada en ${esc(eleccion.destino)}.`, estado: 'cerrada' });
+    await refrescarTocados(tocados); pintarBandeja();
     try { const f = fs(), sn = await f.getDoc(f.doc(f.collection(db(), s._col || COL), n)); if (sn.exists() && sn.data().estado === 'ENTREGADA') correoSolicitud(limpiarSol(sn.data(), n), 'cerrada'); } catch (e) { /* secundario */ }
-    avisar({ titulo: `Solicitud ${s.correlativo || n} cerrada`, texto: eleccion.reasignada ? `Ingresada en ${esc(eleccion.destino)} (solicitada: ${esc(bodegaSolicitada)}).` : `Ingresada en ${esc(eleccion.destino)}.`, estado: 'cerrada' });    etiquetarEntrega(s, tareas, eleccion.destino);
+    etiquetarEntrega(s, tareas, eleccion.destino);
   }
   /** v21.314 (4.348): tras confirmar la entrega, cómo va empacado y etiquetas (editor de Bultos prellenado; no toca el stock).
    *  Las etiquetas quedan ligadas a la ficha del destino (donde quedó el stock) si se encuentra. */
@@ -1207,20 +1215,22 @@
   async function recibir(n, sDoc, opc) {
     const desdeCola = !!(opc && opc.desdeCola);
     const s = sDoc || solicitudes.find(x => x.numero === n); if (!s) return { hecho: true }; if (ocupado.has(n)) return { reintentar: 'ocupada' }; const T = window.SAR_Traspaso, P = window.SAR_Progreso;
-    if (!T || !T.moverUno) return { reintentar: 'módulo sin cargar' };
+    if (!T || !T.moverVarios) return { reintentar: 'módulo sin cargar' };
     const destSol = resolverBodegaSolicitada(s) || String(s.bodega || '').trim().replace(/\s+/g, ' ');
     if (!desdeCola && window.SAR_Cola && !(await window.SAR_Cola.hayConexion())) { if (!sDoc) encolarSol('solicitud-recibir', n, `Recibir ${s.correlativo || n} en ${destSol}`); return; }
     if (!sDoc && !desdeCola) { await abrirCompuertaDestino(n); return { hecho: true }; }
     const tareas = []; (s.lineas || []).forEach((l, i) => (l.movidos || []).filter(g => !(l.recibidos || []).includes(g)).forEach(g => { const x = (l.seleccion || []).find(y => grupoDe(y) === g), tid = (l.transito || {})[g]; if (x && tid) tareas.push({ l, i, g, x, tid, modo: 'desde_transito' }); }));
     ocupado.add(n); pintarBandeja();
     const destId = buscarIdBodega(destSol);
-    const { mal, deRed } = await ejecutarTareasHaciaDestino(s, tareas, destSol, destId, destSol, { nota: `Solicitud ${s.correlativo || n} · recibido` });
+    const { mal, deRed, tocados } = await ejecutarTareasHaciaDestino(s, tareas, destSol, destId, destSol, { nota: `Solicitud ${s.correlativo || n} · recibido` });
     try {
       const f = fs(), sn = await f.getDoc(f.doc(f.collection(db(), COL), n)), x = sn.exists() ? limpiarSol(sn.data(), n) : null;
       if (x && (x.lineas || []).every(recibidaL) && x.estado === 'LISTA') { const ahora = new Date().toISOString(); await f.updateDoc(f.doc(f.collection(db(), COL), n), { estado: 'ENTREGADA', recibidoEn: ahora, bodegaSolicitada: destSol, bodegaConfirmada: destSol, ...(destId ? { bodegaConfirmadaId: destId } : {}), reasignadaBodega: false, historial: (x.historial || []).concat([{ estado: 'ENTREGADA', por: usuario(), en: ahora, bodegaSolicitada: destSol, bodegaConfirmada: destSol, reasignadaBodega: false, nota: 'Recibido en ' + destSol }]) }); }
     } catch (e) { /* reintento */ }
-    ocupado.delete(n); try { await cargarBase(); } catch (e) { errorBase(e); } pintarBandeja();
-    if (!mal) { try { const f = fs(), sn = await f.getDoc(f.doc(f.collection(db(), COL), n)); if (sn.exists() && sn.data().estado === 'ENTREGADA') correoSolicitud(limpiarSol(sn.data(), n), 'cerrada'); } catch (e) { /* secundario */ } avisar({ titulo: `Solicitud ${s.correlativo || n} cerrada`, texto: `Recibido en ${esc(destSol)}.`, estado: 'cerrada' }); }
+    ocupado.delete(n);
+    if (!mal) avisar({ titulo: `Solicitud ${s.correlativo || n} cerrada`, texto: `Recibido en ${esc(destSol)}.`, estado: 'cerrada' });   /* 4.359: el aviso antes de releer */
+    await refrescarTocados(tocados); pintarBandeja();
+    if (!mal) { try { const f = fs(), sn = await f.getDoc(f.doc(f.collection(db(), COL), n)); if (sn.exists() && sn.data().estado === 'ENTREGADA') correoSolicitud(limpiarSol(sn.data(), n), 'cerrada'); } catch (e) { /* secundario */ } }
     if (mal) return deRed === mal && desdeCola ? { reintentar: 'sin conexión' } : { mal: mal + ' lote(s) no se recibieron' };
     return { hecho: true };
   }

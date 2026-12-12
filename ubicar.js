@@ -126,10 +126,10 @@
   /** Ids de asignaciones con cantidad de esas fichas. FUERA de la tx (Firestore no consulta dentro); la tx relee cada doc. → {insumoId: [ids]} */
   async function idsAsignaciones(insumoIds) {
     const F = fs(), D = db(), out = {};
-    for (const id of [...new Set((insumoIds || []).filter(Boolean))]) {
-      out[id] = [];
+    const ids = [...new Set((insumoIds || []).filter(Boolean))]; ids.forEach(id => { out[id] = []; });
+    await Promise.all(ids.map(async id => {   /* 4.359: todas las fichas a la vez (antes, una tras otra) */
       try { const sn = await F.getDocs(F.query(F.collection(D, 'Asignaciones_Ubicacion'), F.where('insumoId', '==', id), F.limit(200))); (sn.docs || []).forEach(x => { const a = x.data(); if (a.modelo !== 'maximo' && ent(a.cantidad) > 0) out[id].push(x.id); }); } catch (e) { /* sin permiso o sin red: la salida sigue sin tocar ubicaciones */ }
-    }
+    }));
     return out;
   }
   /** Zona de uso (Enfermería, Estación, Sala…: todo su stock está ubicado). B.A.: solo ahí la baja automática por FEFO. */
@@ -137,8 +137,11 @@
   /** En la tx, fase de LECTURA (antes de toda escritura). Lee también la bodega de cada asignación (zonaUso). → [{id, ref, codigo, bodegaId, lote, vence, cantidad, zonaUso, …}] */
   async function leerAsignacionesTx(tx, ids) {
     const F = fs(), D = db(), out = [], bods = new Map();
-    for (const id of ids || []) { const ref = F.doc(D, 'Asignaciones_Ubicacion', id), s = await tx.get(ref); if (s.exists() && ent(s.data().cantidad) > 0) out.push({ ...s.data(), id, ref, cantidad: ent(s.data().cantidad) }); }
-    for (const a of out) { if (!bods.has(a.bodegaId)) { const b = a.bodegaId ? await tx.get(F.doc(D, 'Bodegas', String(a.bodegaId))) : null; bods.set(a.bodegaId, esZonaUso(b && b.exists() ? b.data() : null)); } a.zonaUso = bods.get(a.bodegaId); }
+    /* 4.359: lecturas en paralelo (mismo resultado y orden) */
+    const sns = await Promise.all((ids || []).map(id => { const ref = F.doc(D, 'Asignaciones_Ubicacion', id); return tx.get(ref).then(s => ({ id, ref, s })); }));
+    sns.forEach(({ id, ref, s }) => { if (s.exists() && ent(s.data().cantidad) > 0) out.push({ ...s.data(), id, ref, cantidad: ent(s.data().cantidad) }); });
+    await Promise.all([...new Set(out.map(a => a.bodegaId))].map(async bid => { const b = bid ? await tx.get(F.doc(D, 'Bodegas', String(bid))) : null; bods.set(bid, esZonaUso(b && b.exists() ? b.data() : null)); }));
+    out.forEach(a => { a.zonaUso = bods.get(a.bodegaId); });
     return out;
   }
   /** Puro: de qué asignaciones sale cada salida. salidas = [{lote, vence?, q}]; pref = ubicación que indicó el usuario (va primero).

@@ -2352,3 +2352,4 @@ Pedido del usuario (12-12): si al etiquetar (editor de Bultos, también el que s
 - **U/caja sugerida:** el valor autosugerido por la descripción («caja x 100») no cuenta como corrección de la ficha hasta que el usuario lo escribe.
 - **Historial:** `EDITA_FICHA` (delta 0, efecto INFO, «Ficha del producto corregida (sin cambio de stock)») con antes/después; visible en Movimientos y Vida del producto.
 - Prueba: `tests/etiquetas-entrega.js` (cambio sin tocar stock y en 2 bodegas; duplicado rechazado; cancelar; rol). Reglas de Firestore: sin cambios.
+- La vida del producto y la ficha también buscan el historial por `nombresAnteriores`, así que al corregir un nombre no se pierde lo registrado con el nombre antiguo.

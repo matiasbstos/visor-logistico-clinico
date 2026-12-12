@@ -151,7 +151,7 @@
     cat.forEach(c => { const cod = soloDig(c.codigoMP); if ((cod && p.codigos.has(cod)) || norm(c.descripcion) === norm(sel.nombre) || norm(c.insumoName) === norm(sel.nombre)) { if (cod) p.codigos.add(cod); [c.descripcion, c.insumoName].forEach(n => { if (n) p.nombres.add(norm(n)); }); } });
     const insumos = (window.insumosDataCache || []).filter(i => coincide(i.name, i.codigoMP || i.code, p));
     insumos.forEach(i => p.nombres.add(norm(i.name)));
-    const nombresReales = [...new Set([sel.nombre, ...insumos.map(i => i.name), ...cat.filter(c => coincide(c.descripcion, c.codigoMP, p)).map(c => c.insumoName).filter(Boolean)])].slice(0, 10);
+    const nombresReales = [...new Set([sel.nombre, ...insumos.map(i => i.name), ...insumos.flatMap(i => Array.isArray(i.nombresAnteriores) ? i.nombresAnteriores : []) /* 4.357: historial con el nombre antiguo */, ...cat.filter(c => coincide(c.descripcion, c.codigoMP, p)).map(c => c.insumoName).filter(Boolean)])].slice(0, 10);
     const [ocs, actas, historial, cajas] = await Promise.all([
       f.getDocs(f.collection(db(), 'Seguimiento_OC')).then(sn => { const l = []; sn.forEach(d => l.push({ id: d.id, ...d.data() })); return l; }).catch(() => []),
       f.getDocs(f.query(f.collection(db(), 'Actas_Entrega'), f.orderBy('creadoEn', 'desc'), f.limit(400))).then(sn => { const l = []; sn.forEach(d => l.push(d.data())); return l; }).catch(() => []),

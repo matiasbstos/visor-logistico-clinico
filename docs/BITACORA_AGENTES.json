@@ -112,6 +112,11 @@
   "frankie": [
    {
     "fecha": "2026-12-12",
+    "tarea": "Diagnosticó la lentitud de confirmaciones (cada línea, una operación en serie); base de las confirmaciones en lote",
+    "ref": "v21.328"
+   },
+   {
+    "fecha": "2026-12-12",
     "tarea": "Limpieza: versión alineada (APP_VERSION, excelUtils) y precache sin repetidos",
     "ref": "v21.323"
    },

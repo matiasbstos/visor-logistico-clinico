@@ -1154,7 +1154,7 @@
   function etiquetarEntrega(s, tareas, destino) {
     const E = window.SAR_EtqEntrega; if (!E || !tareas || !tareas.length) return;
     const items = tareas.map(t => { const orig = insumos.find(i => i.id === t.x.insumoId) || {}, dest = insumos.find(i => i.location === destino && norm(i.name) === norm(orig.name || t.l.nombre)) || {};
-      return { nombre: orig.name || t.l.nombre, insumoId: dest.id || t.x.insumoId || '', codigoMP: dest.codigoMP || orig.codigoMP || '', lote: t.x.lote, vence: t.x.vence, cantidad: t.x.qty, porCaja: num(dest.unidadesPorCaja) || num(orig.unidadesPorCaja) || num(t.l.porCaja), bultos: (t.x.bultos || []).map(c => c.folio) }; });
+      return { nombre: orig.name || t.l.nombre, insumoId: dest.id || t.x.insumoId || '', codigoMP: dest.codigoMP || orig.codigoMP || '', lote: t.x.lote, vence: t.x.vence || ((Array.isArray(orig.batches) ? orig.batches : []).find(b => String(b.batch || 'S/L') === String(t.x.lote || 'S/L')) || {}).expirationDate || '', cantidad: t.x.qty, porCaja: num(dest.unidadesPorCaja) || num(orig.unidadesPorCaja) || num(t.l.porCaja), bultos: (t.x.bultos || []).map(c => c.folio) }; });
     const origen = [...new Set(tareas.map(t => t.x.bodega).filter(Boolean))].join(', ');
     setTimeout(() => E.ofrecer({ tipo: 'solicitud', doc: s.correlativo || s.numero, origen, destino }, items).catch(e => console.warn('[Solicitudes] etiquetas', e)), 400);
   }

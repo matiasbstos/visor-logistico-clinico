@@ -48,10 +48,12 @@
     bandeja: { L: 'B', nom: 'Bandeja', nivel: 'bandeja' },
     espacio: { L: 'E', nom: 'Espacio', nivel: 'espacio' }
   };
-  const HIJOS = { contenedor: ['repisa', 'cajon', 'puerta', 'estanten'], puerta: ['estanten', 'repisa', 'cajon', 'bandeja'], nivel: ['bandeja'], bandeja: ['espacio'], espacio: [] };
+  /* 4.352: un cajón o gaveta puede dividirse en espacios (ENF-M01-C1-E2) */
+  const HIJOS = { contenedor: ['repisa', 'cajon', 'puerta', 'estanten'], puerta: ['estanten', 'repisa', 'cajon', 'bandeja'], nivel: ['bandeja', 'espacio'], bandeja: ['espacio'], espacio: [] };
   const letra = (n) => (n >= 1 && n <= 26 ? String.fromCharCode(64 + n) : String(n));
-  /** Código de un nodo: contenedor = PREFIJO-M01; los demás = código del padre + -R2 / -C1 / -B3 / -E1. */
-  const codigoDe = (base, tipo, n) => { const c = CLASES[tipo]; return `${base}-${c.L}${c.ancho ? pad2(n) : n}`; };
+  /** Código de un nodo: contenedor = PREFIJO-M01; los demás = código del padre + -R2 / -C1 / -B3 / -E1.
+   *  4.352 (fórmula del asistente): la repisa con letra lleva -RA, -RB… (`conLetra`). */
+  const codigoDe = (base, tipo, n, conLetra) => { const c = CLASES[tipo]; return `${base}-${c.L}${c.ancho ? pad2(n) : (conLetra ? letra(n) : n)}`; };
 
   /** Lo leído (pistola con o sin guion, con prefijo AIM, cámara, QR con #u/bodega/código) → {codigo, prefijo, bodegaId} o null. */
   function parseCodigo(texto) {
@@ -61,12 +63,12 @@
     t = t.toUpperCase().replace(/\s+/g, '');
     if (!t || t.length > 24) return null;
     const fin = (pre, partes) => (prefijoReservado(pre) ? null : { codigo: [pre].concat(partes.filter(Boolean)).join('-'), prefijo: pre, bodegaId });
-    let m = /^([A-Z][A-Z0-9]{0,3})-([ME]\d{2})(?:-(P\d{1,2}))?(?:-([RCS]\d{1,2}))?(?:-(B\d{1,2}))?(?:-(E\d{1,2}))?$/.exec(t);   /* 4.346: puerta (P) y estante (S) */
+    let m = /^([A-Z][A-Z0-9]{0,3})-([ME]\d{2})(?:-(P\d{1,2}))?(?:-(R[A-Z]|[RCS]\d{1,2}))?(?:-(B\d{1,2}))?(?:-(E\d{1,2}))?$/.exec(t);   /* 4.346: puerta (P) y estante (S); 4.352: repisa con letra (RB) */
     if (m) return fin(m[1], m.slice(2));
     m = /^([A-Z][A-Z0-9]{0,3})-([A-J]\d{2})(?:-(\d{1,2}))?$/.exec(t);   // antiguos: BS-A01, BS-A01-2
     if (m) return fin(m[1], m.slice(2));
     if (t.includes('-')) return null;
-    m = /^([A-Z][A-Z0-9]{0,3}?)([ME]\d{2})(P\d{1,2})?([RCS]\d{1,2})?(B\d{1,2})?(E\d{1,2})?$/.exec(t);   // sin guion (pistola configurada sin «-»)
+    m = /^([A-Z][A-Z0-9]{0,3}?)([ME]\d{2})(P\d{1,2})?(R[A-Z]|[RCS]\d{1,2})?(B\d{1,2})?(E\d{1,2})?$/.exec(t);   // sin guion (pistola configurada sin «-»)
     if (m) return fin(m[1], m.slice(2));
     m = /^([A-Z][A-Z0-9]{0,3}?)([A-J]\d{2})(\d)?$/.exec(t);
     if (m) return fin(m[1], m.slice(2));
@@ -75,10 +77,10 @@
   const activa = (u) => u && u.archivada !== true && u.activo !== false;
   const esArbol = (u) => !!u && u.modelo === 'arbol';
   /** Siguiente número libre de ese tipo bajo ese padre: nunca retrocede (cuenta los archivados) y salta códigos ya usados. */
-  function siguiente(existentes, padre, tipo, base) {
+  function siguiente(existentes, padre, tipo, base, conLetra) {
     const usados = new Set((existentes || []).map(u => u.codigo));
     let n = (existentes || []).filter(u => (u.padre || '') === (padre || '') && u.tipo === tipo).reduce((m, u) => Math.max(m, num(u.n)), 0) + 1;
-    while (usados.has(codigoDe(base, tipo, n))) n++;
+    while (usados.has(codigoDe(base, tipo, n, conLetra))) n++;
     return n;
   }
   function nodo(o) {
@@ -87,15 +89,67 @@
       archivada: false, activo: true, bodegaId: o.bodegaId || '', prefijo: o.prefijo || '', modelo: 'arbol' };
   }
   /** Puro: `cantidad` hijos de `tipo` bajo `padre` (un nodo; null = contenedores de la bodega, base = prefijo). */
-  function planHijos({ padre, tipo, cantidad, existentes, prefijo, bodegaId, nombre }) {
+  /*  4.352: `palabra` (Puerta, Repisa, Gaveta…) nombra «Palabra N»; la fórmula del asistente (`formula: 2`, heredada del padre) numera las
+   *  puertas (Puerta 1, 2) y, si el padre tiene `repisasLetra`, las repisas van con letra (Repisa A, código RA). */
+  function planHijos({ padre, tipo, cantidad, existentes, prefijo, bodegaId, nombre, palabra, letras }) {
     if (!CLASES[tipo]) throw new Error('Tipo de ubicación desconocido.');
     if (padre ? !HIJOS[padre.nivelTipo].includes(tipo) : CLASES[tipo].nivel !== 'contenedor') throw new Error(`Un ${padre ? CLASES[padre.tipo].nom.toLowerCase() : 'nivel'} no puede llevar ${CLASES[tipo].nom.toLowerCase()}.`);
-    const base = padre ? padre.codigo : prefijo, todos = (existentes || []).slice(), out = [];
+    const base = padre ? padre.codigo : prefijo, todos = (existentes || []).slice(), out = [], f2 = !!(padre && padre.formula === 2);
+    const conLetra = tipo === 'repisa' && (letras != null ? !!letras : !!(padre && padre.repisasLetra));
+    const pal = String(palabra || (f2 ? CLASES[tipo].nom : '')).trim().slice(0, 20);
     for (let k = 0; k < ent(cantidad, 50); k++) {
-      const n = siguiente(todos, padre ? padre.codigo : '', tipo, base);
-      const d = nodo({ tipo, n, codigo: codigoDe(base, tipo, n), padre: padre ? padre.codigo : '', rutaPadre: padre ? padre.ruta : '', bodegaId, prefijo, nombre: k === 0 ? nombre : '' });
+      const n = siguiente(todos, padre ? padre.codigo : '', tipo, base, conLetra);
+      if (conLetra && n > 26) throw new Error('Con letras caben 26 repisas (A a Z) por mueble o puerta.');
+      const nom = k === 0 && nombre ? nombre : (pal ? `${pal} ${conLetra ? letra(n) : n}` : '');
+      const d = nodo({ tipo, n, codigo: codigoDe(base, tipo, n, conLetra), padre: padre ? padre.codigo : '', rutaPadre: padre ? padre.ruta : '', bodegaId, prefijo, nombre: nom });
+      if (f2 || palabra) d.formula = 2;
       todos.push(d); out.push(d);
     }
+    return out;
+  }
+  /* ---------- 4.352 asistente: fórmula de nombres y plan completo ---------- */
+  /** Qué puede ser el lugar: tipo guardado (mueble M / estante E) y nombre sugerido. */
+  const QUE = {
+    bajo: { tipo: 'mueble', nom: 'Mueble bajo', icono: 'ph-door', txt: 'Con puertas abajo, sobre el piso o bajo el mesón' },
+    superior: { tipo: 'mueble', nom: 'Mueble superior', icono: 'ph-door-open', txt: 'Aéreo, colgado en la pared, con puertas' },
+    estante: { tipo: 'estante', nom: 'Estante', icono: 'ph-rows', txt: 'Abierto, con repisas y bandejas' },
+    cajonera: { tipo: 'mueble', nom: 'Cajonera', icono: 'ph-archive', txt: 'Gavetas o cajones que se abren' },
+    otro: { tipo: 'mueble', nom: 'Mueble', icono: 'ph-dots-three-outline', txt: 'Carro, vitrina u otro con o sin puertas' }
+  };
+  /** Fórmula por defecto: puertas, bandejas, gavetas y espacios con número; repisas con letra. Espacios con número (no con letra
+   *  minúscula) porque la pistola y el código de barras no distinguen «a» de «A». Las palabras se pueden cambiar; las letras del código no. */
+  const FORMULA = { puerta: 'Puerta', repisa: 'Repisa', bandeja: 'Bandeja', gaveta: 'Gaveta', cajon: 'Cajón', espacio: 'Espacio', repisaLetra: true };
+  const formulaDe = (f) => { const o = { ...FORMULA, ...(f || {}) }; Object.keys(FORMULA).forEach(k => { if (k !== 'repisaLetra') o[k] = String(o[k] || FORMULA[k]).trim().replace(/\s+/g, ' ').slice(0, 20) || FORMULA[k]; }); o.repisaLetra = o.repisaLetra !== false; return o; };
+  /** Nombre sugerido del lugar: «Mueble bajo 2» si ya hay un «Mueble bajo 1» en la bodega. */
+  function nombreSugerido(clase, existentes) {
+    const base = (QUE[clase] || QUE.otro).nom, re = new RegExp('(?:^|· )' + base.replace(/[.*+?^${}()|[\]\\]/g, '\\$&') + ' (\\d+)$', 'i');
+    const n = (existentes || []).filter(u => !u.padre).reduce((m, u) => { const x = re.exec(String(u.nombre || '')); return x ? Math.max(m, num(x[1])) : m; }, 0) + 1;
+    return `${base} ${n}`;
+  }
+  /** Puro: todo lo que crea el asistente (contenedor primero, en orden de recorrido). o = {prefijo, bodegaId, existentes, clase, nombre,
+   *  puertas, iguales, interiores:[{repisas, cajones, bandejas, espacios, divisiones}], niveles, bandejas, espacios, gavetas, divisiones, formula}. */
+  function planAsistente(o) {
+    if (!prefijoValido(o.prefijo)) throw new Error('Prefijo no válido o reservado.');
+    const q = QUE[o.clase] || QUE.otro, F = formulaDe(o.formula), todos = (o.existentes || []).slice(), out = [];
+    const suma = (l) => { l.forEach(x => { todos.push(x); out.push(x); }); return l; };
+    const hijos = (padre, tipo, cantidad, palabra, letras) => suma(planHijos({ padre, tipo, cantidad: ent(cantidad, 30), existentes: todos, prefijo: o.prefijo, bodegaId: o.bodegaId, palabra, letras }));
+    const nombre = String(o.nombre || '').trim().replace(/\s+/g, ' ').slice(0, 60) || nombreSugerido(o.clase, o.existentes);
+    const [c] = suma(planHijos({ padre: null, tipo: q.tipo, cantidad: 1, existentes: todos, prefijo: o.prefijo, bodegaId: o.bodegaId, nombre }));
+    c.formula = 2; c.clase = QUE[o.clase] ? o.clase : 'otro';
+    const interior = (padre, d) => {
+      const x = d || {}; if (ent(x.repisas, 26)) padre.repisasLetra = F.repisaLetra;
+      const rep = hijos(padre, 'repisa', ent(x.repisas, 26), F.repisa, F.repisaLetra), caj = hijos(padre, 'cajon', x.cajones, F.cajon);
+      rep.forEach(r => hijos(r, 'bandeja', x.bandejas, F.bandeja).forEach(b => hijos(b, 'espacio', x.espacios, F.espacio)));
+      caj.forEach(k => hijos(k, 'espacio', x.divisiones, F.espacio));
+    };
+    const ints = Array.isArray(o.interiores) && o.interiores.length ? o.interiores : [{}];
+    if (c.clase === 'estante') interior(c, { repisas: o.niveles, bandejas: o.bandejas, espacios: o.espacios });
+    else if (c.clase === 'cajonera') hijos(c, 'cajon', o.gavetas, F.gaveta).forEach(g => hijos(g, 'espacio', o.divisiones, F.espacio));
+    else {
+      const ps = hijos(c, 'puerta', ent(o.puertas, 8), F.puerta);
+      if (!ps.length) interior(c, ints[0]); else ps.forEach((p, i) => interior(p, o.iguales === false ? (ints[i] || ints[0]) : ints[0]));
+    }
+    if (out.length > 400) throw new Error(`Son ${out.length} ubicaciones de una vez (máximo 400): baja repisas, bandejas o espacios.`);
     return out;
   }
   /** Puro: un contenedor completo: repisas y cajones, bandejas por nivel y espacios por bandeja (0 = ninguno). */
@@ -127,7 +181,7 @@
   }
   /** Puro: qué se archiva al quitar (el nodo y sus descendientes activos). */
   const aArchivar = (todos, codigo) => [codigo].concat(descendientes(todos, codigo).filter(activa).map(u => u.codigo));
-  const ORD_T = { mueble: 0, estante: 1, repisa: 0, cajon: 1, bandeja: 0, espacio: 0 };
+  const ORD_T = { mueble: 0, estante: 1, puerta: -1, repisa: 0, estanten: 1, cajon: 2, bandeja: 0, espacio: 0 };
   const ordenar = (l) => l.slice().sort((a, b) => (ORD_T[a.tipo] - ORD_T[b.tipo]) || (num(a.n) - num(b.n)));
   /** Puro: árbol de lo activo [{...nodo, hijos:[…]}]. */
   function arbol(todos) {
@@ -403,7 +457,7 @@
   }
   if (typeof document !== 'undefined' && document.readyState) { if (document.readyState === 'loading') document.addEventListener('DOMContentLoaded', iniciar); else iniciar(); }
 
-  const api = { RESERVADOS, CLASES, prefijoReservado, prefijoValido, sugerirPrefijo, codigoDe, parseCodigo, siguiente, planHijos, planContenedor, descendientes, renombrar, aArchivar, arbol, rutaLegible, activa, esArbol,
+  const api = { RESERVADOS, CLASES, QUE, FORMULA, formulaDe, nombreSugerido, planAsistente, prefijoReservado, prefijoValido, sugerirPrefijo, codigoDe, parseCodigo, siguiente, planHijos, planContenedor, descendientes, renombrar, aArchivar, arbol, rutaLegible, activa, esArbol,
     cargar, crear, archivar, guardarNombre, asegurarEnfermeria, crearZona, prefijoLibre, etiquetas, medidasBarras, pdf, previaHTML, montar };
   window.SAR_Ubicaciones = api;
   if (typeof module !== 'undefined' && module.exports) module.exports = api;

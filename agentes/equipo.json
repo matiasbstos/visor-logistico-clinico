@@ -223,6 +223,25 @@
    ]
   },
   {
+   "id": "kripke",
+   "nombre": "Kripke",
+   "personaje": "Barry Kripke",
+   "equipo": "La Teoría del Big Bang",
+   "rango": "especialista",
+   "rol": "analista de consumo y proyecciones: consumo diario y semanal por producto y ubicación, cuántos días dura una reposición, frecuencia de uso, rotación ABC/XYZ y cuánto comprar",
+   "pideleCuando": "para leer «Tendencias de consumo», revisar el Excel semanal del contable y el disponible, y preparar la proyección de compra; trabaja con Raj, que repone.",
+   "ejemplo": "Kripke, ¿cuántos días dura el limpiador de piso en la bodega de aseo y cuánto pido para 60 días?",
+   "palabras": "tendencia consumo proyección compra frecuencia rotación días dura excel semanal",
+   "modelo": "sonnet",
+   "tareas": [
+    {
+     "fecha": "2026-12-12",
+     "tarea": "Creado: analista de consumo y proyección de compra (Tendencias de consumo)",
+     "ref": "v21.329"
+    }
+   ]
+  },
+  {
    "id": "penny",
    "nombre": "Penny",
    "personaje": "Penny",

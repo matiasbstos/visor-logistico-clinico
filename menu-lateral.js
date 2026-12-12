@@ -7,7 +7,7 @@
     function coincide(etiqueta, consulta) { const q = norm(consulta).split(/\s+/).filter(Boolean), t = norm(etiqueta); return q.length > 0 && q.every(w => t.includes(w)); }
     // Orden por prioridad de uso y submenús (por data-target)
     const ORDEN = {
-        INVENTARIO: ['view-inventario', 'view-donde-esta', 'view-toma-inventario', 'view-bodegas', 'view-inventario-semanal'],
+        INVENTARIO: ['view-inventario', 'view-tendencias', 'view-donde-esta', 'view-toma-inventario', 'view-bodegas', 'view-inventario-semanal'],
         MOVIMIENTOS: ['view-movimientos', 'view-regularizacion', 'view-transferencias', 'view-ubicar', 'view-punto-uso', 'view-actas-entrega', 'view-pendientes-entrega', 'view-bitacora-oc', 'view-ajustes', 'view-historial'],
         COMPRAS: ['view-compras', 'view-seguimiento-oc', 'view-compras-agiles', 'view-ingreso-rapido'],
         ADMINISTRACIÓN: ['view-informes', 'view-usuarios']

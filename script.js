@@ -2343,6 +2343,7 @@ document.addEventListener('DOMContentLoaded', () => {
             'view-actas-entrega': 'Actas de entrega',
             'view-distribucion-centros': 'Distribución a centros',
             'view-auditoria': 'Auditoría',
+            'view-tendencias': 'Tendencias de consumo',
             'view-oxigeno': 'Oxígeno portátil',
             'view-usuarios': 'Gestión de Usuarios',
             'view-configuracion': 'Configuración del Sistema',
@@ -2381,7 +2382,7 @@ document.addEventListener('DOMContentLoaded', () => {
 
             // Control de acceso por rol (espejo de las reglas CSS del menú; la barrera real son las reglas de Firestore)
             const VISTAS_BLOQUEADAS = {
-                enfermero: ['view-movimientos', 'view-regularizacion', 'view-historial', 'view-ajustes', 'view-compras', 'view-informes', 'view-bodegas',
+                enfermero: ['view-tendencias', 'view-movimientos', 'view-regularizacion', 'view-historial', 'view-ajustes', 'view-compras', 'view-informes', 'view-bodegas',
                             'view-usuarios', 'view-configuracion', 'view-transferencias', 'view-ubicar', 'view-punto-uso', 'view-erp-adquisiciones', 'view-seguimiento-oc', 'view-compras-agiles', 'view-ingreso-rapido', 'view-pendientes-entrega', 'view-distribucion-centros', 'view-transitoria', 'view-sustituciones', 'view-solicitudes-insumos', 'view-bultos', 'view-etiquetas', 'view-tags-conteo', 'view-salud-inventario', 'view-bitacora-oc', 'view-duplicados', 'view-actas-entrega', 'view-auditoria', 'view-oxigeno', 'view-errores'],
                 operador: ['view-compras', 'view-usuarios', 'view-configuracion', 'view-errores', 'view-salud-inventario', 'view-tags-conteo']
             };
@@ -2450,6 +2451,8 @@ document.addEventListener('DOMContentLoaded', () => {
                     if (window.SAR_ActasEntrega) window.SAR_ActasEntrega.abrir();
                 } else if (hash === 'view-auditoria') {
                     if (window.SAR_Saldos) window.SAR_Saldos.abrir();
+                } else if (hash === 'view-tendencias') {
+                    if (window.SAR_Tendencias) window.SAR_Tendencias.abrir();
                 } else if (hash === 'view-equipo-agentes') {
                     if (window.SAR_Equipo) window.SAR_Equipo.abrir();
                 } else if (hash === 'view-manual') {

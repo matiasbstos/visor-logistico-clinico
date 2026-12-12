@@ -136,7 +136,7 @@
         F.getDocs(F.query(col, F.where('type', 'in', TIPOS), F.where('date', '>=', desde.toISOString()), F.limit(2000))).catch(() => null)]);
       tomar(a); if (b) tomar(b);
     } catch (e) {   /* sin el índice todavía: solo por fecha y se filtra aquí */
-      tomar(await F.getDocs(F.query(col, F.where('date', '>=', desde), F.limit(12000))));
+      tomar(await F.getDocs(F.query(col, F.where('date', '>=', desde), F.limit(10000))));
     }
     const lista = [...vistos.values()].filter(m => m.t).sort((x, y) => x.t - y.t);
     cacheMov = { dias, lista }; return lista;
@@ -202,7 +202,7 @@
     if (st.cargando) cuerpo = window.SAR_Progreso ? window.SAR_Progreso.cargando('Leyendo los movimientos del período…') : '<p class="act-hint">Leyendo los movimientos…</p>';
     else if (st.error) cuerpo = `<p class="act-hint act-sin">No se pudieron leer los movimientos: ${esc(st.error)}</p>`;
     else cuerpo = (st.clave ? fichaHtml(desde) : '<p class="act-hint">Elige un producto para ver su consumo semanal, cuántos días dura en cada ubicación y cuánto comprar.</p>') + tablaHtml(desde);
-    r.innerHTML = `<div class="page-header mb-24"><div class="page-title"><h2>Tendencias de consumo</h2><p>Cuánto se usa cada insumo, cuánto dura en cada ubicación y cuánto pedir según el consumo real.</p></div></div>${filtros}${cuerpo}`;
+    r.innerHTML = `<div class="page-header mb-24"><div class="page-title"><h2>Tendencias de consumo</h2><p>Cuánto se usa cada insumo, cuánto dura en cada ubicación y cuánto pedir según el consumo real.</p></div></div>${filtros}${cuerpo}`;   /* guardian-ok: filtros y cuerpo ya escapan cada dato (esc) */
     enlazar(r);
     if (st.clave && !st.cargando && !st.error) dibujar(desde);
   }

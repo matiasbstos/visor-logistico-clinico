@@ -95,7 +95,12 @@
   registrar('traspaso', async (d, op) => { if (!window.SAR_Traspaso || !window.SAR_Traspaso.moverUno) throw new Error('sin conexión: módulo de transferencias aún no cargado'); try { await window.SAR_Traspaso.moverUno(d.id, d.desde, d.hasta, d.lotes, (d.nota ? d.nota + ' · ' : '') + 'hecho sin conexión el ' + new Date(d.en || Date.now()).toLocaleString('es-CL'), { idMov: op && op.id, ...(Array.isArray(d.cajas) && d.cajas.length ? { cajas: d.cajas, destinoCaja: d.hasta, directo: true } : {}) }); } catch (e) { if (!e.ya) throw e; } });
   registrar('ajuste', async (d, op) => {   /* v21.230: idempotente con op.id (un reintento tras corte no descuenta dos veces) */
     const f = window.firebaseFirestore, db = window.firebaseDb, G = window.SAR_Gobernanza;
-    const snap = await f.getDoc(f.doc(f.collection(db, 'Insumos'), d.docId)); if (!snap.exists()) throw new Error('El producto ya no existe.');
+    let snap = await f.getDoc(f.doc(f.collection(db, 'Insumos'), d.docId)); if (!snap.exists()) throw new Error('El producto ya no existe.');
+    if (snap.data().fusionadoEn) {   /* fusión segura: la ficha se unió mientras estaba en cola → la que quedó, solo si es de la misma bodega */
+      const lugar = (x) => String(x.location || x.bodegaNombre || '').trim().replace(/\s+/g, ' ').toLowerCase(), antes = snap.data(), dest = await f.getDoc(f.doc(f.collection(db, 'Insumos'), antes.fusionadoEn));
+      if (!dest.exists() || dest.data().fusionadoEn || lugar(dest.data()) !== lugar(antes)) throw new Error(`«${d.nombre || antes.name}» se unió con otra ficha y no pude seguirla: haz el ajuste de nuevo.`);
+      d.docId = dest.id; snap = dest;
+    }
     const stock = Number(snap.data().quantity) || 0;
     /* v21.230: primero se mira si ya quedó aplicado en un intento anterior (la respuesta pudo perderse) */
     const marca = op && op.id ? (d.directo ? f.doc(f.collection(db, 'Historial_Movimientos'), 'aju-' + op.id) : f.doc(f.collection(db, 'Solicitudes_Ajuste'), 'cola-' + op.id)) : null;

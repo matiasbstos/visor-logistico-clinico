@@ -114,6 +114,37 @@ t('bloqueos: unidades en camino, otra bodega, ficha ya unida y demasiadas escrit
   for (let i = 0; i < 460; i++) await setDoc(doc(db, 'Actas_Entrega', 'AX-' + i), { numero: 'AX-' + i, estado: 'EMITIDA', items: [{ id: 'B' }] });
   f0 = foto(); await assert.rejects(FS.unir(['A', 'B'], 'A'), /lo seguro en una sola operación/); assert.deepStrictEqual(foto(), f0);
 });
+t('B.A. 7: deshacer se niega si cambió el sobregiro o lo reservado de una ficha unida', async () => {
+  await sembrar(); const r = await FS.unir(['A', 'B'], 'A', 'leslie@sar.cl');
+  await setDoc(doc(db, 'Insumos', 'B'), { sobregiro: 3 }, { merge: true });
+  await assert.rejects(FS.deshacer(r.fusionId), (e) => e.code === 'sar/fusion-cambio' && /ficha B/.test(e.message));
+  await setDoc(doc(db, 'Insumos', 'B'), { sobregiro: 0, reservado: 1 }, { merge: true });
+  await assert.rejects(FS.deshacer(r.fusionId), (e) => e.code === 'sar/fusion-cambio');
+});
+t('B.A. 8: un acta con reserva que descubrir() no vio se relee en la tx desde las reservas de la ficha quitada', async () => {
+  await sembrar();
+  await setDoc(doc(db, 'Insumos', 'B'), { reservado: 2, reservas: { 'AE-5': 2 } }, { merge: true });
+  await setDoc(doc(db, 'Actas_Entrega', 'AE-5'), { numero: 'AE-5', estado: 'EMITIDA', items: [{ id: 'B', cantidad: 2 }] });
+  const f0 = foto(), orig = F.getDocs;   // simula que AE-5 se creó después de la búsqueda fuera de la tx
+  window.firebaseFirestore.getDocs = async (q) => { const r = await orig(q); if (q.path !== 'Actas_Entrega') return r; const d = r.docs.filter(x => x.id !== 'AE-5'); return { docs: d, empty: !d.length, size: d.length, forEach: (fn) => d.forEach(fn) }; };
+  let r; try { r = await FS.unir(['A', 'B'], 'A', 'leslie@sar.cl'); } finally { window.firebaseFirestore.getDocs = orig; }
+  assert.deepStrictEqual((await ver('Actas_Entrega', 'AE-5')).items.map(i => i.id), ['A']);
+  const a = await ver('Insumos', 'A'); assert.strictEqual(a.reservado, 2); assert.strictEqual(a.reservas['AE-5'], 2);
+  assert.ok((await ver('Fusiones', r.fusionId)).docs.some(d => d.c === 'Actas_Entrega' && d.id === 'AE-5'));
+  await FS.deshacer(r.fusionId); assert.deepStrictEqual(foto(), f0);
+});
+t('B.A. 9: no se une si alguna ficha tiene stock o un lote negativo (no escribe nada)', async () => {
+  await sembrar(); await setDoc(doc(db, 'Insumos', 'C'), { quantity: -2 }, { merge: true });
+  assert.throws(() => U.fusionar([{ id: 'A', data: { name: 'X', quantity: 1 } }, { id: 'C', data: { name: 'X', quantity: -2 } }], 'A'), /negativo/);
+  assert.throws(() => U.fusionar([{ id: 'A', data: { name: 'X', quantity: 1, batches: [{ batch: 'L', quantity: -1 }, { batch: 'M', quantity: 2 }] } }, { id: 'C', data: { name: 'X', quantity: 0 } }], 'A'), /negativo/);
+  const f0 = foto(); await assert.rejects(FS.unir(['A', 'C'], 'A'), /negativo/); assert.deepStrictEqual(foto(), f0);
+});
+t('B.A. 0: regla de Insumos (fsmem no evalúa reglas: se revisa el texto) — ficha unida bloqueada salvo admin que quita fusionadoEn', () => {
+  const r = require('fs').readFileSync(R + 'firestore.rules', 'utf8'), m = r.match(/match \/Insumos\/\{insumoId\} \{[\s\S]*?\n    \}/)[0];
+  assert.match(m, /allow update: if \(resource\.data\.get\('fusionadoEn', null\) == null \|\| \(isAdmin\(\) && request\.resource\.data\.get\('fusionadoEn', null\) == null\)\)\s*&& \(isOperadorOrAdmin\(\)/);
+  assert.ok(!/allow update: if isOperadorOrAdmin\(\)\s*\n/.test(m), 'no queda la regla vieja sin la condición');
+  assert.ok(typeof FS.seguir === 'function' && window.SAR_Fusion.seguir === FS.seguir, 'B.A. 10: SAR_Fusion.seguir expuesto');
+});
 t('puros: repuntarLineas, idAsignacionNueva y estable', () => {
   const l = FS.repuntarLineas([{ insumoId: 'B', transito: { x: 'B', y: 'Q' } }], ['B'], 'A'); assert.deepStrictEqual(l[0], { insumoId: 'A', transito: { x: 'A', y: 'Q' } });
   assert.strictEqual(FS.idAsignacionNueva('ub_b__C1__B__l1', 'B', 'A'), 'ub_b__C1__A__l1');

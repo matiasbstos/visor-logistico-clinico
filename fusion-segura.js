@@ -116,7 +116,11 @@
     return f.runTransaction(D, async (tx) => {
       // 1) lecturas (todas antes de escribir)
       const sIns = await Promise.all(ids.map(id => tx.get(ref('Insumos', id))));
-      const sAct = await Promise.all(enc.actas.map(id => tx.get(ref('Actas_Entrega', id))));
+      /* B.A.: un acta que reservó stock de una ficha quitada después de descubrir() se relee aquí, desde las reservas de la ficha */
+      const conRes = [...new Set(sIns.flatMap((s, k) => (quitar.includes(ids[k]) && s.exists() ? Object.entries(s.data().reservas || {}).filter(([, v]) => num(v) > 0).map(([a]) => a) : [])))].filter(a => !enc.actas.includes(a));
+      const idsActas = enc.actas.concat(conRes);
+      if (nEsc + conRes.length > MAX_ESCRITURAS) throw new Error(`Esta unión cambia ${nEsc + conRes.length} documentos y lo seguro en una sola operación es ${MAX_ESCRITURAS}. No se unió nada.`);
+      const sAct = await Promise.all(idsActas.map(id => tx.get(ref('Actas_Entrega', id))));
       const sSol = await Promise.all(enc.sols.map(id => tx.get(ref('Solicitudes_Insumos', id))));
       const sBul = await Promise.all(enc.bultos.map(id => tx.get(ref('Contadores', id))));
       const sAsV = await Promise.all(enc.asigs.map(id => tx.get(ref('Asignaciones_Ubicacion', id))));
@@ -142,12 +146,12 @@
       const marca = { quantity: 0, cantidad: 0, batches: [], sobregiro: 0, sobregiroDetalle: [], reservado: 0, reservas: {}, isCritical: false, estado: 'FUSIONADO', fusionadoEn: queda, fusionadoEnISO: iso, fusionadoPor: user, fusionId };
       grupo.filter(x => x.id !== queda).forEach(x => {
         tx.update(ref('Insumos', x.id), { ...marca, updatedAt: ts });
-        docs.push({ c: 'Insumos', id: x.id, antes: x.data, modo: 'set', campos: ['quantity', 'estado', 'fusionadoEn'], huella: estable(tomar(marca, ['quantity', 'estado', 'fusionadoEn'])) });
+        docs.push({ c: 'Insumos', id: x.id, antes: x.data, modo: 'set', campos: ['quantity', 'sobregiro', 'reservado', 'estado', 'fusionadoEn'], huella: estable(tomar(marca, ['quantity', 'sobregiro', 'reservado', 'estado', 'fusionadoEn'])) });
       });
       let nAct = 0, nSol = 0, nBul = 0, nAsig = 0;
       sAct.forEach((s, k) => { if (!s.exists()) return; const x = s.data(); if (!usaActa(x, set) || !actaEditable(x)) return;
-        const items = x.items.map(i => (set.has(i.id) ? { ...i, id: queda } : i)); tx.update(ref('Actas_Entrega', enc.actas[k]), { items }); nAct++;
-        docs.push({ c: 'Actas_Entrega', id: enc.actas[k], antes: x, modo: 'campos', campos: ['items', 'estado'], huella: estable(tomar({ ...x, items }, ['items', 'estado'])) }); });
+        const items = x.items.map(i => (set.has(i.id) ? { ...i, id: queda } : i)); tx.update(ref('Actas_Entrega', idsActas[k]), { items }); nAct++;
+        docs.push({ c: 'Actas_Entrega', id: idsActas[k], antes: x, modo: 'campos', campos: ['items', 'estado'], huella: estable(tomar({ ...x, items }, ['items', 'estado'])) }); });
       sSol.forEach((s, k) => { if (!s.exists()) return; const x = s.data(); if (!usaSolicitud(x, set)) return; const m = bloqueoSolicitud(x, set, enc.sols[k]); if (m) throw new Error(m);
         const lineas = repuntarLineas(x.lineas, quitar, queda); tx.update(ref('Solicitudes_Insumos', enc.sols[k]), { lineas }); nSol++;
         docs.push({ c: 'Solicitudes_Insumos', id: enc.sols[k], antes: x, modo: 'campos', campos: ['lineas'], huella: estable(tomar({ lineas }, ['lineas'])) }); });
@@ -269,7 +273,8 @@
     let queda = null;
     caja.querySelectorAll('input[name="fus-queda"]').forEach(inp => inp.onchange = () => {
       queda = inp.value; caja.querySelectorAll('.fus-card').forEach(c => { c.style.borderColor = c.dataset.id === queda ? '#2563eb' : '#e2e8f0'; });
-      const r = U().fusionar(grupo, queda), s = grupo.find(x => x.id === queda), otras = grupo.filter(x => x.id !== queda);
+      let r; try { r = U().fusionar(grupo, queda); } catch (e) { res.innerHTML = ''; er.textContent = e.message || String(e); ok.disabled = true; return; }
+      const s = grupo.find(x => x.id === queda), otras = grupo.filter(x => x.id !== queda);
       const suma = grupo.map(x => num(x.data.quantity)).join(' + '), hereda = [...new Set(r.hereda.map(c => NOMBRE_CAMPO[c] || c))];
       res.innerHTML = `<div style="background:#f8fafc;border:1px solid #e2e8f0;border-radius:10px;padding:10px;">
         <b>Queda:</b> ${esc(s.data.name)} <small>(${esc(queda)})</small><br>

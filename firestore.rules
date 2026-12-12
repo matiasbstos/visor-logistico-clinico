@@ -136,8 +136,10 @@ service cloud.firestore {
     match /Insumos/{insumoId} {
       allow read: if hasRole() || isContador();
       allow create: if isOperadorOrAdmin();
-      allow update: if isOperadorOrAdmin()
-        || (isTransitoria() && request.resource.data.diff(resource.data).affectedKeys().hasOnly(['ubicacionEstante', 'updatedAt']));
+      // Fusión segura (B.A.): una ficha unida (fusionadoEn) no recibe cambios; solo el admin la restaura al deshacer (quita fusionadoEn).
+      allow update: if (resource.data.get('fusionadoEn', null) == null || (isAdmin() && request.resource.data.get('fusionadoEn', null) == null))
+        && (isOperadorOrAdmin()
+          || (isTransitoria() && request.resource.data.diff(resource.data).affectedKeys().hasOnly(['ubicacionEstante', 'updatedAt'])));
       allow delete: if isAdmin();
     }
     

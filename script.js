@@ -3907,7 +3907,7 @@ document.addEventListener('DOMContentLoaded', () => {
                     const sn = await getDocs(query(insumosRef, finalId ? where('code', '==', finalId) : where('name_lowercase', '==', cleanName.toLowerCase()), limit(20)));
                     const sn2 = finalId ? null : await getDocs(query(insumosRef, where('name', '==', cleanName), limit(20))).catch(() => null);   /* registros antiguos sin name_lowercase */
                     const docsI = [...new Map([...sn.docs, ...(sn2 ? sn2.docs : [])].map(d => [d.id, d])).values()];
-                    const cand = docsI.filter(d => { const x = d.data(), l = String(x.location || '').trim(); return x.status !== 'CUARENTENA' && (l === bodega || (!l && /central/i.test(bodega))); })
+                    const cand = docsI.filter(d => { const x = d.data(), l = String(x.location || '').trim(); return x.status !== 'CUARENTENA' && !x.fusionadoEn && (l === bodega || (!l && /central/i.test(bodega))); })
                         .sort((a, b) => (Number(b.data().quantity) || 0) - (Number(a.data().quantity) || 0));
                     const ref = cand.length ? cand[0].ref : doc(insumosRef);
                     let nuevo = false;

@@ -50,6 +50,8 @@
    *  Suma stock, lotes (lote+vencimiento), sobregiro (por acta) y lo reservado; hereda códigos y datos que falten,
    *  nombresAnteriores += nombres de las otras, aliases unidos. → {id, quitar, patch, hereda: [campos heredados]} */
   function fusionar(grupo, queda) {
+    /* B.A.: con stock o un lote negativo no se une (la suma escondería el error): primero se corrige con un ajuste */
+    grupo.forEach(x => { if (num(x.data.quantity) < 0 || (Array.isArray(x.data.batches) ? x.data.batches : []).some(b => num(b.quantity) < 0)) throw new Error(`«${x.data.name}» tiene stock negativo (${num(x.data.quantity)}): corrígelo con un ajuste antes de unir.`); });
     const sobre = (queda && grupo.find(x => x.id === queda)) || grupo.find(x => x.id === sugerir(grupo).id) || grupo[0];
     const orden = [sobre].concat(grupo.filter(x => x !== sobre)), lotes = new Map(), det = new Map();
     let sg = 0, rsv = 0; const reservas = {};   /* v21.235: lo reservado por actas por confirmar se suma al registro que queda */

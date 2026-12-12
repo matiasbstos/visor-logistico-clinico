@@ -2299,3 +2299,11 @@ Pedido del usuario: «1 guante» es ambiguo (¿un par o una caja?) y muchos prod
 
 ### 4.349 Ubicar y Contar: sin aviso falso «No pude leer el stock» (v21.313)
 Al abrir el Visor, Ubicar y Contar y reponer leían todo `Insumos` (getDocs de 5000) al cargar el script, antes de terminar el inicio de sesión (la cabecera decía «Rol No Definido»): Firestore lo rechazaba y salían dos avisos «Sin datos · No pude leer el stock». Ahora usan `window.globalInventorySnapshots` (el inventario en vivo que el Visor ya mantiene; además ahorra lecturas), leen de Firestore solo si aún no llegó y hay sesión iniciada, y el aviso solo aparece con sesión iniciada. Texto de ayuda de Contar: «usa la cámara».
+
+### 4.351 Ubicar: conteo opcional antes de dejar (v21.316)
+Pedido del usuario: quien va por iniciativa propia a dejar un producto puede, en ese momento, contar lo que hay, pero como opción; en «Contar y reponer» contar sigue siendo obligatorio.
+- **Ubicar** (`ubicar.js`): si el producto leído ya está ubicado en esa ubicación con máximo, la línea muestra «Este lugar debe tener {máximo} · según el sistema hay {esperado} · ¿Cuántas hay ahora antes de dejar? (opcional)». Se ofrece una vez por producto y operación (en la primera línea sin ubicar de ese producto).
+- **Vacío** = Ubicar funciona como antes. **Lleno** = al «Ubicar», por línea: primero el conteo con `SAR_PuntoUso.confirmarLinea` (la misma transacción de Contar: faltante → `CONSUMO_UBICACION` FEFO con motivo Consumo, baja ficha y Asignación; sobrante → `Solicitudes_Ajuste` pendiente sin tocar stock; relee y si «la ubicación cambió» no cuenta ni ubica, limpia el conteo y recarga lo esperado), **sin** solicitud de reposición (justo se está reponiendo); después ubica lo que deja.
+- Idempotente: ids `pdu-ubc-<opId de Ubicar>-<producto>` en `Historial_Movimientos` / `Solicitudes_Ajuste` y `est.conteos` en el estado local; un corte, un error al ubicar o el estado local perdido no duplican el consumo.
+- **Contar y reponer** (`punto-de-uso.js`): «Revisar» queda deshabilitado (y avisa) mientras falte contar algún producto; `confirmar` rechaza filas sin conteo (antes un vacío se tomaba como 0 y consumía todo). Para «no hay» se escribe 0.
+- Reglas de Firestore: sin cambios. Pruebas: `tests/ubicar.js` (sin conteo, conteo menor, conteo mayor, ubicación cambió, reintento, obligatorio en Contar).

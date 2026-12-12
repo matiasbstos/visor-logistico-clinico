@@ -14,6 +14,10 @@
         · Asignaciones_Ubicacion/{ub_<bodega>__<código>__<insumoId>__<lote>} (id fijo por producto+lote+ubicación) suma la cantidad.
      Idempotente: opId persistente (localStorage) + id estable por línea → Historial_Movimientos/ubic-<opId>-<línea>. Doble clic,
      corte de señal o quitar/agregar líneas tras un corte no duplican ni pierden. Controlados: solo administradores.
+     Conteo opcional antes de dejar (v21.316, DECISIONES 4.351): si el producto ya está ubicado aquí (con máximo) la línea ofrece
+     «¿Cuántas hay ahora?». Vacío = como siempre. Lleno = al «Ubicar» primero se registra ese conteo con SAR_PuntoUso.confirmarLinea
+     (faltante → CONSUMO_UBICACION FEFO; sobrante → ajuste pendiente; relee «la ubicación cambió»; idempotente) SIN reposición, y
+     después se ubica lo que se deja. En «Contar y reponer» contar sigue siendo obligatorio.
    ========================================================================== */
 (function (window, document) {
   'use strict';
@@ -235,6 +239,7 @@
       for (const l of pend) {
         try {
           l.intentada = true; if (o.guardar) o.guardar(est);   /* B.A.: desde aquí la línea no se suma ni se edita (pudo quedar hecha) */
+          if (await contarAntes(est, l) && o.guardar) o.guardar(est);   /* 4.351: primero el conteo opcional, después lo que se deja */
           const r = await ubicarLinea(est, l, o);
           if (r.folio && !est.folio && r.tipo !== 'regularizacion' && /^TRA/.test(r.folio)) est.folio = r.folio;
           est.hechas[l.id] = { folio: r.folio || '', ya: !!r.ya, en: new Date().toISOString() }; hechas.push(l); if (o.guardar) o.guardar(est);
@@ -242,11 +247,29 @@
           /* con mala señal la confirmación puede llegar aunque el teléfono reciba error: si el movimiento existe, ya se hizo */
           if (esCorte(e)) { try { const h = await fs().getDoc(histRef(fs(), db(), est, l)); if (h.exists()) { const dc = h.data().document || ''; if (!est.folio && /^TRA/.test(dc)) est.folio = dc; est.hechas[l.id] = { folio: dc, ya: true }; hechas.push(l); if (o.guardar) o.guardar(est); continue; } } catch (e2) { /* sigue como error */ } }
           if (!esCorte(e)) l.intentada = false;   /* rechazo seguro (validación): no se escribió nada, se puede corregir */
+          if (e && e.cambio) { l.contado = ''; l.ref = undefined; }   /* 4.351: la ubicación cambió → se recarga lo esperado y se vuelve a contar */
           errores.push({ linea: l, mensaje: (e && e.message) || String(e), corte: esCorte(e) });
         }
       }
       return { ok: hechas.length, hechas, errores };
     } finally { enCurso = false; }
+  }
+  /** 4.351: la línea trae `ref` {insumoId, nombre, esperado, max} (el producto ya ubicado aquí con máximo) y `contado` opcional. */
+  const conCuenta = (l) => !!(l && l.ref && ent(l.ref.max) > 0 && l.tipo !== 'regulariza' && !l.reponer && l.contado !== '' && l.contado != null && isFinite(Number(l.contado)) && Number(l.contado) >= 0);
+  /** Puro: ¿esta línea ofrece el conteo? Una vez por producto y operación: la primera línea sin ubicar de ese producto. */
+  function muestraConteo(est, l) {
+    if (!l || !l.ref || !(ent(l.ref.max) > 0) || l.tipo === 'regulariza' || l.reponer || (est.conteos || {})[l.ref.insumoId]) return false;
+    const h = est.hechas || {}; return (est.lineas || []).find(x => !h[x.id] && x.ref && x.ref.insumoId === l.ref.insumoId) === l;
+  }
+  /** Registra el conteo de la línea (si lo trae) con la lógica de Contar, sin reposición (justo se está reponiendo). Id estable
+      Historial_Movimientos / Solicitudes_Ajuste «pdu-ubc-<opId>-<producto>»: un reintento no duplica. → resultado o null. */
+  async function contarAntes(est, l) {
+    if (!conCuenta(l)) return null;
+    const k = l.ref.insumoId; if ((est.conteos || {})[k]) return { ...est.conteos[k], ya: true };
+    const PU = window.SAR_PuntoUso; if (!PU || !PU.confirmarLinea) throw new Error('No está cargado el conteo de ubicaciones: recarga el Visor.');
+    const r = await PU.confirmarLinea({ ubicacion: est.ubicacion, opId: 'ubc-' + est.opId }, { insumoId: k, nombre: l.ref.nombre || l.nombre, esperado: ent(l.ref.esperado), contado: ent(l.contado), motivo: 'consumo' });
+    est.conteos = est.conteos || {}; est.conteos[k] = { tipo: r.tipo, q: ent(r.q), esperado: ent(r.esperado), contado: ent(r.contado), linea: l.id };
+    return r;
   }
   /** Quitar una línea. Si ya se intentó (posible corte), primero revisa el historial: si se hizo, queda como hecha. → 'quitada' | 'hecha' */
   async function quitarLinea(est, id) {
@@ -344,7 +367,7 @@
     });
   }
   function sumar(linea) {
-    const r = agregarLinea(est.lineas, linea, est.hechas); est.lineas = r.lineas; resultado = ''; guardarEstado(); pintarLista();
+    const r = agregarLinea(est.lineas, linea, est.hechas); est.lineas = r.lineas; resultado = ''; guardarEstado(); pintarLista(); cargarRefs();
     if (linea.controlado && !esAdmin()) toast('Controlado', `${linea.nombre} es controlado: solo un administrador puede ubicarlo.`, 'warning');
     return r;
   }
@@ -356,8 +379,8 @@
       const P = window.SAR_Progreso, si = P && P.confirmar ? await P.confirmar({ titulo: 'Tienes productos sin ubicar', texto: `${pend.length} producto(s) en la lista todavía no se ubican en <b>${esc(est.ubicacion.rutaTxt)}</b>.`, lineas: [`Si cambias, la lista pasa a <b>${esc(u.rutaTxt)}</b>.`, 'Si no, presiona «Ubicar» primero.'], si: 'Cambiar ubicación', no: 'Seguir en la actual' }) : window.confirm('Hay productos sin ubicar. ¿Cambiar de ubicación?');
       if (!si) return;
     }
-    if (!pend.length) est = nuevoEstado(u); else est.ubicacion = u;
-    resultado = ''; guardarEstado(); pintarUbic(); pintarLista();
+    if (!pend.length) est = nuevoEstado(u); else { est.ubicacion = u; pend.forEach(l => { if (!l.intentada) { delete l.ref; delete l.contado; } }); }
+    resultado = ''; guardarEstado(); pintarUbic(); pintarLista(); cargarRefs();
     if (LC() && LC().agregado) LC().agregado({ texto: u.rutaTxt });
   }
   async function alLeer(r) {
@@ -381,13 +404,31 @@
     const inp = raiz() && raiz().querySelector('.lc-in'); if (inp) inp.placeholder = u ? 'Pistolea el producto: caja, unidad o código…' : 'Pistolea la etiqueta de la ubicación…';
     const p2 = document.getElementById('ubr-paso2'); if (p2) p2.classList.toggle('ubr-off', !u);
   }
+  /** 4.351: a las líneas del producto ya ubicado aquí (con máximo) les agrega `ref` para el conteo opcional. */
+  async function cargarRefs(forzar) {
+    const u = est.ubicacion, PU = window.SAR_PuntoUso; if (!u || !PU || !PU.cargarUbicacion) return;
+    const sin = (est.lineas || []).filter(l => !est.hechas[l.id] && !l.intentada && l.tipo !== 'regulariza' && !l.reponer && (forzar || l.ref === undefined)); if (!sin.length) return;
+    let filas; try { filas = await PU.cargarUbicacion(u); } catch (e) { return; }
+    if (est.ubicacion !== u) return;
+    let cambio = false;
+    sin.forEach(l => { const f = filas.find(x => x.insumoId === l.insumoId) || filas.find(x => norm(x.nombre) === norm(l.nombre));
+      const ref = f && ent(f.max) > 0 ? { insumoId: f.insumoId, nombre: f.nombre || l.nombre, esperado: ent(f.esperado), max: ent(f.max) } : null;
+      if (JSON.stringify(ref) !== JSON.stringify(l.ref)) { l.ref = ref; cambio = true; } });
+    if (cambio) { guardarEstado(); pintarLista(); }
+  }
+  const cajaConteo = (x) => `<div class="ubr-cnt"><small>Este lugar debe tener <b>${Number(ent(x.ref.max))}</b> · según el sistema hay <b>${Number(ent(x.ref.esperado))}</b></small><label>¿Cuántas hay ahora antes de dejar? <span>(opcional)</span><input type="number" class="form-control" min="0" inputmode="numeric" data-cnt="${esc(x.id)}" value="${x.contado === '' || x.contado == null ? '' : Number(ent(x.contado))}" placeholder="—" aria-label="Cuántas ${esc(x.nombre)} hay ahora aquí (opcional)"></label></div>`;
+  function notaConteo(x) {
+    const c = Object.values(est.conteos || {}).find(v => v.linea === x.id);
+    if (c) return `<small class="ubr-cnt-r">Antes de dejar había ${Number(c.contado)} (sistema ${Number(c.esperado)})${c.tipo === 'consumo' ? ` · consumo ${Number(c.q)} u.` : c.tipo === 'sobrante' ? ` · sobrante ${Number(c.q)} u. en revisión` : c.tipo === 'merma' ? ` · baja ${Number(c.q)} u.` : ' · cuadra'}</small>`;
+    return x.intentada && conCuenta(x) ? `<small class="ubr-cnt-r">Contaste ${Number(ent(x.contado))} antes de dejar</small>` : '';
+  }
   function pintarLista() {
     const el = document.getElementById('ubr-lista'), pie = document.getElementById('ubr-pie'); if (!el) return;
     const l = est.lineas || [], pend = pendientes(), tot = pend.reduce((s, x) => s + ent(x.qty), 0), ctrlNo = !esAdmin() && pend.some(x => x.controlado);
     el.innerHTML = (resultado ? `<div class="ubr-res" role="status"><i class="ph-bold ph-check-circle" aria-hidden="true"></i><b>${esc(resultado)}</b></div>` : '') +
       (quitado ? `<div class="ubr-desh" role="status"><span>Quitaste ${esc(quitado.linea.nombre)}</span><button type="button" class="btn btn-outline btn-sm" id="ubr-deshacer">Deshacer</button></div>` : '') +
       (l.length ? l.map(x => { const h = est.hechas[x.id];
-        return `<div class="ubr-lin${h ? ' ubr-lin--ok' : ''}">${window.SAR_Imagenes ? window.SAR_Imagenes.thumb(x.nombre, {}) : ''}<div class="ubr-lin-t"><b>${esc(x.nombre)}</b>${x.controlado ? ' <span class="ubr-ctrl">Controlado</span>' : ''}<small>Lote ${esc(loteK(x.lote))}${x.vence ? ' · vence ' + esc(x.vence) : ''} · ${x.tipo === 'regulariza' ? 'No estaba en el stock (regulariza)' : 'desde ' + esc(x.bodegaOrigen || '')}${x.caja ? ' · ' + esc(x.caja.folio) : ''}</small>${!h && !x.intentada && x.tipo !== 'regulariza' ? `<label class="ubr-max">Máximo aquí<input type="number" class="form-control" min="1" inputmode="numeric" data-max="${esc(x.id)}" value="${x.max ? Number(ent(x.max)) : ''}" placeholder="${Number(ent(x.qty))}" aria-label="Máximo de ${esc(x.nombre)} en esta ubicación"></label>` : ''}</div>
+        return `<div class="ubr-lin${h ? ' ubr-lin--ok' : ''}">${window.SAR_Imagenes ? window.SAR_Imagenes.thumb(x.nombre, {}) : ''}<div class="ubr-lin-t"><b>${esc(x.nombre)}</b>${x.controlado ? ' <span class="ubr-ctrl">Controlado</span>' : ''}<small>Lote ${esc(loteK(x.lote))}${x.vence ? ' · vence ' + esc(x.vence) : ''} · ${x.tipo === 'regulariza' ? 'No estaba en el stock (regulariza)' : 'desde ' + esc(x.bodegaOrigen || '')}${x.caja ? ' · ' + esc(x.caja.folio) : ''}</small>${!h && !x.intentada && x.tipo !== 'regulariza' ? `<label class="ubr-max">Máximo aquí<input type="number" class="form-control" min="1" inputmode="numeric" data-max="${esc(x.id)}" value="${x.max ? Number(ent(x.max)) : ''}" placeholder="${Number(ent(x.qty))}" aria-label="Máximo de ${esc(x.nombre)} en esta ubicación"></label>` : ''}${!h && !x.intentada && muestraConteo(est, x) ? cajaConteo(x) : ''}${notaConteo(x)}</div>
           ${!h && x.intentada ? `<span class="ubr-hecho ubr-pend"><i class="ph-bold ph-clock" aria-hidden="true"></i> ${Number(ent(x.qty))} u. · sin confirmar (vuelve a «Ubicar»)</span><button type="button" class="ubr-x" data-quitar="${esc(x.id)}" aria-label="Quitar ${esc(x.nombre)}"><i class="ph-bold ph-x" aria-hidden="true"></i></button>` : h ? `<span class="ubr-hecho"><i class="ph-bold ph-check" aria-hidden="true"></i> ${ent(x.qty)} u. ubicadas</span>` : `<div class="ubr-cant"><button type="button" class="btn btn-outline" data-menos="${esc(x.id)}" aria-label="Una menos">−</button><input type="number" class="form-control" min="1" value="${ent(x.qty)}" data-cant="${esc(x.id)}" inputmode="numeric" aria-label="Cantidad de ${esc(x.nombre)}"><button type="button" class="btn btn-outline" data-mas="${esc(x.id)}" aria-label="Una más">+</button></div><button type="button" class="ubr-x" data-quitar="${esc(x.id)}" aria-label="Quitar ${esc(x.nombre)}"><i class="ph-bold ph-x" aria-hidden="true"></i></button>`}</div>`; }).join('')
         : `<div class="ubr-vacio"><i class="ph-bold ph-package" aria-hidden="true"></i><span>${est.ubicacion ? 'Lee los productos que dejas aquí. Cada lectura se suma a la lista.' : 'Primero lee la ubicación.'}</span></div>`);
     if (window.SAR_Imagenes && window.SAR_Imagenes.rellenar) try { window.SAR_Imagenes.rellenar(el); } catch (e) { /* sin fotos */ }
@@ -404,10 +445,10 @@
       if (r.errores.length) {
         if (pr) pr.error();
         toast(r.ok ? `${r.ok} ubicado(s); ${r.errores.length} con problema` : 'No se ubicó', r.errores.map(e => `${e.linea.nombre}: ${e.mensaje}`).join(' · ') + (r.errores.some(e => e.corte) ? ' Sin conexión: vuelve a presionar «Ubicar» cuando tengas señal (no se duplica).' : ''), 'error');
-        guardarEstado(); pintarLista(); return;
+        guardarEstado(); pintarLista(); cargarRefs(); return;
       }
-      const n = (est.lineas || []).length, u = est.ubicacion;
-      resultado = resumen(n, u); if (pr) pr.listo(resultado);
+      const n = (est.lineas || []).length, u = est.ubicacion, cs = Object.values(est.conteos || {});
+      resultado = resumen(n, u) + (cs.length ? ' · Conteo previo: ' + cs.map(c => c.tipo === 'consumo' ? `consumo ${c.q} u.` : c.tipo === 'sobrante' ? `sobrante ${c.q} u. en revisión` : c.tipo === 'merma' ? `baja ${c.q} u.` : 'cuadra').join(' · ') : ''); if (pr) pr.listo(resultado);
       if (todos) { est = nuevoEstado(u); }
       guardarEstado(); quitado = null; pintarLista(); cacheAsig = null; cargadoEn = 0;
     } catch (e) { if (pr) pr.error(); toast('No se ubicó', (e && e.message) || String(e), e && e.controlado ? 'warning' : 'error'); pintarLista(); }
@@ -448,7 +489,8 @@
         quitado = { linea: { ...l0, intentada: false, id: 'l' + azar(8) }, idx: i }; guardarEstado(); pintarLista(); clearTimeout(tmQuitado); tmQuitado = setTimeout(() => { quitado = null; pintarLista(); }, 8000); return; }
       const mm = q('[data-menos]') || q('[data-mas]'); if (mm) { const id = mm.dataset.menos || mm.dataset.mas, x = est.lineas.find(l => l.id === id); if (!x || est.hechas[id] || x.intentada) return; x.qty = Math.max(1, ent(x.qty) + (mm.dataset.mas ? 1 : -1)); guardarEstado(); pintarLista(); }
     });
-    el.addEventListener('change', (e) => { const mx = e.target.dataset && e.target.dataset.max; if (mx) { const x = est.lineas.find(l => l.id === mx); if (x && !est.hechas[mx] && !x.intentada) { x.max = ent(e.target.value) || 0; if (!x.max) delete x.max; guardarEstado(); } return; }
+    el.addEventListener('change', (e) => { const cn = e.target.dataset && e.target.dataset.cnt; if (cn) { const x = est.lineas.find(l => l.id === cn); if (x && !est.hechas[cn] && !x.intentada) { x.contado = e.target.value === '' ? '' : ent(e.target.value); guardarEstado(); } return; }
+      const mx = e.target.dataset && e.target.dataset.max; if (mx) { const x = est.lineas.find(l => l.id === mx); if (x && !est.hechas[mx] && !x.intentada) { x.max = ent(e.target.value) || 0; if (!x.max) delete x.max; guardarEstado(); } return; }
       const id = e.target.dataset && e.target.dataset.cant; if (!id) return; const x = est.lineas.find(l => l.id === id); if (!x || est.hechas[id] || x.intentada) { pintarLista(); return; } x.qty = Math.max(1, ent(e.target.value) || 1); guardarEstado(); pintarLista(); });
     el.addEventListener('input', (e) => { if (e.target.id === 'ubr-buscar') buscarNombre(e.target.value); });
   }
@@ -468,7 +510,7 @@
   }
   if (typeof document !== 'undefined' && document.readyState) { if (document.readyState === 'loading') document.addEventListener('DOMContentLoaded', iniciar); else iniciar(); }
 
-  const api = { abrir, ubicar, ubicarLinea, quitarLinea, resolverUbicacion, agregarLinea, claveLinea, filasStock, idAsignacion, idMaximo, cerrarPorReponer, resumen, nuevoEstado, asignacionesDe, marcarExistencias, _estado: () => est };
+  const api = { abrir, ubicar, ubicarLinea, contarAntes, muestraConteo, conCuenta, quitarLinea, resolverUbicacion, agregarLinea, claveLinea, filasStock, idAsignacion, idMaximo, cerrarPorReponer, resumen, nuevoEstado, asignacionesDe, marcarExistencias, _estado: () => est };
   window.SAR_Ubicar = api;
   if (typeof module !== 'undefined' && module.exports) module.exports = api;
 })(typeof window !== 'undefined' ? window : globalThis, typeof document !== 'undefined' ? document : {});

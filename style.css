@@ -8212,6 +8212,13 @@ body[data-user-role="enfermero"] .solo-personal, body[data-user-role="transitori
 /* 4.346 Punto de uso: contar y reponer una ubicación; máximo en Ubicar; zona de uso nueva */
 .ubr-max { display: flex; align-items: center; gap: 6px; font-size: 13px; color: #475569; margin-top: 4px; }
 .ubr-max input { width: 84px; min-height: 44px; }
+/* 4.351: conteo opcional antes de dejar (Ubicar) */
+.ubr-cnt { margin-top: 8px; padding: 8px 10px; border: 1px dashed #94a3b8; border-radius: 10px; background: #f8fafc; display: grid; gap: 6px; }
+.ubr-cnt small { color: #334155; font-size: 13px; }
+.ubr-cnt label { display: flex; align-items: center; flex-wrap: wrap; gap: 6px 8px; font-size: 13px; color: #0f172a; font-weight: 600; }
+.ubr-cnt label span { font-weight: 400; color: #64748b; }
+.ubr-cnt input { width: 84px; min-height: 44px; }
+.ubr-cnt-r { display: block; margin-top: 4px; color: #0f766e; font-size: 12px; }
 .pdu-modos { display: grid; grid-template-columns: 1fr 1fr; gap: 8px; }
 .pdu-modos .btn { min-height: 44px; justify-content: center; }
 .pdu-tabla { display: flex; flex-direction: column; gap: 6px; }

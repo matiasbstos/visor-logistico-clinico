@@ -58,6 +58,8 @@
     });
     return [...m.values()].filter(f => f.esperado > 0 || f.max > 0).sort((a, b) => a.nombre.localeCompare(b.nombre, 'es'));
   }
+  /** Puro: productos de la lista sin contar (contado vacío). En «Contar y reponer» contar cada uno es obligatorio (4.351). */
+  const sinContar = (filas) => (filas || []).filter(f => f.contado === '' || f.contado == null || !isFinite(Number(f.contado)));
   /** Puro: lo que se pide = máximo − contado − lo ya pedido y no repuesto (nunca negativo). */
   const aReponer = (max, contado, pendiente) => Math.max(0, ent(max) - ent(contado) - ent(pendiente));
   /** Puro: unidades ya pedidas para esa ubicación y producto (clave `codigo|insumoId`) en solicitudes abiertas, salvo `excluir`. */
@@ -108,7 +110,8 @@
     const f = fs(), id = UB().idMaximo(u.bodegaId, u.codigo, fila.insumoId);
     await f.setDoc(f.doc(db(), 'Asignaciones_Ubicacion', id), { modelo: 'maximo', bodegaId: u.bodegaId, codigo: u.codigo, ruta: u.ruta || u.codigo, insumoId: fila.insumoId, insumoName: fila.nombre, max: ent(max), actualizadoPor: usuario(), actualizadoEn: new Date().toISOString() }, { merge: true });
   }
-  /** Un producto contado, en una transacción. → {tipo: 'consumo'|'sobrante'|'ok', q, ya?} */
+  /** Un producto contado, en una transacción. → {tipo: 'consumo'|'sobrante'|'ok', q, ya?}. Sin reposición: también lo usa Ubicar
+      (conteo opcional antes de dejar, 4.351) con est = {ubicacion, opId: 'ubc-<op de Ubicar>'}. */
   async function confirmarLinea(est, fila) {
     const F = fs(), D = db(), u = est.ubicacion, k = kDe(fila.insumoId), contado = ent(fila.contado), ruta = u.ruta || u.codigo;
     const refH = F.doc(D, 'Historial_Movimientos', `pdu-${est.opId}-${k}`), refAj = F.doc(D, 'Solicitudes_Ajuste', `pdu-${est.opId}-${k}`), refI = F.doc(D, 'Insumos', fila.insumoId);
@@ -180,6 +183,7 @@
   }
   /** Confirma el conteo completo: cada producto en su tx y después la reposición. → {resultados, errores, solicitud} */
   async function confirmar(est) {
+    const nc = sinContar(est.filas); if (nc.length) throw new Error(`Falta contar ${nc.map(f => f.nombre).join(', ')}: en «Contar y reponer» cada producto se cuenta (escribe 0 si no hay).`);
     est.hechas = est.hechas || {}; const errores = [], resultados = [];
     for (const f of est.filas) {
       const k = kDe(f.insumoId); if (est.hechas[k]) { resultados.push({ fila: f, ...est.hechas[k] }); continue; }
@@ -252,7 +256,7 @@
       ${est.filas.length ? est.filas.map((f, i) => `<div class="ubr-lin"><div class="ubr-lin-t"><b>${esc(f.nombre)}</b>${f.extra ? '<small>No estaba ubicado aquí</small>' : ''}</div>
         <div class="lc-step"><button type="button" class="btn btn-outline" data-pm="${i}" data-d="-1" aria-label="Una menos">−</button><input type="number" class="form-control lc-n" min="0" inputmode="numeric" data-cont="${i}" value="${f.contado === '' ? '' : Number(ent(f.contado))}" placeholder="?" aria-label="Contado de ${esc(f.nombre)}"><button type="button" class="btn btn-outline" data-pm="${i}" data-d="1" aria-label="Una más">+</button></div></div>`).join('')
         : '<div class="ubr-vacio"><i class="ph-bold ph-package" aria-hidden="true"></i><span>No hay productos ubicados aquí. Pistolea lo que encuentres.</span></div>'}
-      <div class="ubr-pie"><span class="ubr-pie-t">${est.filas.length} producto(s)</span><button type="button" class="btn btn-primary lc-big" id="pdu-revisar"${est.filas.length ? '' : ' disabled'}><i class="ph-bold ph-list-checks" aria-hidden="true"></i> Revisar</button></div>`;
+      <div class="ubr-pie"><span class="ubr-pie-t">${est.filas.length} producto(s)${sinContar(est.filas).length ? ` · <b>faltan ${Number(sinContar(est.filas).length)} por contar</b>` : ''}</span><button type="button" class="btn btn-primary lc-big" id="pdu-revisar"${est.filas.length && !sinContar(est.filas).length ? '' : ' disabled'}><i class="ph-bold ph-list-checks" aria-hidden="true"></i> Revisar</button></div>`;
     if (est.fase === 'revisar' && !est.res) return `<div class="pdu-tabla" role="table" aria-label="Revisión del conteo"><div class="pdu-fila pdu-fila--h" role="row"><span>Producto</span><span>Esperado</span><span>Contado</span><span>Diferencia</span><span>Máximo</span></div>
       ${est.filas.map((f, i) => { const c = ent(f.contado), d = c - ent(f.esperado); return `<div class="pdu-fila${d < 0 ? ' pdu-falta' : d > 0 ? ' pdu-sobra' : ''}" role="row"><span><b>${esc(f.nombre)}</b>${d < 0 ? `<label class="pdu-mot">Motivo<select class="form-control" data-mot="${i}">${Object.entries(MOTIVOS).map(([k, m]) => `<option value="${k}"${(f.motivo || 'consumo') === k ? ' selected' : ''}>${esc(m.nom)}</option>`).join('')}</select></label>` : d > 0 ? '<small>Sobrante: queda en revisión</small>' : ''}</span>
         <span data-l="Esperado">${Number(ent(f.esperado))}</span><span data-l="Contado">${Number(c)}</span><span data-l="Diferencia"><b>${d > 0 ? '+' : ''}${Number(d)}</b></span><span data-l="Máximo"><input type="number" class="form-control pdu-max" min="0" inputmode="numeric" data-max="${i}" value="${Number(ent(f.max)) || ''}" aria-label="Máximo de ${esc(f.nombre)}"></span></div>`; }).join('')}</div>
@@ -307,13 +311,16 @@
       const m = q('[data-modo]'); if (m) { if (m.dataset.modo !== est.modo) { const u = est.ubicacion && (est.fase !== 'revisar' || est.res) ? est.ubicacion : null; est = nuevo(m.dataset.modo, null); guardar(); pintar(); if (u) alUbicacion({ codigo: u.codigo, texto: u.codigo }); } return; }
       if (q('#pdu-cam')) { if (lector && lector.camara) lector.camara(); return; }
       const pm = q('[data-pm]'); if (pm) { const f = est.filas[Number(pm.dataset.pm)]; if (f) { f.contado = Math.max(0, ent(f.contado) + Number(pm.dataset.d)); guardar(); pintarLista(); } return; }
-      if (q('#pdu-revisar')) { est.fase = 'revisar'; guardar(); pintarLista(); return; }
+      if (q('#pdu-revisar')) { const nc = sinContar(est.filas); if (nc.length) { toast('Falta contar', `${nc.map(f => f.nombre).join(', ')}: cuenta cada producto (escribe 0 si no hay).`, 'warning'); return; } est.fase = 'revisar'; guardar(); pintarLista(); return; }
       if (q('#pdu-volver')) { if (!puedeRecontar(est)) { toast('Ya se registró parte del conteo', 'Presiona «Confirmar» de nuevo (no duplica).', 'warning'); return; } est.fase = 'contar'; guardar(); pintarLista(); return; }
       if (q('#pdu-confirmar')) { irConfirmar(q('#pdu-confirmar')); return; }
       if (q('#pdu-otra')) { est = nuevo('contar'); guardar(); pintar(); return; }
       if (q('#pdu-sel-x')) { est.sel = null; guardar(); pintarLista(); return; }
       if (q('#pdu-reponer')) irReponer(q('#pdu-reponer'));
     });
+    /* 4.351: «Revisar» se habilita en vivo cuando cada producto tiene su conteo (sin repintar: no se pierde el foco) */
+    el.addEventListener('input', (e) => { const t = e.target, d = t.dataset || {}; if (d.cont === undefined) return; const f = est.filas[Number(d.cont)]; if (!f) return;
+      f.contado = t.value === '' ? '' : ent(t.value); const b = document.getElementById('pdu-revisar'); if (b) b.disabled = !est.filas.length || !!sinContar(est.filas).length; });
     el.addEventListener('change', (e) => {
       const t = e.target, d = t.dataset || {};
       if (d.cont !== undefined) { const f = est.filas[Number(d.cont)]; if (f) { f.contado = t.value === '' ? '' : ent(t.value); guardar(); } return; }
@@ -338,7 +345,7 @@
   }
   if (typeof document !== 'undefined' && document.readyState) { if (document.readyState === 'loading') document.addEventListener('DOMContentLoaded', iniciar); else iniciar(); }
 
-  const api = { abrir, MOTIVOS, planFaltante, agrupar, aReponer, pendientePedido, pendientesReponer, elegirPendiente, idSolicitud, puedeRecontar, filaLeida, solicitudesZona, cargarUbicacion, guardarMaximo, confirmarLinea, confirmar, reposicion, pendientesEn, reponer, nuevo };
+  const api = { abrir, MOTIVOS, sinContar, planFaltante, agrupar, aReponer, pendientePedido, pendientesReponer, elegirPendiente, idSolicitud, puedeRecontar, filaLeida, solicitudesZona, cargarUbicacion, guardarMaximo, confirmarLinea, confirmar, reposicion, pendientesEn, reponer, nuevo };
   window.SAR_PuntoUso = api;
   if (typeof module !== 'undefined' && module.exports) module.exports = api;
 })(typeof window !== 'undefined' ? window : globalThis, typeof document !== 'undefined' ? document : {});

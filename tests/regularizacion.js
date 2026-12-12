@@ -143,6 +143,7 @@ t('unidades sueltas (sin caja): solo etiquetas de UNIDAD, sin Caja Principal; cu
   assert.strictEqual(reg.cantidad_ratificada, 3); assert.strictEqual(fsm.leer('Insumos', 'gasa').quantity, 100);
   assert.strictEqual(movs(fsm)[0].estadoCaja, 'SUELTA');
   // las 3 unidades cuentan como ya etiquetadas: 100 contadas después → ratifica 97 y +3 de excedente
+  window.SAR_Progreso = { confirmar: async () => true };   // 4.358: el lote ya tiene 3 u. etiquetadas → «¿Es stock adicional?» → sí
   llenar({ cantidad: 100 }); R._pruebas.estadoCaja('CERRADA'); await R._pruebas.guardar();
   const r2 = fsm.leer('Contadores', `reg-REG-${anio}-00002`); assert.strictEqual(r2.cantidad_ratificada, 97); assert.strictEqual(r2.cantidad_excedente, 3);
   // anular la primera (sueltas)

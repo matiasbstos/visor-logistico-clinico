@@ -278,7 +278,7 @@
         ubicacion: u.codigo, ubicacionRuta: ruta, destinoId: u.bodegaId, opUbicar: est.opId, saldoAntes: antes, saldoDespues: despues,
         observacion: `Regularización ${folio} desde Ubicar (no estaba en el stock): contado ${q} u. en ${ruta} (ratificado ${ent(re.cantidad_ratificada)} u., excedente +${exc} u.)` }, { f: F, db: D });
       tx.set(F.doc(F.collection(D, 'Contadores'), 'reg-' + folio), { tipo: 'regularizacion', folio, estado: 'ACTIVA', origen: 'ubicar', creadoEnISO: new Date().toISOString(), creadoPor: usuario(), insumoId: refD.id, nombre: d0.name, lote: loteK(l.lote), vence, bodega: u.bodegaNombre,
-        categoria: d0.category || 'General', estadoCaja: 'SUELTA', cantidad_contada: q, cantidad_ratificada: ent(re.cantidad_ratificada), cantidad_excedente: exc, modoBodega: 'misma', ubicacion: u.codigo, bultoPadre: '', bultosInteriores: [] });
+        categoria: d0.category || 'General', estadoCaja: 'SUELTA', cantidad_contada: q, cantidad_ratificada: ent(re.cantidad_ratificada), cantidad_excedente: exc, modoBodega: 'misma', ubicacion: u.codigo, bodegaId: u.bodegaId || '', movId: refH.id, bultoPadre: '', bultosInteriores: [] });
       tx.set(refA, asignacionDoc(sa.exists() ? sa.data() : null, u, refD.id, { ...l, vence }, q, { histId }));
       return { folio, tipo: 'regularizacion', destinoId: refD.id, ratificado: ent(re.cantidad_ratificada), excedente: exc };
     });

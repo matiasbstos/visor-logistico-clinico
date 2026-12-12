@@ -113,6 +113,17 @@ service cloud.firestore {
       allow create, update, delete: if isStaff();
     }
 
+    // Uniones de fichas repetidas (fusion-segura.js): foto de cada documento tocado para poder deshacer.
+    // Unir y deshacer lo hace solo un administrador (antes la unión borraba Insumos: delete es solo admin). No se borra nunca.
+    match /Fusiones/{id} {
+      allow read: if isAdmin();
+      allow create: if isAdmin() && request.resource.data.estado == 'ACTIVA' && request.resource.data.id == id
+        && request.resource.data.quedaId is string && request.resource.data.docs is list;
+      allow update: if isAdmin() && resource.data.estado == 'ACTIVA' && request.resource.data.estado == 'DESHECHA'
+        && request.resource.data.diff(resource.data).affectedKeys().hasOnly(['estado', 'deshechaPor', 'deshechaEnISO', 'deshechaFecha']);
+      allow delete: if false;
+    }
+
     match /Bodegas/{bodegaId}/Ubicaciones/{codigo} {
       allow read: if hasRole();
       allow create, update: if isAdmin();

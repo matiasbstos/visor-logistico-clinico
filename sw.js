@@ -122,6 +122,7 @@ const urlsToCache = [
   './recepcion-conforme.js?v=21.330',
   './acta-documentos.js?v=21.330',
   './unificar-duplicados.js?v=21.330',
+  './fusion-segura.js?v=21.330',
   './actas-entrega.js?v=21.330',
   './actas-historico-centro.js?v=21.330',
   './actas-merma.js?v=21.330',

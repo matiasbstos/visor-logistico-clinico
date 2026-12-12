@@ -145,7 +145,7 @@
     }
     // todos los productos y la ubicación aunque venga solo como bodegaNombre (v21.214). v21.227: Firestore admite máximo 10.000 por consulta
     // (con 20.000 la lectura fallaba y la bandeja veía todo «sin stock» y el catálogo público no se actualizaba)
-    const f = fs(), a = await f.getDocs(f.query(f.collection(db(), 'Insumos'), f.limit(10000))), l = []; a.forEach(d => { const x = d.data(); l.push({ id: d.id, ...x, location: String(x.location || x.bodegaNombre || '').trim().replace(/\s+/g, ' ') }); }); insumos = l;   /* v21.228: nombre de bodega sin espacios de más */
+    const f = fs(), a = await f.getDocs(f.query(f.collection(db(), 'Insumos'), f.limit(10000))), l = []; a.forEach(d => { const x = d.data(); if (x.fusionadoEn) return; l.push({ id: d.id, ...x, location: String(x.location || x.bodegaNombre || '').trim().replace(/\s+/g, ' ') }); }); insumos = l;   /* v21.228: nombre de bodega sin espacios de más */
     if (window.SAR_AliasInsumos) window.SAR_AliasInsumos.hidratarLista(insumos);
     try {
       const b = await f.getDocs(f.collection(db(), 'Bodegas')), n = [], act = [], exp = {};

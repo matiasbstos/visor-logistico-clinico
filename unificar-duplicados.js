@@ -3,6 +3,9 @@
    Un producto debe existir una sola vez por bodega. Si quedó repetido (mismo ID de Mercado Público o mismo nombre),
    se junta en uno: suma cantidad y lotes, suma el sobregiro con su detalle por acta, y las actas ya emitidas pasan a
    apuntar al producto que queda. Deja un movimiento UNIFICACION_STOCK en el historial. Siempre pide confirmación.
+   Fusión segura (fases B y C, Leslie): la persona elige en una pantalla comparativa cuál ficha queda (el Visor solo sugiere);
+   la que queda hereda códigos, nombres y alias que le falten; la unión se hace en fusion-segura.js (una transacción,
+   las otras fichas quedan marcadas FUSIONADO con puntero, nada se borra y se puede deshacer).
    ========================================================================== */
 (function (window, document) {
   'use strict';
@@ -17,7 +20,8 @@
    *  v21.228: repetido = mismo ID de Mercado Público O mismo nombre (sin tildes ni espacios). Antes solo por ID cuando lo había:
    *  la sabanilla con 3 registros 4623811 y 1 registro 4623804, todos con el mismo nombre, no se juntaba. */
   function detectar(docs) {
-    const l = (docs || []).filter(x => x.data && String(x.data.name || '').trim() && x.data.status !== 'CUARENTENA'), padre = l.map((_, i) => i);
+    const l = (docs || []).filter(x => x.data && String(x.data.name || '').trim() && x.data.status !== 'CUARENTENA' && !x.data.fusionadoEn)   /* fusión segura: las fichas ya unidas no vuelven a agruparse */
+     , padre = l.map((_, i) => i);
     const raiz = (i) => { while (padre[i] !== i) { padre[i] = padre[padre[i]]; i = padre[i]; } return i; }, une = (a, b) => { a = raiz(a); b = raiz(b); if (a !== b) padre[b] = a; };
     const porN = new Map(), porMp = new Map();
     l.forEach((x, i) => { const n = norm(x.data.name), mp = String(x.data.codigoMP || '').replace(/\D/g, '');
@@ -25,10 +29,29 @@
     const g = new Map(); l.forEach((x, i) => { const r = raiz(i); if (!g.has(r)) g.set(r, []); g.get(r).push(x); });
     return [...g.values()].filter(x => x.length > 1);
   }
-  /** Puro: junta un grupo en un solo producto. Sobrevive el que tiene más stock (a igualdad, el que no es provisional y luego el primero). */
-  function fusionar(grupo) {
-    const orden = grupo.slice().sort((a, b) => (num(b.data.quantity) - num(a.data.quantity)) || ((a.data.provisional ? 1 : 0) - (b.data.provisional ? 1 : 0)));
-    const sobre = orden[0], lotes = new Map(), det = new Map();
+  /** Puro: cuál se SUGIERE que quede (fase B). Solo sugiere: la persona elige en la pantalla comparativa.
+   *  Orden: tiene ID de Mercado Público → no es provisional → más movimientos (stats[id].movs, si se conocen) → más stock → el primero.
+   *  → {id, razon} */
+  function sugerir(grupo, stats) {
+    const st = stats || {}, mp = (x) => String(x.data.codigoMP || '').replace(/\D/g, '') ? 1 : 0, mv = (x) => num((st[x.id] || {}).movs);
+    const o = (grupo || []).map((x, i) => ({ x, i })).sort((a, b) => (mp(b.x) - mp(a.x)) || ((a.x.data.provisional ? 1 : 0) - (b.x.data.provisional ? 1 : 0)) || (mv(b.x) - mv(a.x)) || (num(b.x.data.quantity) - num(a.x.data.quantity)) || (a.i - b.i));
+    if (!o.length) return { id: null, razon: '' };
+    const s = o[0].x, otros = o.slice(1).map(z => z.x), r = [];
+    if (mp(s) && otros.some(x => !mp(x))) r.push('tiene el ID de Mercado Público');
+    if (!s.data.provisional && otros.some(x => x.data.provisional)) r.push('no es provisional');
+    if (stats && otros.every(x => mv(s) > mv(x))) r.push('tiene más movimientos');
+    if (otros.every(x => num(s.data.quantity) > num(x.data.quantity))) r.push('tiene más stock');
+    return { id: s.id, razon: r.join(', ') || 'es la primera de la lista' };
+  }
+  /** Campos que la ficha que queda hereda de las otras SOLO si ella no los tiene (fase B: «ver ambos mundos»). */
+  const HEREDA = ['codigoMP', 'codigoSAR', 'gtin', 'ean', 'codigoBarras', 'unidadesPorCaja', 'ubicacionEstante', 'criticalLimit'];
+  const vacio = (v) => v == null || v === '' || (typeof v === 'number' && !(v > 0));
+  /** Puro: junta un grupo en un solo producto. queda = id de la ficha que elige la persona (si no viene, la sugerida).
+   *  Suma stock, lotes (lote+vencimiento), sobregiro (por acta) y lo reservado; hereda códigos y datos que falten,
+   *  nombresAnteriores += nombres de las otras, aliases unidos. → {id, quitar, patch, hereda: [campos heredados]} */
+  function fusionar(grupo, queda) {
+    const sobre = (queda && grupo.find(x => x.id === queda)) || grupo.find(x => x.id === sugerir(grupo).id) || grupo[0];
+    const orden = [sobre].concat(grupo.filter(x => x !== sobre)), lotes = new Map(), det = new Map();
     let sg = 0, rsv = 0; const reservas = {};   /* v21.235: lo reservado por actas por confirmar se suma al registro que queda */
     orden.forEach(x => {
       rsv += num(x.data.reservado); Object.entries(x.data.reservas || {}).forEach(([k, v]) => { reservas[k] = num(reservas[k]) + num(v); });
@@ -39,85 +62,44 @@
     const batches = [...lotes.values()].filter(b => b.quantity > 0), quantity = batches.reduce((t, b) => t + b.quantity, 0);
     const detalle = [...det.entries()].map(([acta, qty]) => ({ acta, qty })).filter(s => s.qty > 0);
     const provisional = orden.every(x => !!x.data.provisional);
-    return { id: sobre.id, quitar: orden.slice(1).map(x => x.id), patch: { quantity, cantidad: quantity, batches, sobregiro: sg, sobregiroDetalle: detalle, ...(rsv > 0 || Object.keys(reservas).length ? { reservado: rsv, reservas } : {}), provisional, ...(provisional ? {} : { provisional: false }) } };
+    const extra = {}, hereda = [], otros = orden.slice(1), sd = sobre.data;
+    HEREDA.forEach(c => { if (!vacio(sd[c])) return; const o = otros.find(x => !vacio(x.data[c])); if (o) { extra[c] = o.data[c]; hereda.push(c); } });
+    const nomS = norm(sd.name), previos = Array.isArray(sd.nombresAnteriores) ? sd.nombresAnteriores : [];
+    const nombres = [...new Set(previos.concat(...otros.map(x => [String(x.data.name || '').trim()].concat(Array.isArray(x.data.nombresAnteriores) ? x.data.nombresAnteriores : []))).map(n => String(n || '').trim()).filter(n => n && norm(n) !== nomS))].slice(-20);
+    if (nombres.length !== previos.length || nombres.some((n, i) => n !== previos[i])) { extra.nombresAnteriores = nombres; hereda.push('nombresAnteriores'); }
+    const alSobre = Array.isArray(sd.aliases) ? sd.aliases : [], vistos = new Set(alSobre.map(norm)), aliases = alSobre.slice();
+    otros.forEach(x => (Array.isArray(x.data.aliases) ? x.data.aliases : []).forEach(a => { const k = norm(a); if (k && k !== nomS && !vistos.has(k)) { vistos.add(k); aliases.push(a); } }));
+    if (aliases.length !== alSobre.length) { extra.aliases = aliases; hereda.push('aliases'); }
+    return { id: sobre.id, quitar: otros.map(x => x.id), hereda, patch: { quantity, cantidad: quantity, batches, sobregiro: sg, sobregiroDetalle: detalle, ...(rsv > 0 || Object.keys(reservas).length ? { reservado: rsv, reservas } : {}), provisional, ...extra } };
   }
 
   async function insumosDe(bodega) {
     const f = fs(), sn = await f.getDocs(f.query(f.collection(db(), 'Insumos'), f.where('location', '==', bodega), f.limit(5000))), l = [];
     sn.forEach(d => l.push({ id: d.id, data: d.data() })); return l;
   }
-  /** v21.228: no se puede unir si una solicitud tiene unidades «En tránsito» o por recibir de un registro que se borraría. */
-  async function revisarSolicitudes(quitar) {
-    const f = fs(), set = new Set(quitar), sn = await f.getDocs(f.query(f.collection(db(), 'Solicitudes_Insumos'), f.limit(2000))), cambiar = [];
-    for (const d of sn.docs) {
-      const x = d.data(); if (!Array.isArray(x.lineas)) continue; let toca = false;
-      x.lineas.forEach(l => { if (set.has(l.insumoId) || (l.seleccion || []).some(z => set.has(z.insumoId)) || Object.values(l.transito || {}).some(v => set.has(v))) toca = true; });
-      if (!toca) continue;
-      const abierta = !['ENTREGADA', 'ANULADA'].includes(x.estado);
-      if (abierta && x.lineas.some(l => Object.values(l.transito || {}).some(v => set.has(v)) || (l.seleccion || []).some(z => set.has(z.insumoId) && (l.movidos || []).length > (l.recibidos || []).length)))
-        throw new Error(`La solicitud ${x.correlativo || d.id} tiene unidades en camino de uno de estos registros: márcala «Recibido» antes de unir.`);
-      cambiar.push(d);
-    }
-    return cambiar;
-  }
-  async function repuntarSolicitudes(docs, quitar, id) {
-    const f = fs(), set = new Set(quitar), cambia = (v) => set.has(v) ? id : v;
-    for (const d of docs) { const x = d.data(); await f.updateDoc(d.ref, { lineas: x.lineas.map(l => ({ ...l, ...(l.insumoId ? { insumoId: cambia(l.insumoId) } : {}), ...(Array.isArray(l.seleccion) ? { seleccion: l.seleccion.map(z => ({ ...z, insumoId: cambia(z.insumoId) })) } : {}) })), actualizadoEn: new Date().toISOString() }); }
-  }
-  async function repuntarBultos(quitar, id) {
-    const f = fs(), set = new Set(quitar); let sn; try { sn = await f.getDocs(f.query(f.collection(db(), 'Contadores'), f.where('tipo', '==', 'bulto'), f.limit(5000))); } catch (e) { return; }
-    for (const d of sn.docs) if (set.has(d.data().insumoId)) await f.setDoc(d.ref, { insumoId: id }, { merge: true });
-  }
-  async function repuntarActas(quitar, id) {
-    const f = fs(), sn = await f.getDocs(f.query(f.collection(db(), 'Actas_Entrega'), f.limit(5000))), set = new Set(quitar);   // v21.228: antes 600
-    for (const d of sn.docs) {
-      const items = d.data().items; if (!Array.isArray(items) || !items.some(i => set.has(i.id))) continue;
-      if (d.data().estado && d.data().estado !== 'EMITIDA') continue;   /* v21.228: las reglas solo dejan editar actas EMITIDA; las anuladas o de prueba quedan como registro histórico */
-      await f.updateDoc(d.ref, { items: items.map(i => set.has(i.id) ? { ...i, id } : i) });
-    }
-  }
-  async function unir(grupo, usuario) {
-    const f = fs(), r = fusionar(grupo);
-    /* v21.228: no unir si algún registro tiene lotes que no suman su total (cambiaría el stock sin explicación) */
-    grupo.forEach(x => { const b = x.data.batches; if (Array.isArray(b) && b.length && b.reduce((t, l) => t + num(l.quantity), 0) !== num(x.data.quantity)) throw new Error(`«${x.data.name}» tiene lotes que no suman su total: corrígelo con un ajuste antes de unir.`); });
-    const sols = await revisarSolicitudes(r.quitar);   // v21.228: bloquea si hay unidades en camino; luego reapunta solicitudes y cajas
-    await repuntarActas(r.quitar, r.id); await repuntarSolicitudes(sols, r.quitar, r.id); await repuntarBultos(r.quitar, r.id);
-    await f.runTransaction(db(), async (tx) => {
-      const refs = [r.id].concat(r.quitar).map(i => f.doc(f.collection(db(), 'Insumos'), i)), snaps = [];
-      for (const rf of refs) snaps.push(await tx.get(rf));
-      const fresco = fusionar(snaps.map((s, k) => ({ id: refs[k].id, data: s.exists() ? s.data() : {} })).filter(x => x.data && x.data.name));
-      if (fresco.id !== r.id) throw new Error('El stock de estos registros cambió mientras se unían: vuelve a revisar y une de nuevo.');   /* v21.228: actas y solicitudes ya apuntan a r.id */
-      tx.update(f.doc(f.collection(db(), 'Insumos'), fresco.id), { ...fresco.patch, updatedAt: f.serverTimestamp() });
-      fresco.quitar.forEach(i => tx.delete(f.doc(f.collection(db(), 'Insumos'), i)));
-      tx.set(f.doc(f.collection(db(), 'Historial_Movimientos')), { type: 'UNIFICACION_STOCK', insumoName: grupo[0].data.name, insumoId: fresco.id, quantity: 0, batch: 'S/L', document: 'UNIFICACION', user: usuario, date: f.serverTimestamp(), observations: `Se unieron ${fresco.quitar.length + 1} registros repetidos en uno (stock ${fresco.patch.quantity}, sobregiro ${fresco.patch.sobregiro}).`, observacion: `Se unieron ${fresco.quitar.length + 1} registros repetidos en uno (stock ${fresco.patch.quantity}, adeudado ${fresco.patch.sobregiro}). Registros quitados: ${fresco.quitar.join(', ')}.`, origin: (grupo[0].data.location || ''), quitados: fresco.quitar });
-    });
-    return r;
+  /** Fase B: la unión segura está en fusion-segura.js (una transacción, nada se borra, se puede deshacer). */
+  async function unir(grupo, usuario, queda) {
+    if (!window.SAR_Fusion) throw new Error('Falta el módulo de unión segura (fusion-segura.js).');
+    return window.SAR_Fusion.unir(grupo.map(x => x.id), queda || sugerir(grupo).id, usuario);
   }
 
   async function abrir(bodega, alTerminar) {
     const grupos = detectar(await insumosDe(bodega));
     const ov = document.createElement('div'); ov.className = 'sm-ov'; ov.style.cssText = 'position:fixed;inset:0;background:rgba(15,23,42,.55);z-index:99990;display:flex;align-items:center;justify-content:center;padding:16px;';
-    const fila = (g) => { const r = fusionar(g); return `<li><b>${esc(g[0].data.name)}</b> <small>· ${g.length} registros → 1 · stock ${r.patch.quantity}${r.patch.sobregiro ? ' · sobregiro ' + r.patch.sobregiro : ''}</small></li>`; };
-    ov.innerHTML = `<div role="dialog" aria-modal="true" style="background:#fff;border-radius:14px;width:640px;max-width:100%;max-height:86vh;overflow:auto;padding:22px;"><h3 style="margin:0 0 6px;">Unificar productos repetidos</h3>
-      <p class="act-hint">Bodega: <b>${esc(bodega)}</b>. ${grupos.length ? `Hay ${grupos.length} producto${grupos.length === 1 ? '' : 's'} repetido${grupos.length === 1 ? '' : 's'}. Se suma el stock, los lotes y el sobregiro en un solo registro; las actas emitidas siguen funcionando. No se puede deshacer.` : 'No hay productos repetidos.'}</p>
+    const fila = (g, i) => `<li style="margin:6px 0;"><b>${esc(g[0].data.name)}</b> <small>· ${g.length} fichas · stock ${g.map(x => num(x.data.quantity)).join(' + ')}</small> <button type="button" class="btn btn-outline btn-sm" data-cmp="${i}">Comparar y unir</button></li>`;
+    ov.innerHTML = `<div role="dialog" aria-modal="true" style="background:#fff;border-radius:14px;width:640px;max-width:100%;max-height:86vh;overflow:auto;padding:22px;"><h3 style="margin:0 0 6px;">Unir productos repetidos</h3>
+      <p class="act-hint">Bodega: <b>${esc(bodega)}</b>. ${grupos.length ? `Hay ${grupos.length} producto${grupos.length === 1 ? '' : 's'} repetido${grupos.length === 1 ? '' : 's'}. En cada uno compara las fichas y elige cuál queda: se suma el stock y los lotes; las otras quedan marcadas como unidas (no se borran) y se puede deshacer.` : 'No hay productos repetidos.'}</p>
       ${grupos.length ? `<ul class="act-hint" style="text-align:left;padding-left:18px;">${grupos.map(fila).join('')}</ul>` : ''}
-      <div id="sm-err" style="color:#b42318;font-weight:600;margin-top:8px;"></div>
-      <div style="display:flex;gap:10px;justify-content:flex-end;margin-top:14px;"><button type="button" class="btn btn-outline" id="sm-c">${grupos.length ? 'Cancelar' : 'Cerrar'}</button>${grupos.length ? '<button type="button" class="btn btn-primary" id="sm-ok">Unificar ahora</button>' : ''}</div></div>`;
+      <div id="sm-rec"></div>
+      <div style="display:flex;gap:10px;justify-content:flex-end;margin-top:14px;"><button type="button" class="btn btn-outline" id="sm-c">Cerrar</button></div></div>`;
     document.body.appendChild(ov);
     ov.querySelector('#sm-c').onclick = () => ov.remove();
-    const ok = ov.querySelector('#sm-ok'); if (!ok) return;
-    ok.onclick = async () => {
-      ok.disabled = true; const er = ov.querySelector('#sm-err'); er.textContent = 'Unificando…'; let n = 0;
-      try {
-        const u = ((window.firebaseAuth || window.auth || {}).currentUser || {}).email || 'admin';
-        for (const g of grupos) { await unir(g, u); n++; }
-        ov.remove(); if (typeof window.showToast === 'function') window.showToast('Productos unificados', `${n} producto${n === 1 ? '' : 's'} quedaron en un solo registro.`, 'success');
-        if (alTerminar) alTerminar();
-      } catch (e) { er.textContent = `Se unificaron ${n}; falló uno: ${e.message || e}`; ok.disabled = false; if (n && alTerminar) alTerminar(); }
-    };
+    const F = window.SAR_Fusion, listo = () => { ov.remove(); if (alTerminar) alTerminar(); };
+    ov.querySelectorAll('[data-cmp]').forEach(b => b.onclick = () => { if (F) F.comparar(grupos[+b.dataset.cmp].map(x => x.id), listo); });
+    if (F) F.pintarRecientes(ov.querySelector('#sm-rec'), { bodega, alDeshacer: listo });
   }
   if (document) document.addEventListener('click', (e) => { const b = e.target && e.target.closest && e.target.closest('[data-unificar-bodega]'); if (b) abrir(b.dataset.unificarBodega, () => { if (window.SAR_ActasEntrega && window.SAR_ActasEntrega.recargarStock) window.SAR_ActasEntrega.recargarStock(); }); });
-  const api = { detectar, fusionar, abrir, insumosDe, unir };
+  const api = { detectar, sugerir, fusionar, abrir, insumosDe, unir, HEREDA };
   window.SAR_Unificar = api;
   if (typeof module !== 'undefined' && module.exports) module.exports = api;
 })(typeof window !== 'undefined' ? window : globalThis, typeof document !== 'undefined' ? document : null);

@@ -172,16 +172,30 @@
     const leerTodo = async () => { const s = await f.getDocs(f.collection(D(ctx), 'Insumos')); const l = []; s.forEach(d => l.push({ id: d.id, ...d.data() })); fresca = true; return l; };
     const buscar = (l, nombre) => { const k = norm(nombre); return (l || []).find(i => i && !esCuarentena(i) && (norm(i.name) === k || (Array.isArray(i.nombresAnteriores) && i.nombresAnteriores.some(a => norm(a) === k))) && normBod(i.location || i.bodegaNombre || i.ubicacion || 'Bodega Central') === normBod(destino)); };
     if (!lista) lista = await leerTodo();
+    /* Leslie (fase A): con SAR_BuscarFicha, «¿Es este producto?» (ID MP → código de barras → nombre → alias → parecido) en la bodega destino */
+    const BF = ctx && ctx.buscarFicha !== undefined ? ctx.buscarFicha : window.SAR_BuscarFicha, decididas = new Map();
     for (const [k, l] of rec.lineas.entries()) {
       if (txt(l.insumoId)) { out.set(k, { id: l.insumoId, nueva: false, fija: true }); continue; }
-      let x = buscar(lista, l.nombre);
-      if (!x && !fresca) { try { lista = await leerTodo(); x = buscar(lista, l.nombre); } catch (e) { /* sin red: ficha por nombre */ } }
-      if (x) { out.set(k, { id: x.id, nueva: false }); continue; }
+      let motivo = '';
+      if (BF && BF.resolver) {
+        const q = { nombre: l.nombre, codigoMP: l.codigoMP, gtin: l.gtin && l.gtin.gtin14, bodega: destino, interactivo: !(ctx && ctx.interactivo === false) };
+        if (!BF.candidatos(lista, q).length && !fresca) { try { lista = await leerTodo(); } catch (e) { /* sin red: con la lista en memoria */ } }
+        const kd = BF.compacto(l.nombre) + '|' + String(l.codigoMP || '') + '|' + String((l.gtin && l.gtin.gtin14) || '');
+        if (!decididas.has(kd)) decididas.set(kd, await BF.resolver({ ...q, lista }, ctx));
+        const r = decididas.get(kd);
+        if (r.cancelado) throw error(`«${l.nombre}»: elige el producto que ya existe o explica por qué es distinto.`, 'sar/ficha-sin-decidir');
+        if (r.ficha) { out.set(k, { id: r.ficha.id, nueva: false }); continue; }
+        motivo = r.motivo || '';
+      } else {
+        let x = buscar(lista, l.nombre);
+        if (!x && !fresca) { try { lista = await leerTodo(); x = buscar(lista, l.nombre); } catch (e) { /* sin red: ficha por nombre */ } }
+        if (x) { out.set(k, { id: x.id, nueva: false }); continue; }
+      }
       /* ficha nueva: si su id fijo ya existe (p. ej. quedó en CUARENTENA), se usa el siguiente libre: <id>__2, __3… (determinista) */
       const base = idFichaNueva(l.nombre, destino); let id = base;
       for (let n = 2; (lista || []).some(i => i && i.id === id && (esCuarentena(i) || norm(i.name) !== norm(l.nombre))); n++) id = `${base}__${n}`;
       const pc = controladoParecido(lista, l.nombre);
-      out.set(k, { id, nueva: true, ...(pc ? { pareceControlado: pc.name || '' } : {}) });
+      out.set(k, { id, nueva: true, ...(pc ? { pareceControlado: pc.name || '' } : {}), ...(motivo ? { motivo } : {}) });
     }
     return out;
   }
@@ -220,7 +234,7 @@
     /* idempotencia POR LÍNEA: el movimiento ing-<opId>-<idLinea> es su marca (tras un corte se puede agregar o quitar productos a la misma recepción) */
     const marcaDe = (l) => ref('Historial_Movimientos', `ing-${rec.opId}-${l.idL}`);
     const grupos = new Map();   /* id de ficha → { id, ref, nueva, lineas[] } */
-    lineas.forEach(l => { const fi = fichas.get(l.k); const g = grupos.get(fi.id) || { id: fi.id, ref: ref('Insumos', fi.id), nueva: fi.nueva, fija: !!fi.fija, pareceControlado: fi.pareceControlado, lineas: [] }; g.lineas.push(l); grupos.set(fi.id, g); });
+    lineas.forEach(l => { const fi = fichas.get(l.k); const g = grupos.get(fi.id) || { id: fi.id, ref: ref('Insumos', fi.id), nueva: fi.nueva, fija: !!fi.fija, pareceControlado: fi.pareceControlado, motivo: fi.motivo || '', lineas: [] }; g.lineas.push(l); grupos.set(fi.id, g); });
     const conGtin = lineas.filter(l => l.gtin && /^\d{14}$/.test(String(l.gtin.gtin14 || '')));
     const idCat = (l) => l.codigoMP ? String(l.codigoMP).replace(/\D/g, '') : (slug(l.nombre) || 'manual');
     let res = { repetido: false, folio, movimientos: 0, fichas: [...grupos.keys()], unidades: lineas.reduce((t, l) => t + l.q, 0) };
@@ -285,7 +299,7 @@
         } else {
           tx.set(g.ref, { ...comun, name: l0.nombre, name_lowercase: l0.nombre.toLowerCase(), provider: origen || 'S/I', purchaseType: limpio(l0.purchaseType) || M.nombre, tipoInsumo: ['medico', 'aseo', 'oficina'].includes(l0.tipoInsumo) ? l0.tipoInsumo : 'medico',
             category: limpio(l0.categoria) || 'General', location: destino, bodegaNombre: destino, ...(destinoId ? { bodegaId: destinoId } : {}), ...(cs ? { codigoSAR: cs } : {}), ...(l0.codigoMP ? { codigoMP: String(l0.codigoMP).replace(/\D/g, '') } : {}),
-            origenOC: true, criticalLimit: 50, createdAt: f.serverTimestamp() });
+            origenOC: true, criticalLimit: 50, creadoPor: user, creadoEnISO: ahora, ...(g.motivo ? { creadoConMotivo: g.motivo } : {}), createdAt: f.serverTimestamp() });
         }
         /* un movimiento por línea, con el saldo corrido de la ficha (lo adeudado que se cuadró baja el saldo después) */
         let saldo = num(antes && antes.quantity), cuadPend = cq ? num(cq.cuadrado) : 0;

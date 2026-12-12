@@ -1693,7 +1693,7 @@
             if (window.SAR_Cola.actualizar) window.SAR_Cola.actualizar(op.id, { correoEnviado: true });
         }
     });
-    async function recepcionConStock(oc, { provDoc, extras, baseN, onPaso, recId, hora, key, columnas, det, incidencias, renombres, guia, fecha, obs, notificar, ingresaStock, central, texto, titulo, textoCorreo, adicional }) {
+    async function recepcionConStock(oc, { provDoc, extras, baseN, onPaso, recId, hora, key, columnas, det, incidencias, renombres, guia, fecha, obs, notificar, ingresaStock, central, texto, titulo, textoCorreo, adicional, interactivo }) {
         const f = fs(); const paso = (t) => { if (onPaso) onPaso(t); };
         const aplicadoLocal = aplicarRecepcion(oc, key, det, incidencias, null, ingresaStock, renombres);
         let correo = null;
@@ -1706,7 +1706,8 @@
             paso(`Buscando los productos en ${central}…`);
             if (det.some(d => !String(d.insumoName || '').trim())) throw new Error('Indica el producto del inventario de cada línea recibida.');
             /* 4.359: la ficha de cada línea se busca a la vez (antes, una tras otra); los grupos se arman después, en el mismo orden */
-            const busca = new Map(), refDe = (d) => { const nombre = String(d.insumoName || '').trim(), cod = String((oc.lineas[d.i] || {}).codigoMP || '').trim(), k = nombre + '\u0001' + cod;
+            const busca = new Map(), BF = window.SAR_BuscarFicha, decide = new Map();   /* decide: clave → {nombre de la ficha elegida, motivo de la ficha nueva} */
+            const refDe = BF && BF.resolver ? null : (d) => { const nombre = String(d.insumoName || '').trim(), cod = String((oc.lineas[d.i] || {}).codigoMP || '').trim(), k = nombre + '\u0001' + cod;
                 if (!busca.has(k)) busca.set(k, (async () => {
                 const snap = await f.getDocs(f.query(f.collection(db(), 'Insumos'), f.where('name', '==', nombre), f.limit(10)));
                 /* v21.228: si hay repetidos con el mismo nombre, se suma al de esa bodega con más stock (antes: al primero, que podía ser un provisional en 0) */
@@ -1715,11 +1716,28 @@
                 if (!ref && cod) { const s2 = await f.getDocs(f.query(f.collection(db(), 'Insumos'), f.where('codigoMP', '==', cod), f.limit(10))); s2.forEach(x => { const l = x.data().location; if (!ref && (l === central || !l)) ref = f.doc(f.collection(db(), 'Insumos'), x.id); }); }
                 return ref; })());
                 return busca.get(k); };
-            const refsDet = await Promise.all(det.map(refDe));
+            let refsDet;
+            if (!refDe) {
+                /* Leslie (fase A): la bodega se lee una vez; cada producto, uno tras otro: ID MP → código de barras → nombre normalizado → alias → parecido.
+                   Exacta y única: se usa sin preguntar; si no, «¿Es este producto?» (en la cola sin conexión: la mejor exacta, o ficha nueva). */
+                const lista = await BF.leerBodega(central);
+                refsDet = [];
+                for (const d of det) {
+                    const nombre = String(d.insumoName || '').trim(), cod = String((oc.lineas[d.i] || {}).codigoMP || '').trim(), k = nombre + '\u0001' + cod;
+                    if (!busca.has(k)) {
+                        const r = await BF.resolver({ lista, nombre, codigoMP: cod, bodega: central, interactivo: !!interactivo });
+                        if (r.cancelado) throw new Error(`«${nombre}»: elige el producto que ya existe o explica por qué es distinto. No se guardó la recepción.`);
+                        busca.set(k, r.ficha ? f.doc(f.collection(db(), 'Insumos'), r.ficha.id) : null);
+                        decide.set(k, { nombre: r.ficha ? String(r.ficha.name || nombre) : '', motivo: r.motivo || '' });
+                    }
+                    refsDet.push(busca.get(k));
+                }
+            } else refsDet = await Promise.all(det.map(refDe));
             for (const [jd, d] of det.entries()) {
-                const nombre = String(d.insumoName || '').trim(), cod = String((oc.lineas[d.i] || {}).codigoMP || '').trim(); let ref = refsDet[jd];
+                const nombre0 = String(d.insumoName || '').trim(), cod = String((oc.lineas[d.i] || {}).codigoMP || '').trim(); let ref = refsDet[jd];
+                const dec = decide.get(nombre0 + '\u0001' + cod) || {}, nombre = dec.nombre || nombre0;
                 if (!ref) ref = f.doc(f.collection(db(), 'Insumos'), `tras_${slug(nombre)}__${slug(central)}`);
-                const g = grupos.get(ref.path) || { ref, nombre, codigo: cod, ingresos: [], lineas: [] };
+                const g = grupos.get(ref.path) || { ref, nombre, codigo: cod, ingresos: [], lineas: [], ...(dec.motivo ? { motivo: dec.motivo } : {}) };
                 g.ingresos.push({ cantidad: d.cantidad, lote: (d.lote || '').trim().toUpperCase() || 'S/L', vence: d.vence || 'N/A', porCaja: (() => { const pc = num(d.cajas) > 0 && d.cantidad % num(d.cajas) === 0 ? d.cantidad / num(d.cajas) : 0; if (!pc) return 0;
                     /* «Cajas o bultos»: si el producto ya tiene unidades por caja (o el nombre lo dice, «CAJA 50») y no calza, eran bultos: no se guarda */
                     const conocido = num(g.unidadesPorCaja) || (window.SAR_Bultos && window.SAR_Bultos.sugerirPorCaja ? num(window.SAR_Bultos.sugerirPorCaja(g.nombre || d.insumoName || '')) : 0);
@@ -1762,7 +1780,7 @@
                 if (cq) { m.quantity = cq.quantity; m.batches = cq.batches; cuadresEv.push({ idInsumo: g.ref.id, nombre: g.nombre, cuadrado: cq.cuadrado, cubiertas: cq.cubiertas, usados: cq.usados }); }
                 const prox2 = m.batches[0];
                 const base = { origenOC: true, ...(m.porCaja && !(num(actual && actual.unidadesPorCaja) > 0) ? { unidadesPorCaja: m.porCaja } : {}), ...(g.codigo ? { codigoMP: g.codigo } : {}), quantity: m.quantity, batches: m.batches, isCritical: m.quantity <= limite, batch: prox2 ? prox2.batch : '', expirationDate: prox2 ? prox2.expirationDate : 'N/A', provider: oc.proveedor || provDoc || (actual && actual.provider) || 'S/I', ...(cq ? { sobregiro: cq.sobregiro, sobregiroDetalle: cq.sobregiroDetalle } : {}), ...(actual && !actual.location && !actual.bodegaNombre ? { location: central, bodegaNombre: central } : {}), updatedAt: f.serverTimestamp() };
-                if (actual) tx.update(g.ref, base); else tx.set(g.ref, { name: g.nombre, name_lowercase: String(g.nombre).toLowerCase(), location: central, criticalLimit: 50, ...base });
+                if (actual) tx.update(g.ref, base); else tx.set(g.ref, { name: g.nombre, name_lowercase: String(g.nombre).toLowerCase(), location: central, criticalLimit: 50, creadoPor: usuario(), creadoEnISO: new Date().toISOString(), ...(g.motivo ? { creadoConMotivo: g.motivo } : {}), ...base });
                 /* 4.325: registro único. PROVEEDOR → bodega de recepción, con delta, OC, REC y lotes; saldo corrido de la ficha. */
                 let saldoOC = num(actual && actual.quantity), cuadPend = cq ? num(cq.cuadrado) : 0;   /* 4.325: el saldo descuenta lo adeudado cuadrado */
                 g.ingresos.forEach(ing => { const q = num(ing.cantidad), tome = Math.min(cuadPend, saldoOC + q), despOC = saldoOC + q - tome; cuadPend -= tome; const docOC = `${recId} · OC ${oc.numeroOC}${guia ? ' · guía ' + guia : ''}`;
@@ -2025,7 +2043,7 @@
                 let recNueva = null;
                 try {
                 const fGuias = filasG.filter(x => x.file);
-                await recepcionConStock(oc, { provDoc: (docLeido && docLeido.empresa) || '', extras, baseN, onPaso: prog.paso, recId, hora, key: activos[0], columnas: activos, det: allDet, incidencias: allInc, renombres, guia, fecha, obs, notificar: q('#r-correo').checked, ingresaStock, central, texto: textoFinal, titulo: tituloRec, textoCorreo: textoFinal, adicional });
+                await recepcionConStock(oc, { provDoc: (docLeido && docLeido.empresa) || '', extras, baseN, onPaso: prog.paso, recId, hora, key: activos[0], columnas: activos, det: allDet, incidencias: allInc, renombres, guia, fecha, obs, notificar: q('#r-correo').checked, ingresaStock, central, texto: textoFinal, titulo: tituloRec, textoCorreo: textoFinal, adicional, interactivo: true });
                 if (ingresaStock) await aprenderNombres(oc, allDet);
                 else { const ex = extras.map(l => ({ i: oc.lineas.indexOf(l), insumoName: l.descripcion })).filter(d => d.i >= 0); if (ex.length) await aprenderNombres(oc, ex); }
                 recNueva = { recId, fecha, hora, guia: guia || '', columna: activos[0], ...(activos.length > 1 ? { columnas: activos } : {}), unidades, usuario: usuario(), ingresoAStock: !!ingresaStock, bodega: ingresaStock ? central : '', detalle: allDet.map(d => ({ descripcion: renombres[d.i] || oc.lineas[d.i].descripcion, cantidad: d.cantidad, ...(d.columna ? { columna: d.columna } : {}) })) };

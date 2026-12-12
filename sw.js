@@ -94,6 +94,7 @@ const urlsToCache = [
   './bultos.js?v=21.330',
   './etiquetas-entrega.js?v=21.330',
   './regularizacion-ingresos.js?v=21.330',
+  './buscar-ficha.js?v=21.330',
   './ingresos-sin-oc.js?v=21.330',
   './ingresos-sin-oc-ui.js?v=21.330',
   './tags-conteo.js?v=21.330',

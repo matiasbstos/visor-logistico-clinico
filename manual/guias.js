@@ -15,13 +15,15 @@
             { t: 'Pon lote, vencimiento y cantidad', x: 'Escribe lote y vencimiento (mes/año). Elige Unidades o Cajas. Si faltan menos de 90 días para vencer, el sistema avisa.', img: 'ingresos-sin-oc-4.webp' },
             { t: 'Control al recibir', x: '«Todo conforme» viene marcado. Si algo está mal (caja aplastada, por ejemplo) desmárcalo y cuenta qué pasó: queda anotado. El stock entra igual.', img: 'ingresos-sin-oc-5.webp' },
             { t: 'Revisa la lista y confirma', x: 'Abajo ves todos los productos de esta recepción. Si falta uno, agrégalo. Un solo botón «Confirmar recepción» lo guarda todo junto, o no guarda nada.', img: 'ingresos-sin-oc-6.webp' },
+            { t: '¿Es este producto?', x: 'Si el producto no está con ese nombre en la bodega pero hay uno parecido (mismo ID de Mercado Público, mismo código de barras o nombre casi igual), el Visor pregunta «¿Es este producto?». Toca el que corresponde y lo que entra se suma a ese. Si de verdad es otro (otra medida, otra presentación), toca «Es un producto distinto» y escribe por qué: queda anotado en la ficha nueva.', img: null },
             { t: 'Listo', x: 'Sale el aviso con el número de ingreso. Después puedes imprimir las etiquetas BUL de las cajas.', img: 'ingresos-sin-oc-7.webp' }
         ] },
         { id: 'regularizacion', titulo: 'Regularización de stock', resumen: 'Etiquetar stock antiguo que ya está en bodega pero no tiene etiqueta.', vistas: ['view-regularizacion'], pasos: [
             { t: 'Abre Regularización', x: 'En Ingresos sin OC, pestaña «Regularización» (o menú Movimientos → Regularización de stock).', img: 'regularizacion-1.webp' },
             { t: 'Busca el producto', x: 'Escribe el nombre o el código. Mira lo que el sistema ya tiene de ese lote: «Ya etiquetado» y el saldo que falta etiquetar.', img: 'regularizacion-2.webp' },
             { t: 'Elige cómo está la caja', x: 'Caja cerrada, caja abierta o «Unidades sueltas (sin caja)». En sueltas se cuenta por unidad y sale una etiqueta por cada unidad.', img: 'regularizacion-3.webp' },
-            { t: 'Cuenta y guarda', x: 'Escribe lo que realmente contaste. Al guardar se ofrece imprimir las etiquetas ahora o después; las recientes se pueden reimprimir.', img: 'regularizacion-4.webp' }
+            { t: 'Cuenta y guarda', x: 'Escribe lo que realmente contaste. Al guardar se ofrece imprimir las etiquetas ahora o después; las recientes se pueden reimprimir.', img: 'regularizacion-4.webp' },
+            { t: '¿Es este producto?', x: 'Si escribiste un nombre que no existe en esa bodega y hay uno parecido, el Visor pregunta «¿Es este producto?». Elige el que corresponde y se regulariza en esa ficha. Solo si es otro producto toca «Es un producto distinto» y explica por qué (10 letras o más).', img: null }
         ] },
         { id: 'ubicaciones-etiquetas', titulo: 'Ubicaciones y etiquetas', resumen: 'Crear muebles, repisas, cajones, bandejas y espacios con su código de barras; crear zonas de uso (enfermería).', vistas: ['view-bodegas'], pasos: [
             { t: 'Elige la bodega o crea una zona', x: 'En Bodegas → «Ubicaciones y etiquetas». Para un lugar que no es bodega (estación de enfermería) usa «Nueva zona de uso» y ponle nombre.', img: 'ubicaciones-etiquetas-1.webp' },

@@ -13,7 +13,12 @@
    "ejemplo": "Hannibal, arma el plan para agregar préstamos entre centros.",
    "palabras": "plan pasos riesgos cambio grande decisiones",
    "modelo": "según la tarea",
-   "tareas": []
+   "tareas": [],
+   "revisiones": {
+    "aprobado": 0,
+    "observado": 0,
+    "rechazado": 0
+   }
   },
   {
    "id": "face",
@@ -32,7 +37,12 @@
      "tarea": "Rediseño de Ingresos y revisión de la maqueta",
      "ref": ""
     }
-   ]
+   ],
+   "revisiones": {
+    "aprobado": 0,
+    "observado": 0,
+    "rechazado": 0
+   }
   },
   {
    "id": "ba",
@@ -61,8 +71,28 @@
      "fecha": "2026-12-11",
      "tarea": "Revisó Ingresos sin OC: 5 fallas corregidas",
      "ref": "v21.310"
+    },
+    {
+     "fecha": "2026-12-11",
+     "tarea": "Revisó Ubicar: 6 fallas",
+     "ref": "v21.309"
+    },
+    {
+     "fecha": "2026-12-11",
+     "tarea": "Revisó Contar y reponer: 6 fallas",
+     "ref": "v21.311"
+    },
+    {
+     "fecha": "2026-12-11",
+     "tarea": "Revisó Préstamos otorgados: movId y edición de acta",
+     "ref": "v21.300"
     }
-   ]
+   ],
+   "revisiones": {
+    "aprobado": 1,
+    "observado": 0,
+    "rechazado": 0
+   }
   },
   {
    "id": "murdock",
@@ -75,7 +105,12 @@
    "ejemplo": "Murdock, busca cómo otros hospitales rotulan las cajas de sueros.",
    "palabras": "investigar web norma referencia fuente gs1 iso sap",
    "modelo": "según la tarea",
-   "tareas": []
+   "tareas": [],
+   "revisiones": {
+    "aprobado": 0,
+    "observado": 0,
+    "rechazado": 0
+   }
   },
   {
    "id": "decker",
@@ -88,7 +123,12 @@
    "ejemplo": "Decker, ataca la página pública de solicitudes antes de publicar.",
    "palabras": "seguridad reglas xss firestore página pública datos expuestos",
    "modelo": "según la tarea",
-   "tareas": []
+   "tareas": [],
+   "revisiones": {
+    "aprobado": 0,
+    "observado": 0,
+    "rechazado": 0
+   }
   },
   {
    "id": "frankie",
@@ -117,7 +157,12 @@
      "tarea": "Dependencias del escáner inteligente (triaje) para retirarlo",
      "ref": ""
     }
-   ]
+   ],
+   "revisiones": {
+    "aprobado": 0,
+    "observado": 0,
+    "rechazado": 0
+   }
   },
   {
    "id": "amy",
@@ -130,7 +175,12 @@
    "ejemplo": "Amy, revisa el cambio completo antes de publicar.",
    "palabras": "revisión diff publicar sintaxis lógica",
    "modelo": "según la tarea",
-   "tareas": []
+   "tareas": [],
+   "revisiones": {
+    "aprobado": 0,
+    "observado": 0,
+    "rechazado": 0
+   }
   },
   {
    "id": "leonard",
@@ -159,7 +209,12 @@
      "tarea": "Proceso de recepción sin OC",
      "ref": ""
     }
-   ]
+   ],
+   "revisiones": {
+    "aprobado": 0,
+    "observado": 0,
+    "rechazado": 0
+   }
   },
   {
    "id": "sheldon",
@@ -178,7 +233,12 @@
      "tarea": "Código de barras del fabricante vs etiquetas BUL/UNI (folioDe)",
      "ref": ""
     }
-   ]
+   ],
+   "revisiones": {
+    "aprobado": 0,
+    "observado": 0,
+    "rechazado": 0
+   }
   },
   {
    "id": "howard",
@@ -202,7 +262,12 @@
      "tarea": "Rol: etiqueta con fecha de recepción y negrita",
      "ref": "v21.305"
     }
-   ]
+   ],
+   "revisiones": {
+    "aprobado": 0,
+    "observado": 0,
+    "rechazado": 0
+   }
   },
   {
    "id": "raj",
@@ -226,7 +291,12 @@
      "tarea": "Reposición automática por ubicación (máximo, borrador por zona)",
      "ref": ""
     }
-   ]
+   ],
+   "revisiones": {
+    "aprobado": 0,
+    "observado": 0,
+    "rechazado": 0
+   }
   },
   {
    "id": "kripke",
@@ -245,7 +315,12 @@
      "tarea": "Creado: analista de consumo y proyección de compra (Tendencias de consumo)",
      "ref": "v21.329"
     }
-   ]
+   ],
+   "revisiones": {
+    "aprobado": 0,
+    "observado": 0,
+    "rechazado": 0
+   }
   },
   {
    "id": "penny",
@@ -264,7 +339,12 @@
      "tarea": "Toques en terreno de Ingresos y revisión de la maqueta",
      "ref": ""
     }
-   ]
+   ],
+   "revisiones": {
+    "aprobado": 0,
+    "observado": 0,
+    "rechazado": 0
+   }
   },
   {
    "id": "bernadette",
@@ -283,7 +363,12 @@
      "tarea": "Control al recibir, cadena de frío, controlados",
      "ref": ""
     }
-   ]
+   ],
+   "revisiones": {
+    "aprobado": 0,
+    "observado": 0,
+    "rechazado": 0
+   }
   },
   {
    "id": "stuart",
@@ -302,7 +387,37 @@
      "tarea": "Editor de etiquetas: corrige nombre y u/caja en la ficha del producto",
      "ref": "v21.325"
     }
-   ]
+   ],
+   "revisiones": {
+    "aprobado": 0,
+    "observado": 0,
+    "rechazado": 0
+   }
+  },
+  {
+   "id": "leslie",
+   "nombre": "Leslie",
+   "personaje": "Leslie Winkle",
+   "equipo": "La Teoría del Big Bang",
+   "rango": "especialista",
+   "rol": "gemelos del catálogo: detecta productos duplicados, decide con evidencia cuál queda, unifica sin perder ni inventar stock (lotes, actas, solicitudes, historial) y cierra la puerta para que no se vuelvan a crear (Regularización, Ingresos sin OC, Seguimiento de OC)",
+   "pideleCuando": "para cualquier tarea de duplicados o fusión de productos.",
+   "ejemplo": "Leslie, ¿estos dos guantes son el mismo producto? Si lo son, únelos sin perder stock.",
+   "palabras": "duplicado repetido unir fusionar ficha producto igual catálogo crear",
+   "modelo": "según la tarea",
+   "tareas": [
+    {
+     "fecha": "2026-12-12",
+     "tarea": "Duplicados: buscar antes de crear y unión segura con deshacer",
+     "ref": "v21.331",
+     "resultado": "aprobado"
+    }
+   ],
+   "revisiones": {
+    "aprobado": 1,
+    "observado": 0,
+    "rechazado": 0
+   }
   },
   {
    "id": "fowler",
@@ -326,7 +441,12 @@
      "tarea": "Motivos de ingreso y contable",
      "ref": ""
     }
-   ]
+   ],
+   "revisiones": {
+    "aprobado": 0,
+    "observado": 0,
+    "rechazado": 0
+   }
   },
   {
    "id": "mycroft",
@@ -345,7 +465,12 @@
      "tarea": "Primer tablero de estado del equipo",
      "ref": ""
     }
-   ]
+   ],
+   "revisiones": {
+    "aprobado": 0,
+    "observado": 0,
+    "rechazado": 0
+   }
   },
   {
    "id": "sherlock",
@@ -364,7 +489,12 @@
      "tarea": "Reprodujo el scroll de Ingresos (no reproducible) y capturas del antes",
      "ref": ""
     }
-   ]
+   ],
+   "revisiones": {
+    "aprobado": 0,
+    "observado": 0,
+    "rechazado": 0
+   }
   },
   {
    "id": "lestrade",
@@ -388,7 +518,12 @@
      "tarea": "Fiscalizó la maqueta de Ingresos y el equipo fiscalizador",
      "ref": ""
     }
-   ]
+   ],
+   "revisiones": {
+    "aprobado": 0,
+    "observado": 0,
+    "rechazado": 0
+   }
   },
   {
    "id": "watson",
@@ -401,7 +536,12 @@
    "ejemplo": "Watson, confirma que la versión nueva ya está en sarinventario.web.app.",
    "palabras": "producción despliegue sitio versión acta publicado",
    "modelo": "según la tarea",
-   "tareas": []
+   "tareas": [],
+   "revisiones": {
+    "aprobado": 0,
+    "observado": 0,
+    "rechazado": 0
+   }
   },
   {
    "id": "hudson",
@@ -414,7 +554,30 @@
    "ejemplo": "Hudson, ¿qué errores se repitieron esta semana y cómo los automatizamos?",
    "palabras": "lecciones errores repetidos guardian mapa funciones regla automática",
    "modelo": "según la tarea",
-   "tareas": []
+   "tareas": [],
+   "revisiones": {
+    "aprobado": 0,
+    "observado": 0,
+    "rechazado": 0
+   }
+  },
+  {
+   "id": "molly",
+   "nombre": "Molly",
+   "personaje": "Molly Hooper, la forense de Bart's",
+   "equipo": "Baker Street",
+   "rango": "fiscalizador",
+   "rol": "evalúa a los agentes, no al código: revisa cada entrega contra su encargo (hizo solo lo pedido, cada afirmación con evidencia que se puede repetir, presupuesto respetado, skill o tipo de artefacto cumplido) y deja el veredicto APROBADO / OBSERVADO / RECHAZADO en docs/BITACORA_AGENTES.json",
+   "pideleCuando": "al cerrar un lote de agentes o cuando un agente nuevo hace su primer encargo.",
+   "ejemplo": "Molly, evalúa a los agentes de hoy: ¿cumplieron el encargo con evidencia?",
+   "palabras": "evaluar agente veredicto evidencia presupuesto aprobado rechazado",
+   "modelo": "haiku",
+   "tareas": [],
+   "revisiones": {
+    "aprobado": 0,
+    "observado": 0,
+    "rechazado": 0
+   }
   },
   {
    "id": "irene",
@@ -438,27 +601,12 @@
      "tarea": "Manual dentro del Visor: 10 guías, 51 capturas",
      "ref": "v21.317"
     }
-   ]
-  },
-  {
-   "id": "leslie",
-   "nombre": "Leslie",
-   "personaje": "Leslie Winkle, La Teoría del Big Bang",
-   "equipo": "Generales",
-   "rango": "especialista",
-   "rol": "gemelos del catálogo: detecta productos duplicados, decide con evidencia cuál queda, unifica sin perder ni inventar stock (lotes, actas, solicitudes, historial) y cierra la puerta para que no se vuelvan a crear (Regularización, Ingresos sin OC, Seguimiento de OC)",
-   "pideleCuando": "para cualquier tarea de duplicados o fusión de productos.",
-   "ejemplo": "",
-   "palabras": "",
-   "modelo": "según la tarea",
-   "tareas": [
-    {
-     "fecha": "2026-12-12",
-     "tarea": "Duplicados: buscar antes de crear y unión segura con deshacer",
-     "ref": "v21.331",
-     "resultado": "aprobado"
-    }
-   ]
+   ],
+   "revisiones": {
+    "aprobado": 0,
+    "observado": 0,
+    "rechazado": 0
+   }
   },
   {
    "id": "wiggins",
@@ -477,7 +625,12 @@
      "tarea": "Creado: ahorro de tokens (reglas AGENTS.md 0.1)",
      "ref": ""
     }
-   ]
+   ],
+   "revisiones": {
+    "aprobado": 0,
+    "observado": 0,
+    "rechazado": 0
+   }
   }
  ]
 }

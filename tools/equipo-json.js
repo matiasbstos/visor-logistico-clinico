@@ -8,7 +8,7 @@ const fs = require('fs'), path = require('path');
 const RAIZ = path.resolve(__dirname, '..');
 const leer = (r) => fs.readFileSync(path.join(RAIZ, r), 'utf8');
 const norm = (s) => String(s).toLowerCase().normalize('NFD').replace(/[^a-z]/g, '');
-const RANGO = { wiggins: 'coordinador', mycroft: 'coordinador', hannibal: 'coordinador', leonard: 'coordinador', sherlock: 'fiscalizador', lestrade: 'fiscalizador', watson: 'fiscalizador', hudson: 'apoyo', irene: 'apoyo' };
+const RANGO = { wiggins: 'coordinador', mycroft: 'coordinador', hannibal: 'coordinador', leonard: 'coordinador', sherlock: 'fiscalizador', lestrade: 'fiscalizador', watson: 'fiscalizador', hudson: 'apoyo', irene: 'apoyo', molly: 'fiscalizador' };
 const EJEMPLOS = {
   wiggins: 'Wiggins, ¿qué agentes y qué modelo uso para este pedido, sin gastar de más?', hannibal: 'Hannibal, arma el plan para agregar préstamos entre centros.', face: 'Face, revisa que la pantalla nueva se vea igual que el resto.',
   ba: 'Convoca a B.A. para revisar que Ingresos sin OC no duplique stock.', murdock: 'Murdock, busca cómo otros hospitales rotulan las cajas de sueros.', decker: 'Decker, ataca la página pública de solicitudes antes de publicar.',
@@ -17,7 +17,8 @@ const EJEMPLOS = {
   penny: 'Penny, ¿cuántos toques toma contar una ubicación con guantes?', bernadette: 'Bernadette, revisa FEFO y vencimientos del carro de paro.', stuart: 'Stuart, busca productos duplicados en el catálogo de guantes.',
   fowler: 'Fowler, revisa que el ajuste por conteo cuadre con el contable.', mycroft: 'Mycroft, ¿cómo está el tablero: ramas, versiones y trabajo sin subir?', sherlock: 'Sherlock, reproduce el error de scroll en Ingresos y muéstrame capturas.',
   lestrade: 'Lestrade, compara mi pedido con lo entregado: ¿publicamos?', watson: 'Watson, confirma que la versión nueva ya está en sarinventario.web.app.', hudson: 'Hudson, ¿qué errores se repitieron esta semana y cómo los automatizamos?',
-  irene: 'Irene, deja la guía de Ubicar al día con la función nueva.', kripke: 'Kripke, ¿cuántos días dura el limpiador de piso en la bodega de aseo y cuánto pido para 60 días?'
+  irene: 'Irene, deja la guía de Ubicar al día con la función nueva.', kripke: 'Kripke, ¿cuántos días dura el limpiador de piso en la bodega de aseo y cuánto pido para 60 días?',
+  leslie: 'Leslie, ¿estos dos guantes son el mismo producto? Si lo son, únelos sin perder stock.', molly: 'Molly, evalúa a los agentes de hoy: ¿cumplieron el encargo con evidencia?'
 };
 const PALABRAS = {
   wiggins: 'tokens ahorro presupuesto modelo encargo límite sesión', hannibal: 'plan pasos riesgos cambio grande decisiones', face: 'diseño ux ui pantalla visual botón identidad solape teléfono', ba: 'stock inventario descuento doble transacción movimiento carrera duplicar',
@@ -26,7 +27,8 @@ const PALABRAS = {
   raj: 'consumo mínimo reposición pedido compra campaña invierno abc cobertura desabastecimiento', penny: 'terreno bodega guantes pasos toques teléfono rápido orden físico', bernadette: 'medicamento farmacia fefo vencimiento frío controlado dau carro de paro bandeja suero',
   stuart: 'catálogo producto duplicado categoría unidad empaque caja foto nombre mercado público', fowler: 'auditoría conteo toma ajuste conciliación contable saldo exactitud', mycroft: 'tablero ramas pr versión pendientes estado choques duplicado',
   sherlock: 'reproducir error captura prueba playwright demostrar funciona bug', lestrade: 'cumplimiento pedido entregado publicar lista oc decisiones reglas versión', watson: 'producción despliegue sitio versión acta publicado',
-  hudson: 'lecciones errores repetidos guardian mapa funciones regla automática', irene: 'manual guía capturas pasos texto bodega ayuda', kripke: 'tendencia consumo proyección compra frecuencia rotación días dura excel semanal'
+  hudson: 'lecciones errores repetidos guardian mapa funciones regla automática', irene: 'manual guía capturas pasos texto bodega ayuda', kripke: 'tendencia consumo proyección compra frecuencia rotación días dura excel semanal',
+  leslie: 'duplicado repetido unir fusionar ficha producto igual catálogo crear', molly: 'evaluar agente veredicto evidencia presupuesto aprobado rechazado'
 };
 function construir() {
   const doc = leer('docs/EQUIPO_AGENTES.md'), equipos = {}, personajes = {}, orden = [];
@@ -47,8 +49,9 @@ function construir() {
     const rol = (m ? m[1] : d.replace(/^«[^»]+»\s*(\([^)]*\)\s*)?—\s*/, '')).trim();
     const pide = (m ? m[2] : '').replace(/^Úsal[oa]\s+/, '').replace(/\s*También al .*$/, '').trim();
     const per = personajes[id] || ((d.match(/»\s*\(([^)]+)\)/) || [, ''])[1]);
-    const tareas = (bit[id] || []).slice().sort((a, b) => b.fecha.localeCompare(a.fecha)).slice(0, 3);
-    return { id, nombre: nom, personaje: per, equipo: equipos[id] || 'Generales', rango: RANGO[id] || 'especialista', rol, pideleCuando: pide, ejemplo: EJEMPLOS[id] || '', palabras: PALABRAS[id] || '', modelo: g('model') || 'según la tarea', tareas };
+    const todas = (bit[id] || []).slice().sort((a, b) => b.fecha.localeCompare(a.fecha)), tareas = todas.slice(0, 10);
+    const revisiones = { aprobado: 0, observado: 0, rechazado: 0 }; todas.forEach(t => { if (revisiones[t.resultado] != null) revisiones[t.resultado]++; });   /* veredicto de Molly */
+    return { id, nombre: nom, personaje: per, equipo: equipos[id] || 'Generales', rango: RANGO[id] || 'especialista', rol, pideleCuando: pide, ejemplo: EJEMPLOS[id] || '', palabras: PALABRAS[id] || '', modelo: g('model') || 'según la tarea', tareas, revisiones };
   });
   agentes.sort((a, b) => { const i = (x) => orden.indexOf(x.id); return (i(a) < 0 ? 999 : i(a)) - (i(b) < 0 ? 999 : i(b)) || a.id.localeCompare(b.id); });
   const fechas = [].concat(...Object.values(bit)).map(x => x.fecha).sort();

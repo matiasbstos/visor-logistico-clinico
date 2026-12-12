@@ -25,6 +25,13 @@ Directiva maestra para cualquier agente o desarrollador que trabaje en este repo
 - Haz commit y push apenas tengas algo que funcione: si te corta el límite de uso, lo hecho no se pierde.
 - Entrega corta: lo pedido, archivo:línea, resultado y lo que falta. Sin repetir el encargo ni pegar código.
 
+## 0.2 EVIDENCIA Y CONFIANZA (lo evalúa «Molly», `.claude/agents/molly.md`)
+- Cada afirmación de tu entrega se puede repetir: el comando que corriste y su resultado (`node tests/x.js → 12 ok`), el commit, la línea exacta. «Debería funcionar» no es evidencia. Una afirmación falsa = entrega RECHAZADA.
+- Respeta el presupuesto del encargo (llamadas, alcance). Si necesitas más, dilo en tu entrega con el motivo; no lo gastes en silencio.
+- Si existe una skill, un tipo de artefacto o una guía para lo que haces (manual, etiquetas, publicación), síguela; no inventes otra forma.
+- Confianza antes de escalar: un agente nuevo, o una tarea de un tipo nuevo, parte con un encargo chico y revisado. Solo con veredicto APROBADO recibe encargos grandes o en paralelo.
+- Las reglas que se pueden revisar solas viven en `tools/guardian.js`, que corre en cada PR (`.github/workflows/verificar.yml`). Un error que aparece dos veces se convierte en chequeo (Hudson).
+
 ## 1. PILARES ARQUITECTÓNICOS
 
 1. **Persistencia**:

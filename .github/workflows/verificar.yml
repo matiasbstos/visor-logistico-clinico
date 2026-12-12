@@ -1,0 +1,24 @@
+# Verifica cada PR antes de fusionar (estándares en CI): sintaxis, escape a innerHTML, escrituras de stock fuera de transacción,
+# archivos nuevos en index.html y precache, versión, DECISIONES y todas las suites de tests/. Lo mismo que tools/guardian.js en local.
+name: Verificar PR
+on:
+  pull_request:
+    branches: [main]
+jobs:
+  guardian:
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+          ref: ${{ github.event.pull_request.head.sha }}
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 20
+      - name: Navegador para las pruebas que abren la app
+        run: |
+          npm install --no-save --no-package-lock playwright@1.49.1
+          npx playwright install --with-deps chromium
+      - name: Guardián
+        run: node tools/guardian.js --base origin/main --sin-fetch --ci

@@ -28,6 +28,7 @@ Dedicado **solo a logística e inventario** de insumos clínicos, con cada cargo
 | **Penny** | Penny | Operaria, nivel EJLog · ISO 11228-1, EU-OSHA (+ 5S/Lean, de origen japonés) | Uso real en bodega: pasos, teléfono, guantes, orden físico |
 | **Bernadette** | Bernadette Rostenkowski | Farmacia hospitalaria · EAHP, Buenas Prácticas de Distribución UE | FEFO, vencimientos, cadena de frío, controlados, bandejas, carro de paro |
 | **Stuart** | Stuart Bloom | Datos maestros · EMDN, EDQM Standard Terms, eCl@ss | Catálogo, duplicados, unidades de empaque, categorías, fotos |
+| **Leslie** | Leslie Winkle | Gemelos del catálogo | Detecta duplicados, une sin perder stock (marca «fusionado», con deshacer) y obliga a buscar antes de crear una ficha |
 | **Fowler** | Amy Farrah Fowler | Auditora interna · ISO 19011, conteo cíclico (SAP) | Revisión final: tomas, ajustes, exactitud (IRA), conciliación |
 
 Fowler se llama así (y no «Amy») porque Amy ya es la periodista de Los Magníficos. Todos son de **solo lectura**, igual que Los Magníficos. Investigación de los cargos: Murdock, nov. 2026 (fuentes en cada `.claude/agents/<nombre>.md`).
@@ -43,6 +44,7 @@ Creado el 06-12-2026 a partir del taller de Lauren Tan (SpaceXAI) sobre equipos 
 | **Lestrade** | Inspector Lestrade, Scotland Yard | Última puerta: pedido contra entrega, revisa cada afirmación del informe y la lista «Listo para publicar». Veredicto PUBLICAR / NO PUBLICAR |
 | **Watson** | Dr. John Watson, el cronista | Después de publicar: confirma en sarinventario.web.app la versión servida, que no haya errores de carga, y deja el acta del cambio |
 | **Hudson** | Mrs. Hudson, la casera | Cada pocos días: convierte los errores repetidos en controles automáticos y mantiene el mapa de funciones |
+| **Molly** | Molly Hooper, la forense de Bart's | Evalúa a los agentes, no al código: cada entrega contra su encargo (alcance, evidencia que se puede repetir, presupuesto, skill o artefacto). Veredicto APROBADO / OBSERVADO / RECHAZADO en la bitácora |
 | **Irene** | Irene Adler, la que lee a la gente | El Manual del Visor: cada función nueva o cambiada pasa a su guía en `manual/guias.js` con capturas (`node tools/manual-capturas.js`), con texto corto y de bodega |
 
 ## Wiggins: ahorro de tokens (11-12)
@@ -64,7 +66,8 @@ Todos los agentes cumplen la sección 0.1 de AGENTS.md. Regla práctica: no más
 7. **Lestrade** da el veredicto.
 8. Publicación.
 9. **Watson** verifica en producción y entrega el acta al usuario.
-10. **Hudson** recoge las lecciones de cada bloque.
+10. **Molly** da el veredicto de cada agente que trabajó (APROBADO / OBSERVADO / RECHAZADO) y lo deja en la bitácora.
+11. **Hudson** recoge las lecciones de cada bloque y convierte lo repetido en chequeos de `tools/guardian.js`, que corre en cada PR (`.github/workflows/verificar.yml`).
 
 Amy (Los Magníficos) sigue como revisión técnica independiente cuando Lestrade la pide.
 

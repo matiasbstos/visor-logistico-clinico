@@ -2,7 +2,8 @@
 /* tools/guardian.js — chequeos automáticos de la lista «Listo para publicar» (docs/EQUIPO_AGENTES.md, «Baker Street») sobre la rama
    actual contra origin/main. Cada chequeo da OK / AVISO / FALLA con archivo:línea. No se publica (tools/** está en hosting.ignore).
 
-   Uso:  node tools/guardian.js [--base origin/main] [--sin-pruebas] [--sin-fetch] [--json]
+   Uso:  node tools/guardian.js [--base origin/main] [--sin-pruebas] [--sin-fetch] [--json] [--ci]
+   --ci: lo usa .github/workflows/verificar.yml en cada PR (omite «commits sin push»).
    Se corre desde la carpeta del repositorio (o desde una copia: usa la raíz git de la carpeta actual).
    Código de salida: 0 = todo OK o solo avisos · 1 = algún chequeo FALLA · 2 = no se pudo correr.
 
@@ -26,11 +27,11 @@ const { execFileSync, spawn, spawnSync } = require('child_process');
 const { leerIgnore, excluidoPor } = require('./apoyo/hosting.js');
 
 // ---------------- argumentos y git ----------------
-const O = { base: 'origin/main', pruebas: true, fetch: true, json: false };
+const O = { base: 'origin/main', pruebas: true, fetch: true, json: false, ci: false };
 for (let i = 2; i < process.argv.length; i++) {
   const a = process.argv[i];
   if (a === '--base') O.base = process.argv[++i]; else if (a === '--sin-pruebas') O.pruebas = false; else if (a === '--sin-fetch') O.fetch = false;
-  else if (a === '--json') O.json = true; else if (a === '-h' || a === '--help' || a === '--ayuda') { console.log(fs.readFileSync(__filename, 'utf8').split('*/')[0].replace(/^#!.*\n\/\* ?/, '')); process.exit(0); }
+  else if (a === '--json') O.json = true; else if (a === '--ci') O.ci = true; else if (a === '-h' || a === '--help' || a === '--ayuda') { console.log(fs.readFileSync(__filename, 'utf8').split('*/')[0].replace(/^#!.*\n\/\* ?/, '')); process.exit(0); }
   else { console.error('Opción desconocida: ' + a); process.exit(2); }
 }
 function git(args, opc) {
@@ -317,7 +318,8 @@ function chequeoGit() {
   const st = git(['status', '--porcelain']).out.split('\n').filter(Boolean);
   if (st.length) falla(c, '(árbol de trabajo)', `${st.length} archivo(s) sin commit: ${st.slice(0, 6).map(l => l.slice(3)).join(', ')}${st.length > 6 ? '…' : ''}`);
   const rama = git(['rev-parse', '--abbrev-ref', 'HEAD']).out.trim(), up = git(['rev-parse', '--abbrev-ref', '--symbolic-full-name', '@{u}']);
-  if (!up.ok) falla(c, rama, `la rama no tiene upstream: git push -u origin ${rama}`);
+  if (O.ci) c.resumen = 'en GitHub (--ci): el push no aplica';   /* en el PR la copia es la del propio GitHub: no hay upstream que comparar */
+  else if (!up.ok) falla(c, rama, `la rama no tiene upstream: git push -u origin ${rama}`);
   else {
     const u = up.out.trim(), ad = Number(git(['rev-list', '--count', `${u}..HEAD`]).out.trim() || 0), at = Number(git(['rev-list', '--count', `HEAD..${u}`]).out.trim() || 0);
     if (ad) falla(c, rama, `${ad} commit(s) sin push a ${u}`);

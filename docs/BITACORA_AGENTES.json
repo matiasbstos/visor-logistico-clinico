@@ -1,0 +1,150 @@
+{
+ "_nota": "Una línea por agente que trabajó. La sesión principal la agrega al publicar y corre node tools/equipo-json.js.",
+ "agentes": {
+  "ba": [
+   {
+    "fecha": "2026-12-11",
+    "tarea": "Revisó Ingresos sin OC: 5 fallas corregidas",
+    "ref": "v21.310"
+   },
+   {
+    "fecha": "2026-12-11",
+    "tarea": "Revisó Ubicar: 6 fallas",
+    "ref": "v21.309"
+   },
+   {
+    "fecha": "2026-12-11",
+    "tarea": "Revisó Contar y reponer: 6 fallas",
+    "ref": "v21.311"
+   },
+   {
+    "fecha": "2026-12-11",
+    "tarea": "Revisó Préstamos otorgados: movId y edición de acta",
+    "ref": "v21.300"
+   }
+  ],
+  "lestrade": [
+   {
+    "fecha": "2026-12-11",
+    "tarea": "Fiscalizó Préstamos otorgados (bitácora del acta, cierre mensual)",
+    "ref": ""
+   },
+   {
+    "fecha": "2026-12-07",
+    "tarea": "Fiscalizó la maqueta de Ingresos y el equipo fiscalizador",
+    "ref": ""
+   }
+  ],
+  "fowler": [
+   {
+    "fecha": "2026-12-11",
+    "tarea": "Cómo queda el consumo por conteo en el contable (punto de uso)",
+    "ref": ""
+   },
+   {
+    "fecha": "2026-12-07",
+    "tarea": "Motivos de ingreso y contable",
+    "ref": ""
+   }
+  ],
+  "leonard": [
+   {
+    "fecha": "2026-12-11",
+    "tarea": "Flujo de punto de uso y plan de ubicaciones de enfermería",
+    "ref": ""
+   },
+   {
+    "fecha": "2026-12-07",
+    "tarea": "Proceso de recepción sin OC",
+    "ref": ""
+   },
+   {
+    "fecha": "2026-12-12",
+    "tarea": "Asistente de ubicaciones con QR (especialista en ubicaciones, sin agente con nombre; coordinó Leonard)",
+    "ref": "v21.320"
+   }
+  ],
+  "raj": [
+   {
+    "fecha": "2026-12-11",
+    "tarea": "Reposición automática por ubicación (máximo, borrador por zona)",
+    "ref": ""
+   }
+  ],
+  "sheldon": [
+   {
+    "fecha": "2026-12-07",
+    "tarea": "Código de barras del fabricante vs etiquetas BUL/UNI (folioDe)",
+    "ref": ""
+   }
+  ],
+  "bernadette": [
+   {
+    "fecha": "2026-12-07",
+    "tarea": "Control al recibir, cadena de frío, controlados",
+    "ref": ""
+   }
+  ],
+  "face": [
+   {
+    "fecha": "2026-12-07",
+    "tarea": "Rediseño de Ingresos y revisión de la maqueta",
+    "ref": ""
+   }
+  ],
+  "penny": [
+   {
+    "fecha": "2026-12-07",
+    "tarea": "Toques en terreno de Ingresos y revisión de la maqueta",
+    "ref": ""
+   }
+  ],
+  "frankie": [
+   {
+    "fecha": "2026-12-07",
+    "tarea": "Dependencias del escáner inteligente (triaje) para retirarlo",
+    "ref": ""
+   }
+  ],
+  "sherlock": [
+   {
+    "fecha": "2026-12-07",
+    "tarea": "Reprodujo el scroll de Ingresos (no reproducible) y capturas del antes",
+    "ref": ""
+   }
+  ],
+  "mycroft": [
+   {
+    "fecha": "2026-12-07",
+    "tarea": "Primer tablero de estado del equipo",
+    "ref": ""
+   }
+  ],
+  "wiggins": [
+   {
+    "fecha": "2026-12-11",
+    "tarea": "Creado: ahorro de tokens (reglas AGENTS.md 0.1)",
+    "ref": ""
+   }
+  ],
+  "howard": [
+   {
+    "fecha": "2026-12-11",
+    "tarea": "Rol: etiqueta con fecha de recepción y negrita",
+    "ref": "v21.305"
+   }
+  ],
+  "irene": [
+   {
+    "fecha": "2026-12-12",
+    "tarea": "Creada: mantiene el manual del Visor al día",
+    "ref": "v21.321"
+   },
+   {
+    "fecha": "2026-12-12",
+    "tarea": "Manual dentro del Visor: 10 guías, 51 capturas",
+    "ref": "v21.317"
+   }
+  ]
+ }
+}

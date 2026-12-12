@@ -1,0 +1,417 @@
+{
+ "version": 1,
+ "actualizado": "2026-12-12",
+ "agentes": [
+  {
+   "id": "hannibal",
+   "nombre": "Hannibal",
+   "personaje": "John «Hannibal» Smith, el líder",
+   "equipo": "Los Magníficos",
+   "rango": "coordinador",
+   "rol": "arma el plan",
+   "pideleCuando": "antes de un cambio grande: desarma el pedido, propone el plan por pasos, decisiones que debe tomar el usuario, riesgos y a qué miembro del equipo llamar en cada paso.",
+   "ejemplo": "Hannibal, arma el plan para agregar préstamos entre centros.",
+   "palabras": "plan pasos riesgos cambio grande decisiones",
+   "modelo": "según la tarea",
+   "tareas": []
+  },
+  {
+   "id": "face",
+   "nombre": "Face",
+   "personaje": "Templeton «Faceman» Peck, la imagen",
+   "equipo": "Los Magníficos",
+   "rango": "especialista",
+   "rol": "la imagen del equipo. Revisa UX/UI e identidad visual del Visor Logístico — simetría, jerarquía, flujo de trabajo, solapes de botones/texto y claridad de qué hacer en cada pantalla",
+   "pideleCuando": "antes de cerrar cualquier cambio visual o pantalla nueva.",
+   "ejemplo": "Face, revisa que la pantalla nueva se vea igual que el resto.",
+   "palabras": "diseño ux ui pantalla visual botón identidad solape teléfono",
+   "modelo": "según la tarea",
+   "tareas": [
+    {
+     "fecha": "2026-12-07",
+     "tarea": "Rediseño de Ingresos y revisión de la maqueta",
+     "ref": ""
+    }
+   ]
+  },
+  {
+   "id": "ba",
+   "nombre": "B.A.",
+   "personaje": "B.A. Baracus, el mecánico",
+   "equipo": "Los Magníficos",
+   "rango": "especialista",
+   "rol": "integridad de stock",
+   "pideleCuando": "cuando un cambio mueve, descuenta o suma stock: busca descuentos dobles o perdidos, carreras entre sesiones, transacciones incompletas, y lo prueba con simulación.",
+   "ejemplo": "Convoca a B.A. para revisar que Ingresos sin OC no duplique stock.",
+   "palabras": "stock inventario descuento doble transacción movimiento carrera duplicar",
+   "modelo": "según la tarea",
+   "tareas": [
+    {
+     "fecha": "2026-12-11",
+     "tarea": "Revisó Ingresos sin OC: 5 fallas corregidas",
+     "ref": "v21.310"
+    },
+    {
+     "fecha": "2026-12-11",
+     "tarea": "Revisó Ubicar: 6 fallas",
+     "ref": "v21.309"
+    },
+    {
+     "fecha": "2026-12-11",
+     "tarea": "Revisó Contar y reponer: 6 fallas",
+     "ref": "v21.311"
+    }
+   ]
+  },
+  {
+   "id": "murdock",
+   "nombre": "Murdock",
+   "personaje": "H.M. «Aullador» Murdock, el piloto",
+   "equipo": "Los Magníficos",
+   "rango": "especialista",
+   "rol": "investigación externa",
+   "pideleCuando": "para buscar en la web cómo lo hacen otros: normas (GS1, ISO), sistemas (SAP, Dynamics, Odoo), referencias de diseño, documentación de librerías; entrega fuentes y una propuesta aplicada al Visor.",
+   "ejemplo": "Murdock, busca cómo otros hospitales rotulan las cajas de sueros.",
+   "palabras": "investigar web norma referencia fuente gs1 iso sap",
+   "modelo": "según la tarea",
+   "tareas": []
+  },
+  {
+   "id": "decker",
+   "nombre": "Decker",
+   "personaje": "Coronel Decker, el perseguidor",
+   "equipo": "Los Magníficos",
+   "rango": "especialista",
+   "rol": "seguridad",
+   "pideleCuando": "para atacar el sistema antes que otro: reglas de Firestore, páginas públicas, datos sin escapar (XSS), suplantación, abuso, datos expuestos.",
+   "ejemplo": "Decker, ataca la página pública de solicitudes antes de publicar.",
+   "palabras": "seguridad reglas xss firestore página pública datos expuestos",
+   "modelo": "según la tarea",
+   "tareas": []
+  },
+  {
+   "id": "frankie",
+   "nombre": "Frankie",
+   "personaje": "Frankie Santana, efectos especiales",
+   "equipo": "Los Magníficos",
+   "rango": "especialista",
+   "rol": "funcionamiento sin internet",
+   "pideleCuando": "para revisar cola sin conexión, caché de Firestore, service worker, borradores en el teléfono, sincronización y lo que se puede perder.",
+   "ejemplo": "Frankie, ¿qué se pierde si se corta el internet en medio del conteo?",
+   "palabras": "internet conexión cola caché service worker borrador offline",
+   "modelo": "según la tarea",
+   "tareas": [
+    {
+     "fecha": "2026-12-07",
+     "tarea": "Dependencias del escáner inteligente (triaje) para retirarlo",
+     "ref": ""
+    }
+   ]
+  },
+  {
+   "id": "amy",
+   "nombre": "Amy",
+   "personaje": "Amy Allen, la periodista",
+   "equipo": "Los Magníficos",
+   "rango": "especialista",
+   "rol": "revisión independiente del cambio antes de publicar",
+   "pideleCuando": "con el diff listo: verifica que no rompa nada, que las reglas acepten el flujo legítimo y que no queden errores de lógica o de sintaxis.",
+   "ejemplo": "Amy, revisa el cambio completo antes de publicar.",
+   "palabras": "revisión diff publicar sintaxis lógica",
+   "modelo": "según la tarea",
+   "tareas": []
+  },
+  {
+   "id": "leonard",
+   "nombre": "Leonard",
+   "personaje": "Leonard Hofstadter",
+   "equipo": "La Teoría del Big Bang",
+   "rango": "coordinador",
+   "rol": "jefe de bodega y coordinador del equipo Big Bang: procesos de almacén (recepción, cuarentena, ubicación, picking, despacho, devoluciones) según Buenas Prácticas de Distribución UE",
+   "pideleCuando": "para planear un cambio logístico grande y repartirlo al resto del equipo.",
+   "ejemplo": "Leonard, reparte el cambio de ubicaciones entre el equipo Big Bang.",
+   "palabras": "bodega proceso recepción ubicación picking despacho devolución logística",
+   "modelo": "según la tarea",
+   "tareas": [
+    {
+     "fecha": "2026-12-12",
+     "tarea": "Asistente de ubicaciones con QR (especialista en ubicaciones, sin agente con nombre; coordinó Leonard)",
+     "ref": "v21.320"
+    },
+    {
+     "fecha": "2026-12-11",
+     "tarea": "Flujo de punto de uso y plan de ubicaciones de enfermería",
+     "ref": ""
+    },
+    {
+     "fecha": "2026-12-07",
+     "tarea": "Proceso de recepción sin OC",
+     "ref": ""
+    }
+   ]
+  },
+  {
+   "id": "sheldon",
+   "nombre": "Sheldon",
+   "personaje": "Sheldon Cooper",
+   "equipo": "La Teoría del Big Bang",
+   "rango": "especialista",
+   "rol": "normas y trazabilidad de insumos: GS1 (GTIN, GS1-128, DataMatrix, SSCC, GLN), UDI del MDR, verificación de medicamentos",
+   "pideleCuando": "cuando un cambio toca códigos, lotes, vencimientos, correlativos o trazabilidad.",
+   "ejemplo": "Sheldon, ¿el código de barras del fabricante sirve para la trazabilidad por lote?",
+   "palabras": "norma trazabilidad gs1 lote vencimiento código correlativo barras",
+   "modelo": "según la tarea",
+   "tareas": [
+    {
+     "fecha": "2026-12-07",
+     "tarea": "Código de barras del fabricante vs etiquetas BUL/UNI (folioDe)",
+     "ref": ""
+    }
+   ]
+  },
+  {
+   "id": "howard",
+   "nombre": "Howard",
+   "personaje": "Howard Wolowitz",
+   "equipo": "La Teoría del Big Bang",
+   "rango": "especialista",
+   "rol": "equipos e identificación automática: pistolas lectoras, impresora Zebra ZD230 (203 dpi), etiquetas 100×60, simbologías (Code 128, Code 39, QR, DataMatrix) y calidad de impresión",
+   "pideleCuando": "cuando algo no se lee, no se imprime bien o se diseña una etiqueta.",
+   "ejemplo": "Howard, la pistola no lee esta etiqueta: ¿qué cambiamos?",
+   "palabras": "pistola lector zebra etiqueta impresión código barras qr datamatrix",
+   "modelo": "según la tarea",
+   "tareas": [
+    {
+     "fecha": "2026-12-11",
+     "tarea": "Rol: etiqueta con fecha de recepción y negrita",
+     "ref": "v21.305"
+    }
+   ]
+  },
+  {
+   "id": "raj",
+   "nombre": "Raj",
+   "personaje": "Rajesh Koothrappali",
+   "equipo": "La Teoría del Big Bang",
+   "rango": "especialista",
+   "rol": "planificación y reposición: consumo, ABC/XYZ, stock mínimo, stock de seguridad, punto de pedido, cobertura en días y desabastecimiento",
+   "pideleCuando": "para alertas de stock, solicitudes de compra y campaña de invierno.",
+   "ejemplo": "Raj, calcula el stock mínimo de guantes para el invierno.",
+   "palabras": "consumo mínimo reposición pedido compra campaña invierno abc cobertura desabastecimiento",
+   "modelo": "según la tarea",
+   "tareas": [
+    {
+     "fecha": "2026-12-11",
+     "tarea": "Reposición automática por ubicación (máximo, borrador por zona)",
+     "ref": ""
+    }
+   ]
+  },
+  {
+   "id": "penny",
+   "nombre": "Penny",
+   "personaje": "Penny",
+   "equipo": "La Teoría del Big Bang",
+   "rango": "especialista",
+   "rol": "operaria en terreno: que el Visor se use rápido y sin errores en la bodega real (teléfono, guantes, poca luz, sin internet, cajas desordenadas)",
+   "pideleCuando": "para revisar cuántos pasos toma contar, sacar, recibir o pistolear, y el orden físico de la bodega.",
+   "ejemplo": "Penny, ¿cuántos toques toma contar una ubicación con guantes?",
+   "palabras": "terreno bodega guantes pasos toques teléfono rápido orden físico",
+   "modelo": "según la tarea",
+   "tareas": [
+    {
+     "fecha": "2026-12-07",
+     "tarea": "Toques en terreno de Ingresos y revisión de la maqueta",
+     "ref": ""
+    }
+   ]
+  },
+  {
+   "id": "bernadette",
+   "nombre": "Bernadette",
+   "personaje": "Bernadette Rostenkowski",
+   "equipo": "La Teoría del Big Bang",
+   "rango": "especialista",
+   "rol": "farmacia y medicamentos: FEFO, vencimientos, cadena de frío, cuarentena, controlados con folio DAU, bandejas y carro de paro",
+   "pideleCuando": "cuando un cambio toca medicamentos, sueros o vencimientos.",
+   "ejemplo": "Bernadette, revisa FEFO y vencimientos del carro de paro.",
+   "palabras": "medicamento farmacia fefo vencimiento frío controlado dau carro de paro bandeja suero",
+   "modelo": "según la tarea",
+   "tareas": [
+    {
+     "fecha": "2026-12-07",
+     "tarea": "Control al recibir, cadena de frío, controlados",
+     "ref": ""
+    }
+   ]
+  },
+  {
+   "id": "stuart",
+   "nombre": "Stuart",
+   "personaje": "Stuart Bloom",
+   "equipo": "La Teoría del Big Bang",
+   "rango": "especialista",
+   "rol": "maestro de artículos y catálogo: nombres, duplicados, categorías, unidades de medida y de empaque (caja, caja interior, unidad), fotos, ID Mercado Público, fabricante y nombre común",
+   "pideleCuando": "cuando un cambio toca el catálogo o cómo se describe un producto.",
+   "ejemplo": "Stuart, busca productos duplicados en el catálogo de guantes.",
+   "palabras": "catálogo producto duplicado categoría unidad empaque caja foto nombre mercado público",
+   "modelo": "según la tarea",
+   "tareas": []
+  },
+  {
+   "id": "fowler",
+   "nombre": "Fowler",
+   "personaje": "Amy Farrah Fowler",
+   "equipo": "La Teoría del Big Bang",
+   "rango": "especialista",
+   "rol": "auditoría de inventario y revisión final del equipo Big Bang: conteo cíclico, exactitud de inventario (IRA), conciliación sistema vs. físico, ajustes con motivo y saldos contables",
+   "pideleCuando": "antes de publicar cualquier cambio de inventario o tomas.",
+   "ejemplo": "Fowler, revisa que el ajuste por conteo cuadre con el contable.",
+   "palabras": "auditoría conteo toma ajuste conciliación contable saldo exactitud",
+   "modelo": "según la tarea",
+   "tareas": [
+    {
+     "fecha": "2026-12-11",
+     "tarea": "Cómo queda el consumo por conteo en el contable (punto de uso)",
+     "ref": ""
+    },
+    {
+     "fecha": "2026-12-07",
+     "tarea": "Motivos de ingreso y contable",
+     "ref": ""
+    }
+   ]
+  },
+  {
+   "id": "mycroft",
+   "nombre": "Mycroft",
+   "personaje": "Mycroft Holmes, el jefe de gabinete",
+   "equipo": "Baker Street",
+   "rango": "coordinador",
+   "rol": "jefe de gabinete del equipo fiscalizador",
+   "pideleCuando": "al recibir un pedido nuevo o al retomar después de una pausa: arma el tablero de estado (ramas, PR, versiones, pendientes, choques con Antigravity), detecta trabajo duplicado o perdido y dice qué equipo y qué fiscalizador corresponde a cada tarea.",
+   "ejemplo": "Mycroft, ¿cómo está el tablero: ramas, versiones y trabajo sin subir?",
+   "palabras": "tablero ramas pr versión pendientes estado choques duplicado",
+   "modelo": "según la tarea",
+   "tareas": [
+    {
+     "fecha": "2026-12-07",
+     "tarea": "Primer tablero de estado del equipo",
+     "ref": ""
+    }
+   ]
+  },
+  {
+   "id": "sherlock",
+   "nombre": "Sherlock",
+   "personaje": "Sherlock Holmes, el detective",
+   "equipo": "Baker Street",
+   "rango": "fiscalizador",
+   "rol": "verificador en el producto real",
+   "pideleCuando": "ANTES de corregir un error (para reproducirlo) y DESPUÉS de implementar (para demostrar que funciona): ejecuta la app con Playwright y Firebase simulado, hace clic como el usuario, saca capturas y trazas, y no acepta «no pude reproducirlo» ni «las pruebas pasan» como prueba.",
+   "ejemplo": "Sherlock, reproduce el error de scroll en Ingresos y muéstrame capturas.",
+   "palabras": "reproducir error captura prueba playwright demostrar funciona bug",
+   "modelo": "según la tarea",
+   "tareas": [
+    {
+     "fecha": "2026-12-07",
+     "tarea": "Reprodujo el scroll de Ingresos (no reproducible) y capturas del antes",
+     "ref": ""
+    }
+   ]
+  },
+  {
+   "id": "lestrade",
+   "nombre": "Lestrade",
+   "personaje": "Inspector Lestrade, Scotland Yard",
+   "equipo": "Baker Street",
+   "rango": "fiscalizador",
+   "rol": "fiscal de cumplimiento",
+   "pideleCuando": "como última puerta antes de publicar: compara lo que pidió el usuario (textual) con lo entregado, comprueba que cada afirmación del agente implementador sea verdad y revisa la lista «Listo para publicar» (versión, DECISIONES, nomenclaturas, reglas, escape, transacción, pruebas, push).",
+   "ejemplo": "Lestrade, compara mi pedido con lo entregado: ¿publicamos?",
+   "palabras": "cumplimiento pedido entregado publicar lista oc decisiones reglas versión",
+   "modelo": "según la tarea",
+   "tareas": [
+    {
+     "fecha": "2026-12-11",
+     "tarea": "Fiscalizó Préstamos otorgados (bitácora del acta, cierre mensual)",
+     "ref": ""
+    },
+    {
+     "fecha": "2026-12-07",
+     "tarea": "Fiscalizó la maqueta de Ingresos y el equipo fiscalizador",
+     "ref": ""
+    }
+   ]
+  },
+  {
+   "id": "watson",
+   "nombre": "Watson",
+   "personaje": "Dr. John Watson, el cronista",
+   "equipo": "Baker Street",
+   "rango": "fiscalizador",
+   "rol": "verificación en producción después de publicar",
+   "pideleCuando": "cuando termina el despliegue: confirma que sarinventario.web.app sirve la versión nueva, que las pantallas tocadas cargan sin errores de consola, y deja el acta del cambio para el usuario.",
+   "ejemplo": "Watson, confirma que la versión nueva ya está en sarinventario.web.app.",
+   "palabras": "producción despliegue sitio versión acta publicado",
+   "modelo": "según la tarea",
+   "tareas": []
+  },
+  {
+   "id": "hudson",
+   "nombre": "Mrs. Hudson",
+   "personaje": "Mrs. Hudson, la casera",
+   "equipo": "Baker Street",
+   "rango": "apoyo",
+   "rol": "memoria y lecciones del equipo",
+   "pideleCuando": "cada pocos días o al cerrar un bloque grande: revisa qué errores se repitieron en las revisiones (B.A., Decker, Amy, Lestrade) y propone convertirlos en reglas automáticas (pruebas, guardian, tipos), y mantiene al día el mapa de funciones del Visor.",
+   "ejemplo": "Hudson, ¿qué errores se repitieron esta semana y cómo los automatizamos?",
+   "palabras": "lecciones errores repetidos guardian mapa funciones regla automática",
+   "modelo": "según la tarea",
+   "tareas": []
+  },
+  {
+   "id": "irene",
+   "nombre": "Irene",
+   "personaje": "Irene Adler, la que lee a la gente",
+   "equipo": "Baker Street",
+   "rango": "apoyo",
+   "rol": "el manual del Visor",
+   "pideleCuando": "cuando una función es nueva o cambia algo visible: deja su guía en manual/guias.js al día, con capturas hechas con node tools/manual-capturas.js, y revisa que el texto sea de bodega y corto.",
+   "ejemplo": "Irene, deja la guía de Ubicar al día con la función nueva.",
+   "palabras": "manual guía capturas pasos texto bodega ayuda",
+   "modelo": "sonnet",
+   "tareas": [
+    {
+     "fecha": "2026-12-12",
+     "tarea": "Creada: mantiene el manual del Visor al día",
+     "ref": "v21.321"
+    },
+    {
+     "fecha": "2026-12-12",
+     "tarea": "Manual dentro del Visor: 10 guías, 51 capturas",
+     "ref": "v21.317"
+    }
+   ]
+  },
+  {
+   "id": "wiggins",
+   "nombre": "Wiggins",
+   "personaje": "jefe de los Irregulares de Baker Street",
+   "equipo": "Generales",
+   "rango": "coordinador",
+   "rol": "ahorro de tokens",
+   "pideleCuando": "ANTES de lanzar agentes para un pedido nuevo o un lote de pedidos: decide qué se hace sin agente, qué agente y qué modelo corresponde, arma encargos cortos con archivos y líneas exactas, y fija el presupuesto y el formato de entrega para que nadie divague.",
+   "ejemplo": "Wiggins, ¿qué agentes y qué modelo uso para este pedido, sin gastar de más?",
+   "palabras": "tokens ahorro presupuesto modelo encargo límite sesión",
+   "modelo": "haiku",
+   "tareas": [
+    {
+     "fecha": "2026-12-11",
+     "tarea": "Creado: ahorro de tokens (reglas AGENTS.md 0.1)",
+     "ref": ""
+    }
+   ]
+  }
+ ]
+}

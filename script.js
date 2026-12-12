@@ -2330,6 +2330,7 @@ document.addEventListener('DOMContentLoaded', () => {
             'view-duplicados': 'Revisar productos parecidos',
             'view-errores': 'Directorio',
             'view-manual': 'Manual del Visor',
+            'view-equipo-agentes': 'Equipo de agentes',
             'view-actas-entrega': 'Actas de entrega',
             'view-distribucion-centros': 'Distribución a centros',
             'view-auditoria': 'Auditoría',
@@ -2387,7 +2388,7 @@ document.addEventListener('DOMContentLoaded', () => {
                 if (window.location.hash !== '#view-transitoria') window.location.hash = 'view-transitoria';
                 targetItem = document.querySelector('.sidebar .menu-item[data-target="view-transitoria"]');
             }
-            if ((VISTAS_BLOQUEADAS[rolActual] || []).includes(hash) || (hash === 'view-fotos' && rolActual !== 'superadmin')) {   /* v21.241: fotos solo superadministrador */
+            if ((VISTAS_BLOQUEADAS[rolActual] || []).includes(hash) || ((hash === 'view-fotos' || hash === 'view-equipo-agentes') && rolActual !== 'superadmin')) {   /* v21.241: fotos solo superadministrador */
                 console.warn(`[Router] Vista ${hash} no permitida para el rol ${rolActual}.`);
                 showToast('Acceso restringido', 'Su rol no tiene acceso a esa sección.', 'warning');
                 hash = 'view-panel';
@@ -2440,6 +2441,8 @@ document.addEventListener('DOMContentLoaded', () => {
                     if (window.SAR_ActasEntrega) window.SAR_ActasEntrega.abrir();
                 } else if (hash === 'view-auditoria') {
                     if (window.SAR_Saldos) window.SAR_Saldos.abrir();
+                } else if (hash === 'view-equipo-agentes') {
+                    if (window.SAR_Equipo) window.SAR_Equipo.abrir();
                 } else if (hash === 'view-manual') {
                     if (window.SAR_Manual) window.SAR_Manual.mostrar();
                 } else if (hash === 'view-errores') {

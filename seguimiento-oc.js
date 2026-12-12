@@ -968,6 +968,7 @@
             } catch (e) { toast('No se pudo buscar', e.message || String(e), 'error'); } finally { bft.disabled = false; }
         });
         const bre = q('#soc-recep'); if (bre) bre.addEventListener('click', () => { formRecepcion().catch(e => toast('No se pudo abrir la recepción', e.message || String(e), 'error')); });
+        const brx = q('#soc-recep-extra'); if (brx) brx.addEventListener('click', () => { formRecepcion({ adicional: true }).catch(e => toast('No se pudo abrir la recepción', e.message || String(e), 'error')); });   /* 4.345 */
         const bpe = q('#soc-pend'); if (bpe) bpe.addEventListener('click', () => { if (!pendientesDe(ocActual).some(x => x.pendiente > 0)) { toast('Sin pendientes', 'Todo lo de SAR ya fue recibido.', 'success'); return; } descargarPendientes(ocActual); });
         const blo = q('#soc-lotes'); if (blo) blo.addEventListener('click', formLotes);
         root().querySelectorAll('[data-anular-rec]').forEach(b => b.addEventListener('click', async () => {
@@ -1033,7 +1034,9 @@
     }
     const hayRecibido = (oc) => (oc.lineas || []).some(l => Object.values(l.recibido || {}).some(v => num(v) > 0));
     function bannerSiguiente(oc, pl) {
-        if (oc.cerrada) return '';
+        const B0 = (id, t) => `<button type="button" class="btn btn-outline btn-sm" id="${id}">${esc(t)}</button>`;
+        /* 4.345: llegó otra guía de una orden cerrada o completa → se recibe sin reabrirla */
+        if (oc.cerrada) return oc.historica ? '' : `<div class="soc-siguiente"><span>${esc('Orden cerrada. Si llega otra guía de despacho de esta orden, recíbela aquí: entra al stock y la orden sigue cerrada.')}</span><span class="soc-siguiente__btns">${B0('soc-recep-extra', 'Recibir otra guía')}</span></div>`;
         const pend = pendientesDe(oc).filter(x => x.pendiente > 0).length > 0;
         const pendOtros = !pend && totalesPorCentro(oc).some(t => t.pendiente > 0);
         const hayStock = (oc.lineas || []).some(l => Object.keys(l.ingresado || {}).some(k => num(l.ingresado[k]) > num(l.entregado && l.entregado[k])));
@@ -1047,6 +1050,7 @@
             btns = (pendOtros ? B('soc-recep', 'Recibir mercadería', false) : '') + B('soc-conforme', 'Recepción conforme', true);
         }
         else { txt = 'Recepción conforme lista. Ya puedes entregar a los centros desde las actas.'; btns = B('soc-sig', 'Ir a Actas de entrega', true, '#view-actas-entrega'); }
+        if (!pend && !pendOtros) { txt += ' Si llega otra guía de esta orden, usa «Recibir otra guía».'; btns += B0('soc-recep-extra', 'Recibir otra guía'); }
         const extra = hayStock && pend ? ' Lo ya recibido está en Bodega Central y se entrega desde Actas de entrega.' : '';
         if ((oc.recepciones || []).some(r => !r.anulada)) btns = B('soc-rc-desc', 'Descargar recepción conforme (PDF / Word)', false) + btns;
         if (!oc.aceptada) btns += B('soc-acepta', 'Registrar aceptación', false);
@@ -1689,12 +1693,13 @@
             if (window.SAR_Cola.actualizar) window.SAR_Cola.actualizar(op.id, { correoEnviado: true });
         }
     });
-    async function recepcionConStock(oc, { provDoc, extras, baseN, onPaso, recId, hora, key, columnas, det, incidencias, renombres, guia, fecha, obs, notificar, ingresaStock, central, texto, titulo, textoCorreo }) {
+    async function recepcionConStock(oc, { provDoc, extras, baseN, onPaso, recId, hora, key, columnas, det, incidencias, renombres, guia, fecha, obs, notificar, ingresaStock, central, texto, titulo, textoCorreo, adicional }) {
         const f = fs(); const paso = (t) => { if (onPaso) onPaso(t); };
         const aplicadoLocal = aplicarRecepcion(oc, key, det, incidencias, null, ingresaStock, renombres);
         let correo = null;
         const ocRef = f.doc(f.collection(db(), 'Seguimiento_OC'), oc.id);
         const evRef = f.doc(f.collection(db(), 'Seguimiento_OC', oc.id, 'Eventos'));
+        const evRef2 = adicional ? f.doc(f.collection(db(), 'Seguimiento_OC', oc.id, 'Eventos')) : null;
         // Productos del inventario (Bodega Central): se buscan por nombre antes de la transacción
         const grupos = new Map();
         if (ingresaStock) {
@@ -1731,8 +1736,15 @@
             }
             const porColLinea = new Map();
             det.forEach(d => { const k = d.columna || key, ck = d.i + '|' + k; porColLinea.set(ck, (porColLinea.get(ck) || 0) + d.cantidad); });
-            porColLinea.forEach((cant, ck) => { const [iStr, k] = ck.split('|'), l = (fresca.lineas || [])[Number(iStr)] || {}, pe = num(l.dist && l.dist[k]) - num(l.recibido && l.recibido[k]); if (cant > Math.max(0, pe)) throw new Error(`"${String(l.descripcion || '').slice(0, 40)}": solo quedan ${Math.max(0, pe)} por recibir (otra recepción se registró antes). Cierra y vuelve a abrir.`); });
-            tx.update(ocRef, { ...aplicarRecepcion(fresca, key, det, incidencias, null, ingresaStock, renombres), ...(guia ? { ultimaGuia: guia } : {}), ultimaRecepcion: fecha, recepciones: [...(fresca.recepciones || []), { recId, fecha, hora, guia: guia || '', columna: key, ...(colsList ? { columnas: colsList } : {}), bodega: ingresaStock ? central : '', ingresoAStock: !!ingresaStock, usuario: usuario(), unidades: det.reduce((t, d) => t + d.cantidad, 0), detalle: det.map(d => ({ descripcion: (renombres && renombres[d.i]) || oc.lineas[d.i].descripcion, insumoName: d.insumoName || '', cantidad: d.cantidad, lote: d.lote || '', vence: d.vence || '', ...(d.columna ? { columna: d.columna } : {}) })) }], actualizadoEn: f.serverTimestamp() });
+            /* 4.345: guía adicional (orden cerrada o completa): la misma guía no se suma dos veces; lo que supere lo pedido se acepta y queda marcado */
+            const guiasDe = (g) => String(g || '').split(/\s*[\/,;]\s*/).map(x => x.trim()).filter(Boolean), deMas = [];
+            if (adicional) {
+                const nuevas = guiasDe(guia); if (!nuevas.length) throw new Error('Falta el N° de la guía de despacho.');
+                const previa = (fresca.recepciones || []).find(r => r && !r.anulada && guiasDe(r.guia).some(g => nuevas.includes(g)));
+                if (previa) throw new Error(`La guía N° ${guiasDe(previa.guia).filter(g => nuevas.includes(g)).join(', ')} ya se recibió en esta orden (${previa.recId}). No se volvió a sumar al stock.`);
+            }
+            porColLinea.forEach((cant, ck) => { const [iStr, k] = ck.split('|'), l = (fresca.lineas || [])[Number(iStr)] || {}, pe = num(l.dist && l.dist[k]) - num(l.recibido && l.recibido[k]); if (adicional) { const ex = cant - Math.max(0, pe); if (ex > 0) deMas.push({ descripcion: String(l.descripcion || ''), columna: k, pedido: num(l.dist && l.dist[k]), recibidoAntes: num(l.recibido && l.recibido[k]), llega: cant, deMas: ex }); return; } if (cant > Math.max(0, pe)) throw new Error(`"${String(l.descripcion || '').slice(0, 40)}": solo quedan ${Math.max(0, pe)} por recibir (otra recepción se registró antes). Cierra y vuelve a abrir.`); });
+            tx.update(ocRef, { ...aplicarRecepcion(fresca, key, det, incidencias, null, ingresaStock, renombres), ...(guia ? { ultimaGuia: guia } : {}), ultimaRecepcion: fecha, recepciones: [...(fresca.recepciones || []), { recId, fecha, hora, guia: guia || '', columna: key, ...(colsList ? { columnas: colsList } : {}), ...(adicional ? { adicional: true, conOrden: fresca.cerrada ? 'cerrada' : 'completa', ...(deMas.length ? { deMas } : {}) } : {}), bodega: ingresaStock ? central : '', ingresoAStock: !!ingresaStock, usuario: usuario(), unidades: det.reduce((t, d) => t + d.cantidad, 0), detalle: det.map(d => ({ descripcion: (renombres && renombres[d.i]) || oc.lineas[d.i].descripcion, insumoName: d.insumoName || '', cantidad: d.cantidad, lote: d.lote || '', vence: d.vence || '', ...(d.columna ? { columna: d.columna } : {}) })) }], actualizadoEn: f.serverTimestamp() });
             const cuadresEv = [];   /* v21.228: lo adeudado que se descontó al ingresar (para poder anular la recepción sin perder unidades) */
             lecturas.forEach(([g, snap]) => {
                 const actual = snap.exists() ? snap.data() : null, m = mezclarIngreso(actual, g.ingresos);
@@ -1755,6 +1767,7 @@
                     saldoOC = despOC; });
             });
             tx.set(evRef, { tipo: 'RECEPCION', ...(cuadresEv.length ? { cuadres: cuadresEv } : {}), texto, autor: usuario(), fecha: f.serverTimestamp(), ...(correo ? { correo } : {}), columna: key, ...(colsList ? { columnas: colsList } : {}), guia, recId, horaLlegada: hora, bodegaDestino: central, fechaRecepcion: fecha, ingresoAStock: !!ingresaStock, detalle: det.map(d => ({ i: d.i, ...(d._ref ? { idInsumo: d._ref } : {}), ...(d.columna ? { columna: d.columna } : {}), bodega: central, insumoName: d.insumoName || '', descripcion: oc.lineas[d.i].descripcion, cantidad: d.cantidad, lote: d.lote || '', vence: d.vence || '' })), incidencias: incidencias.map(n => ({ producto: n.producto, tipo: n.tipo, detalle: n.detalle })) });
+            if (adicional) tx.set(evRef2, { tipo: 'ESTADO', texto: `Guía N° ${guia} recibida con la orden ${fresca.cerrada ? 'cerrada' : 'completa'} (${recId}).${deMas.length ? ' Recibido de más: ' + deMas.map(x => `${x.descripcion.slice(0, 60)} +${x.deMas} u. (pedido ${x.pedido})`).join('; ') + '.' : ''}`, autor: usuario(), fecha: f.serverTimestamp(), recId, guia, guiaAdicional: true, ...(deMas.length ? { deMas } : {}) });   /* 4.345: bitácora de la OC */
         });
         if (yaRegistrada && !intentoPropio) return null;
         if (notificar) { paso('Enviando el aviso por correo…'); try { correo = await enviarCorreo(DESTINO_RECEPCION, armarCorreo({ ...oc, ...aplicadoLocal }, titulo, textoCorreo || texto, usuario())); } catch (e) { toast('Recepción guardada', 'No se pudo preparar el correo: ' + e.message, 'warning'); } }
@@ -1886,7 +1899,8 @@
         const P = window.SAR_Progreso.iniciar('Procesando…', inicial, ov);
         return { paso: P.paso, listo: (txt, sinInforme) => P.listo(txt, { informe: !sinInforme, ms: 60000, aviso: false }), error: () => P.error(), cerrar: () => P.cerrar ? P.cerrar() : P.error() };
     }
-    async function formRecepcion() {
+    async function formRecepcion(opc) {
+        const adicional = !!(opc && opc.adicional), estadoOC = ocActual && ocActual.cerrada ? 'cerrada' : 'completa';   /* 4.345: otra guía con la orden cerrada o completa */
         // Copia de trabajo: si se agregan productos que el lector no leyó, solo se guardan al confirmar la recepción
         const oc0 = ocActual; const oc = { ...oc0, lineas: [...(oc0.lineas || [])] }; const baseN = oc0.lineas.length, extras = []; const cols = oc.columnas || [];
         let central = 'Bodega Central', nombresInv = [], bodegasLista = [], catalogo = new Map();
@@ -1901,7 +1915,7 @@
             await cargaNombres();
         })();
         let docLeido = null;
-        const ov = modal('Recibir mercadería', `
+        const ov = modal(adicional ? 'Recibir otra guía' : 'Recibir mercadería', `${adicional ? `<div class="r-aviso r-aviso--warning"><b>${esc('La orden está ' + estadoOC + '.')}</b> ${esc('Registra la nueva guía de despacho: lo que llegue entra al stock con su recepción conforme y la orden sigue ' + estadoOC + '. Si supera lo pedido, queda marcado como recibido de más.')}</div>` : ''}
             <div class="r-mcs"${cols.length === 1 ? ' hidden' : ''}><div class="r-mcs-h"><span class="r-mcs-t">¿Qué memos se recibieron? <small>Marca los que llegan juntos: una sola recepción, una sola guía.</small></span>${cols.length > 1 ? `<label class="r-mc-todos"><input type="checkbox" id="r-mc-todos"> Todos</label>` : ''}</div><div class="r-mcs-g">${cols.map((c, n) => `<label class="r-mc-f"><input type="checkbox" class="r-mc" data-key="${esc(c.key)}"${n === 0 ? ' checked' : ''}><span class="r-mc-tx"><b>${esc(c.centro)} · memo ${esc(c.memo)}</b>${c.cdp ? `<small>CDP ${esc(c.cdp)}</small>` : ''}</span></label>`).join('')}</div></div>
             <div hidden><select id="r-col">${cols.map(c => `<option value="${esc(c.key)}">${esc(c.centro)} · memo ${esc(c.memo)}${c.cdp ? ' · CDP ' + esc(c.cdp) : ''}</option>`).join('')}</select></div>
             <div class="rc-docs-cab"><b>Guías de despacho</b><small>Si los productos llegaron en varias guías, agrega una por cada guía con su foto o PDF (opcional: queda guardada en la orden y se leen lote y vencimiento).</small></div>
@@ -1951,9 +1965,10 @@
                 if (sinU) { toast('Falta la cantidad', `Indica en "Llega ahora" cuántas unidades llegan de "${String(sinU.descripcion).slice(0, 40)}".`, 'warning'); return false; }
                 activos.forEach(k => porKey.get(k).det.forEach(d => { const l = oc.lineas[d.i]; if (l && l.agregada && !num(l.dist && l.dist[k])) l.dist = { ...(l.dist || {}), [k]: d.cantidad }; }));
                 for (const k of activos) {
-                    const mal = porKey.get(k).det.find(d => !Number.isInteger(d.cantidad) || d.cantidad > Math.max(0, num(oc.lineas[d.i].dist && oc.lineas[d.i].dist[k]) - num(oc.lineas[d.i].recibido && oc.lineas[d.i].recibido[k])));
+                    const mal = porKey.get(k).det.find(d => !Number.isInteger(d.cantidad) || !adicional && d.cantidad > Math.max(0, num(oc.lineas[d.i].dist && oc.lineas[d.i].dist[k]) - num(oc.lineas[d.i].recibido && oc.lineas[d.i].recibido[k])));
                     if (mal) { toast('Cantidad no válida', `"${String(oc.lineas[mal.i].descripcion).slice(0, 40)}": indica un número entero que no supere lo pendiente.`, 'warning'); return false; }
                 }
+                if (adicional) allDet.forEach(d => { const k = d.columna || activos[0], l = oc.lineas[d.i]; d.deMas = Math.max(0, d.cantidad - Math.max(0, num(l.dist && l.dist[k]) - num(l.recibido && l.recibido[k]))); });
                 const vencida = allDet.find(d => d.vence && d.vence < hoyISO());
                 if (vencida) { toast('Vencimiento pasado', `"${String(oc.lineas[vencida.i].descripcion).slice(0, 40)}" tiene un vencimiento anterior a hoy. Revisa la fecha.`, 'warning'); return false; }
                 const filasG = [...o.querySelectorAll('#r-guias .rc-doc')].map(r => ({ n: r.querySelector('.r-gn').value.trim(), file: (r.querySelector('.r-gf').files || [])[0] || null }));
@@ -1966,7 +1981,10 @@
                     if (nuevos.length) avisos.push(`${nuevos.length} producto(s) no existen en el inventario y se crearían como nuevos: ${nuevos.slice(0, 3).join(', ')}${nuevos.length > 3 ? '…' : ''}`);
                 }
                 const yaGuias = new Set(eventos.filter(e => e.tipo === 'RECEPCION').flatMap(e => String(e.guia || '').split(/\s*[\/,;]\s*/).map(x => x.trim()).filter(Boolean)));
-                const repetidas = guiasN.filter(n => yaGuias.has(n)); if (repetidas.length) avisos.push(`${repetidas.length === 1 ? 'la guía N° ' + repetidas[0] + ' ya se registró' : 'las guías N° ' + repetidas.join(', ') + ' ya se registraron'} en esta orden`);
+                if (adicional && !guiasN.length) { toast('Falta el N° de guía', 'Escribe el número de la guía de despacho que llegó: queda asociada a la orden.', 'warning'); return false; }
+                const repetidas = guiasN.filter(n => yaGuias.has(n));
+                if (adicional && repetidas.length) { toast('Guía ya registrada', `La guía N° ${repetidas.join(', ')} ya se recibió en esta orden: no se vuelve a sumar al stock.`, 'warning'); return false; }
+                if (repetidas.length) avisos.push(`${repetidas.length === 1 ? 'la guía N° ' + repetidas[0] + ' ya se registró' : 'las guías N° ' + repetidas.join(', ') + ' ya se registraron'} en esta orden`);
                 if (filasG.filter(x => x.n).length !== guiasN.length) avisos.push('hay un N° de guía repetido en esta recepción');
                 const firma = avisos.join('|');
                 if (avisos.length && o.dataset.aviso !== firma) { o.dataset.aviso = firma; toast('Revisa antes de guardar', avisos.join('. ') + '. Si es correcto, pulsa Guardar recepción otra vez.', 'warning'); return false; }
@@ -1979,6 +1997,7 @@
                 /* v21.252: varios memos que llegan en la misma guía se registran en UNA SOLA recepción (un solo REC- y una sola Recepción Conforme). */
                 const fGuiasN = filasG.filter(x => x.file).length, unidadesOff = allDet.reduce((t, d) => t + d.cantidad, 0);
                 const tituloRec = (allInc.length ? 'Recepción con incidencias' : 'Recepción') + (activos.length > 1 ? ` unificada (${activos.length} memos)` : ` en ${(cols.find(c => c.key === activos[0]) || {}).centro || 'SAR'}`);
+                if (adicional && window.SAR_Cola && !(await window.SAR_Cola.hayConexion())) { toast('Sin internet', 'La guía adicional de una orden cerrada se registra con conexión. Inténtalo cuando vuelva internet.', 'warning'); return false; }
                 if (window.SAR_Cola && !(await window.SAR_Cola.hayConexion())) {
                     if (window.SAR_Cola.pendientes().some(x => x.tipo === 'recepcion-oc' && x.datos && x.datos.ocId === oc.id)) { toast('Ya hay una recepción en cola', `La OC ${oc.numeroOC} tiene una recepción esperando internet: recibe lo demás cuando se aplique, para no sumar dos veces.`, 'warning'); return false; }
                     const recP = window.SAR_Folio ? window.SAR_Folio.provisional('REC') : 'REC-P-' + Date.now().toString(36);
@@ -1993,7 +2012,7 @@
                 let recNueva = null;
                 try {
                 const fGuias = filasG.filter(x => x.file);
-                await recepcionConStock(oc, { provDoc: (docLeido && docLeido.empresa) || '', extras, baseN, onPaso: prog.paso, recId, hora, key: activos[0], columnas: activos, det: allDet, incidencias: allInc, renombres, guia, fecha, obs, notificar: q('#r-correo').checked, ingresaStock, central, texto: textoFinal, titulo: tituloRec, textoCorreo: textoFinal });
+                await recepcionConStock(oc, { provDoc: (docLeido && docLeido.empresa) || '', extras, baseN, onPaso: prog.paso, recId, hora, key: activos[0], columnas: activos, det: allDet, incidencias: allInc, renombres, guia, fecha, obs, notificar: q('#r-correo').checked, ingresaStock, central, texto: textoFinal, titulo: tituloRec, textoCorreo: textoFinal, adicional });
                 if (ingresaStock) await aprenderNombres(oc, allDet);
                 else { const ex = extras.map(l => ({ i: oc.lineas.indexOf(l), insumoName: l.descripcion })).filter(d => d.i >= 0); if (ex.length) await aprenderNombres(oc, ex); }
                 recNueva = { recId, fecha, hora, guia: guia || '', columna: activos[0], ...(activos.length > 1 ? { columnas: activos } : {}), unidades, usuario: usuario(), ingresoAStock: !!ingresaStock, bodega: ingresaStock ? central : '', detalle: allDet.map(d => ({ descripcion: renombres[d.i] || oc.lineas[d.i].descripcion, cantidad: d.cantidad, ...(d.columna ? { columna: d.columna } : {}) })) };
@@ -2008,7 +2027,11 @@
                     if (window.SAR_RecepConf && recNueva) setTimeout(() => window.SAR_RecepConf.ofrecer({ oc: ocDoc, rec: recNueva, toast, usuario: usuario(), guardarArchivo, eliminarCategoria: eliminarArchivosCategoria }), 300);
                 } catch (e) { /* los documentos se pueden descargar después desde la lista de recepciones */ }
                 const quedan = pendientesDe(oc).reduce((t, x) => t + x.pendiente, 0);
-                if (quedan > 0) toast('Recepción parcial', `Quedan ${quedan} unidades por recibir de esta orden. Las verás en "Pendiente de recibir" de la orden y en la campana.`, 'info');
+                if (adicional) {   /* 4.345 */
+                    const deMas = allDet.filter(d => d.deMas > 0);
+                    toast(`Guía N° ${guia} recibida`, `La orden sigue ${estadoOC}. Quedó en su bitácora.`, 'success');
+                    if (deMas.length) toast('Recibido de más', deMas.map(d => `${String(oc.lineas[d.i].descripcion).slice(0, 40)}: +${d.deMas} u. sobre lo pedido`).join(' · ') + '. Queda como discrepancia en la orden.', 'warning');
+                } else if (quedan > 0) toast('Recepción parcial', `Quedan ${quedan} unidades por recibir de esta orden. Las verás en "Pendiente de recibir" de la orden y en la campana.`, 'info');
                 else toast('Orden completa', 'Ya se recibió todo lo pedido para SAR en esta orden.', 'success');
                 if (window.SAR_Pendientes && window.SAR_Pendientes.refrescar) window.SAR_Pendientes.refrescar();
                 if (ingresaStock && typeof window.loadFirstPage === 'function') window.loadFirstPage();   // Existencias al día
@@ -2027,7 +2050,7 @@
             ov.querySelectorAll('tr[data-i] .r-n').forEach(inp => { const tr = inp.closest('tr'); if (tr && inp.value.trim()) borradoresNom[tr.dataset.i] = inp.value; });
             const keys = keysSel(), st = ov.querySelector('#r-stock').checked, lv = ov.querySelector('#r-lv').checked;
             ov.querySelector('#r-lineas').innerHTML = '<div class="soc-tabla"><table><thead><tr><th>Producto</th><th>Pedido</th><th>Recibido</th><th>Pendiente</th><th>Llega ahora</th>' + (st ? '<th>Producto en inventario</th>' + (lv ? '<th>Lote</th><th>Vence</th>' : '') + '<th title="Cuántas cajas o bultos llegaron de este producto: se imprime una etiqueta por caja">Cajas</th>' : '') + '<th>Incidencia</th></tr></thead><tbody>' +
-                keys.map((key, kn) => (keys.length > 1 ? `<tr class="r-mh"><td colspan="9">${esc((cols.find(c => c.key === key) || {}).centro || '')} · memo ${esc((cols.find(c => c.key === key) || {}).memo || '')}${(cols.find(c => c.key === key) || {}).cdp ? ' · CDP ' + esc(cols.find(c => c.key === key).cdp) : ''}</td></tr>` : '') + oc.lineas.map((l, i) => { const p = num(l.dist && l.dist[key]), ya = num(l.recibido && l.recibido[key]), pe = Math.max(0, p - ya); const descVis = renombresManual[i] || l.descripcion; const valInv = borradoresNom[i] != null ? borradoresNom[i] : (renombresManual[i] || l.insumoName || ((catalogo.get(catId(l)) || {}).insumoName) || l.descripcion); return (p || (l.agregada && kn === 0)) ? `<tr data-i="${i}" data-k="${esc(key)}" data-pe="${pe}"${l.agregada && !p ? ' data-nuevo="1"' : ''}><td class="r-prod" data-l="Producto">${window.SAR_Imagenes ? window.SAR_Imagenes.thumb(descVis, { codigo: l.codigoMP, candidata: true }) : ''}<span class="r-prod-txt">${esc(descVis)}</span><button type="button" class="btn btn-outline btn-sm r-prod-edit" title="Editar o corregir el nombre de este producto" aria-label="Editar nombre">✎</button>${l.codigoMP ? `<small class="soc-id">ID ${esc(l.codigoMP)}</small>` : ''}</td><td data-l="Pedido">${p}</td><td data-l="Recibido">${ya}</td><td data-l="Pendiente"><strong>${pe}</strong></td><td class="r-celda" data-l="Llega ahora"><input type="number" min="0" max="${pe}" class="r-c" value="" aria-label="Unidades que llegaron"><button type="button" class="btn btn-outline btn-sm r-ok" title="Llegó completo"${pe ? '' : ' disabled'}>✔ ${pe || 'listo'}</button></td>` +
+                keys.map((key, kn) => (keys.length > 1 ? `<tr class="r-mh"><td colspan="9">${esc((cols.find(c => c.key === key) || {}).centro || '')} · memo ${esc((cols.find(c => c.key === key) || {}).memo || '')}${(cols.find(c => c.key === key) || {}).cdp ? ' · CDP ' + esc(cols.find(c => c.key === key).cdp) : ''}</td></tr>` : '') + oc.lineas.map((l, i) => { const p = num(l.dist && l.dist[key]), ya = num(l.recibido && l.recibido[key]), pe = Math.max(0, p - ya); const descVis = renombresManual[i] || l.descripcion; const valInv = borradoresNom[i] != null ? borradoresNom[i] : (renombresManual[i] || l.insumoName || ((catalogo.get(catId(l)) || {}).insumoName) || l.descripcion); return (p || (l.agregada && kn === 0)) ? `<tr data-i="${i}" data-k="${esc(key)}" data-pe="${pe}"${l.agregada && !p ? ' data-nuevo="1"' : ''}><td class="r-prod" data-l="Producto">${window.SAR_Imagenes ? window.SAR_Imagenes.thumb(descVis, { codigo: l.codigoMP, candidata: true }) : ''}<span class="r-prod-txt">${esc(descVis)}</span><button type="button" class="btn btn-outline btn-sm r-prod-edit" title="Editar o corregir el nombre de este producto" aria-label="Editar nombre">✎</button>${l.codigoMP ? `<small class="soc-id">ID ${esc(l.codigoMP)}</small>` : ''}</td><td data-l="Pedido">${p}</td><td data-l="Recibido">${ya}</td><td data-l="Pendiente"><strong>${pe}</strong></td><td class="r-celda" data-l="Llega ahora"><input type="number" min="0"${adicional ? '' : ` max="${pe}"`} class="r-c" value="" aria-label="Unidades que llegaron"><button type="button" class="btn btn-outline btn-sm r-ok" title="Llegó completo"${pe ? '' : ' disabled'}>✔ ${pe || 'listo'}</button></td>` +
                     (st ? `<td data-l="Producto en inventario"><input class="r-n" list="r-inv" aria-label="Producto en inventario" title="${esc(valInv)}" value="${esc(valInv)}" placeholder="Escribe para buscar o corregir el nombre…"></td>` + (lv ? `<td data-l="Lote"><input class="r-l" aria-label="Lote" placeholder="S/L"></td><td data-l="Vence"><input type="date" class="r-v" aria-label="Fecha de vencimiento"></td>` : '') + `<td data-l="Cajas"><input type="number" min="0" class="r-cj" inputmode="numeric" aria-label="Cajas o bultos recibidos" placeholder="${(window.SAR_Bultos && window.SAR_Bultos.sugerirPorCaja(descVis)) ? '≈' + Math.max(1, Math.ceil(pe / window.SAR_Bultos.sugerirPorCaja(descVis))) : 'N°'}" title="Cuenta las cajas físicas: se imprime una etiqueta por caja"></td>` : '') +
                     `<td data-l="Incidencia"><select class="r-t" aria-label="Incidencia"><option value="">Sin incidencia</option>${Object.entries(INCIDENCIAS).map(([k, t]) => `<option value="${k}">${esc(t)}</option>`).join('')}</select><input class="r-td" aria-label="Detalle de la incidencia" placeholder="Detalle"></td></tr>` : ''; }).join('')).join('') + '</tbody></table></div>';
             if (window.SAR_Sugerir) {

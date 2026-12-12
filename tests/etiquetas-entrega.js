@@ -92,6 +92,33 @@ t('si la corrección no se puede (reservas, cuarentena…), las etiquetas quedan
   assert.ok(/CUARENTENA/.test(r.error)); assert.strictEqual(fsm.leer('Contadores', 'bulto-' + r.l[0].folio).lote, 'L1'); assert.strictEqual(fsm.leer('Insumos', 'ins1').quantity, 400);
 });
 
+t('4.357 editor: corregir nombre y u/caja actualiza la ficha en todas las bodegas, sin tocar stock; deja EDITA_FICHA', async () => {
+  const { fsm, B } = entorno();
+  fsm.poner('Insumos', 'ins1b', { name: 'GASA ESTERIL 10X10', quantity: 50, batch: 'Z', location: 'Central', unidadesPorCaja: 100, batches: [{ batch: 'Z', quantity: 50, expirationDate: '2030-01-31' }] });
+  fsm.poner('Catalogo_Productos', 'gasa-esteril-10x10', { descripcion: 'GASA ESTERIL 10X10' });
+  const antes = [fsm.leer('Insumos', 'ins1').quantity, fsm.leer('Insumos', 'ins1b').quantity];
+  const r = await B.actualizarFichaProducto('ins1', { nombre: 'GASA ESTERIL 10 X 10 CM', porCaja: 200 }, { confirmar: async (pl) => { assert.strictEqual(pl.hermanos.length, 2); return true; } });
+  assert.strictEqual(r.fichas, 2);
+  ['ins1', 'ins1b'].forEach(k => { const d = fsm.leer('Insumos', k); assert.strictEqual(d.name, 'GASA ESTERIL 10 X 10 CM'); assert.strictEqual(d.unidadesPorCaja, 200); assert.ok(d.nombresAnteriores.includes('GASA ESTERIL 10X10')); });
+  assert.deepStrictEqual([fsm.leer('Insumos', 'ins1').quantity, fsm.leer('Insumos', 'ins1b').quantity], antes, 'quantity intacto');
+  assert.strictEqual(suma(fsm.leer('Insumos', 'ins1').batches), 400);
+  assert.strictEqual(fsm.leer('Catalogo_Productos', 'gasa-esteril-10x10').descripcion, 'GASA ESTERIL 10 X 10 CM');
+  const m = movs(fsm); assert.strictEqual(m.length, 1); assert.strictEqual(m[0].type, 'EDITA_FICHA'); assert.strictEqual(m[0].delta, 0);
+  assert.deepStrictEqual(await B.actualizarFichaProducto('ins1', { nombre: 'GASA ESTERIL 10 X 10 CM', porCaja: 200 }), { sinCambio: true });
+});
+
+t('4.357 editor: nombre que ya es de otro producto se rechaza; cancelar no cambia nada; sin rol no se puede', async () => {
+  const { fsm, B } = entorno();
+  fsm.poner('Insumos', 'otro', { name: 'Suero Fisiologico 500', quantity: 5, batches: [] });
+  const foto = () => JSON.stringify([fsm.leer('Insumos', 'ins1'), fsm.leer('Insumos', 'otro')]), f0 = foto();
+  await assert.rejects(() => B.actualizarFichaProducto('ins1', { nombre: 'suero fisiológico 500', porCaja: 0 }), /Ya existe otro producto/);
+  assert.strictEqual(foto(), f0); assert.strictEqual(movs(fsm).length, 0);
+  assert.deepStrictEqual(await B.actualizarFichaProducto('ins1', { nombre: 'GASA NUEVA', porCaja: 10 }, { confirmar: async () => false }), { cancelado: true });
+  assert.strictEqual(foto(), f0);
+  document.body.dataset.userRole = 'consulta';
+  try { await assert.rejects(() => B.actualizarFichaProducto('ins1', { nombre: 'GASA NUEVA', porCaja: 10 }), /administrador u operador/); } finally { document.body.dataset.userRole = 'operador'; }
+});
+
 (async () => {
   for (const [nombre, f] of pruebas) { try { await f(); n++; console.log('OK   ' + nombre); } catch (e) { mal++; console.log('FALLA ' + nombre + ' → ' + (e && e.stack || e)); } }
   console.log(`\n${n} ok, ${mal} con falla`); process.exitCode = mal ? 1 : 0;

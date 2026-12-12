@@ -68,7 +68,7 @@
    {
     "fecha": "2026-12-12",
     "tarea": "Punto de uso fase 2: salidas bajan la ubicación, sin respaldo, reconteo",
-    "ref": "v21.324"
+    "ref": "v21.326"
    },
    {
     "fecha": "2026-12-11",
@@ -159,6 +159,13 @@
     "fecha": "2026-12-12",
     "tarea": "Manual dentro del Visor: 10 guías, 51 capturas",
     "ref": "v21.317"
+   }
+  ],
+  "stuart": [
+   {
+    "fecha": "2026-12-12",
+    "tarea": "Editor de etiquetas: corrige nombre y u/caja en la ficha del producto",
+    "ref": "v21.325"
    }
   ]
  }

@@ -459,14 +459,14 @@
   }
   function formulaHTML(a, ctx) {
     let plan = null, err = ''; try { plan = planDeAsis(a, ctx); } catch (e) { err = e.message; }
-    const hondo = plan ? plan.reduce((m, u) => (u.ruta.split(' · ').length > m.ruta.split(' · ').length ? u : m), plan[0]) : null;
+    const hondo = plan ? plan.reduce((m, u) => (u.ruta.split(' · ').length >= m.ruta.split(' · ').length ? u : m), plan[0]) : null;
     return err ? `<p class="ubi-asis__err" role="alert">${esc(err)}</p>` : `<div class="ubi-asis__ej"><small>Ejemplo</small><b>${esc(hondo.ruta)}</b><span>→ <code>${esc(hondo.codigo)}</code></span></div>
       <p class="ubi-asis__total"><b>${plan.length}</b> ubicaci${plan.length === 1 ? 'ón' : 'ones'} = <b>${plan.length}</b> etiqueta${plan.length === 1 ? '' : 's'} 100×60</p>${arbolPrevHTML(plan)}`;
   }
   function pasoHTML(a, ctx) {
     const pasos = pasosAsis(a), id = pasos[a.paso], q = QUE[a.clase] || QUE.otro, F = a.formula;
     const cab = (t, s2) => `<p class="ubi-asis__paso">Paso ${a.paso + 1} de ${pasos.length}</p><h4 class="ubi-asis__h">${esc(t)}</h4>${s2 ? `<p class="ubi-asis__sub">${esc(s2)}</p>` : ''}`;
-    if (id === 'que') return cab('¿Qué es?', 'Elige lo que se parece más; después puedes cambiar el nombre.') + `<div class="ubi-asis__ops">${Object.keys(QUE).map(k => `<button type="button" class="ubi-op${a.clase === k ? ' is-on' : ''}" data-clase="${k}"><i class="ph-bold ${QUE[k].icono}" aria-hidden="true"></i><span><b>${esc(QUE[k].nom)}${k === 'superior' ? ' (aéreo)' : k === 'estante' ? ' con bandejas' : k === 'cajonera' ? ' / gavetas' : ''}</b><small>${esc(QUE[k].txt)}</small></span></button>`).join('')}</div>`;
+    if (id === 'que') return cab('¿Qué es?', 'Elige lo que se parece más; después puedes cambiar el nombre.') + `<div class="ubi-asis__ops">${Object.keys(QUE).map(k => `<button type="button" class="ubi-op${a.clase === k ? ' is-on' : ''}" data-clase="${k}"><i class="ph-bold ${QUE[k].icono}" aria-hidden="true"></i><span><b>${esc(k === 'otro' ? 'Otro' : QUE[k].nom)}${k === 'superior' ? ' (aéreo)' : k === 'estante' ? ' con bandejas' : k === 'cajonera' ? ' / gavetas' : ''}</b><small>${esc(QUE[k].txt)}</small></span></button>`).join('')}</div>`;
     if (id === 'nombre') return cab('Nombre del lugar', 'Es lo que se lee en grande en la etiqueta.') + `<label class="ubi-lab ubi-asis__nom">Nombre<input class="form-control" id="ubi-asis-nom" maxlength="60" value="${esc(a.nombre)}" placeholder="Estación de enfermería · ${esc(q.nom)} 1" autocomplete="off"></label><p class="ubi-asis__sub">Ejemplo: «${esc(nombreBod(ctx.bodega) || 'Estación de enfermería')} · ${esc(q.nom)} 1». Use « · » para separar el lugar del mueble.</p>`;
     if (id === 'puertas') return cab('¿Tiene puertas?', 'Cada puerta lleva su número y su etiqueta.') + `<div class="ubi-asis__nums">${[0, 1, 2, 3, 4].map(n => `<button type="button" class="ubi-op ubi-op--n${a.puertas === n ? ' is-on' : ''}" data-puertas="${n}"><b>${n === 0 ? 'Sin puertas' : n}</b>${n ? `<small>puerta${n > 1 ? 's' : ''}</small>` : ''}</button>`).join('')}</div>
       ${a.puertas > 1 ? `<label class="ubi-asis__chk"><input type="checkbox" id="ubi-asis-iguales"${a.iguales ? ' checked' : ''}> Por dentro todas las puertas son iguales</label>` : ''}`;

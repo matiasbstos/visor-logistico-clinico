@@ -8326,7 +8326,7 @@ body[data-user-role="enfermero"] .solo-personal, body[data-user-role="transitori
 .ubi-asis__nota { color: #475569; font-size: .85rem; margin: 6px 0 10px; }
 .ubi-asis__ej { display: flex; flex-wrap: wrap; align-items: baseline; gap: 4px 8px; padding: 10px 12px; border-left: 4px solid var(--sar-blue, #1A3668); background: #EFF6FF; border-radius: 0 8px 8px 0; }
 .ubi-asis__ej small { width: 100%; font-weight: 700; color: #64748B; text-transform: uppercase; font-size: .72rem; }
-.ubi-asis__ej code, .ubi-asis__arbol code { font-weight: 800; color: var(--sar-blue, #1A3668); }
+.ubi-asis__ej code, .ubi-asis__arbol code { white-space: nowrap; font-weight: 800; color: var(--sar-blue, #1A3668); }
 .ubi-asis__total { margin: 10px 0 6px; font-size: 1.05rem; }
 .ubi-asis__arbol { list-style: none; margin: 0; padding: 8px 10px; max-height: 34vh; overflow: auto; border: 1px solid #E2E8F0; border-radius: 8px; font-size: .88rem; }
 .ubi-asis__arbol ul { list-style: none; margin: 0 0 0 14px; padding-left: 8px; border-left: 1px dashed #CBD5E1; }

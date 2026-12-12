@@ -237,22 +237,65 @@ t('controlado: bloqueado para operador (nada se escribe); el administrador sí l
   assert.strictEqual(movs().length, 0);
   rol('superadmin'); const r = await UB.ubicar(est); assert.strictEqual(r.ok, 2); assert.strictEqual((await ver('Insumos', 'morfina-c')).quantity, 8); rol('operador');
 });
-t('etiqueta 100×60: ruta legible, código, Code 128 con ≥ 10 módulos libres por lado y todo en negrita ≥ 7 pt', async () => {
+t('etiqueta 100×60: nombre grande, ruta corta, código, QR a la derecha y Code 128 con ≥ 10 módulos libres por lado, todo en negrita ≥ 7 pt', async () => {
   const llam = []; let pag = 1, fuente = '', tam = 0;
+  window.qrcode = function () { let txt = ''; return { addData: (x) => { txt = x; }, make() {}, getModuleCount: () => 25, isDark: (r, c) => (r + c + txt.length) % 3 === 0 }; };
   window.jspdf = { jsPDF: function () { return { setTextColor() {}, setDrawColor() {}, setFillColor() {}, addImage() {}, setLineWidth() {}, line() {}, addPage() { pag++; },
     setFont: (f, s) => { fuente = s; }, setFontSize: (s) => { tam = s; }, splitTextToSize: (t) => [t.slice(0, 40), t.slice(40)].filter(Boolean),
-    text: (tx, x, y) => llam.push({ k: 'text', tx: [].concat(tx).join(' '), fuente, tam, pag }), rect: (x, y, w, h) => llam.push({ k: 'rect', x, w, pag }), output: () => ({ size: 1 }) }; } };
-  const nodos = [{ codigo: 'ENF-M01-R2-B3', tipo: 'bandeja', n: 3, ruta: 'Mueble 1 · Repisa 2 · Bandeja 3' }, { codigo: 'ENF-M01', tipo: 'mueble', n: 1, ruta: 'Mueble 1' }];
-  const lista = Ub.etiquetas('Enfermería', nodos); assert.strictEqual(lista[0].ruta, 'Enfermería · Mueble 1 · Repisa 2 · Bandeja 3');
+    text: (tx, x, y) => llam.push({ k: 'text', tx: [].concat(tx).join(' '), fuente, tam, pag, x, y }), rect: (x, y, w, h) => llam.push({ k: 'rect', x, y, w, h, pag }), output: () => ({ size: 1 }) }; } };
+  const nodos = [{ codigo: 'ENF-M01-R2-B3', tipo: 'bandeja', n: 3, padre: 'ENF-M01-R2', nombre: 'Bandeja 3', ruta: 'Mueble 1 · Repisa 2 · Bandeja 3', bodegaId: 'zona-enfermeria' }, { codigo: 'ENF-M01', tipo: 'mueble', n: 1, nombre: 'Mueble 1', ruta: 'Mueble 1' }];
+  const lista = Ub.etiquetas('Enfermería', nodos, 'zona-enfermeria'); assert.strictEqual(lista[0].ruta, 'Enfermería · Mueble 1 · Repisa 2 · Bandeja 3');
+  assert.strictEqual(Ub.parseCodigo(lista[0].qr).codigo, 'ENF-M01-R2-B3', 'el QR lo entiende el lector'); assert.strictEqual(Ub.parseCodigo(lista[0].qr).bodegaId, 'zona-enfermeria');
   const r = await Ub.pdf(lista, 'x.pdf', { soloBlob: true }); assert.ok(r.blob); assert.strictEqual(pag, 2);
   const txt = llam.filter(x => x.k === 'text'); assert.ok(txt.every(x => x.fuente === 'bold' && x.tam >= 7));
-  assert.ok(txt.some(x => x.tx.includes('ENFERMERÍA · MUEBLE 1 · REPISA 2'))); assert.ok(txt.some(x => x.tx === 'ENF-M01-R2-B3' && x.tam >= 18));
+  const g = Ub.disenoEtiqueta(lista[0]); assert.ok(g.nombre.pt >= 16 && g.nombre.lineas.length <= 2, 'nombre del lugar grande, hasta 2 líneas');
+  assert.ok(txt.some(x => x.pag === 1 && x.tam === g.nombre.pt && x.tx.includes('MUEBLE 1 · REPISA 2'))); assert.ok(txt.some(x => x.tx === 'ENFERMERÍA'), 'ruta corta: la zona');
+  assert.ok(txt.some(x => x.tx === 'ENF-M01-R2-B3' && x.tam >= 14));
+  assert.ok(txt.filter(x => x.pag === 1 && x.x === 3).every(x => Ub.anchoTxt(x.tx, x.tam) <= 68 + 1e-9), 'el texto no invade el QR');
   for (const p of [1, 2]) {
-    const rs = llam.filter(x => x.k === 'rect' && x.pag === p), x0 = Math.min(...rs.map(x => x.x)), x1 = Math.max(...rs.map(x => x.x + x.w)), mod = Math.min(...rs.map(x => x.w));
+    const rs = llam.filter(x => x.k === 'rect' && x.pag === p), bars = rs.filter(x => x.y === g.barras.y), qr = rs.filter(x => x.y !== g.barras.y);
+    const x0 = Math.min(...bars.map(x => x.x)), x1 = Math.max(...bars.map(x => x.x + x.w)), mod = Math.min(...bars.map(x => x.w));
     assert.ok(x0 / mod >= 10 + 1 && (100 - x1) / mod >= 10 + 1, `zona libre página ${p}: ${(x0 / mod).toFixed(1)} / ${((100 - x1) / mod).toFixed(1)} módulos`);
     assert.ok(Math.abs(mod / (25.4 / 203) - Math.round(mod / (25.4 / 203))) < 1e-6, 'módulo entero en puntos de la impresora');
+    assert.ok(qr.length > 50 && Math.min(...qr.map(x => x.x)) >= 75 && Math.max(...qr.map(x => x.y + x.h)) < g.barras.y - 2, 'QR a la derecha, sin pisar las barras');
   }
-  delete window.jspdf;
+  const html = Ub.previaHTML(lista[0]); assert.ok(html.includes('ubi-etq__qr') && html.includes('ubi-etq__bar') && html.includes('MUEBLE 1 · REPISA 2'), 'vista previa con QR y barras');
+  delete window.jspdf; delete window.qrcode;
+});
+// ---------------- 4.352 asistente: fórmula de nombres y códigos ----------------
+t('asistente: mueble bajo con 2 puertas, 2 repisas (A, B) y 3 bandejas → ENF-M01-P2-RB-B3 y 19 etiquetas', () => {
+  const p = Ub.planAsistente({ prefijo: 'ENF', bodegaId: 'z', existentes: [], clase: 'bajo', nombre: 'Estación de enfermería · Mueble bajo 1', puertas: 2, interiores: [{ repisas: 2, bandejas: 3 }] });
+  assert.strictEqual(p.length, 1 + 2 + 4 + 12, 'cantidad de etiquetas = ubicaciones');
+  const b = p.find(x => x.codigo === 'ENF-M01-P2-RB-B3'); assert.ok(b); assert.strictEqual(b.ruta, 'Estación de enfermería · Mueble bajo 1 · Puerta 2 · Repisa B · Bandeja 3');
+  assert.deepStrictEqual(p.filter(x => x.tipo === 'puerta').map(x => x.nombre), ['Puerta 1', 'Puerta 2']);
+  assert.deepStrictEqual(p.filter(x => x.padre === 'ENF-M01-P1').map(x => x.codigo + ' ' + x.nombre), ['ENF-M01-P1-RA Repisa A', 'ENF-M01-P1-RB Repisa B']);
+  assert.ok(p.every(x => x.archivada === false && x.formula === 2 && x.medidas && x.medidas.ancho === null));
+  const mas = Ub.planHijos({ padre: p.find(x => x.codigo === 'ENF-M01-P1'), tipo: 'repisa', cantidad: 1, existentes: p, prefijo: 'ENF', bodegaId: 'z' });
+  assert.deepStrictEqual([mas[0].codigo, mas[0].nombre], ['ENF-M01-P1-RC', 'Repisa C'], 'el editor manual sigue la fórmula');
+});
+t('asistente: puertas distintas, sin puertas, mueble superior, estante con bandejas y cajonera con gavetas', () => {
+  const d = Ub.planAsistente({ prefijo: 'ENF', bodegaId: 'z', existentes: [], clase: 'superior', nombre: '', puertas: 2, iguales: false, interiores: [{ repisas: 1 }, { repisas: 3, bandejas: 1, espacios: 2 }] });
+  assert.strictEqual(d[0].nombre, 'Mueble superior 1'); assert.strictEqual(d[0].tipo, 'mueble');
+  assert.deepStrictEqual(d.filter(x => x.tipo === 'repisa').map(x => x.codigo), ['ENF-M01-P1-RA', 'ENF-M01-P2-RA', 'ENF-M01-P2-RB', 'ENF-M01-P2-RC']);
+  assert.ok(d.some(x => x.codigo === 'ENF-M01-P2-RC-B1-E2' && x.ruta.endsWith('Repisa C · Bandeja 1 · Espacio 2')));
+  const s = Ub.planAsistente({ prefijo: 'ENF', bodegaId: 'z', existentes: d, clase: 'bajo', puertas: 0, interiores: [{ repisas: 2, cajones: 1, divisiones: 2 }] });
+  assert.deepStrictEqual(s.map(x => x.codigo), ['ENF-M02', 'ENF-M02-RA', 'ENF-M02-RB', 'ENF-M02-C1', 'ENF-M02-C1-E1', 'ENF-M02-C1-E2']); assert.strictEqual(s[0].nombre, 'Mueble bajo 1');
+  const e = Ub.planAsistente({ prefijo: 'ENF', bodegaId: 'z', existentes: [], clase: 'estante', niveles: 2, bandejas: 2 });
+  assert.deepStrictEqual(e.map(x => x.codigo), ['ENF-E01', 'ENF-E01-RA', 'ENF-E01-RB', 'ENF-E01-RA-B1', 'ENF-E01-RA-B2', 'ENF-E01-RB-B1', 'ENF-E01-RB-B2']);
+  const c = Ub.planAsistente({ prefijo: 'ENF', bodegaId: 'z', existentes: [], clase: 'cajonera', gavetas: 3, divisiones: 2, formula: { gaveta: 'Gaveta' } });
+  assert.strictEqual(c.length, 1 + 3 + 6); assert.deepStrictEqual(c.filter(x => x.tipo === 'cajon').map(x => x.nombre), ['Gaveta 1', 'Gaveta 2', 'Gaveta 3']); assert.ok(c.some(x => x.codigo === 'ENF-M01-C3-E2'));
+  const num = Ub.planAsistente({ prefijo: 'ENF', bodegaId: 'z', existentes: [], clase: 'estante', niveles: 2, formula: { repisaLetra: false, repisa: 'Nivel' } });
+  assert.deepStrictEqual(num.slice(1).map(x => x.codigo + ' ' + x.nombre), ['ENF-E01-R1 Nivel 1', 'ENF-E01-R2 Nivel 2'], 'fórmula editable');
+  assert.throws(() => Ub.planAsistente({ prefijo: 'ENF', existentes: [], clase: 'estante', niveles: 20, bandejas: 20, espacios: 2 }), /máximo 400/);
+  assert.deepStrictEqual(Ub.pasosAsis({ clase: 'bajo', puertas: 2, iguales: false }), ['que', 'nombre', 'puertas', 'int-0', 'int-1', 'formula']);
+  assert.deepStrictEqual(Ub.medidasDe({ ancho: '60,5', alto: '', fondo: -3 }), { ancho: 60.5, alto: null, fondo: null });
+});
+t('lector: códigos viejos y nuevos (con y sin guion, AIM, QR #u/)', () => {
+  const casos = { 'ENF-M01-P2-RB-B3': 'ENF-M01-P2-RB-B3', ENFM01P2RBB3: 'ENF-M01-P2-RB-B3', ']C0ENF-E01-RA-B1-E2': 'ENF-E01-RA-B1-E2', 'enf-m01-c3-e2': 'ENF-M01-C3-E2',
+    'ENF-M01-R2-B3': 'ENF-M01-R2-B3', ENFM01R2B3: 'ENF-M01-R2-B3', 'ENF-M01-P1-S2': 'ENF-M01-P1-S2', 'BS-A01-2': 'BS-A01-2', 'https://sarinventario.web.app/#u/zona-x/ENF-M01-P2-RB-B3': 'ENF-M01-P2-RB-B3' };
+  Object.entries(casos).forEach(([leido, cod]) => assert.strictEqual((Ub.parseCodigo(leido) || {}).codigo, cod, leido));
+  assert.strictEqual(L.clasificar('ENFM01P2RBB3').codigo, 'ENF-M01-P2-RB-B3'); assert.strictEqual(L.clasificar('ENF-M01-P2-RB-B3').clase, 'ubicacion');
+  ['ENF-M01-RAA', 'BUL-M01-RA', 'ENF-M01-R'].forEach(x => assert.strictEqual(Ub.parseCodigo(x), null, x));
 });
 
 // ---------------- 4.351: conteo opcional antes de dejar ----------------

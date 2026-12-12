@@ -25,10 +25,11 @@
         ] },
         { id: 'ubicaciones-etiquetas', titulo: 'Ubicaciones y etiquetas', resumen: 'Crear muebles, repisas, cajones, bandejas y espacios con su código de barras; crear zonas de uso (enfermería).', vistas: ['view-bodegas'], pasos: [
             { t: 'Elige la bodega o crea una zona', x: 'En Bodegas → «Ubicaciones y etiquetas». Para un lugar que no es bodega (estación de enfermería) usa «Nueva zona de uso» y ponle nombre.', img: 'ubicaciones-etiquetas-1.webp' },
-            { t: 'Agrega un mueble', x: 'Elige tipo (mueble o estante), cuántas repisas y cajones lleva, y toca «Crear». El código se arma solo, por ejemplo ENF-M01-R2.', img: 'ubicaciones-etiquetas-2.webp' },
+            { t: 'Crea con el asistente', x: 'Toca «Asistente para crear» y responde paso a paso: qué es (mueble bajo, mueble superior, estante con bandejas, cajonera u otro), su nombre, cuántas puertas tiene y cómo se divide por dentro (repisas, bandejas, cajones, espacios). Antes de crear ves la fórmula (Puerta 1, 2 · Repisa A, B · Bandeja 1, 2), un ejemplo con su código (ENF-M01-P2-RB-B3), el árbol completo y cuántas etiquetas salen. Las palabras se pueden cambiar.' },
+            { t: 'O agrega un mueble a mano', x: 'En «Agregar a mano» elige tipo (mueble o estante), cuántas repisas y cajones lleva, y toca «Crear». El código se arma solo, por ejemplo ENF-M01-R2.', img: 'ubicaciones-etiquetas-2.webp' },
             { t: 'Agrega repisas, bandejas y espacios', x: 'En cada fila escribe cuántas quieres y toca «Agregar» (repisa, bandeja, espacio). También hay Puerta y Estante dentro del mueble.', img: 'ubicaciones-etiquetas-3.webp' },
-            { t: 'Revisa el árbol', x: 'Cada ubicación se puede renombrar. Los códigos nunca se repiten ni se reutilizan.', img: 'ubicaciones-etiquetas-4.webp' },
-            { t: 'Imprime las etiquetas', x: 'Marca las ubicaciones y toca «Etiquetas». Ves la vista previa (100 × 60 mm) y sale el PDF para la Zebra.', img: 'ubicaciones-etiquetas-5.webp' }
+            { t: 'Revisa el árbol', x: 'Cada ubicación se puede renombrar y anotar sus medidas (ancho, alto, fondo en cm, opcionales). Los códigos nunca se repiten ni se reutilizan.', img: 'ubicaciones-etiquetas-4.webp' },
+            { t: 'Imprime las etiquetas', x: 'Marca las ubicaciones y toca «Etiquetas». La vista previa (100 × 60 mm) es igual al PDF para la Zebra: logo, el nombre del lugar en grande, la ruta corta, el código, un QR para la cámara del teléfono y el código de barras para la pistola.', img: 'ubicaciones-etiquetas-5.webp' }
         ] },
         { id: 'ubicar', titulo: 'Ubicar', resumen: 'Dejar productos en un mueble, repisa o bandeja leyendo con la pistola o la cámara del teléfono.', vistas: ['view-ubicar'], movil: true, pasos: [
             { t: 'Abre Ubicar', x: 'En el menú Movimientos → Ubicar, o con el acceso «Ubicar» del teléfono.', img: 'ubicar-1.webp', img390: 'ubicar-1-m.webp' },

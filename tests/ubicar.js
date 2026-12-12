@@ -126,8 +126,15 @@ t('ubicar desde bodega: traspaso TRA (uno por operación) a Enfermería con ubic
   const e2 = UB.nuevoEstado(est.ubicacion); sumar(e2, linea({ qty: 5 })); await UB.ubicar(e2);
   assert.strictEqual((await ver('Asignaciones_Ubicacion', UB.idAsignacion('zona-enfermeria', 'ENF-M01-R2', g.id, 'L1'))).cantidad, 35);
   // lo que ya está en Enfermería solo se ubica (UBICACION, sin cambio de stock)
-  const e3 = UB.nuevoEstado(await UB.resolverUbicacion('ENF-M01-R1')); sumar(e3, linea({ insumoId: g.id, bodegaOrigen: 'Enfermería', qty: 4 })); const st = await stockPor(); await UB.ubicar(e3);
+  const e3 = UB.nuevoEstado(await UB.resolverUbicacion('ENF-M01-R1')); sumar(e3, linea({ insumoId: g.id, bodegaOrigen: 'Enfermería', qty: 4 }));
+  const r3 = await UB.ubicar(e3); assert.strictEqual(r3.ok, 0); assert.ok(/ya hay 35 u\. ubicadas/.test(r3.errores[0].mensaje), 'B.A. 6: no se ubica dos veces el mismo stock');
+  const g0 = await ver('Insumos', g.id); await setDoc(doc(db, 'Insumos', g.id), { ...g0, quantity: 45, batches: [{ batch: 'L1', quantity: 45, expirationDate: '2027-01-31' }] });   // 10 u. sin ubicar
+  const e3b = UB.nuevoEstado(e3.ubicacion); sumar(e3b, linea({ insumoId: g.id, bodegaOrigen: 'Enfermería', qty: 4 })); const st = await stockPor(); assert.strictEqual((await UB.ubicar(e3b)).ok, 1);
   assert.deepStrictEqual(await stockPor(), st); assert.strictEqual(movs().filter(m => m.type === 'UBICACION').length, 1);
+  // dos «solo ubicar» del mismo lote a la vez (quedan 6 sin ubicar): uno pasa, el otro se rechaza
+  const ea = UB.nuevoEstado(e3.ubicacion), eb = UB.nuevoEstado(est.ubicacion); sumar(ea, linea({ insumoId: g.id, bodegaOrigen: 'Enfermería', qty: 5 })); sumar(eb, linea({ insumoId: g.id, bodegaOrigen: 'Enfermería', qty: 5 }));
+  const rr = await Promise.all([UB.ubicarLinea(ea, ea.lineas[0], { rol: 'operador' }).then(() => 1, () => 0), UB.ubicarLinea(eb, eb.lineas[0], { rol: 'operador' }).then(() => 1, () => 0)]);
+  assert.strictEqual(rr[0] + rr[1], 1);
   // pedir más de lo que tiene el lote: error claro y nada escrito
   const e4 = UB.nuevoEstado(est.ubicacion); sumar(e4, linea({ qty: 999 })); const r4 = await UB.ubicar(e4); assert.strictEqual(r4.ok, 0); assert.ok(/tiene 65 u\./.test(r4.errores[0].mensaje));
 });
@@ -175,10 +182,42 @@ t('idempotencia: corte + quitar una línea + agregar otra + reintento no pierde 
   db.cortarRespuesta = true; await assert.rejects(UB.ubicarLinea(est, l1, { rol: 'operador' }), /unavailable/);   // l1 quedó hecha, el teléfono no lo supo
   est.lineas = est.lineas.filter(x => x.id !== l3.id);                                                            // quita el suero
   sumar(est, linea({ insumoId: 'gasa-t', bodegaOrigen: 'Bodega Transitoria', qty: 4 }));                          // agrega otra
-  const r = await UB.ubicar(est); assert.strictEqual(r.ok, 3); assert.deepStrictEqual(r.errores, []);
+  const r = await UB.ubicar(est); assert.deepStrictEqual(r.errores.map(e => e.mensaje), []); assert.strictEqual(r.ok, 3);
   assert.strictEqual(movs().length, 3); assert.strictEqual((await ver('Insumos', 'gasa-c')).quantity, 135); assert.strictEqual((await ver('Insumos', 'gasa-t')).quantity, 16);
   assert.strictEqual((await ver('Insumos', 'suero-c')).quantity, 40, 'la línea quitada no se ubicó');
   assert.strictEqual(new Set(movs().map(m => m.document)).size, 1, 'mismo TRA para toda la operación');
+});
+t('B.A. 1: dos regularizaciones del mismo lote a la vez no pierden stock', async () => {
+  const est = await escenario(); rol('operador'); const base = { name: 'GASA ESTERIL', codigoMP: '2228845' };
+  const e0 = UB.nuevoEstado(est.ubicacion); sumar(e0, { tipo: 'regulariza', nombre: 'GASA ESTERIL', lote: 'L9', qty: 1, base }); await UB.ubicar(e0);
+  const g = F.todos('Insumos').find(d => d.location === 'Enfermería');
+  await setDoc(doc(db, 'Insumos', g.id), { ...g, quantity: 11, batches: g.batches.concat([{ batch: 'LX', quantity: 10, expirationDate: '2028-05-31' }]) });
+  const a = UB.nuevoEstado(est.ubicacion), b = UB.nuevoEstado(await UB.resolverUbicacion('ENF-M01-R1'));
+  sumar(a, { tipo: 'regulariza', nombre: 'GASA ESTERIL', lote: 'LX', qty: 8, base }); sumar(b, { tipo: 'regulariza', nombre: 'GASA ESTERIL', lote: 'LX', qty: 8, base });
+  await Promise.all([UB.ubicarLinea(a, a.lineas[0], { rol: 'operador' }), UB.ubicarLinea(b, b.lineas[0], { rol: 'operador' })]);
+  const fin = await ver('Insumos', g.id); assert.strictEqual(fin.batches.find(x => x.batch === 'LX').quantity, 16, '10 ratificadas + 6 de excedente'); assert.strictEqual(fin.quantity, 17);
+});
+t('B.A. 2: tras un corte la línea intentada no se suma ni se edita; quitarla revisa el historial', async () => {
+  const est = await escenario(); rol('operador'); sumar(est, linea({ qty: 10 })); const l = est.lineas[0];
+  l.intentada = true; db.cortarRespuesta = true; await assert.rejects(UB.ubicarLinea(est, l, { rol: 'operador' }), /unavailable/);
+  sumar(est, linea({ qty: 3 })); assert.strictEqual(est.lineas.length, 2, 'la lectura nueva es otra línea'); assert.strictEqual(est.lineas[0].qty, 10);
+  assert.strictEqual(await UB.quitarLinea(est, l.id), 'hecha'); assert.ok(est.hechas[l.id]); assert.strictEqual(est.lineas.length, 2);
+  assert.ok(/^TRA/.test(est.folio), 'B.A. 5: el folio queda fijado');
+  const r = await UB.ubicar(est); assert.strictEqual(r.ok, 1); assert.strictEqual((await ver('Insumos', 'gasa-c')).quantity, 137); assert.strictEqual(new Set(movs().map(m => m.document)).size, 1);
+  const e2 = UB.nuevoEstado(est.ubicacion); sumar(e2, linea({ qty: 2 })); e2.lineas[0].intentada = true;
+  assert.strictEqual(await UB.quitarLinea(e2, e2.lineas[0].id), 'quitada', 'si no se hizo, se quita');
+  // ubicar marca intentada; un rechazo de validación la libera
+  const e3 = UB.nuevoEstado(est.ubicacion); sumar(e3, linea({ qty: 9999 })); await UB.ubicar(e3); assert.strictEqual(e3.lineas[0].intentada, false);
+});
+t('B.A. 3-5: origen «En tránsito» y ficha que no alcanza se rechazan; tras recuperar un corte queda un solo TRA', async () => {
+  const est = await escenario(); rol('operador');
+  await setDoc(doc(db, 'Insumos', 'gasa-tr'), { name: 'GASA ESTERIL', location: 'En tránsito', quantity: 5, batches: [{ batch: 'L1', quantity: 5, expirationDate: '2027-01-31' }] });
+  await setDoc(doc(db, 'Insumos', 'gasa-mal'), { name: 'GASA ESTERIL', location: 'Bodega Transitoria', quantity: 3, batches: [{ batch: 'L1', quantity: 50, expirationDate: '2027-01-31' }] });
+  sumar(est, linea({ insumoId: 'gasa-tr', qty: 1 })); sumar(est, linea({ insumoId: 'gasa-mal', qty: 10 }));
+  const r = await UB.ubicar(est); assert.strictEqual(r.ok, 0); assert.ok(/tránsito/.test(r.errores[0].mensaje)); assert.ok(/tiene 3 u\./.test(r.errores[1].mensaje), r.errores.map(e => e.mensaje).join(' || ')); assert.strictEqual((await ver('Insumos', 'gasa-mal')).quantity, 3);
+  const e2 = UB.nuevoEstado(est.ubicacion); sumar(e2, linea({ qty: 2 })); sumar(e2, linea({ insumoId: 'suero-c', nombre: 'SUERO', lote: 'S1', vence: '2027-06-30', qty: 2 }));
+  db.cortarRespuesta = true; const r2 = await UB.ubicar(e2); assert.strictEqual(r2.ok, 2);
+  const ds = movs().map(m => m.document); assert.strictEqual(ds.length, 2); assert.strictEqual(ds[0], ds[1], 'un solo TRA aunque la 1.ª línea se recuperó de un corte');
 });
 t('mismo producto + lote suma en la lista; otro lote u otro origen es otra línea; lo ya ubicado no se mezcla', () => {
   let l = UB.agregarLinea([], linea({ qty: 2 })).lineas; l = UB.agregarLinea(l, linea({ qty: 3 })).lineas;

@@ -8250,3 +8250,4 @@ body[data-user-role="enfermero"] .solo-personal, body[data-user-role="transitori
 .ubr-chip { display: inline-flex; align-items: center; gap: 4px; font-size: 11px; font-weight: 700; color: var(--sar-blue, #1A3668); background: #EFF6FF; border-radius: 999px; padding: 1px 8px; }
 @media (max-width: 480px) { .ubr-pie { margin: 0 -16px; padding: 10px 16px; } .ubr-pie .lc-big { min-width: 130px; } .ubr-ubic--ok { top: 56px; } }
 @media (prefers-reduced-motion: reduce) { .ubr-lin, .ubr-res { transition: none; } }
+.ubr-pend { color: #B45309; }

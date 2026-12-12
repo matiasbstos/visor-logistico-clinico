@@ -43,7 +43,7 @@
   /** Puro: agrega una lectura a la lista; si ya está (misma clave y sin ubicar), suma. Devuelve {lineas, linea, sumada}. */
   function agregarLinea(lineas, nueva, hechas) {
     const l0 = { ...nueva, qty: Math.max(1, ent(nueva.qty) || 1) }, k = claveLinea(l0), h = hechas || {};
-    const ex = (lineas || []).find(x => !h[x.id] && claveLinea(x) === k);
+    const ex = (lineas || []).find(x => !h[x.id] && !x.intentada && claveLinea(x) === k);   /* B.A.: una línea ya intentada (posible corte) no cambia */
     if (ex) return { lineas: lineas.map(x => (x === ex ? { ...x, qty: ent(x.qty) + l0.qty } : x)), linea: { ...ex, qty: ent(ex.qty) + l0.qty }, sumada: true };
     const linea = { ...l0, id: l0.id || 'l' + azar(8) };
     return { lineas: (lineas || []).concat([linea]), linea, sumada: false };
@@ -51,7 +51,7 @@
   /** Puro: filas de stock de un producto en todas las bodegas, FEFO (vence primero arriba; sin fecha al final). */
   function filasStock(docs) {
     const out = [];
-    (docs || []).forEach(d => { if (d.status === 'CUARENTENA' || /tr[aá]nsito/i.test(String(d.location || ''))) return;
+    (docs || []).forEach(d => { if (d.status === 'CUARENTENA' || /^en tr[aá]nsito$/i.test(String(d.location || '').trim())) return;
       lotesDe(d).forEach(b => { if (num(b.quantity) > 0) out.push({ insumoId: d.id, bodega: String(d.location || '').trim() || 'Sin bodega', lote: String(b.batch || 'S/L'), vence: String(b.expirationDate || ''), disp: num(b.quantity) }); }); });
     const v = (x) => (/^\d{4}-\d{2}/.test(x.vence) ? x.vence : '9999');
     return out.sort((a, b) => v(a).localeCompare(v(b)) || b.disp - a.disp);
@@ -87,6 +87,12 @@
     for (let n = 2; n < 6; n++) { const sn = await F.getDoc(ref); if (!sn.exists() || sn.data().status !== 'CUARENTENA') break; ref = F.doc(D, 'Insumos', `${base}_${n}`); }
     return ref;
   }
+  /** Lo ya asignado de ese lote de esa ficha en esa bodega. Se llama DENTRO del callback de la transacción: cada reintento relee. */
+  async function asignadoLote(F, D, insumoId, bodegaId, lote) {
+    const sn = await F.getDocs(F.query(F.collection(D, 'Asignaciones_Ubicacion'), F.where('insumoId', '==', insumoId), F.limit(500))); let t = 0;
+    (sn.docs || []).forEach(x => { const a = x.data(); if (a.bodegaId === bodegaId && loteK(a.lote) === loteK(lote)) t += ent(a.cantidad); });
+    return t;
+  }
   const histRef = (F, D, est, l) => F.doc(D, 'Historial_Movimientos', `ubic-${est.opId}-${l.id}`);
   function asignacionDoc(prev, u, insumoId, l, q, extra) {
     const a = prev || {};
@@ -114,13 +120,19 @@
       const cajasW = l.caja && l.caja.folio && B() && B().leerCajasTx ? await B().leerCajasTx(tx, F, D, [{ folio: l.caja.folio, qty: q }], { ref: histId, destino: u.bodegaNombre, directo: true }) : null;
       const d = so.data();
       if (d.status === 'CUARENTENA') throw new Error(`${l.nombre} está en CUARENTENA: no se puede mover.`);
+      if (/^en tr[aá]nsito$/i.test(String(d.location || '').trim())) throw new Error(`${l.nombre} está «En tránsito»: recíbelo primero en su bodega.`);
       if (d.controlado && !esAdmin(o.rol)) throw new Error(`${l.nombre} es controlado: solo un administrador puede ubicarlo.`);
       const lotes = lotesDe(d), cand = lotes.filter(b => loteK(b.batch) === loteK(l.lote));
       const lb = cand.find(b => String(b.expirationDate || '') === String(l.vence || '')) || cand.sort((a, b) => num(b.quantity) - num(a.quantity))[0];
       if (!lb || num(lb.quantity) < q) throw new Error(`${l.nombre}: el lote ${loteK(l.lote)} tiene ${lb ? num(lb.quantity) : 0} u. en ${d.location || 'la bodega'} (pediste ${q}).`);
+      if (!misma && num(d.quantity) < q) throw new Error(`${l.nombre}: la ficha de ${d.location || 'origen'} tiene ${num(d.quantity)} u. (pediste ${q}).`);
+      { const dd0 = misma ? d : (sd.exists() ? sd.data() : null), enDest = dd0 ? lotesDe(dd0).filter(b => loteK(b.batch) === loteK(lb.batch)).reduce((t, b) => t + num(b.quantity), 0) : 0;
+        const ya = await asignadoLote(F, D, refD.id, u.bodegaId, lb.batch), tope = enDest + (misma ? 0 : q);
+        if (ya + q > tope) throw new Error(`${l.nombre}: del lote ${loteK(lb.batch)} ya hay ${ya} u. ubicadas en ${u.bodegaNombre} y el stock es ${enDest} u.; no se pueden ubicar ${q} más.`); }
       const base = { insumoId: l.insumoId, insumoName: d.name || l.nombre, quantity: q, batch: String(lb.batch || 'S/L'), expirationDate: String(lb.expirationDate || ''), ubicacion: u.codigo, ubicacionRuta: ruta, destinoId: u.bodegaId, opUbicar: est.opId, ...(l.caja && l.caja.folio ? { caja: l.caja.folio } : {}), ...(d.codigoSAR ? { codigoSAR: d.codigoSAR } : {}) };
       let folio = '';
       if (misma) {
+        tx.update(refO, { updatedAt: F.serverTimestamp() });   /* B.A.: dos «solo ubicar» del mismo lote a la vez chocan aquí y el segundo relee lo asignado */
         window.SAR_Mov.registrar(tx, { ...base, ref: refH, type: 'UBICACION', efecto: 'INFO', delta: 0, bodegaOrigen: d.location || u.bodegaNombre, bodegaDestino: u.bodegaNombre, document: `Ubicar ${u.codigo}`, idInsumoOrigen: l.insumoId, idInsumoDestino: l.insumoId, nota: `Ubicado en ${ruta} (ya estaba en ${u.bodegaNombre}: sin cambio de stock)` }, { f: F, db: D });
       } else {
         const T = window.SAR_Traspaso, clave = String(lb.batch || 'S/L') + '|' + String(lb.expirationDate || '');
@@ -150,15 +162,13 @@
     const d0 = { ...base0, name: String(base0.name || l.nombre).trim() };
     const refD = await buscarDestino(F, D, d0, u.bodegaNombre, 'ing');
     const refA = F.doc(D, 'Asignaciones_Ubicacion', idAsignacion(u.bodegaId, u.codigo, refD.id, l.lote));
-    /* lo ya ubicado de ese lote en esa bodega (no está «pendiente» de reconocer); se relee en cada intento */
-    const asign = await F.getDocs(F.query(F.collection(D, 'Asignaciones_Ubicacion'), F.where('insumoId', '==', refD.id), F.limit(500)));
-    let ubicado = 0; (asign.docs || []).forEach(x => { const a = x.data(); if (a.bodegaId === u.bodegaId && loteK(a.lote) === loteK(l.lote)) ubicado += ent(a.cantidad); });
     const histId = refH.id;
     return F.runTransaction(D, async (tx) => {
       const h = await tx.get(refH); if (h.exists()) return { ya: true, folio: h.data().document || '' };
       const sd = await tx.get(refD), sa = await tx.get(refA);
       const ctr = window.SAR_Folio ? await window.SAR_Folio.leer(tx, 'REG') : null;
       const dd = sd.exists() ? sd.data() : null;
+      const ubicado = await asignadoLote(F, D, refD.id, u.bodegaId, l.lote);   /* B.A.: dentro del callback: cada reintento relee lo ya ubicado */
       if ((dd && dd.controlado || d0.controlado) && !esAdmin(o.rol)) throw new Error(`${l.nombre} es controlado: solo un administrador puede ubicarlo.`);
       const lotes = dd ? lotesDe(dd) : [], i = lotes.findIndex(b => loteK(b.batch) === loteK(l.lote));
       const enLote = i >= 0 ? num(lotes[i].quantity) : 0, re = ratificar(q, Math.max(0, enLote - ubicado)), exc = ent(re.cantidad_excedente);
@@ -166,7 +176,7 @@
       if (i >= 0) lotes[i].quantity = enLote + exc; else if (exc > 0) lotes.push({ batch: loteK(l.lote), quantity: exc, expirationDate: vence });
       if (typeof window.fefoCompare === 'function') lotes.sort(window.fefoCompare);
       const antes = dd ? num(dd.quantity) : 0, despues = antes + exc, folio = ctr ? window.SAR_Folio.escribir(tx, ctr) : `REG-UBIC-${est.opId}-${l.id}`;
-      if (dd) { if (exc > 0) tx.update(refD, { quantity: despues, isCritical: despues <= num(dd.criticalLimit || 50), batches: lotes, bodegaId: u.bodegaId, updatedAt: F.serverTimestamp() }); }
+      if (dd) { tx.update(refD, exc > 0 ? { quantity: despues, isCritical: despues <= num(dd.criticalLimit || 50), batches: lotes, bodegaId: u.bodegaId, updatedAt: F.serverTimestamp() } : { updatedAt: F.serverTimestamp() }); }   /* siempre se escribe: dos REG a la vez chocan */
       else {
         const b0 = { ...d0 }; ['sobregiro', 'sobregiroDetalle', 'provisional', 'bodegaId', 'ubicacionEstante', 'status', 'reservado', 'reservas', 'quantity', 'batches', 'id'].forEach(k => delete b0[k]);
         const lim = num(d0.criticalLimit || 20);
@@ -195,17 +205,25 @@
       const hechas = [], errores = [];
       for (const l of pend) {
         try {
+          l.intentada = true; if (o.guardar) o.guardar(est);   /* B.A.: desde aquí la línea no se suma ni se edita (pudo quedar hecha) */
           const r = await ubicarLinea(est, l, o);
           if (r.folio && !est.folio && r.tipo !== 'regularizacion' && /^TRA/.test(r.folio)) est.folio = r.folio;
           est.hechas[l.id] = { folio: r.folio || '', ya: !!r.ya, en: new Date().toISOString() }; hechas.push(l); if (o.guardar) o.guardar(est);
         } catch (e) {
           /* con mala señal la confirmación puede llegar aunque el teléfono reciba error: si el movimiento existe, ya se hizo */
-          if (esCorte(e)) { try { const h = await fs().getDoc(histRef(fs(), db(), est, l)); if (h.exists()) { est.hechas[l.id] = { folio: h.data().document || '', ya: true }; hechas.push(l); if (o.guardar) o.guardar(est); continue; } } catch (e2) { /* sigue como error */ } }
+          if (esCorte(e)) { try { const h = await fs().getDoc(histRef(fs(), db(), est, l)); if (h.exists()) { const dc = h.data().document || ''; if (!est.folio && /^TRA/.test(dc)) est.folio = dc; est.hechas[l.id] = { folio: dc, ya: true }; hechas.push(l); if (o.guardar) o.guardar(est); continue; } } catch (e2) { /* sigue como error */ } }
+          if (!esCorte(e)) l.intentada = false;   /* rechazo seguro (validación): no se escribió nada, se puede corregir */
           errores.push({ linea: l, mensaje: (e && e.message) || String(e), corte: esCorte(e) });
         }
       }
       return { ok: hechas.length, hechas, errores };
     } finally { enCurso = false; }
+  }
+  /** Quitar una línea. Si ya se intentó (posible corte), primero revisa el historial: si se hizo, queda como hecha. → 'quitada' | 'hecha' */
+  async function quitarLinea(est, id) {
+    const l = (est.lineas || []).find(x => x.id === id); if (!l || (est.hechas || {})[id]) return 'hecha';
+    if (l.intentada) { const h = await fs().getDoc(histRef(fs(), db(), est, l)); if (h.exists()) { const dc = h.data().document || ''; if (!est.folio && /^TRA/.test(dc)) est.folio = dc; est.hechas[id] = { folio: dc, ya: true }; return 'hecha'; } }
+    est.lineas = est.lineas.filter(x => x.id !== id); return 'quitada';
   }
   const nuevoEstado = (u) => ({ v: 1, opId: Date.now().toString(36) + azar(6), folio: '', ubicacion: u || null, lineas: [], hechas: {} });
 
@@ -337,7 +355,7 @@
       (quitado ? `<div class="ubr-desh" role="status"><span>Quitaste ${esc(quitado.linea.nombre)}</span><button type="button" class="btn btn-outline btn-sm" id="ubr-deshacer">Deshacer</button></div>` : '') +
       (l.length ? l.map(x => { const h = est.hechas[x.id];
         return `<div class="ubr-lin${h ? ' ubr-lin--ok' : ''}">${window.SAR_Imagenes ? window.SAR_Imagenes.thumb(x.nombre, {}) : ''}<div class="ubr-lin-t"><b>${esc(x.nombre)}</b>${x.controlado ? ' <span class="ubr-ctrl">Controlado</span>' : ''}<small>Lote ${esc(loteK(x.lote))}${x.vence ? ' · vence ' + esc(x.vence) : ''} · ${x.tipo === 'regulariza' ? 'No estaba en el stock (regulariza)' : 'desde ' + esc(x.bodegaOrigen || '')}${x.caja ? ' · ' + esc(x.caja.folio) : ''}</small></div>
-          ${h ? `<span class="ubr-hecho"><i class="ph-bold ph-check" aria-hidden="true"></i> ${ent(x.qty)} u. ubicadas</span>` : `<div class="ubr-cant"><button type="button" class="btn btn-outline" data-menos="${esc(x.id)}" aria-label="Una menos">−</button><input type="number" class="form-control" min="1" value="${ent(x.qty)}" data-cant="${esc(x.id)}" inputmode="numeric" aria-label="Cantidad de ${esc(x.nombre)}"><button type="button" class="btn btn-outline" data-mas="${esc(x.id)}" aria-label="Una más">+</button></div><button type="button" class="ubr-x" data-quitar="${esc(x.id)}" aria-label="Quitar ${esc(x.nombre)}"><i class="ph-bold ph-x" aria-hidden="true"></i></button>`}</div>`; }).join('')
+          ${!h && x.intentada ? `<span class="ubr-hecho ubr-pend"><i class="ph-bold ph-clock" aria-hidden="true"></i> ${Number(ent(x.qty))} u. · sin confirmar (vuelve a «Ubicar»)</span><button type="button" class="ubr-x" data-quitar="${esc(x.id)}" aria-label="Quitar ${esc(x.nombre)}"><i class="ph-bold ph-x" aria-hidden="true"></i></button>` : h ? `<span class="ubr-hecho"><i class="ph-bold ph-check" aria-hidden="true"></i> ${ent(x.qty)} u. ubicadas</span>` : `<div class="ubr-cant"><button type="button" class="btn btn-outline" data-menos="${esc(x.id)}" aria-label="Una menos">−</button><input type="number" class="form-control" min="1" value="${ent(x.qty)}" data-cant="${esc(x.id)}" inputmode="numeric" aria-label="Cantidad de ${esc(x.nombre)}"><button type="button" class="btn btn-outline" data-mas="${esc(x.id)}" aria-label="Una más">+</button></div><button type="button" class="ubr-x" data-quitar="${esc(x.id)}" aria-label="Quitar ${esc(x.nombre)}"><i class="ph-bold ph-x" aria-hidden="true"></i></button>`}</div>`; }).join('')
         : `<div class="ubr-vacio"><i class="ph-bold ph-package" aria-hidden="true"></i><span>${est.ubicacion ? 'Lee los productos que dejas aquí. Cada lectura se suma a la lista.' : 'Primero lee la ubicación.'}</span></div>`);
     if (window.SAR_Imagenes && window.SAR_Imagenes.rellenar) try { window.SAR_Imagenes.rellenar(el); } catch (e) { /* sin fotos */ }
     if (pie) pie.innerHTML = `<span class="ubr-pie-t">${pend.length ? `<b>${pend.length}</b> producto${pend.length === 1 ? '' : 's'} · ${Number(tot)} u.` : 'Lista vacía'}${ctrlNo ? ' · <b class="ubr-ctrl">hay controlados</b>' : ''}</span><button type="button" class="btn btn-primary lc-big" id="ubr-ir"${pend.length && est.ubicacion ? '' : ' disabled'}><i class="ph-bold ph-map-pin" aria-hidden="true"></i> Ubicar</button>`;
@@ -391,10 +409,13 @@
       if (q('#ubr-ir')) { irUbicar(q('#ubr-ir')); return; }
       if (q('#ubr-deshacer') && quitado) { const ls = est.lineas.slice(); ls.splice(Math.min(quitado.idx, ls.length), 0, quitado.linea); est.lineas = ls; quitado = null; clearTimeout(tmQuitado); guardarEstado(); pintarLista(); return; }
       const sg = q('[data-sug]'); if (sg) { const box = document.getElementById('ubr-res-b'), p = box && box._res ? box._res[Number(sg.dataset.sug)] : null; if (!p) return; if (!est.ubicacion) { toast('Primero la ubicación', 'Lee la etiqueta del mueble o bandeja.', 'warning'); return; } const l = await elegirOrigen(p, null); if (l) { sumar(l); if (LC() && LC().agregado) LC().agregado({ texto: `${l.nombre} · +${l.qty} u.` }); const b = document.getElementById('ubr-buscar'); if (b) b.value = ''; box.innerHTML = ''; } return; }
-      const qx = q('[data-quitar]'); if (qx) { const i = est.lineas.findIndex(x => x.id === qx.dataset.quitar); if (i < 0 || est.hechas[est.lineas[i].id]) return; quitado = { linea: est.lineas[i], idx: i }; est.lineas = est.lineas.filter((_, k) => k !== i); guardarEstado(); pintarLista(); clearTimeout(tmQuitado); tmQuitado = setTimeout(() => { quitado = null; pintarLista(); }, 8000); return; }
-      const mm = q('[data-menos]') || q('[data-mas]'); if (mm) { const id = mm.dataset.menos || mm.dataset.mas, x = est.lineas.find(l => l.id === id); if (!x || est.hechas[id]) return; x.qty = Math.max(1, ent(x.qty) + (mm.dataset.mas ? 1 : -1)); guardarEstado(); pintarLista(); }
+      const qx = q('[data-quitar]'); if (qx) { const i = est.lineas.findIndex(x => x.id === qx.dataset.quitar); if (i < 0 || est.hechas[est.lineas[i].id]) return; const l0 = est.lineas[i];
+        let res; try { res = await quitarLinea(est, l0.id); } catch (er) { toast('Sin conexión', 'No pude revisar si esa línea ya se ubicó. Intenta con señal.', 'warning'); return; }
+        if (res === 'hecha') { toast('Ya estaba ubicada', `${l0.nombre} ya quedó ubicado (se confirmó tras el corte).`, 'info'); guardarEstado(); pintarLista(); return; }
+        quitado = { linea: { ...l0, intentada: false, id: 'l' + azar(8) }, idx: i }; guardarEstado(); pintarLista(); clearTimeout(tmQuitado); tmQuitado = setTimeout(() => { quitado = null; pintarLista(); }, 8000); return; }
+      const mm = q('[data-menos]') || q('[data-mas]'); if (mm) { const id = mm.dataset.menos || mm.dataset.mas, x = est.lineas.find(l => l.id === id); if (!x || est.hechas[id] || x.intentada) return; x.qty = Math.max(1, ent(x.qty) + (mm.dataset.mas ? 1 : -1)); guardarEstado(); pintarLista(); }
     });
-    el.addEventListener('change', (e) => { const id = e.target.dataset && e.target.dataset.cant; if (!id) return; const x = est.lineas.find(l => l.id === id); if (!x || est.hechas[id]) return; x.qty = Math.max(1, ent(e.target.value) || 1); guardarEstado(); pintarLista(); });
+    el.addEventListener('change', (e) => { const id = e.target.dataset && e.target.dataset.cant; if (!id) return; const x = est.lineas.find(l => l.id === id); if (!x || est.hechas[id] || x.intentada) { pintarLista(); return; } x.qty = Math.max(1, ent(e.target.value) || 1); guardarEstado(); pintarLista(); });
     el.addEventListener('input', (e) => { if (e.target.id === 'ubr-buscar') buscarNombre(e.target.value); });
   }
   async function abrir() {
@@ -413,7 +434,7 @@
   }
   if (typeof document !== 'undefined' && document.readyState) { if (document.readyState === 'loading') document.addEventListener('DOMContentLoaded', iniciar); else iniciar(); }
 
-  const api = { abrir, ubicar, ubicarLinea, resolverUbicacion, agregarLinea, claveLinea, filasStock, idAsignacion, resumen, nuevoEstado, asignacionesDe, marcarExistencias, _estado: () => est };
+  const api = { abrir, ubicar, ubicarLinea, quitarLinea, resolverUbicacion, agregarLinea, claveLinea, filasStock, idAsignacion, resumen, nuevoEstado, asignacionesDe, marcarExistencias, _estado: () => est };
   window.SAR_Ubicar = api;
   if (typeof module !== 'undefined' && module.exports) module.exports = api;
 })(typeof window !== 'undefined' ? window : globalThis, typeof document !== 'undefined' ? document : {});

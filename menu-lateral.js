@@ -8,7 +8,7 @@
     // Orden por prioridad de uso y submenús (por data-target)
     const ORDEN = {
         INVENTARIO: ['view-inventario', 'view-donde-esta', 'view-toma-inventario', 'view-bodegas', 'view-inventario-semanal'],
-        MOVIMIENTOS: ['view-movimientos', 'view-regularizacion', 'view-transferencias', 'view-actas-entrega', 'view-pendientes-entrega', 'view-bitacora-oc', 'view-ajustes', 'view-historial'],
+        MOVIMIENTOS: ['view-movimientos', 'view-regularizacion', 'view-transferencias', 'view-ubicar', 'view-actas-entrega', 'view-pendientes-entrega', 'view-bitacora-oc', 'view-ajustes', 'view-historial'],
         COMPRAS: ['view-compras', 'view-seguimiento-oc', 'view-compras-agiles', 'view-ingreso-rapido'],
         ADMINISTRACIÓN: ['view-informes', 'view-usuarios']
     };

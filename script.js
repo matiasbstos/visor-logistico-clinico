@@ -2337,6 +2337,7 @@ document.addEventListener('DOMContentLoaded', () => {
             'view-configuracion': 'Configuración del Sistema',
             'view-compras': 'Solicitudes de Compra',
             'view-transferencias': 'Transferencias',
+            'view-ubicar': 'Ubicar',
             'view-ajustes': 'Ajustes de Stock',
             'view-bandejas': 'Bandejas de Turno',
             'view-usuarios': 'Usuarios'
@@ -2369,7 +2370,7 @@ document.addEventListener('DOMContentLoaded', () => {
             // Control de acceso por rol (espejo de las reglas CSS del menú; la barrera real son las reglas de Firestore)
             const VISTAS_BLOQUEADAS = {
                 enfermero: ['view-movimientos', 'view-regularizacion', 'view-historial', 'view-ajustes', 'view-compras', 'view-informes', 'view-bodegas',
-                            'view-usuarios', 'view-configuracion', 'view-transferencias', 'view-erp-adquisiciones', 'view-seguimiento-oc', 'view-compras-agiles', 'view-ingreso-rapido', 'view-pendientes-entrega', 'view-distribucion-centros', 'view-transitoria', 'view-sustituciones', 'view-solicitudes-insumos', 'view-bultos', 'view-etiquetas', 'view-tags-conteo', 'view-salud-inventario', 'view-bitacora-oc', 'view-duplicados', 'view-actas-entrega', 'view-auditoria', 'view-oxigeno', 'view-errores'],
+                            'view-usuarios', 'view-configuracion', 'view-transferencias', 'view-ubicar', 'view-erp-adquisiciones', 'view-seguimiento-oc', 'view-compras-agiles', 'view-ingreso-rapido', 'view-pendientes-entrega', 'view-distribucion-centros', 'view-transitoria', 'view-sustituciones', 'view-solicitudes-insumos', 'view-bultos', 'view-etiquetas', 'view-tags-conteo', 'view-salud-inventario', 'view-bitacora-oc', 'view-duplicados', 'view-actas-entrega', 'view-auditoria', 'view-oxigeno', 'view-errores'],
                 operador: ['view-compras', 'view-usuarios', 'view-configuracion', 'view-errores', 'view-salud-inventario', 'view-tags-conteo']
             };
             const rolActual = String(document.body.dataset.userRole || '').toLowerCase();
@@ -3614,6 +3615,7 @@ document.addEventListener('DOMContentLoaded', () => {
                 (window.__desgloseDatos = window.__desgloseDatos || {})[docSnapshot.id] = _data;
                 if (window.__desgloseAbiertos && window.__desgloseAbiertos.has(docSnapshot.id) && window.__desglosePintar) window.__desglosePintar(tr, true);
             });
+            if (window.SAR_Ubicar && window.SAR_Ubicar.marcarExistencias) window.SAR_Ubicar.marcarExistencias(inventoryTableBody);   /* 4.344: dónde quedó ubicado (mueble, repisa, bandeja) */
 
             // Offload predictivo al Main Thread Idle time (Mejora de UX)
             if (window.requestIdleCallback) {

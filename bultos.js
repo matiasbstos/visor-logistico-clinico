@@ -753,14 +753,14 @@
   }
   /** v21.243: abre la cámara del teléfono en una ventana y devuelve lo primero que lea (QR o código de barras de la etiqueta); null si se cierra. */
   let camAbierta = null;   /* una sola lectura a la vez: un doble toque devuelve la misma */
-  function leerConCamara(titulo) {
+  function leerConCamara(titulo, acepta, ayuda) {   /* 4.344: acepta(texto) decide qué lectura sirve (por defecto, un folio BUL/UNI) */
     if (camAbierta) return camAbierta;
     camAbierta = new Promise((ok) => {
       let listo = false, mio = null; const id = 'bu-cam-' + Date.now();
       const fin = (v) => { if (listo) return; listo = true; Promise.resolve(arranque).then(() => pararCamara(mio)).finally(() => { if (ov.parentNode) ov.remove(); camAbierta = null; ok(v); }); };
-      const ov = ventana(titulo || 'Leer la etiqueta con la cámara', `<div id="${id}" class="bu-cam"></div><p class="si-s">Apunta al QR (o al código de barras) de la etiqueta de la caja.</p>`, { encima: true });
+      const ov = ventana(titulo || 'Leer la etiqueta con la cámara', `<div id="${id}" class="bu-cam"></div><p class="si-s">${esc(ayuda || 'Apunta al QR (o al código de barras) de la etiqueta de la caja.')}</p>`, { encima: true });
       ov._fin = () => fin(null);
-      const arranque = camara(ov.querySelector('#' + id), (txt) => { if (folioDe(txt)) { try { if (navigator.vibrate) navigator.vibrate(60); } catch (e) { /* sin vibración */ } fin(txt); } }).then(l => { mio = l; if (listo) pararCamara(l); });
+      const arranque = camara(ov.querySelector('#' + id), (txt) => { if (acepta ? acepta(txt) : folioDe(txt)) { try { if (navigator.vibrate) navigator.vibrate(60); } catch (e) { /* sin vibración */ } fin(txt); } }).then(l => { mio = l; if (listo) pararCamara(l); });
     });
     return camAbierta;
   }

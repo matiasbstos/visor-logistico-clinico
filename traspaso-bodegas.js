@@ -93,13 +93,13 @@
   }
   /** Destino: mismo producto en la bodega de llegada, nunca un registro en CUARENTENA. Primero por nombre exacto,
    *  después por código (como antes de v21.212, sin leer toda la bodega); si el id de respaldo está en cuarentena, otro id. */
-  async function buscarDestino(F, D, d0, hasta) {
+  async function buscarDestino(F, D, d0, hasta, info) {
     const libre = (q) => (q.docs || []).find(x => x.data().status !== 'CUARENTENA');
     let x = libre(await F.getDocs(F.query(F.collection(D, 'Insumos'), F.where('name', '==', d0.name), F.where('location', '==', hasta), F.limit(10))));
     if (!x && d0.codigoMP) x = libre(await F.getDocs(F.query(F.collection(D, 'Insumos'), F.where('codigoMP', '==', d0.codigoMP), F.where('location', '==', hasta), F.limit(10))));
     if (x) return x.ref;
     const base = `tras_${slug(d0.name)}__${slug(hasta)}`; let ref = F.doc(D, 'Insumos', base);
-    for (let n = 2; n < 6; n++) { const sn = await F.getDoc(ref); if (!sn.exists() || sn.data().status !== 'CUARENTENA') break; ref = F.doc(D, 'Insumos', `${base}_${n}`); }
+    for (let n = 2; n < 6; n++) { const sn = await F.getDoc(ref); if (!sn.exists() || sn.data().status !== 'CUARENTENA') { if (info) info.nuevo = !sn.exists(); break; } ref = F.doc(D, 'Insumos', `${base}_${n}`); }
     return ref;
   }
   /* ---------------- 4.359 (fase 1): confirmaciones en lote ----------------
@@ -118,13 +118,13 @@
   const yaHecho = () => Object.assign(new Error('Ya estaba hecho.'), { ya: true });
   const quien = () => ((window.firebaseAuth || window.auth || {}).currentUser || {}).email || 'Usuario';
   /** Destino dentro de la lista de una bodega (ya leída): mismo criterio y orden que buscarDestino. */
-  async function destinoEnLista(F, D, d0, hasta, docs) {
+  async function destinoEnLista(F, D, d0, hasta, docs, info) {
     const libre = (f) => docs.find(x => { const dx = x.data(); return f(dx) && dx.status !== 'CUARENTENA'; });
     let x = libre(dx => dx.name === d0.name);
     if (!x && d0.codigoMP) x = libre(dx => dx.codigoMP === d0.codigoMP);
     if (x) return x.ref;
     const base = `tras_${slug(d0.name)}__${slug(hasta)}`; let ref = F.doc(D, 'Insumos', base);
-    for (let n = 2; n < 6; n++) { const en = docs.find(y => y.id === ref.id), dx = en ? en.data() : (await F.getDoc(ref)).data(); if (!dx || dx.status !== 'CUARENTENA') break; ref = F.doc(D, 'Insumos', `${base}_${n}`); }
+    for (let n = 2; n < 6; n++) { const en = docs.find(y => y.id === ref.id), dx = en ? en.data() : (await F.getDoc(ref)).data(); if (!dx || dx.status !== 'CUARENTENA') { info.nuevo = !dx; break; } ref = F.doc(D, 'Insumos', `${base}_${n}`); }
     return ref;
   }
   /** Destinos de varias líneas en paralelo. → [{ref} | {err}] */
@@ -132,7 +132,7 @@
     const cuenta = new Map(); ls.forEach(l => cuenta.set(l.hasta, (cuenta.get(l.hasta) || 0) + 1));
     const listas = new Map();
     await Promise.all([...cuenta].filter(([, n]) => n >= UMBRAL_BODEGA).map(async ([h]) => { try { const q = await F.getDocs(F.query(F.collection(D, 'Insumos'), F.where('location', '==', h))); listas.set(h, q.docs || []); } catch (e) { /* cada línea busca por su cuenta */ } }));
-    return Promise.all(ls.map(l => (listas.has(l.hasta) ? destinoEnLista(F, D, l.d0, l.hasta, listas.get(l.hasta)) : buscarDestino(F, D, l.d0, l.hasta)).then(ref => ({ ref }), err => ({ err }))));
+    return Promise.all(ls.map(l => { const info = {}; return (listas.has(l.hasta) ? destinoEnLista(F, D, l.d0, l.hasta, listas.get(l.hasta), info) : buscarDestino(F, D, l.d0, l.hasta, info)).then(ref => ({ ref, nuevo: !!info.nuevo }), err => ({ err })); }));
   }
   const leerCajasLinea = (tx, F, D, l) => {
     const marca = l.marca;
@@ -180,8 +180,11 @@
     // 2) destinos y asignaciones de TODAS las líneas, en paralelo (4.355: la salida baja también la Asignación, en la misma tx)
     const rest = vivas.filter(x => !x.misma), movs = rest.filter(l => l.mover);
     const [idsA, dests] = await Promise.all([UA && UA.idsAsignaciones && rest.length ? UA.idsAsignaciones(rest.map(l => l.id)) : {}, buscarDestinos(F, D, movs)]);
-    movs.forEach((l, j) => { if (dests[j].err) l.errD = dests[j].err; else l.refD = dests[j].ref; });
-    const lotes = []; let act = [], cajasAct = new Set();
+    movs.forEach((l, j) => { if (dests[j].err) l.errD = dests[j].err; else { l.refD = dests[j].ref; l.dNuevo = dests[j].nuevo; } });
+    /* B.A.: sin ficha en el destino, una línea con el mismo ID Mercado Público que otra anterior se suma a la ficha que creó esa
+       (como en serie: buscarDestino la encontraba por codigoMP). creadas = fichas nuevas ya confirmadas en lotes anteriores. */
+    const claveMP = (l) => (l.d0 && l.d0.codigoMP ? l.d0.codigoMP + '|' + l.hasta : ''), creadas = new Map();
+    const lotes = []; let act = [], cajasAct = new Set(), conCajas = new Set();
     for (const l of rest) {
       if (l.errD) { out[l.k] = { ok: false, error: l.errD }; hechas++; continue; }
       l.idsA = (idsA && idsA[l.id]) || [];
@@ -189,19 +192,24 @@
       l.refH = l.mover && l.marca && l.marca.idMov ? F.doc(D, 'Historial_Movimientos', l.marca.idMov) : F.doc(F.collection(D, 'Historial_Movimientos'));
       /* una misma caja en dos líneas: van en lotes distintos (cada lectura de caja ve lo que dejó la anterior, como en serie) */
       const cj = (l.marca && Array.isArray(l.marca.cajas) ? l.marca.cajas : []).map(c => c.folio);
-      if (act.length >= (o.tam || TAM_LOTE) || cj.some(f => cajasAct.has(f))) { lotes.push(act); act = []; cajasAct = new Set(); }
-      act.push(l); cj.forEach(f => cajasAct.add(f));
+      /* B.A.: dos líneas del mismo producto con cajas pueden tocar la misma caja grande (interiores distintos): lotes distintos */
+      if (act.length >= (o.tam || TAM_LOTE) || cj.some(f => cajasAct.has(f)) || (cj.length && conCajas.has(l.id))) { lotes.push(act); act = []; cajasAct = new Set(); conCajas = new Set(); }
+      act.push(l); cj.forEach(f => cajasAct.add(f)); if (cj.length) conCajas.add(l.id);
     }
     if (act.length) lotes.push(act);
-    for (const ch of lotes) { nLote++; avisa(); await correrLote(ch, nLote); hechas += ch.length; }
+    for (const ch of lotes) {
+      nLote++; avisa();
+      ch.forEach(l => { const k = claveMP(l); if (l.mover && l.dNuevo && k && creadas.has(k)) { l.refD = creadas.get(k); l.dNuevo = false; } });
+      await correrLote(ch, nLote); hechas += ch.length;
+    }
     hechas = N; avisa();
     return out;
 
     async function correrLote(ch, nl) {
-      let res = null, folioTx = '';
+      let res = null, folioTx = '', creadasLote = new Map();
       try {
         await F.runTransaction(D, async (tx) => {
-          res = new Map(); folioTx = '';
+          res = new Map(); folioTx = ''; creadasLote = new Map();
           const est = new Map(), sols = new Map(), asg = new Map();
           ch.forEach(l => {
             [l.refO, l.refD].forEach(rf => { if (rf && !est.has(kRef(rf))) est.set(kRef(rf), { ref: rf }); });
@@ -252,7 +260,9 @@
               const ubicA = asgA.length ? UA.bajarAsignacionesTx(tx, asgA, movidos.map(x => ({ lote: x.batch, vence: x.expirationDate, q: x.used })), { op: l.refH.id, ubicacion: marca && marca.ubicacion }) : [];
               const lotesH = movidos.map(x => ({ ...x, lote: String(x.batch ?? 'S/L'), vence: x.expirationDate || '', q: x.used }));
               if (l.mover) {
-                const { desde, hasta } = l, refD = l.refD, sd = st(refD);
+                const { desde, hasta } = l, k = claveMP(l);
+                if (!st(l.refD).ex && k && creadasLote.has(k)) l.refD = creadasLote.get(k);
+                const refD = l.refD, sd = st(refD);
                 const bodIdExtra = marca && marca.destinoBodegaId && hasta !== 'En tránsito' ? { bodegaId: String(marca.destinoBodegaId) } : {};
                 if (sd.ex) {
                   const dd = sd.data, fin = num(dd.quantity) + qty, lim = num(dd.criticalLimit || dd.stock_minimo || 50);
@@ -260,6 +270,7 @@
                 } else {
                   const lim = num(d.criticalLimit || d.stock_minimo || 50), nuevos = juntarLotes([], movidos), prox = [...nuevos].sort(window.fefoCompare || (() => 0))[0];
                   const base = { ...d }; delete base.sobregiro; delete base.sobregiroDetalle; delete base.provisional; delete base.bodegaId; delete base.ubicacionEstante; delete base.status; delete base.reservado; delete base.reservas;   /* v21.235: lo reservado por actas se queda en el origen */
+                  if (k) creadasLote.set(k, refD);
                   poner(refD, { ...base, location: hasta, bodegaNombre: hasta, ...bodIdExtra, quantity: qty, isCritical: qty <= lim, criticalLimit: lim, batches: nuevos, batch: prox ? prox.batch : (d.batch || ''), expirationDate: prox && prox.expirationDate ? prox.expirationDate : (d.expirationDate || ''), updatedAt: F.serverTimestamp() }, true);
                 }
                 /* 4.325 + v21.280: registro único con metadatos de destino / reasignación de bodega de solicitud. */
@@ -289,6 +300,7 @@
           sols.forEach(s => { if (s.sucio) tx.update(s.ref, { lineas: s.lin, actualizadoEn: ahora }); });
         });
         if (folioTx) folioOp = folioTx;
+        creadasLote.forEach((v, k) => { if (!creadas.has(k)) creadas.set(k, v); });
         ch.forEach(l => {
           const r = res.get(l.k);
           /* reintento automático tras confirmar (sin solicitud ni idMov): ya se hizo */

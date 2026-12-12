@@ -89,6 +89,24 @@ t('salidaVarios: salida por lote con marca; salidaUno sigue igual', async () => 
   assert.strictEqual(ver('Insumos', pid(1)).quantity, 26);
 });
 
+t('B.A.: dos fichas de nombre distinto y mismo ID MP a un destino sin ficha → una sola ficha destino (como en serie)', async () => {
+  nuevo(); await sembrar(3); await F.updateDoc(F.doc(F.db, 'Insumos', pid(2)), { name: 'PROD 1 ESTERIL', codigoMP: 'MP1' }); await F.updateDoc(F.doc(F.db, 'Insumos', pid(1)), { codigoMP: 'MP1' });
+  const mk = (i, q) => ({ id: pid(i), desde: BC, hasta: 'Pabellón', sel: [{ clave: 'A' + i + '|2027-01-31', qty: q }], nota: 'n', marca: { folio: 'TRA-X' } });
+  const rs = await T.moverVarios([mk(1, 2), mk(2, 3)]); assert.ok(rs.every(r => r.ok)); assert.strictEqual(rs[0].destinoId, rs[1].destinoId);
+  assert.deepStrictEqual(F.todos('Insumos').filter(x => x.id.startsWith('tras')).map(x => [x.id, x.quantity]), [['tras_prod-1__pabellon', 5]]);
+  // también entre lotes distintos (tam 1)
+  nuevo(); await sembrar(3); await F.updateDoc(F.doc(F.db, 'Insumos', pid(2)), { name: 'PROD 1 ESTERIL', codigoMP: 'MP1' }); await F.updateDoc(F.doc(F.db, 'Insumos', pid(1)), { codigoMP: 'MP1' });
+  await T.moverVarios([mk(1, 2), mk(2, 3)], { tam: 1 }); assert.deepStrictEqual(F.todos('Insumos').filter(x => x.id.startsWith('tras')).map(x => x.quantity), [5]);
+});
+
+t('B.A.: dos interiores de la misma caja grande en dos líneas → la caja grande baja ambas (lotes distintos)', async () => {
+  nuevo(); await sembrar(6); const b = (fo, x) => F.setDoc(F.doc(F.db, 'Contadores', 'bulto-' + fo), { folio: fo, insumoId: pid(5), estado: 'ABIERTA', bodega: BC, ...x });
+  await b('C', { nivel: 'caja', contenido: 100, hijos: ['C1', 'C2'] }); await b('C1', { nivel: 'interior', padre: 'C', contenido: 50 }); await b('C2', { nivel: 'interior', padre: 'C', contenido: 50 });
+  const mb = (lote, g, fo) => ({ id: pid(5), desde: BC, sel: [{ clave: lote + '5|' + (lote === 'A' ? '2027-01-31' : '2028-01-31'), qty: 5 }], nota: 'n', marca: { numero: 'S1', i: 5, grupo: g, nombre: 'PROD 5', campo: 'movidos', cajas: [{ folio: fo, qty: 5 }] } });
+  txs = 0; const rs = await T.salidaVarios([mb('A', 'gA', 'C1'), mb('B', 'gB', 'C2')]); assert.ok(rs.every(r => r.ok)); assert.strictEqual(txs, 2);
+  assert.deepStrictEqual(['C', 'C1', 'C2'].map(f => ver('Contadores', 'bulto-' + f).contenido), [90, 45, 45]);
+});
+
 (async () => {
   let mal = 0;
   for (const [n, fn] of casos) { try { await fn(); console.log('ok  ', n); } catch (e) { mal++; console.log('FALLA', n, '\n', e); } }

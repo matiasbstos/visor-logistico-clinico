@@ -17,7 +17,7 @@ const EJEMPLOS = {
   penny: 'Penny, ¿cuántos toques toma contar una ubicación con guantes?', bernadette: 'Bernadette, revisa FEFO y vencimientos del carro de paro.', stuart: 'Stuart, busca productos duplicados en el catálogo de guantes.',
   fowler: 'Fowler, revisa que el ajuste por conteo cuadre con el contable.', mycroft: 'Mycroft, ¿cómo está el tablero: ramas, versiones y trabajo sin subir?', sherlock: 'Sherlock, reproduce el error de scroll en Ingresos y muéstrame capturas.',
   lestrade: 'Lestrade, compara mi pedido con lo entregado: ¿publicamos?', watson: 'Watson, confirma que la versión nueva ya está en sarinventario.web.app.', hudson: 'Hudson, ¿qué errores se repitieron esta semana y cómo los automatizamos?',
-  irene: 'Irene, deja la guía de Ubicar al día con la función nueva.'
+  irene: 'Irene, deja la guía de Ubicar al día con la función nueva.', kripke: 'Kripke, ¿cuántos días dura el limpiador de piso en la bodega de aseo y cuánto pido para 60 días?'
 };
 const PALABRAS = {
   wiggins: 'tokens ahorro presupuesto modelo encargo límite sesión', hannibal: 'plan pasos riesgos cambio grande decisiones', face: 'diseño ux ui pantalla visual botón identidad solape teléfono', ba: 'stock inventario descuento doble transacción movimiento carrera duplicar',
@@ -26,7 +26,7 @@ const PALABRAS = {
   raj: 'consumo mínimo reposición pedido compra campaña invierno abc cobertura desabastecimiento', penny: 'terreno bodega guantes pasos toques teléfono rápido orden físico', bernadette: 'medicamento farmacia fefo vencimiento frío controlado dau carro de paro bandeja suero',
   stuart: 'catálogo producto duplicado categoría unidad empaque caja foto nombre mercado público', fowler: 'auditoría conteo toma ajuste conciliación contable saldo exactitud', mycroft: 'tablero ramas pr versión pendientes estado choques duplicado',
   sherlock: 'reproducir error captura prueba playwright demostrar funciona bug', lestrade: 'cumplimiento pedido entregado publicar lista oc decisiones reglas versión', watson: 'producción despliegue sitio versión acta publicado',
-  hudson: 'lecciones errores repetidos guardian mapa funciones regla automática', irene: 'manual guía capturas pasos texto bodega ayuda'
+  hudson: 'lecciones errores repetidos guardian mapa funciones regla automática', irene: 'manual guía capturas pasos texto bodega ayuda', kripke: 'tendencia consumo proyección compra frecuencia rotación días dura excel semanal'
 };
 function construir() {
   const doc = leer('docs/EQUIPO_AGENTES.md'), equipos = {}, personajes = {}, orden = [];

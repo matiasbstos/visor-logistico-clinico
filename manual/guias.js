@@ -72,6 +72,14 @@
             { t: '¿Cómo va empacado?', x: 'Revisa cajas y unidades por caja (vienen de la ficha) y toca «Imprimir etiquetas». Se abre el editor de etiquetas ya lleno.', img: 'unidad-etiquetas-entrega-3.webp' },
             { t: 'Nota', x: 'Esto solo crea etiquetas: el stock no cambia. Si el producto y lote ya tiene etiqueta, aparece «Ya tiene etiqueta».', img: null }
         ] },
+        { id: 'tendencias-consumo', titulo: 'Tendencias de consumo', resumen: 'Ver cuánto se usa cada insumo, cuántos días dura en cada ubicación y cuánto comprar; bajar el contable y el disponible en Excel.', vistas: ['view-tendencias', 'view-auditoria'], pasos: [
+            { t: 'Abre Tendencias de consumo', x: 'Menú Inventario → «Tendencias de consumo». Elige el período (30, 60 o 90 días) y, si quieres, la bodega, la zona o la ubicación.', img: null },
+            { t: 'Busca el producto', x: 'Escribe el nombre y elígelo de la lista. Ves cuánto se consumió, el promedio al día, el gráfico por semana y cuántos días alcanza lo disponible.', img: null },
+            { t: 'Cuánto dura en cada ubicación', x: 'Por cada ubicación: desde que se repone hasta el conteo que la deja en 0 (o hasta la siguiente reposición). Ejemplo: el limpiador de piso repuesto el lunes que al jueves ya no está = dura 3 días. Para que se mida, cuenta y repón con «Contar y reponer».', img: null },
+            { t: 'Cuánto comprar', x: 'Arriba pon para cuántos días compras (30, 60 o 90, o escribe otro) y los días de seguridad (7 por defecto). Sugerido = consumo al día × días + seguridad − disponible − lo que viene en camino en las OC.', img: null },
+            { t: 'Todos los productos', x: 'La tabla de abajo trae todos los productos. Toca un encabezado para ordenar; por defecto salen primero los que se acaban antes. «Exportar a Excel» baja la tabla completa.', img: null },
+            { t: 'Contable y disponible en Excel', x: 'En Auditoría → Disponible, «Excel contable y disponible» baja un archivo con dos hojas, con subtotal por bodega y total. El CSV sigue disponible al lado.', img: null }
+        ] },
         { id: 'etiqueta-recepcion', titulo: 'Etiqueta con fecha de recepción', resumen: 'Qué trae la etiqueta de caja y cómo imprimirla.', vistas: ['view-bultos'], pasos: [
             { t: 'Abre Bultos y etiquetas', x: 'Menú Bodegas → Bultos y etiquetas. Elige la caja.', img: 'etiqueta-recepcion-1.webp' },
             { t: 'Mira la vista previa', x: 'Arriba dice «RECIBIDO dd-mm-aaaa»; abajo, la línea «OC · REC · proveedor». Todo va en negrita para que la Zebra lo imprima bien.', img: 'etiqueta-recepcion-2.webp' }

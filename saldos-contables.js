@@ -5,7 +5,7 @@
      Saldo contable         = en sistema − sobregiro   (puede ser negativo)
      Disponible             = máx(0, en sistema − sobregiro)
    Cuando ingresa la OC/SDC (sube "en sistema") se CUADRA: se descuenta lo ya entregado y queda lo disponible.
-   Informes CSV (Excel): contable (valorizado) y disponible. Sin datos de pacientes.
+   Informes: Excel (.xlsx, hojas Contable y Disponible; v21.329) y CSV como opción secundaria. Sin datos de pacientes.
    ========================================================================== */
 (function (window, document) {
     'use strict';
@@ -73,18 +73,28 @@
         const secSol = sols.length && S ? [[], ['SOLICITUDES DE INSUMOS'], S.CAB_INFORME, ...S.filasInforme(sols), [], ['COMPROMETIDO POR SOLICITUDES (confirmado y no entregado)'], ['Producto', 'Bodega', 'Comprometido', 'Solicitudes'], ...S.comprometido(sols).map(c => [c.nombre, c.bodega, c.qty, c.sols.join(', ')])] : [];
         return '﻿' + [cab, ...l, tot, ...rec, ...secRec, ...secEnt, ...secSol].map(x => x.map(celda).join(';')).join('\r\n');
     }
-    async function descargar(tipo) {
+    /* v21.329 (4.360): los datos del informe se juntan una vez; salen en Excel (.xlsx, hojas «Contable» y «Disponible», con
+       subtotal por bodega y total, vía SAR_Informes.libroSemanal) o en CSV como opción secundaria. */
+    async function datosInforme() {
         const f = fs();
+        // El informe lleva TODO el stock (no solo lo con sobregiro) y las recepciones de OC.
+        const sn = await f.getDocs(f.query(f.collection(db(), 'Insumos'), f.limit(3000)));
+        const todas = []; sn.forEach(d => todas.push(fila(d.id, d.data())));
+        todas.sort((a, b) => a.bodega.localeCompare(b.bodega, 'es') || a.nombre.localeCompare(b.nombre, 'es'));
+        if (recs == null) await cargarRec();
+        let porRecibir = [], grupos = []; try { if (window.SAR_Pendientes) { const dd = await window.SAR_Pendientes.datos(); porRecibir = dd.porRecibir; grupos = dd.grupos; } } catch (e) { /* el informe sale sin estas secciones */ }
+        return { filas: todas, recs: recs || [], porRecibir, grupos };
+    }
+    async function descargar(tipo, formato) {
         try {
-            // El informe lleva TODO el stock (no solo lo con sobregiro) y las recepciones de OC.
-            const sn = await f.getDocs(f.query(f.collection(db(), 'Insumos'), f.limit(3000)));
-            const todas = []; sn.forEach(d => todas.push(fila(d.id, d.data())));
-            todas.sort((a, b) => a.bodega.localeCompare(b.bodega, 'es') || a.nombre.localeCompare(b.nombre, 'es'));
-            if (recs == null) await cargarRec();
-            let porRecibir = [], grupos = []; try { if (window.SAR_Pendientes) { const dd = await window.SAR_Pendientes.datos(); porRecibir = dd.porRecibir; grupos = dd.grupos; } } catch (e) { /* el informe sale sin estas secciones */ }
-            if (!todas.length && !(recs || []).length) { toast('Informe', 'No hay datos para exportar.', 'warning'); return; }
+            const dd = await datosInforme();
+            if (!dd.filas.length && !dd.recs.length) { toast('Informe', 'No hay datos para exportar.', 'warning'); return; }
             const hoy = new Date().toISOString().slice(0, 10);
-            const a = document.createElement('a'); a.href = URL.createObjectURL(new Blob([csv(tipo, { filas: todas, recs: recs || [], porRecibir, grupos, solicitudes: window.SAR_Solicitudes ? await window.SAR_Solicitudes.leerTodas().catch(() => []) : [] })], { type: 'text/csv;charset=utf-8' }));
+            if (formato === 'xlsx') {
+                if (!window.SAR_Informes || !window.XLSX) { toast('Informe', 'El generador de Excel aún no carga. Intenta de nuevo en unos segundos o descarga el CSV.', 'warning'); return; }
+                window.SAR_Informes.descargarXlsx(dd, `Contable_y_disponible_${hoy}.xlsx`); toast('Informe', 'Excel descargado: hojas «Contable» y «Disponible».', 'success'); return;
+            }
+            const a = document.createElement('a'); a.href = URL.createObjectURL(new Blob([csv(tipo, { ...dd, solicitudes: window.SAR_Solicitudes ? await window.SAR_Solicitudes.leerTodas().catch(() => []) : [] })], { type: 'text/csv;charset=utf-8' }));
             a.download = `Informe_${tipo}_${hoy}.csv`; document.body.appendChild(a); a.click(); setTimeout(() => { URL.revokeObjectURL(a.href); a.remove(); }, 500);
         } catch (e) { toast('Informe', 'No se pudo generar: ' + e.message, 'error'); }
     }
@@ -248,7 +258,9 @@
           <select id="sal-b" class="form-control" aria-label="Bodega"><option value="">Todas las bodegas</option>${bodegas.map(b => `<option${b === bodega ? ' selected' : ''}>${esc(b)}</option>`).join('')}</select>
           <label class="act-chk"><input type="checkbox" id="sal-sp"${soloPend ? ' checked' : ''}> Solo con sobregiro</label>
           <button type="button" class="btn btn-outline" id="sal-act"><i class="ph ph-arrows-clockwise"></i> Actualizar</button>
-          <button type="button" class="btn btn-outline" id="sal-cd"><i class="ph ph-download-simple"></i> Informe disponible (Excel)</button>
+          <button type="button" class="btn btn-outline" id="sal-cx"><i class="ph ph-microsoft-excel-logo"></i> Excel contable y disponible</button>
+          <button type="button" class="btn btn-outline btn-sm" id="sal-cd" title="Informe disponible en CSV">CSV disponible</button>
+          <button type="button" class="btn btn-outline btn-sm" id="sal-cc" title="Informe contable en CSV">CSV contable</button>
           ${listos.length ? `<button type="button" class="btn btn-primary" id="sal-todo">Cuadrar ${listos.length} listo${listos.length > 1 ? 's' : ''}</button>` : ''}
         </div>
         <div class="sal-res"><div><b>${vis.reduce((s, x) => s + x.disp, 0).toLocaleString('es-CL')}</b><span>unidades disponibles</span></div><div><b>${vis.length}</b><span>productos en bodega</span></div><div><b>${vis.filter(x => x.sg > 0).length}</b><span>con sobregiro (${sum('sg')} u.)</span></div><div><b>${clp(vis.reduce((s, x) => s + x.valDisp, 0))}</b><span>valor disponible</span></div></div>
@@ -282,7 +294,9 @@
         const sq = r.querySelector('#sal-q'); sq.addEventListener('input', () => { busq = sq.value; const pos = sq.selectionStart; pintar(); const n = document.getElementById('sal-q'); if (n) { n.focus(); n.setSelectionRange(pos, pos); } });
         r.querySelector('#sal-act').addEventListener('click', cargar);
         r.querySelectorAll('.sal-ver').forEach(b => b.addEventListener('click', () => { tab = 'cont'; contQ = b.dataset.n; abrirLibro({ nombre: b.dataset.n, codigo: b.dataset.c }); }));
-        r.querySelector('#sal-cd').addEventListener('click', () => descargar('disponible'));
+        r.querySelector('#sal-cd').addEventListener('click', () => descargar('disponible', 'csv'));
+        r.querySelector('#sal-cc').addEventListener('click', () => descargar('contable', 'csv'));
+        r.querySelector('#sal-cx').addEventListener('click', () => descargar('', 'xlsx'));
         r.querySelectorAll('.sal-q').forEach(b => b.addEventListener('click', async () => {
             const ref = (prompt('N° de la OC/SDC con que ingresó este stock (opcional):') || '').trim();
             b.disabled = true;
@@ -312,5 +326,5 @@
         });
     }
     function abrir() { cargar(); }
-    window.SAR_Saldos = { detalleMov, abrir, seguir, pintarSeg, _id: (v) => { segId = v; }, fila, csv: (t) => csv(t), _set: (f) => { filas = f; } };
+    window.SAR_Saldos = { detalleMov, abrir, seguir, pintarSeg, _id: (v) => { segId = v; }, fila, csv: (t) => csv(t), datosInforme, _set: (f) => { filas = f; } };
 })(window, document);

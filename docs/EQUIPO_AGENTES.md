@@ -24,6 +24,7 @@ Dedicado **solo a logística e inventario** de insumos clínicos, con cada cargo
 | **Sheldon** | Sheldon Cooper | Especialista en normas, nivel EMLog · GS1, UDI (MDR), Reglamento 2016/161 | Trazabilidad, códigos, lotes, vencimientos, correlativos |
 | **Howard** | Howard Wolowitz | Técnico de identificación automática · ISO/IEC 15417 y 15416, etiqueta GS1 | Pistolas, Zebra, etiquetas, simbologías, calidad de impresión |
 | **Raj** | Rajesh Koothrappali | Planificador, nivel ESLog · Dynamics 365, EAHP | Consumo, ABC/XYZ, mínimos, stock de seguridad, punto de pedido |
+| **Kripke** | Barry Kripke | Analista de consumo y demanda · Dynamics 365 (cobertura), ABC/XYZ | Tendencias de consumo, días que dura una reposición, proyección de compra (trabaja con Raj) |
 | **Penny** | Penny | Operaria, nivel EJLog · ISO 11228-1, EU-OSHA (+ 5S/Lean, de origen japonés) | Uso real en bodega: pasos, teléfono, guantes, orden físico |
 | **Bernadette** | Bernadette Rostenkowski | Farmacia hospitalaria · EAHP, Buenas Prácticas de Distribución UE | FEFO, vencimientos, cadena de frío, controlados, bandejas, carro de paro |
 | **Stuart** | Stuart Bloom | Datos maestros · EMDN, EDQM Standard Terms, eCl@ss | Catálogo, duplicados, unidades de empaque, categorías, fotos |

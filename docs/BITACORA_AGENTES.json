@@ -113,7 +113,7 @@
    {
     "fecha": "2026-12-12",
     "tarea": "Diagnosticó la lentitud de confirmaciones (cada línea, una operación en serie); base de las confirmaciones en lote",
-    "ref": "v21.328"
+    "ref": "v21.330"
    },
    {
     "fecha": "2026-12-12",
@@ -176,6 +176,13 @@
     "fecha": "2026-12-12",
     "tarea": "Editor de etiquetas: corrige nombre y u/caja en la ficha del producto",
     "ref": "v21.325"
+   }
+  ],
+  "kripke": [
+   {
+    "fecha": "2026-12-12",
+    "tarea": "Creado: analista de consumo y proyección de compra (Tendencias de consumo)",
+    "ref": "v21.329"
    }
   ]
  }

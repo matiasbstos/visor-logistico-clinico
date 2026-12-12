@@ -205,6 +205,87 @@ t('anular: si una etiqueta ya tuvo salida, no se anula y el stock no cambia', as
   delete window.SAR_Progreso;
 });
 
+// ---------------- 4.358: sin duplicados (auditoría B.A.) ----------------
+const regsDe = (fsm) => [...fsm.datos.entries()].filter(([k, d]) => k.startsWith('Contadores/reg-') && d.tipo === 'regularizacion').map(([, d]) => d);
+const preguntas = []; const responder = (v) => { preguntas.length = 0; window.SAR_Progreso = { confirmar: async (o) => { preguntas.push(o); return typeof v === 'function' ? v(o) : v; } }; };
+t('4.358 reintento: se corta la respuesta tras confirmar y se guarda otra vez → no vuelve a sumar (Contadores/regop-<id>)', async () => {
+  const { fsm, R } = entorno(); llenar({ cantidad: 100 }); await R._pruebas.recargar();
+  // se confirma la tx de la regularización pero la respuesta no llega (la reserva de folios no se corta)
+  let cortar = false; const M = window.SAR_Mov, rg = M.registrar; M.registrar = (...a) => { cortar = true; M.registrar = rg; return rg(...a); };
+  const rt = fsm.F.runTransaction; fsm.F.runTransaction = async (...a) => { const r = await rt(...a); if (cortar) { cortar = false; const e = new Error('unavailable: se cortó'); e.code = 'unavailable'; throw e; } return r; };
+  await R._pruebas.guardar(); assert.strictEqual(regsDe(fsm).length, 1, [...fsm.datos.keys()].join());
+  await R._pruebas.guardar();   // misma operación (el formulario no se limpió)
+  assert.strictEqual(regsDe(fsm).length, 1); assert.strictEqual(fsm.leer('Insumos', 'gasa').quantity, 100); assert.strictEqual(movs(fsm).length, 1);
+  assert.ok(avisos.some(a => /Ya estaba guardada/.test(a.t)), avisos.map(a => a.t).join(' | '));
+  assert.ok([...fsm.datos.keys()].some(k => /^Contadores\/regop-/.test(k)));
+});
+t('4.358 misma caja dos veces / lote con BUL de la OC: pregunta «¿Es stock adicional?» con folios y unidades; si se cancela no escribe', async () => {
+  const { fsm, R } = entorno(); responder(false);
+  llenar({ cantidad: 100 }); await R._pruebas.recargar(); await R._pruebas.guardar();
+  assert.strictEqual(preguntas.length, 0, 'la primera vez no hay etiquetas: no pregunta');
+  llenar({ cantidad: 100 }); await R._pruebas.guardar();
+  assert.ok(preguntas.length === 1 && /100 u\.<\/b> etiquetadas \(BUL-\d{4}-000101\)/.test(preguntas[0].texto), JSON.stringify(preguntas));
+  assert.strictEqual(regsDe(fsm).length, 1); assert.strictEqual(fsm.leer('Insumos', 'gasa').quantity, 100);
+  const e2 = entorno(); responder(false);
+  e2.fsm.poner('Contadores', `bulto-BUL-${anio}-000050`, { tipo: 'bulto', folio: `BUL-${anio}-000050`, origen: 'recepcion', insumoId: 'gasa', nombre: 'COMPRESA GASA (glosa OC)', lote: 'L1', bodega: 'Bodega Central', estado: 'CERRADA', contenido: 100, inicial: 100 });
+  llenar({ cantidad: 100 }); await e2.R._pruebas.recargar(); await e2.R._pruebas.guardar();
+  assert.ok(preguntas.length === 1 && preguntas[0].texto.includes(`BUL-${anio}-000050`)); assert.strictEqual(regsDe(e2.fsm).length, 0); assert.strictEqual(e2.fsm.leer('Insumos', 'gasa').quantity, 100);
+  responder(true); await e2.R._pruebas.guardar();   // «Sí, es stock adicional»
+  assert.strictEqual(e2.fsm.leer('Insumos', 'gasa').quantity, 200); delete window.SAR_Progreso;
+});
+t('4.358 lote escrito distinto: «ab 123» se guarda en AB-123 (no crea otro lote); un lote solo parecido pide confirmación', async () => {
+  const { fsm, R } = entorno(); responder(false);
+  fsm.poner('Insumos', 'gasa', { name: 'GASA ESTERIL 10X10', quantity: 100, location: 'Bodega Central', batch: 'AB-123', expirationDate: '2030-01-31', batches: [{ batch: 'AB-123', quantity: 100, expirationDate: '2030-01-31' }] });
+  assert.strictEqual(R.loteExistenteCanonico('AB 123', ['AB-123']), 'AB-123'); assert.strictEqual(R.loteExistenteCanonico('S/L', ['SL']), 'S/L');
+  llenar({ lote: 'ab 123', cantidad: 100 }); await R._pruebas.recargar(); await R._pruebas.guardar();
+  const ins = fsm.leer('Insumos', 'gasa'); assert.deepStrictEqual(ins.batches.map(b => b.batch), ['AB-123']); assert.strictEqual(ins.quantity, 100);
+  assert.strictEqual(regsDe(fsm)[0].lote, 'AB-123'); assert.ok(bultos(fsm).every(b => b.lote === 'AB-123'));
+  llenar({ lote: 'AB-124', cantidad: 5 }); await R._pruebas.guardar();
+  assert.ok(preguntas.some(p => /otro lote/.test(p.titulo)), JSON.stringify(preguntas)); assert.strictEqual(regsDe(fsm).length, 1);
+  delete window.SAR_Progreso;
+});
+t('4.358 lo ya etiquetado se lee por producto (insumoId/nombre), no del listado general de 5000', async () => {
+  const { fsm, B, R } = entorno(); responder(true);
+  B.listar = async () => [];   // el listado general ya no alcanza a ver la etiqueta
+  fsm.poner('Contadores', `bulto-BUL-${anio}-000040`, { tipo: 'bulto', folio: `BUL-${anio}-000040`, insumoId: 'gasa', nombre: 'GASA ESTERIL 10X10', lote: 'L1', bodega: 'Bodega Central', estado: 'CERRADA', contenido: 60, inicial: 60 });
+  llenar({ cantidad: 60 }); await R._pruebas.recargar(); await R._pruebas.guardar();
+  const r = regsDe(fsm)[0]; assert.strictEqual(r.cantidad_ratificada, 40); assert.strictEqual(r.cantidad_excedente, 20); assert.strictEqual(fsm.leer('Insumos', 'gasa').quantity, 120);
+  delete window.SAR_Progreso;
+});
+t('4.358 Recientes: ordena por creadoEnISO desc (y el índice está en firestore.indexes.json)', async () => {
+  const { fsm, R } = entorno(), pedidos = []; fsm.F.orderBy = (c, d) => { pedidos.push(c + ' ' + d); return {}; };
+  await R._pruebas.recargar(); assert.ok(pedidos.includes('creadoEnISO desc'), pedidos.join(','));
+  const idx = JSON.parse(require('fs').readFileSync(raiz('firestore.indexes.json'), 'utf8')).indexes;
+  assert.ok(idx.some(i => i.collectionGroup === 'Contadores' && i.fields.map(f => f.fieldPath + ':' + f.order).join() === 'tipo:ASCENDING,creadoEnISO:DESCENDING'));
+});
+t('4.358 anular una REG hecha desde Ubicar (sin etiquetas): revierte el excedente y baja la asignación de esa ubicación en la misma tx', async () => {
+  const { fsm, R } = entorno(); responder(true); window.addEventListener = window.addEventListener || (() => {}); cargar('ubicar.js');
+  fsm.poner('Insumos', 'gasa', { name: 'GASA ESTERIL 10X10', quantity: 120, location: 'Bodega Central', batch: 'L1', expirationDate: '2030-01-31', batches: [{ batch: 'L1', quantity: 120, expirationDate: '2030-01-31' }] });
+  fsm.poner('Contadores', `reg-REG-${anio}-00077`, { tipo: 'regularizacion', folio: `REG-${anio}-00077`, estado: 'ACTIVA', origen: 'ubicar', insumoId: 'gasa', nombre: 'GASA ESTERIL 10X10', lote: 'L1', bodega: 'Bodega Central', bodegaId: 'bc', ubicacion: 'E1-A', movId: 'ubic-op1-l1',
+    cantidad_contada: 30, cantidad_ratificada: 10, cantidad_excedente: 20, modoBodega: 'misma', bultoPadre: '', bultosInteriores: [] });
+  fsm.poner('Asignaciones_Ubicacion', 'a1', { bodegaId: 'bc', codigo: 'E1-A', insumoId: 'gasa', lote: 'L1', cantidad: 30, modelo: 'insumo-lote' });
+  fsm.poner('Asignaciones_Ubicacion', 'a2', { bodegaId: 'bc', codigo: 'E2-B', insumoId: 'gasa', lote: 'L1', cantidad: 5, modelo: 'insumo-lote' });
+  await R._pruebas.anular(`REG-${anio}-00077`);
+  assert.strictEqual(fsm.leer('Contadores', `reg-REG-${anio}-00077`).estado, 'ANULADA', avisos.map(a => a.m).join(' | '));
+  assert.strictEqual(fsm.leer('Insumos', 'gasa').quantity, 100);
+  assert.strictEqual(fsm.leer('Asignaciones_Ubicacion', 'a1').cantidad, 0); assert.strictEqual(fsm.leer('Asignaciones_Ubicacion', 'a2').cantidad, 5);
+  const m = movs(fsm).find(x => x.id === `anul-REG-${anio}-00077`); assert.strictEqual(m.delta, -20); assert.strictEqual(m.revierteA, 'ubic-op1-l1');
+  delete window.SAR_Progreso; delete window.SAR_Ubicar;
+});
+t('4.358 vencimiento: «sin vencimiento» no borra la fecha del lote; otra fecha solo como rectificación confirmada y registrada', async () => {
+  const { fsm, R } = entorno(); responder(false);
+  llenar({ cantidad: 10 }); form['reg-vence'].value = ''; form['reg-sin-vence'].checked = true;
+  await R._pruebas.recargar(); await R._pruebas.guardar();
+  assert.strictEqual(fsm.leer('Insumos', 'gasa').batches[0].expirationDate, '2030-01-31'); assert.ok(bultos(fsm).every(b => b.vence === '2030-01-31'));
+  llenar({ cantidad: 5, vence: '2027-06-30' }); await R._pruebas.guardar();
+  assert.ok(preguntas.some(p => /Rectificar/.test(p.titulo))); assert.strictEqual(regsDe(fsm).length, 1, 'cancelado: no se guarda');
+  assert.strictEqual(fsm.leer('Insumos', 'gasa').batches[0].expirationDate, '2030-01-31');
+  responder(true); await R._pruebas.guardar();
+  assert.strictEqual(fsm.leer('Insumos', 'gasa').batches[0].expirationDate, '2027-06-30');
+  const r = regsDe(fsm).find(x => x.cantidad_contada === 5); assert.deepStrictEqual(r.rectificaciones.vence, { anterior: '2030-01-31', nuevo: '2027-06-30' });
+  delete window.SAR_Progreso;
+});
+
 (async () => {
   for (const [nombre, f] of pruebas) {
     try { avisos.length = 0; await f(); n++; console.log('OK    ' + nombre); }

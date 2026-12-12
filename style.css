@@ -8390,3 +8390,39 @@ body[data-user-role="enfermero"] .solo-personal, body[data-user-role="transitori
 .ubi-asis__conf { display: flex; gap: 8px; align-items: center; justify-content: space-between; margin: 4px 0; font-size: .9em; }
 .ubi-asis__conf input { max-width: 55%; min-height: 38px; }
 @media (max-width: 640px) { .ubi-con { max-width: none; flex: 1 1 140px; } .ubi-asis__conf { flex-direction: column; align-items: stretch; } .ubi-asis__conf input { max-width: none; } }
+
+/* v21.329 (4.360) Tendencias de consumo */
+.tend-barra .form-control { min-width: 150px; }
+.tend-barra #tend-q { min-width: 220px; max-width: 320px; }
+.tend-proy { background: var(--sar-blue-light); border-radius: 10px; padding: 8px 12px; }
+.tend-proy label { display: inline-flex; align-items: center; gap: 6px; font-size: .88rem; color: var(--sar-blue); font-weight: 600; margin: 0; }
+.tend-proy input[type=number] { width: 76px; min-width: 0 !important; }
+.tend-chips { display: inline-flex; gap: 4px; }
+.tend-chips .btn { height: 32px !important; padding: 0 10px; }
+.tend-chips .btn.on { background: var(--sar-blue); color: #fff; border-color: var(--sar-blue); }
+.tend-ficha { background: #fff; border: 1px solid var(--id-borde); border-radius: 12px; padding: 14px 16px; margin-bottom: 16px; }
+.tend-tit { margin: 0 0 10px; font-size: 1.1rem; color: var(--sar-blue); overflow-wrap: anywhere; }
+.tend-ficha h4, .tend-cab h4 { font-size: .95rem; color: var(--sar-blue); margin: 14px 0 8px; }
+.tend-graf { position: relative; height: 220px; margin: 6px 0 10px; }
+.tend-proy-res { border-left: 4px solid var(--sar-orange-strong); background: #FFF7F2; border-radius: 8px; padding: 8px 12px; }
+.tend-proy-res h4 { margin: 0 0 4px; }
+.tend-proy-res p { margin: 0; font-size: .9rem; }
+.tend-proy-res b { font-size: 1.15rem; color: var(--sar-orange-strong); }
+.tend-cab { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 8px; }
+.tend-tabla .sal-fila { grid-template-columns: minmax(200px, 2.6fr) repeat(6, minmax(76px, 1fr)); }
+.tend-dur .sal-fila { grid-template-columns: minmax(200px, 2.4fr) repeat(3, minmax(90px, 1fr)); min-width: 0; }
+.tend-ord { background: none; border: 0; padding: 0; font: inherit; color: inherit; text-transform: inherit; cursor: pointer; text-align: left; }
+.tend-ord.on { text-decoration: underline; }
+@media (max-width: 600px) {
+  .tend-barra .form-control, .tend-barra #tend-q { min-width: 0; max-width: none; width: 100%; }
+  .tend-proy label { flex-wrap: wrap; }
+  .tend-tabla .sal-fila { display: grid; grid-template-columns: 1fr 1fr; min-width: 0; gap: 4px 10px; }
+  .tend-tabla .sal-fila > span:first-child { grid-column: 1 / -1; }
+  .tend-tabla .sal-fila > span[data-l]::before { content: attr(data-l) ": "; color: var(--text-muted); font-size: .76rem; }
+  .tend-tabla .sal-cab { grid-template-columns: repeat(3, auto); }
+  .tend-tabla .sal-cab > span:first-child { grid-column: auto; }
+  .tend-dur .sal-fila { grid-template-columns: 1fr 1fr 1fr; }
+  .tend-dur .sal-fila > span:first-child { grid-column: 1 / -1; }
+  .tend-graf { height: 180px; }
+}
+body[data-user-role="enfermero"] .menu-item[data-target="view-tendencias"] { display: none !important; }

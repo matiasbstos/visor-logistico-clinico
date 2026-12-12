@@ -108,6 +108,8 @@ const urlsToCache = [
   './nomenclaturas.js?v=21.327',
   './errores.js?v=21.327',
   './saldos-contables.js?v=21.327',
+  './informes-excel.js?v=21.327',
+  './tendencias-consumo.js?v=21.327',
   './assets/logo/marca.svg',
   './assets/icon-192.png',
   './assets/icon-fotos-192.png',

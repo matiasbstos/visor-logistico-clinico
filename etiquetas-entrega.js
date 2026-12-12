@@ -65,7 +65,7 @@
     ov.innerHTML = `<div class="bu-c"><div class="bu-cab"><h3>¿Cómo va empacado? · ${esc(ctx.doc || '')}</h3><button type="button" class="fp-x bu-x" aria-label="Cerrar">×</button></div><div class="bu-b">
       <p class="si-v">${esc(ctx.origen || '')}${ctx.origen && ctx.destino ? ' → ' : ''}${esc(ctx.destino || '')}. Indica las cajas y lo que trae cada una (la ficha propone las u. por caja). Luego se abre la etiqueta con los datos puestos para revisarla e imprimirla. <b>Aquí no cambia el stock.</b></p>
       ${bultos.length || !nuevas.length ? '' : '<p class="si-v ee-av">No pude revisar las etiquetas existentes: confirma en Bultos y etiquetas que no estén ya etiquetadas.</p>'}
-      <div class="fp-tw"><table class="si-tb ee-tb"><thead><tr><th>Producto</th><th>Cajas</th><th>U. por caja</th><th>Interiores</th><th>U. por interior</th></tr></thead><tbody>${nuevas.map(fila).join('')}${conEtiqueta.map(filaYa).join('')}</tbody></table></div>
+      <div class="fp-tw"><table class="si-tb ee-tb"><thead><tr><th>Producto</th><th>Cajas</th><th>U. por caja</th><th>Interiores</th><th>U. por interior</th></tr></thead><tbody>${nuevas.map(fila).join('') /* guardian-ok: fila escapa con esc() */}${conEtiqueta.map(filaYa).join('') /* guardian-ok: filaYa escapa con esc() */}</tbody></table></div>
       <div class="fp-facc"><button type="button" class="btn btn-secondary" id="ee-no">Ahora no</button><button type="button" class="btn btn-primary" id="ee-si"${nuevas.length ? '' : ' disabled'}><i class="ph-bold ph-printer" aria-hidden="true"></i> Imprimir etiquetas</button></div></div></div>`;
     document.body.appendChild(ov);
     return new Promise(fin => {

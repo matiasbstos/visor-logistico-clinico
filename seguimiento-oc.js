@@ -1102,8 +1102,8 @@
                 if (cant > 0) {
                     const nombre = String(l.insumoName || l.descripcion).trim(); let id = null;
                     const q = await fs().getDocs(fs().query(fs().collection(db(), 'Insumos'), fs().where('name', '==', nombre), fs().limit(10)));
-                    q.forEach(d => { if (!id && d.data().location === origen) id = d.id; });
-                    if (!id) { const t = await fs().getDoc(fs().doc(db(), 'Insumos', `tras_${slug(nombre)}__${slug(origen)}`)); if (t.exists()) id = t.id; }
+                    q.forEach(d => { if (!id && d.data().location === origen && !d.data().fusionadoEn) id = d.id; });
+                    if (!id) { const t = await fs().getDoc(fs().doc(db(), 'Insumos', `tras_${slug(nombre)}__${slug(origen)}`)); if (t.exists()) { id = t.id; if (t.data().fusionadoEn && window.SAR_Fusion) { const v = await window.SAR_Fusion.seguir(t.id); id = v ? v.id : null; } } }   /* ficha unida: la que quedó */
                     items.push(id ? { id, nombre, cantidad: cant, ocI: i } : { manual: true, nombre, cantidad: cant, ocI: i });
                 }
             }
@@ -1248,7 +1248,7 @@
         const refs = [];
         for (const c of cambios) {
             const snap = await f.getDocs(f.query(f.collection(db(), 'Insumos'), f.where('name', '==', c.insumoName), f.limit(10)));
-            let ref = null; snap.forEach(x => { const l = x.data().location; if (!ref && (l === c.bodega || !l)) ref = f.doc(f.collection(db(), 'Insumos'), x.id); });
+            let ref = null; snap.forEach(x => { const l = x.data().location; if (!ref && (l === c.bodega || !l) && !x.data().fusionadoEn) ref = f.doc(f.collection(db(), 'Insumos'), x.id); });
             if (!ref) throw new Error(`No se encontró "${c.insumoName}" en ${c.bodega}.`);
             refs.push(ref);
         }
@@ -1711,7 +1711,7 @@
                 if (!busca.has(k)) busca.set(k, (async () => {
                 const snap = await f.getDocs(f.query(f.collection(db(), 'Insumos'), f.where('name', '==', nombre), f.limit(10)));
                 /* v21.228: si hay repetidos con el mismo nombre, se suma al de esa bodega con más stock (antes: al primero, que podía ser un provisional en 0) */
-                let ref = null, mejor = -1; snap.forEach(x => { const dx = x.data(), l = String(dx.location || '').trim(), p = (l === String(central).trim() ? 1e9 : 0) + num(dx.quantity); if ((l === String(central).trim() || (!l && !String(dx.bodegaNombre || '').trim())) && dx.status !== 'CUARENTENA' && p > mejor) { mejor = p; ref = f.doc(f.collection(db(), 'Insumos'), x.id); } });
+                let ref = null, mejor = -1; snap.forEach(x => { const dx = x.data(), l = String(dx.location || '').trim(), p = (l === String(central).trim() ? 1e9 : 0) + num(dx.quantity); if ((l === String(central).trim() || (!l && !String(dx.bodegaNombre || '').trim())) && dx.status !== 'CUARENTENA' && !dx.fusionadoEn && p > mejor) { mejor = p; ref = f.doc(f.collection(db(), 'Insumos'), x.id); } });
                 // Si el producto ya estaba en el sistema con ese ID (p. ej. ingresado a mano en un acta), se suma a ese mismo insumo
                 if (!ref && cod) { const s2 = await f.getDocs(f.query(f.collection(db(), 'Insumos'), f.where('codigoMP', '==', cod), f.limit(10))); s2.forEach(x => { const l = x.data().location; if (!ref && (l === central || !l)) ref = f.doc(f.collection(db(), 'Insumos'), x.id); }); }
                 return ref; })());
@@ -1826,7 +1826,7 @@
         if (!ev || !Array.isArray(ev.detalle) || !ev.detalle.length) throw new Error('Esta recepción es anterior al registro detallado: no se puede anular automáticamente.');
         const key = rec.columna, central = rec.bodega || ev.bodegaDestino || '', conStock = !!rec.ingresoAStock;
         const ocRef = f.doc(f.collection(db(), 'Seguimiento_OC'), oc.id);
-        const grupos = new Map();
+        const grupos = new Map(), viejoDe = {};   /* id que quedó → id unido al que entró la recepción */
         if (conStock) {
             paso(`Buscando los productos en ${central}…`);
             /* 4.359: las búsquedas de todas las líneas a la vez; los errores y grupos, en el mismo orden */
@@ -1834,6 +1834,7 @@
                 const nombre = String(d.insumoName || '').trim();
                 const cod = String(((oc.lineas || [])[d.i] || {}).codigoMP || '').trim();
                 let ref = d.idInsumo ? f.doc(f.collection(db(), 'Insumos'), d.idInsumo) : null;   /* v21.228: el mismo registro al que entró */
+                if (ref && window.SAR_Fusion) { const v = await window.SAR_Fusion.seguir(d.idInsumo); if (v && v.id !== d.idInsumo) { viejoDe[v.id] = d.idInsumo; ref = f.doc(f.collection(db(), 'Insumos'), v.id); } }   /* recepción sobre una ficha unida después: se anula en la que quedó */
                 if (!ref) { let mejor = -1; const s1 = await f.getDocs(f.query(f.collection(db(), 'Insumos'), f.where('name', '==', nombre), f.limit(10)));
                   s1.forEach(x => { const dx = x.data(), l = String(dx.location || '').trim(), p = (l === String(central).trim() ? 1e9 : 0) + num(dx.quantity); if ((l === String(central).trim() || !l) && p > mejor) { mejor = p; ref = f.doc(f.collection(db(), 'Insumos'), x.id); } }); }
                 if (!ref && cod) { const s2 = await f.getDocs(f.query(f.collection(db(), 'Insumos'), f.where('codigoMP', '==', cod), f.limit(10))); s2.forEach(x => { const l = x.data().location; if (!ref && (l === central || !l)) ref = f.doc(f.collection(db(), 'Insumos'), x.id); }); }
@@ -1869,7 +1870,7 @@
                 if (!lotes.length && num(d.quantity) > 0) lotes = [{ batch: d.batch || 'S/L', quantity: num(d.quantity), expirationDate: d.expirationDate || 'N/A' }];
                 /* v21.230: si al recibir se descontó lo adeudado, se deshace exacto: vuelven a los MISMOS lotes las unidades cuadradas
                    (de actas aún vigentes), vuelven a quedar como adeudadas, y luego se retira todo lo que entró con la recepción. */
-                const cu = (Array.isArray(ev.cuadres) ? ev.cuadres : []).filter(c => c.idInsumo === g.ref.id);
+                const cu = (Array.isArray(ev.cuadres) ? ev.cuadres : []).filter(c => c.idInsumo === g.ref.id || (viejoDe[g.ref.id] && c.idInsumo === viejoDe[g.ref.id]));
                 const vigentes = cu.flatMap(c => (c.cubiertas || []).filter(x => (estadoActa[x.acta] || 'EMITIDA') === 'EMITIDA').map(x => ({ acta: x.acta, qty: num(x.qty) })));
                 let porVolver = vigentes.reduce((t, x) => t + x.qty, 0); const cuad = porVolver;
                 cu.flatMap(c => c.usados || []).forEach(u => { const k = Math.min(porVolver, num(u.used)); if (!(k > 0)) return; porVolver -= k;

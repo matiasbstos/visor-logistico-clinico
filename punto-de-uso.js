@@ -85,6 +85,15 @@
     if (leido.lote && loteK(leido.lote) !== 'S/L') { const p = cands.find(x => x.lote === loteK(leido.lote)); return p ? { p } : { error: `El lote ${loteK(leido.lote)} no es el despachado (${cands.map(x => x.lote).join(', ')}). Deja el lote que llegó en la solicitud.` }; }
     return { p: cands[0] };
   }
+  /** Puro (B.A.): con algo ya registrado en este conteo (mismo opId) no se vuelve a contar; se reintenta «Confirmar» (no duplica). */
+  const puedeRecontar = (e) => !Object.keys((e && e.hechas) || {}).length;
+  /** Puro (B.A.): lo leído al contar → fila nueva, la existente o {error} si el producto no tiene ficha en la zona (no se mete stock en otra bodega). */
+  function filaLeida(filas, insumos, r, bodegaNombre) {
+    const f = (filas || []).find(x => x.insumoId === r.insumoId || norm(x.nombre) === norm(r.nombre)); if (f) return { f };
+    const en = (insumos || []).find(x => norm(x.name) === norm(r.nombre) && String(x.location || '').trim() === bodegaNombre);
+    if (!en) return { error: `${r.nombre} no tiene stock en ${bodegaNombre}. Si está aquí, ingrésalo con Ubicar («No estaba en el stock») y después cuenta.` };
+    return { f: { insumoId: en.id, nombre: en.name, esperado: 0, lotes: [], max: 0, contado: 0, extra: true }, nueva: true };
+  }
   const idSolicitud = (bodegaId, fecha, n) => `PDU-${slug(bodegaId).toUpperCase()}-${fecha}${n > 1 ? '-' + n : ''}`;
 
   // ---------------- datos ----------------
@@ -104,18 +113,23 @@
     const F = fs(), D = db(), u = est.ubicacion, k = kDe(fila.insumoId), contado = ent(fila.contado), ruta = u.ruta || u.codigo;
     const refH = F.doc(D, 'Historial_Movimientos', `pdu-${est.opId}-${k}`), refAj = F.doc(D, 'Solicitudes_Ajuste', `pdu-${est.opId}-${k}`), refI = F.doc(D, 'Insumos', fila.insumoId);
     const M = MOTIVOS[fila.motivo] || MOTIVOS.consumo;
+    /* B.A.: se relee qué lotes hay hoy en la ubicación (otro pudo ubicar otro lote entre medio) */
+    const fresca = (await cargarUbicacion(u)).find(x => x.insumoId === fila.insumoId), ids = (fresca ? fresca.lotes : []).map(a => a.id);
     return F.runTransaction(D, async (tx) => {
-      const h = await tx.get(refH), aj = await tx.get(refAj); if (h.exists() || aj.exists()) return { ya: true, tipo: h.exists() ? 'consumo' : 'sobrante' };
+      const h = await tx.get(refH), aj = await tx.get(refAj);
+      if (h.exists()) { const x = h.data(); return { ya: true, tipo: x.type === 'CONSUMO_UBICACION' ? 'consumo' : 'merma', q: ent(x.quantity), esperado: ent(x.esperado), contado: ent(x.contado) }; }
+      if (aj.exists()) { const x = aj.data(); return { ya: true, tipo: 'sobrante', q: ent(x.cantidad), esperado: ent(x.esperado), contado: ent(x.contado) }; }
       const si = await tx.get(refI), lotes = [];
-      for (const a of fila.lotes || []) { const s = await tx.get(F.doc(D, 'Asignaciones_Ubicacion', a.id)); if (s.exists() && ent(s.data().cantidad) > 0) lotes.push({ id: a.id, lote: s.data().lote, vence: s.data().vence, cantidad: ent(s.data().cantidad) }); }
+      for (const a of ids.map(id => ({ id }))) { const s = await tx.get(F.doc(D, 'Asignaciones_Ubicacion', a.id)); if (s.exists() && ent(s.data().cantidad) > 0) lotes.push({ id: a.id, lote: s.data().lote, vence: s.data().vence, cantidad: ent(s.data().cantidad) }); }
       const esperado = lotes.reduce((t, a) => t + a.cantidad, 0), d = si.exists() ? si.data() : null;
+      if (fila.esperado != null && esperado !== ent(fila.esperado)) throw Object.assign(new Error(`La ubicación cambió (había ${ent(fila.esperado)} ubicadas al empezar y ahora hay ${esperado}): vuelve a contar.`), { cambio: true });
       if (contado < esperado) {
-        if (!d) throw new Error(`${fila.nombre}: la ficha ya no existe.`);
+        if (!d) throw Object.assign(new Error('Ubicado sin respaldo: la ficha ya no existe.'), { sinRespaldo: true });
         if (d.controlado && !['admin', 'administrador', 'global', 'superadmin'].includes(String((document.body && document.body.dataset && document.body.dataset.userRole) || '').toLowerCase())) throw new Error(`${fila.nombre} es controlado: el consumo lo confirma un administrador.`);
         const falt = esperado - contado, plan = planFaltante(lotes, falt), T = window.SAR_Traspaso;
         const fl = Array.isArray(d.batches) && d.batches.length ? d.batches : [{ batch: d.batch || 'S/L', quantity: num(d.quantity), expirationDate: d.expirationDate || '' }];
         const sel = plan.map(p => { const c = fl.filter(b => loteK(b.batch) === p.lote), b = c.find(x => String(x.expirationDate || '') === p.vence) || c.sort((x, y) => num(y.quantity) - num(x.quantity))[0];
-          if (!b || num(b.quantity) < p.q) throw new Error(`${fila.nombre}: el lote ${p.lote} tiene ${b ? num(b.quantity) : 0} u. en ${d.location || 'la zona'} y faltan ${p.q}.`);
+          if (!b || num(b.quantity) < p.q) throw Object.assign(new Error(`Ubicado sin respaldo: el lote ${p.lote} tiene ${b ? num(b.quantity) : 0} u. en ${d.location || 'la zona'} y en la ubicación faltan ${p.q}. Revisa el stock de la zona.`), { sinRespaldo: true });
           return { clave: String(b.batch || 'S/L') + '|' + String(b.expirationDate || ''), qty: p.q }; });
         const { lotes: quedan } = T.sacarLotes({ ...d, batches: fl }, sel), fin = num(d.quantity) - falt, lim = num(d.criticalLimit || d.stock_minimo || 50);
         tx.update(refI, { quantity: fin, batches: quedan, isCritical: fin <= lim, updatedAt: F.serverTimestamp() });
@@ -124,23 +138,22 @@
           bodegaOrigen: String(d.location || u.bodegaNombre || '').trim(), bodegaDestino: M.destino, document: `Conteo ${u.codigo}`, documento: `Conteo ${u.codigo}`, batch: plan.length === 1 ? plan[0].lote : 'MULTI-LOTE',
           lotes: plan.map(p => ({ lote: p.lote, vence: p.vence, q: p.q })), saldoAntes: num(d.quantity), saldoDespues: fin, ubicacion: u.codigo, ubicacionRuta: ruta, destinoId: u.bodegaId, opConteo: est.opId,
           motivo: M.nom, esperado, contado, ...(d.codigoSAR ? { codigoSAR: d.codigoSAR } : {}), observacion: `${M.nom} al contar ${ruta}: había ${esperado}, se contaron ${contado}` }, { f: F, db: D });
-        return { tipo: M.type === 'CONSUMO_UBICACION' ? 'consumo' : 'merma', q: falt, esperado };
+        return { tipo: M.type === 'CONSUMO_UBICACION' ? 'consumo' : 'merma', q: falt, esperado, contado };
       }
       if (contado > esperado) {
         const sob = contado - esperado, st = d ? num(d.quantity) : 0;
         tx.set(refAj, { code: `PDU-${u.codigo}`, insumoId: fila.insumoId, insumoName: (d && d.name) || fila.nombre, cantidad: sob, previousStock: st, projectedStock: st + sob,
           justificacion: `Sobrante al contar ${ruta}: había ${esperado} ubicadas y se contaron ${contado}.`, motivo: 'Sobrante al contar ubicación', observacion: String(fila.nota || '').slice(0, 300),
-          status: 'pendiente', date: F.serverTimestamp(), requester: usuario(), origen: 'punto-de-uso', ubicacion: u.codigo, bodegaId: u.bodegaId, opConteo: est.opId });
-        return { tipo: 'sobrante', q: sob, esperado };
+          status: 'pendiente', date: F.serverTimestamp(), requester: usuario(), origen: 'punto-de-uso', ubicacion: u.codigo, bodegaId: u.bodegaId, opConteo: est.opId, esperado, contado });
+        return { tipo: 'sobrante', q: sob, esperado, contado };
       }
-      return { tipo: 'ok', q: 0, esperado };
+      return { tipo: 'ok', q: 0, esperado, contado };
     });
   }
   /** Reposición: crea o actualiza la solicitud NUEVA de la zona del día. filas = [{insumoId, nombre, esperado, contado, max}] → {id, lineas} o null. */
   async function reposicion(est, filas, zona) {
     const F = fs(), D = db(), u = est.ubicacion, fecha = hoy(), z = zona || await leerZona(u.bodegaId);
-    const sn = await F.getDocs(F.query(F.collection(D, 'Solicitudes_Insumos'), F.where('origen', '==', 'punto-de-uso'), F.limit(500)));
-    const sols = (sn.docs || []).map(d => ({ id: d.id, ...d.data() })).filter(s => s.zonaId === u.bodegaId);
+    const sols = await solicitudesZona(u.bodegaId);
     const nuevas = (filas || []).filter(f => ent(f.max) > 0).map(f => ({ k: `${u.codigo}|${f.insumoId}`, f }));
     return F.runTransaction(D, async (tx) => {
       let ref = null, prev = null;
@@ -170,17 +183,24 @@
     est.hechas = est.hechas || {}; const errores = [], resultados = [];
     for (const f of est.filas) {
       const k = kDe(f.insumoId); if (est.hechas[k]) { resultados.push({ fila: f, ...est.hechas[k] }); continue; }
-      try { const r = await confirmarLinea(est, { ...f, contado: ent(f.contado) }); est.hechas[k] = { tipo: r.tipo, q: r.q, esperado: r.esperado }; resultados.push({ fila: f, ...r }); }
-      catch (e) { errores.push({ fila: f, mensaje: (e && e.message) || String(e) }); }
+      try { const r = await confirmarLinea(est, { ...f, contado: ent(f.contado) }); est.hechas[k] = { tipo: r.tipo, q: r.q, esperado: r.esperado, contado: r.contado }; resultados.push({ fila: f, ...r }); if (est.guardar) est.guardar(); }
+      catch (e) { errores.push({ fila: f, mensaje: (e && e.message) || String(e), sinRespaldo: !!(e && e.sinRespaldo), cambio: !!(e && e.cambio) }); }
     }
-    let solicitud = null;
-    if (!errores.length) solicitud = await reposicion(est, est.filas.map(f => ({ ...f, contado: ent(f.contado), esperado: est.hechas[kDe(f.insumoId)] && est.hechas[kDe(f.insumoId)].esperado != null ? est.hechas[kDe(f.insumoId)].esperado : f.esperado })));
-    return { resultados, errores, solicitud };
+    /* B.A.: la reposición sale con las líneas ya registradas, con lo contado que quedó guardado (no lo de pantalla); un cambio de
+       la ubicación no repone nada; un error de reposición no borra lo hecho (se reintenta con «Reintentar») */
+    let solicitud = null, errorRepo = '';
+    if (!errores.some(x => x.cambio)) {
+      const filas = est.filas.filter(f => est.hechas[kDe(f.insumoId)]).map(f => { const h = est.hechas[kDe(f.insumoId)]; return { ...f, contado: h.contado, esperado: h.esperado }; });
+      try { solicitud = filas.length ? await reposicion(est, filas) : null; } catch (e) { errorRepo = (e && e.message) || String(e); }
+    }
+    return { resultados, errores, solicitud, errorRepo };
   }
   /** Lo despachado por reponer en u. */
-  async function pendientesEn(u) {
-    const f = fs(), sn = await f.getDocs(f.query(f.collection(db(), 'Solicitudes_Insumos'), f.where('origen', '==', 'punto-de-uso'), f.limit(500)));
-    return pendientesReponer((sn.docs || []).map(d => ({ id: d.id, ...d.data() })), u);
+  async function pendientesEn(u) { return pendientesReponer(await solicitudesZona(u.bodegaId), u); }
+  /** Solicitudes PDU de UNA zona que siguen abiertas para la reposición (B.A.: filtro por zona; anuladas fuera). */
+  async function solicitudesZona(zonaId) {
+    const f = fs(), sn = await f.getDocs(f.query(f.collection(db(), 'Solicitudes_Insumos'), f.where('origen', '==', 'punto-de-uso'), f.where('zonaId', '==', zonaId), f.limit(300)));
+    return (sn.docs || []).map(d => ({ id: d.id, ...d.data() })).filter(s => !['ANULADA', 'RECHAZADA'].includes(s.estado));
   }
   /** Deja `qty` del pendiente p en su ubicación (movimiento + Asignación + cierre en una tx, vía Ubicar). lineaId estable = idempotente. */
   async function reponer(est, p, qty, lineaId) {
@@ -215,8 +235,8 @@
       est.sel = { p: x.p, qty: Math.min(x.p.pend, ent(r.qty) || x.p.pend), id: 'r' + azar(8) }; guardar(); pintar(); return true;
     }
     if (est.fase !== 'contar') return false;
-    const q = ent(r.qty) || 1; let f = est.filas.find(x => x.insumoId === r.insumoId || norm(x.nombre) === norm(r.nombre));
-    if (!f) { const en = insumos.find(x => norm(x.name) === norm(r.nombre) && String(x.location || '').trim() === est.ubicacion.bodegaNombre); f = { insumoId: (en && en.id) || r.insumoId, nombre: r.nombre, esperado: 0, lotes: [], max: 0, contado: 0, extra: true }; est.filas.push(f); }
+    const q = ent(r.qty) || 1, x = filaLeida(est.filas, insumos, r, est.ubicacion.bodegaNombre); if (x.error) { toast('No se agrega', x.error, 'warning'); return false; }
+    const f = x.f; if (x.nueva) est.filas.push(f);
     f.contado = ent(f.contado) + q; guardar(); pintarLista(); return true;
   }
   function ubicHTML() {
@@ -234,13 +254,14 @@
     if (est.fase === 'revisar' && !est.res) return `<div class="pdu-tabla" role="table" aria-label="Revisión del conteo"><div class="pdu-fila pdu-fila--h" role="row"><span>Producto</span><span>Esperado</span><span>Contado</span><span>Diferencia</span><span>Máximo</span></div>
       ${est.filas.map((f, i) => { const c = ent(f.contado), d = c - ent(f.esperado); return `<div class="pdu-fila${d < 0 ? ' pdu-falta' : d > 0 ? ' pdu-sobra' : ''}" role="row"><span><b>${esc(f.nombre)}</b>${d < 0 ? `<label class="pdu-mot">Motivo<select class="form-control" data-mot="${i}">${Object.entries(MOTIVOS).map(([k, m]) => `<option value="${k}"${(f.motivo || 'consumo') === k ? ' selected' : ''}>${esc(m.nom)}</option>`).join('')}</select></label>` : d > 0 ? '<small>Sobrante: queda en revisión</small>' : ''}</span>
         <span data-l="Esperado">${Number(ent(f.esperado))}</span><span data-l="Contado">${Number(c)}</span><span data-l="Diferencia"><b>${d > 0 ? '+' : ''}${Number(d)}</b></span><span data-l="Máximo"><input type="number" class="form-control pdu-max" min="0" inputmode="numeric" data-max="${i}" value="${Number(ent(f.max)) || ''}" aria-label="Máximo de ${esc(f.nombre)}"></span></div>`; }).join('')}</div>
-      <div class="ubr-pie"><button type="button" class="btn btn-outline" id="pdu-volver">Volver a contar</button><button type="button" class="btn btn-primary lc-big" id="pdu-confirmar"><i class="ph-bold ph-check" aria-hidden="true"></i> Confirmar</button></div>`;
+      <div class="ubr-pie">${puedeRecontar(est) ? '<button type="button" class="btn btn-outline" id="pdu-volver">Volver a contar</button>' : ''}<button type="button" class="btn btn-primary lc-big" id="pdu-confirmar"><i class="ph-bold ph-check" aria-hidden="true"></i> Confirmar</button></div>`;
     const r = est.res || { resultados: [], errores: [] };
     return `<div class="ubr-res" role="status"><i class="ph-bold ph-check-circle" aria-hidden="true"></i><b>Conteo de ${esc(est.ubicacion.ruta)} confirmado</b></div>
       ${r.resultados.filter(x => x.tipo !== 'ok').map(x => `<div class="ubr-lin"><div class="ubr-lin-t"><b>${esc(x.fila.nombre)}</b><small>${x.tipo === 'consumo' ? `Consumo: ${Number(x.q)} u.` : x.tipo === 'merma' ? `Baja (${esc((MOTIVOS[x.fila.motivo] || MOTIVOS.consumo).nom)}): ${Number(x.q)} u.` : `Sobrante de ${Number(x.q)} u.: solicitud de ajuste pendiente`}</small></div></div>`).join('')}
-      ${r.errores.map(x => `<div class="ubr-lin pdu-falta"><div class="ubr-lin-t"><b>${esc(x.fila.nombre)}</b><small>${esc(x.mensaje)}</small></div></div>`).join('')}
+      ${r.errores.map(x => `<div class="ubr-lin pdu-falta"><div class="ubr-lin-t"><b>${esc(x.fila.nombre)}${x.sinRespaldo ? ' · ubicado sin respaldo' : ''}</b><small>${esc(x.mensaje)}</small></div></div>`).join('')}
+      ${r.errorRepo ? `<div class="ubr-lin pdu-falta"><div class="ubr-lin-t"><b>La reposición no se guardó</b><small>${esc(r.errorRepo)} · Presiona «Reintentar» (no duplica).</small></div></div>` : ''}
       ${r.solicitud ? `<div class="pdu-sol"><b>Reposición en borrador · ${esc(r.solicitud.id)}</b><small>Bodega la revisa y la acepta o pide reconteo.</small><ul>${r.solicitud.lineas.map(l => `<li>${esc(l.nombre)} · ${Number(ent(l.cantidad))} u.${l.ubicacionId ? ' → ' + esc(l.ubicacionId) : ''}</li>`).join('')}</ul></div>` : ''}
-      <div class="ubr-pie">${r.errores.length ? '<button type="button" class="btn btn-primary" id="pdu-confirmar">Reintentar (no duplica)</button>' : ''}<button type="button" class="btn btn-outline lc-big" id="pdu-otra">Contar otra ubicación</button></div>`;
+      <div class="ubr-pie">${r.errores.length || r.errorRepo ? '<button type="button" class="btn btn-primary" id="pdu-confirmar">Reintentar (no duplica)</button>' : ''}<button type="button" class="btn btn-outline lc-big" id="pdu-otra">Contar otra ubicación</button></div>`;
   }
   function listaReponer() {
     if (!est.ubicacion) return '';
@@ -265,10 +286,10 @@
     const P = window.SAR_Progreso, pr = P && P.iniciar ? P.iniciar('Confirmando el conteo…', [est.ubicacion.ruta]) : null;
     try {
       for (const f of est.filas) if (f.maxEditado) { await guardarMaximo(est.ubicacion, f, f.max); delete f.maxEditado; }
-      est.res = await confirmar(est); guardar();
-      if (pr) { if (est.res.errores.length) pr.error(); else pr.listo('Conteo confirmado'); }
+      est.guardar = guardar; est.res = await confirmar(est); delete est.guardar;
+      if (pr) { if (est.res.errores.length || est.res.errorRepo) pr.error(); else pr.listo('Conteo confirmado'); }
     } catch (e) { if (pr) pr.error(); toast('No se confirmó', (e && e.message) || String(e), 'error'); }
-    finally { ocupado = false; pintarLista(); }
+    finally { delete est.guardar; ocupado = false; guardar(); pintarLista(); }
   }
   async function irReponer(btn) {
     if (ocupado || !est.sel) return; ocupado = true; if (btn) btn.disabled = true;
@@ -285,7 +306,7 @@
       if (q('#pdu-cam')) { if (lector && lector.camara) lector.camara(); return; }
       const pm = q('[data-pm]'); if (pm) { const f = est.filas[Number(pm.dataset.pm)]; if (f) { f.contado = Math.max(0, ent(f.contado) + Number(pm.dataset.d)); guardar(); pintarLista(); } return; }
       if (q('#pdu-revisar')) { est.fase = 'revisar'; guardar(); pintarLista(); return; }
-      if (q('#pdu-volver')) { est.fase = 'contar'; guardar(); pintarLista(); return; }
+      if (q('#pdu-volver')) { if (!puedeRecontar(est)) { toast('Ya se registró parte del conteo', 'Presiona «Confirmar» de nuevo (no duplica).', 'warning'); return; } est.fase = 'contar'; guardar(); pintarLista(); return; }
       if (q('#pdu-confirmar')) { irConfirmar(q('#pdu-confirmar')); return; }
       if (q('#pdu-otra')) { est = nuevo('contar'); guardar(); pintar(); return; }
       if (q('#pdu-sel-x')) { est.sel = null; guardar(); pintarLista(); return; }
@@ -315,7 +336,7 @@
   }
   if (typeof document !== 'undefined' && document.readyState) { if (document.readyState === 'loading') document.addEventListener('DOMContentLoaded', iniciar); else iniciar(); }
 
-  const api = { abrir, MOTIVOS, planFaltante, agrupar, aReponer, pendientePedido, pendientesReponer, elegirPendiente, idSolicitud, cargarUbicacion, guardarMaximo, confirmarLinea, confirmar, reposicion, pendientesEn, reponer, nuevo };
+  const api = { abrir, MOTIVOS, planFaltante, agrupar, aReponer, pendientePedido, pendientesReponer, elegirPendiente, idSolicitud, puedeRecontar, filaLeida, solicitudesZona, cargarUbicacion, guardarMaximo, confirmarLinea, confirmar, reposicion, pendientesEn, reponer, nuevo };
   window.SAR_PuntoUso = api;
   if (typeof module !== 'undefined' && module.exports) module.exports = api;
 })(typeof window !== 'undefined' ? window : globalThis, typeof document !== 'undefined' ? document : {});

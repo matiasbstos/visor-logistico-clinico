@@ -136,6 +136,54 @@ t('Reponer: lo despachado queda por reponer; producto o lote distinto no deja; e
   assert.strictEqual((await ver('Asignaciones_Ubicacion', UB.idMaximo(ctx.z.id, 'EST-M01-P1-S1', ctx.fz))).max, 10, 'reponer no cambia el máximo');
 });
 
+// ---------------- correcciones de B.A. ----------------
+const Z = 'Estación de enfermería';
+async function sembrarGuante() {
+  await setDoc(doc(db, 'Insumos', 'guante-z'), { name: 'GUANTE', location: Z, quantity: 10, batches: [{ batch: 'G1', quantity: 6, expirationDate: '2027-02-01' }, { batch: 'G2', quantity: 4, expirationDate: '2027-09-01' }] });
+  await setDoc(doc(db, 'Asignaciones_Ubicacion', UB.idAsignacion(ctx.z.id, 'EST-M01-P1-S1', 'guante-z', 'G1')), { bodegaId: ctx.z.id, codigo: 'EST-M01-P1-S1', insumoId: 'guante-z', insumoName: 'GUANTE', lote: 'G1', vence: '2027-02-01', cantidad: 6, modelo: 'insumo-lote' });
+}
+const filaDe = async (id) => (await P.cargarUbicacion(ctx.u)).filter(f => f.insumoId === id);
+t('B.A. 1-2: si otro ubicó entre medio (otro lote), la tx rechaza «la ubicación cambió» y no registra nada', async () => {
+  await sembrarGuante();
+  const est = P.nuevo('contar', ctx.u); est.filas = (await filaDe('guante-z')).map(f => ({ ...f, contado: 6 }));
+  assert.strictEqual(est.filas[0].esperado, 6);
+  await setDoc(doc(db, 'Asignaciones_Ubicacion', UB.idAsignacion(ctx.z.id, 'EST-M01-P1-S1', 'guante-z', 'G2')), { bodegaId: ctx.z.id, codigo: 'EST-M01-P1-S1', insumoId: 'guante-z', insumoName: 'GUANTE', lote: 'G2', vence: '2027-09-01', cantidad: 4, modelo: 'insumo-lote' });
+  const r = await P.confirmar(est);
+  assert.strictEqual(r.errores.length, 1); assert.ok(r.errores[0].cambio); assert.match(r.errores[0].mensaje, /cambió/);
+  assert.strictEqual(r.solicitud, null); assert.ok(!movs().some(m => m.insumoId === 'guante-z')); assert.strictEqual((await ver('Insumos', 'guante-z')).quantity, 10);
+  assert.ok(P.puedeRecontar(est), 'nada registrado: se puede volver a contar');
+});
+t('B.A. 3: consumo grabado y reposición cortada → no deja recontar; el reintento usa lo contado guardado (no lo de pantalla) y no da NaN', async () => {
+  await P.guardarMaximo(ctx.u, { insumoId: 'guante-z', nombre: 'GUANTE' }, 10);
+  const est = P.nuevo('contar', ctx.u); est.filas = (await filaDe('guante-z')).map(f => ({ ...f, contado: 9 }));
+  const orig = F.runTransaction; let k = 0; F.runTransaction = (...a) => (++k === 2 ? Promise.reject(Object.assign(new Error('unavailable'), { code: 'unavailable' })) : orig(...a));
+  let r; try { r = await P.confirmar(est); } finally { F.runTransaction = orig; }
+  assert.strictEqual(r.errores.length, 0); assert.match(r.errorRepo, /unavailable/); assert.strictEqual(r.solicitud, null);
+  assert.strictEqual(P.puedeRecontar(est), false, 'ya hay consumo registrado con este opId');
+  est.hechas = {}; est.filas[0].contado = 5;   /* memoria perdida y pantalla cambiada: manda lo guardado en el historial */
+  const r2 = await P.confirmar(est);
+  assert.ok(r2.resultados[0].ya); assert.strictEqual(r2.resultados[0].q, 1); assert.ok(!Number.isNaN(r2.resultados[0].q)); assert.strictEqual(r2.resultados[0].contado, 9);
+  assert.strictEqual((await ver('Insumos', 'guante-z')).quantity, 9, 'un solo consumo');
+  const l = (await ver('Solicitudes_Insumos', r2.solicitud.id)).lineas.find(x => x.insumoId === 'guante-z'); assert.strictEqual(l.cantidad, 1, '10 − 9 guardado, no 10 − 5');
+});
+t('B.A. 4: ficha con menos que lo ubicado → «ubicado sin respaldo» en esa línea; la reposición sale igual con las demás', async () => {
+  await setDoc(doc(db, 'Insumos', 'sonda-z'), { name: 'SONDA', location: Z, quantity: 1, batches: [{ batch: 'S1', quantity: 1, expirationDate: '2027-03-01' }] });
+  await setDoc(doc(db, 'Asignaciones_Ubicacion', UB.idAsignacion(ctx.z.id, 'EST-M01-P1-S1', 'sonda-z', 'S1')), { bodegaId: ctx.z.id, codigo: 'EST-M01-P1-S1', insumoId: 'sonda-z', insumoName: 'SONDA', lote: 'S1', vence: '2027-03-01', cantidad: 3, modelo: 'insumo-lote' });
+  const est = P.nuevo('contar', ctx.u); est.filas = (await filaDe('sonda-z')).concat(await filaDe('guante-z')).map(f => ({ ...f, contado: f.insumoId === 'sonda-z' ? 0 : 8 }));
+  const r = await P.confirmar(est);
+  assert.strictEqual(r.errores.length, 1); assert.ok(r.errores[0].sinRespaldo); assert.match(r.errores[0].mensaje, /sin respaldo/i);
+  assert.ok(r.solicitud); assert.strictEqual(r.solicitud.lineas.find(x => x.insumoId === 'guante-z').cantidad, 2);
+  assert.strictEqual((await ver('Insumos', 'sonda-z')).quantity, 1, 'la sonda no se tocó');
+});
+t('B.A. 5-6: solicitudes por zona (anuladas y de otra zona fuera); producto sin ficha en la zona no se agrega al conteo', async () => {
+  await setDoc(doc(db, 'Solicitudes_Insumos', 'PDU-OTRA'), { origen: 'punto-de-uso', zonaId: 'zona-otra', estado: 'NUEVA', lineas: [{ k: 'EST-M01-P1-S1|guante-z', cantidad: 50 }] });
+  await setDoc(doc(db, 'Solicitudes_Insumos', 'PDU-ANUL'), { origen: 'punto-de-uso', zonaId: ctx.z.id, estado: 'ANULADA', lineas: [{ k: 'EST-M01-P1-S1|guante-z', cantidad: 50 }] });
+  const sz = await P.solicitudesZona(ctx.z.id); assert.ok(sz.length >= 1); assert.ok(sz.every(s => s.zonaId === ctx.z.id && s.estado !== 'ANULADA'));
+  const ins = [{ id: 'gasa-t', name: 'GASA ESTERIL', location: 'Bodega Transitoria' }, { id: 'guante-z', name: 'GUANTE', location: Z }];
+  assert.match(P.filaLeida([], ins, { nombre: 'GASA ESTERIL', insumoId: 'gasa-t' }, Z).error, /no tiene stock en Estación/);
+  const x = P.filaLeida([], ins, { nombre: 'GUANTE', insumoId: 'otro-id' }, Z); assert.ok(x.nueva); assert.strictEqual(x.f.insumoId, 'guante-z');
+});
+
 (async () => {
   for (const [nombre, f] of pruebas) { try { await f(); n++; console.log('OK    ' + nombre); } catch (e) { mal++; console.log('FALLA ' + nombre + ' → ' + (e && e.stack ? e.stack.split('\n').slice(0, 3).join(' | ') : e)); } }
   console.log(`\n${n} OK, ${mal} FALLA`); process.exit(mal ? 1 : 0);

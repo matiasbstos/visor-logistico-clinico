@@ -42,6 +42,7 @@ Creado el 06-12-2026 a partir del taller de Lauren Tan (SpaceXAI) sobre equipos 
 | **Lestrade** | Inspector Lestrade, Scotland Yard | Última puerta: pedido contra entrega, revisa cada afirmación del informe y la lista «Listo para publicar». Veredicto PUBLICAR / NO PUBLICAR |
 | **Watson** | Dr. John Watson, el cronista | Después de publicar: confirma en sarinventario.web.app la versión servida, que no haya errores de carga, y deja el acta del cambio |
 | **Hudson** | Mrs. Hudson, la casera | Cada pocos días: convierte los errores repetidos en controles automáticos y mantiene el mapa de funciones |
+| **Irene** | Irene Adler, la que lee a la gente | El Manual del Visor: cada función nueva o cambiada pasa a su guía en `manual/guias.js` con capturas (`node tools/manual-capturas.js`), con texto corto y de bodega |
 
 ## Wiggins: ahorro de tokens (11-12)
 El usuario pidió un agente que evite el sobreuso de las sesiones. **Wiggins** (`.claude/agents/wiggins.md`, modelo haiku) se usa antes de lanzar agentes:
@@ -86,3 +87,6 @@ Amy (Los Magníficos) sigue como revisión técnica independiente cuando Lestrad
 - **Reproducir antes de corregir; medir antes de optimizar.** Un error que no se reprodujo no se da por corregido.
 - **Lo mecánico va en scripts.** Subir la versión, revisar la numeración de DECISIONES y comparar el sitio publicado no se hace a mano.
 - **Guardar seguido.** Commit y push después de cada paso, para que un corte de sesión o del límite de uso no se lleve el trabajo (ya se perdió una vez: lotes en Actas, 27-11).
+
+## Equipo en vivo dentro del Visor (v21.321)
+El superadministrador ve el organigrama en el menú «Equipo de agentes» (Configuración) y puede imprimir la «Hoja para pedir». Los datos salen de `agentes/equipo.json`, que genera `node tools/equipo-json.js` desde `.claude/agents/*.md`, este documento (equipos y personajes) y `docs/BITACORA_AGENTES.json` (últimas tareas por agente). Al publicar, la sesión principal agrega a la bitácora una línea por agente que trabajó y vuelve a correr el generador; `tools/guardian.js` avisa si `agentes/equipo.json` quedó desactualizado.

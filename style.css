@@ -8345,3 +8345,41 @@ body[data-user-role="enfermero"] .solo-personal, body[data-user-role="transitori
 .ubi-etq .ubi-etq__pie { left: 0; width: 100cqw; text-align: center; }
 .ubi-etq .ubi-etq__qr--sin { display: flex; align-items: center; justify-content: center; border: .3cqw dashed #94A3B8; color: #94A3B8; font-size: 4cqw; }
 @media (max-width: 640px) { .ubi-asis__ops { grid-template-columns: 1fr; } .ubi-op { min-height: 64px; } .ubi-asis__h { font-size: 1.2rem; } .ubi-asis-btn { width: 100%; justify-content: center; } .ubi-asis__tab input { width: 92px; } }
+
+/* Equipo de agentes (v21.321, 4.354): solo superadmin. Tokens de la identidad SAR. */
+.eq-wrap{max-width:1400px;margin:0 auto;padding:16px}
+.eq-top{display:flex;justify-content:space-between;align-items:flex-start;gap:12px;flex-wrap:wrap;margin-bottom:12px}
+.eq-top h2{color:var(--sar-blue);margin:0 0 4px;font-size:22px}
+.eq-sub{margin:0;color:#475569;font-size:13px}
+.eq-acc{display:flex;gap:8px;flex-wrap:wrap}
+.eq-acc .btn{min-height:44px}
+.eq-busca{background:#fff;border:1px solid #D5DCE8;border-radius:var(--shape-card);padding:12px 14px;margin-bottom:16px;display:flex;gap:10px;align-items:center;flex-wrap:wrap}
+.eq-busca label{font-weight:700;color:var(--sar-blue)}
+.eq-busca input{flex:1 1 240px;min-height:44px}
+.eq-busca small{color:#475569}
+.eq-aviso{background:#FFF7ED;border:1px solid var(--sar-orange);border-radius:8px;padding:10px 12px;color:#7C2D12}
+.eq-arriba{max-width:420px;margin:0 auto 6px;text-align:center;position:relative;padding-bottom:26px}
+.eq-arriba h3,.eq-col h3{color:var(--sar-blue);font-size:15px;text-transform:uppercase;letter-spacing:.04em;margin:0 0 8px}
+.eq-arriba::after{content:"";position:absolute;left:50%;bottom:0;width:2px;height:22px;background:var(--sar-blue)}
+.eq-baja{display:block;font-size:12px;color:#475569;margin-top:6px}
+.eq-equipos{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:16px;border-top:2px solid var(--sar-blue);padding-top:14px}
+.eq-col{min-width:0}
+.eq-grupo h5{margin:12px 0 6px;font-size:12px;color:#475569;text-transform:uppercase;letter-spacing:.05em}
+.eq-card{background:#fff;border:1px solid #D5DCE8;border-left:4px solid var(--sar-blue);border-radius:var(--shape-card);padding:10px 12px;margin:0 0 10px;text-align:left}
+.eq-coordinador{border-left-color:var(--sar-orange-strong)}
+.eq-fiscalizador{border-left-color:var(--sar-green)}
+.eq-apoyo{border-left-color:var(--sar-yellow)}
+.eq-g-fis .eq-card:not(:last-child)::after{content:"↓";display:block;text-align:center;color:#475569;margin-top:6px;font-weight:700}
+.eq-card header{display:flex;justify-content:space-between;align-items:center;gap:8px}
+.eq-card h4{margin:0;font-size:16px;color:var(--sar-blue)}
+.eq-modelo{font-size:11px;font-weight:700;background:var(--sar-blue-light);color:var(--sar-blue);border-radius:6px;padding:2px 6px;white-space:nowrap}
+.eq-card p{margin:4px 0 0;font-size:13px;line-height:1.4;overflow-wrap:anywhere}
+.eq-per{color:#475569;font-style:italic;font-size:12px!important}
+.eq-pide b{color:var(--sar-blue)}
+.eq-tareas{list-style:none;margin:8px 0 0;padding:6px 0 0;border-top:1px dashed #D5DCE8;font-size:12px;color:#334155}
+.eq-tareas li{margin:2px 0;overflow-wrap:anywhere}
+.eq-tareas time{font-weight:700;color:var(--sar-blue);margin-right:4px}
+.eq-tareas small{color:#475569}
+.eq-vacio{color:#64748B;font-style:italic}
+@media (max-width:1100px){.eq-equipos{grid-template-columns:1fr}}
+@media (max-width:600px){.eq-wrap{padding:12px 16px}.eq-acc{width:100%}.eq-acc .btn{flex:1}}

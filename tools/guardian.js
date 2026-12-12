@@ -330,6 +330,17 @@ function chequeoGit() {
   d.resumen = atras ? '' : `incluye todo ${O.base}`; cerrar(d);
 }
 
+// ---------------- j. agentes/equipo.json al día (solo AVISO) ----------------
+{
+  const c = chequeo('j', 'agentes/equipo.json al día respecto de .claude/agents/ (solo AVISO)');
+  try {
+    const E = require('./equipo-json.js'); const actual = leer('agentes/equipo.json');
+    if (actual === null) aviso(c, 'agentes/equipo.json', 'no existe: corre node tools/equipo-json.js');
+    else if (actual !== E.aTexto(E.construir())) aviso(c, 'agentes/equipo.json', 'desactualizado respecto de .claude/agents/, docs/EQUIPO_AGENTES.md o docs/BITACORA_AGENTES.json: corre node tools/equipo-json.js');
+  } catch (e) { aviso(c, 'tools/equipo-json.js', 'no se pudo comprobar: ' + e.message); }
+  cerrar(c);
+}
+
 // ---------------- principal ----------------
 (async () => {
   const notas = [];

@@ -2327,3 +2327,11 @@ Pedido del usuario: al crear las ubicaciones, que el sistema pregunte qué es (m
 
 ### 4.353 Versión del sitio en la barra lateral (v21.319)
 Pedido del usuario: «que en la barra lateral, en algún apartado, aparezca la versión del sitio». Se muestra «Versión 21.xxx» al pie del recuadro «Estado Red SAR». Se lee del `?v=` de los archivos cargados (el mismo número de `CACHE_NAME` en sw.js), así que no hay que mantenerla a mano; queda también en `window.SAR_VERSION`. Si el número no coincide con el último publicado, falta Ctrl+F5.
+
+### 4.354 Equipo de agentes en el Visor (organigrama y hoja para pedir); agente Irene (v21.321)
+Pedido del usuario: «el manual tenga un agente… todos los agentes… tienen que tener un nombre… un organigrama, algo en vivo que me diga los trabajadores, los agentes, qué hace cada uno y las últimas tareas… solo para el superadministrador… una hoja que me ayude cuando esté pidiendo cosas».
+- **Irene** (`.claude/agents/irene.md`, sonnet, Baker Street): mantiene `manual/guias.js` y sus capturas al día y vigila que el texto sea de bodega y corto.
+- **Datos:** `tools/equipo-json.js` genera `agentes/equipo.json` desde `.claude/agents/*.md`, `docs/EQUIPO_AGENTES.md` (equipo y personaje) y `docs/BITACORA_AGENTES.json` (últimas tareas). Se publica (sin secretos); `tools/` y `.claude/` siguen sin publicarse. No está en el precache y el service worker no lo intercepta (siempre en vivo). Al publicar, la sesión principal agrega a la bitácora una línea por agente y corre el generador (AGENTS.md, sección 4, punto 8); `tools/guardian.js` (chequeo j) avisa si está desactualizado.
+- **Vista «Equipo de agentes»** (`equipo-agentes.js`, `#view-equipo-agentes`, menú sobre Configuración): solo superadmin (`solo-superadmin` + bloqueo en el router, como Fotos). Organigrama por equipos (Wiggins arriba; coordinadores; fiscalizadores Sherlock → Lestrade → Watson; apoyo Hudson e Irene), tarjeta por agente con rol, «pídele cuando…», modelo y 3 últimas tareas; buscador «¿Qué necesitas?»; se actualiza al abrir, con el botón y cada 60 s. Todo dato se escapa.
+- **Hoja para pedir:** «Imprimir hoja» abre una hoja A4 (Agente · Qué hace · Pídele cuando… · Ejemplo de pedido) agrupada por equipo.
+- Reglas de Firestore: sin cambios; no lee ni escribe datos.

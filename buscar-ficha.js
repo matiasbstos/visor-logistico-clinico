@@ -118,12 +118,12 @@
         <h3 class="sar-conf__t">¿Es este producto?</h3>
         <p class="sar-conf__x">Vas a ingresar <b>${esc(q.nombre)}</b>${q.bodega ? ` en <b>${esc(q.bodega)}</b>` : ''}. Ya existe${cands.length > 1 ? 'n' : ''} ${cands.length > 1 ? 'estos productos parecidos' : 'este producto parecido'}: si es el mismo, tócalo y el ingreso se suma a esa ficha.</p>
         <div class="bf-lista" style="display:flex;flex-direction:column;gap:8px;max-height:45vh;overflow:auto">
-          ${cands.slice(0, 8).map((x, k) => `<button type="button" class="btn btn-outline-primary" data-k="${k}" style="${btn}">
+          ${cands.slice(0, 8).map((x, k) => `<button type="button" class="btn btn-outline-primary" data-k="${num(k)}" style="${esc(btn)}">
             <b>${esc(x.nombre)}</b><br><small>${x.codigoMP ? 'ID MP ' + esc(x.codigoMP) + ' · ' : ''}${esc(x.bodega)} · stock ${esc(num(x.stock).toLocaleString('es-CL'))} u. · <i>${esc(x.razon)}</i></small></button>`).join('')}
         </div>
         <div class="bf-distinto" hidden style="margin-top:10px">
           <label for="bf-motivo" style="font-weight:600;display:block;margin-bottom:4px">¿Por qué es un producto distinto?</label>
-          <textarea id="bf-motivo" class="form-control" rows="3" maxlength="300" placeholder="Ej.: otra concentración, otra presentación, otro fabricante (al menos ${MOTIVO_MIN} caracteres)"></textarea>
+          <textarea id="bf-motivo" class="form-control" rows="3" maxlength="300" placeholder="Ej.: otra concentración, otra presentación, otro fabricante (al menos ${num(MOTIVO_MIN)} caracteres)"></textarea>
         </div>
         <div class="sar-conf__b sar-conf__b--3">
           <button type="button" class="btn btn-secondary" data-a="cancelar" style="min-height:44px">Cancelar</button>

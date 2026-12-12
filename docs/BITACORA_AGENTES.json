@@ -66,6 +66,11 @@
   ],
   "raj": [
    {
+    "fecha": "2026-12-12",
+    "tarea": "Punto de uso fase 2: salidas bajan la ubicación, sin respaldo, reconteo",
+    "ref": "v21.326"
+   },
+   {
     "fecha": "2026-12-11",
     "tarea": "Reposición automática por ubicación (máximo, borrador por zona)",
     "ref": ""

@@ -550,6 +550,8 @@
            sobre el stock que va quedando y se escribe UNA vez por producto con el resultado acumulado (antes un descuento pisaba al otro). */
         const claveIt = (i) => i.nuevo ? 'n:' + bodegaDe(i, b.origen).toLowerCase() + ':' + String(i.nombre || '').toLowerCase().replace(/\s+/g, ' ').trim() : 'i:' + i.id, refPorClave = new Map();
         const refs = items.map(i => ({ i, clave: claveIt(i), ref: refPorClave.get(claveIt(i)) || (refPorClave.set(claveIt(i), i.nuevo ? f.doc(f.collection(db(), 'Insumos')) : f.doc(f.collection(db(), 'Insumos'), i.id)), refPorClave.get(claveIt(i))), hist: f.doc(f.collection(db(), 'Historial_Movimientos')), histC: f.doc(f.collection(db(), 'Historial_Movimientos')) }));
+        /* 4.355: asignaciones (ubicaciones) de las fichas que salen; la tx relee cada una y las baja junto con el stock */
+        const UA = window.SAR_Ubicar, idsA = UA && UA.idsAsignaciones ? await UA.idsAsignaciones(refs.filter(r => !r.i.nuevo).map(r => r.ref.id)) : {};
         const resultado = await f.runTransaction(db(), async (tx) => {
             let n = 0, numero = opc.numero || numHist, prest = !opc.numero && b.motivo === 'PRESTAMO';
             if (!numero) { const cs = await tx.get(ctrRef); n = (cs.exists() ? num(cs.data().ultimo) : 0) + 1; numero = numeroActa(anio, n); }
@@ -584,6 +586,7 @@
             /* v21.289: cajas y unidades pistoleadas: se leen ANTES de escribir y bajan en esta misma transacción (cuando el stock sale) */
             const cajasActa = []; refs.forEach(r => (Array.isArray(r.i.cajas) ? r.i.cajas : []).forEach(c => { if (c && c.folio && num(c.qty) > 0) cajasActa.push({ folio: c.folio, qty: num(c.qty) }); }));
             const cajasW = cajasActa.length && window.SAR_Bultos && window.SAR_Bultos.leerCajasTx ? await window.SAR_Bultos.leerCajasTx(tx, f, db(), cajasActa, { ref: numero }) : null;
+            const asgA = {}; for (const id of Object.keys(idsA)) if (idsA[id].length) asgA[id] = await UA.leerAsignacionesTx(tx, idsA[id]);
             const base = (r) => ({ ...(r.i.codigo ? { codigoMP: String(r.i.codigo) } : {}), name: r.i.nombre, name_lowercase: String(r.i.nombre).toLowerCase(), location: bodegaDe(r.i, b.origen), quantity: 0, batches: [], sobregiro: 0, provisional: true, category: 'Provisional', criticalLimit: 50, isCritical: true, unitPrice: 0, status: 'ACTIVO', createdAt: f.serverTimestamp(), createdBy: usuario });
             const datos = refs.map((r, k) => {
                 if (r.i.nuevo) return base(r);
@@ -642,6 +645,7 @@
                 const cambios = { ...(r.i.codigoNuevo && r.i.codigo && !d.codigoMP ? { codigoMP: String(r.i.codigo) } : {}), quantity: c.quantity, batches: c.batches, sobregiro: c.sobregiro, sobregiroDetalle: c.sobregiroDetalle, ...(c.conRes ? { reservado: c.reservado, reservas: c.reservas } : {}), isCritical: c.quantity <= limite, ...(prox ? { batch: prox.batch, expirationDate: prox.expirationDate || '' } : {}), updatedAt: f.serverTimestamp() };
                 if (ultimo.get(r.clave) === k) { if (r.i.nuevo) tx.set(r.ref, { ...d, ...cambios }); else tx.update(r.ref, cambios); }   // una escritura por producto, con lo acumulado
                 const bodMov = String(bod || b.origen || '').trim() || 'Bodega Central';
+                const ubicA = asgA[r.ref.id] ? UA.bajarAsignacionesTx(tx, asgA[r.ref.id], c.usadosTot.map(u => ({ lote: u.batch, vence: u.expirationDate, q: num(u.used != null ? u.used : u.qty) })), { op: r.hist.id, ubicacion: r.i.ubicacion }) : [];
                 /* 4.325: registro único. Si el adeudado es de esta misma acta va a su centro; si es de otra, a CONSUMO. */
                 c.cubiertas.forEach(cu => window.SAR_Mov.registrar(tx, { efecto: 'STOCK', insumoId: r.ref.id, bodegaOrigen: bodMov, bodegaDestino: cu.acta === numero ? window.SAR_Mov.centro(b.centro) : 'CONSUMO', documento: numero, insumoName: d.name || r.i.nombre || 'S/N', quantity: num(cu.qty), type: 'CUADRE_SOBREGIRO', delta: -num(cu.qty), user: usuario, document: numero, batch: 'MULTI-LOTE', idInsumoOrigen: r.ref.id, observacion: `Cuadre automático al ${opc.numero ? 'confirmar' : 'emitir'} ${numero}: ${cu.qty} u. del acta ${cu.acta} ya estaban entregadas sin respaldo`, actaId: cu.acta, cuadradoPor: numero }));
                 /* 4.338: préstamo a otro centro: cada línea deja su pendiente de devolución en esta misma transacción */
@@ -651,7 +655,7 @@
                     ref: r.hist, efecto: 'STOCK', insumoId: r.ref.id, bodegaOrigen: bodMov, bodegaDestino: window.SAR_Mov.centro(b.centro), documento: numero,
                     insumoName: d.name || r.i.nombre || 'S/N', quantity: num(r.i.cantidad), type: prest ? 'PRESTAMO_OTORGADO' : 'ENTREGA_ACTA', ...(prest ? { prestamoId: prId, centro: b.centro.trim(), motivoActa: 'PRESTAMO' } : {}), delta: -(c.resto - num(c.faltante)) || 0, ...(c.rv > 0 ? { reservaPrevia: c.rv } : {}), user: usuario, document: numero,
                     batch: String(c.usadosTot.length === 1 ? c.usadosTot[0].batch : (c.usadosTot.length ? 'MULTI-LOTE' : 'SIN-RESPALDO')), lotes: c.usadosTot, ...(opc.historica ? { fechaDocumento: fecha, historica: true } : {}),
-                    idInsumoOrigen: r.ref.id, sinRespaldo: c.faltante,
+                    idInsumoOrigen: r.ref.id, sinRespaldo: c.faltante, ...(ubicA.length ? { ubicaciones: ubicA } : {}),
                     observacion: `${prest ? `Préstamo a ${b.centro.trim()} (por devolver) · ` : ''}${opc.historica ? 'Acta histórica (anterior al sistema, del ' + fecha + ') ' : (prest ? 'Acta de préstamo ' : 'Acta de entrega ')}${numero}${c.rv > 0 ? ` · ${c.rv} u. ya estaban reservadas desde la emisión` : ''}${c.faltante > 0 ? ` · ${c.faltante} u. sin respaldo en sistema (sobregiro)` : ''}${r.i.nuevo ? ' · insumo provisional' : ''}`, actaId: numero
                 });
             });

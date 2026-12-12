@@ -110,6 +110,11 @@
     const f = fs(), id = UB().idMaximo(u.bodegaId, u.codigo, fila.insumoId);
     await f.setDoc(f.doc(db(), 'Asignaciones_Ubicacion', id), { modelo: 'maximo', bodegaId: u.bodegaId, codigo: u.codigo, ruta: u.ruta || u.codigo, insumoId: fila.insumoId, insumoName: fila.nombre, max: ent(max), actualizadoPor: usuario(), actualizadoEn: new Date().toISOString() }, { merge: true });
   }
+  /** Ids de sobrantes de punto de uso aún pendientes para esa ubicación y producto (consulta fuera de la tx; la tx los relee). */
+  async function sobrantesPendientes(u, insumoId) {
+    const f = fs(), sn = await f.getDocs(f.query(f.collection(db(), 'Solicitudes_Ajuste'), f.where('insumoId', '==', insumoId), f.limit(200)));
+    return (sn.docs || []).filter(d => { const x = d.data(); return x.origen === 'punto-de-uso' && x.status === 'pendiente' && String(x.ubicacion || '').toUpperCase() === String(u.codigo).toUpperCase() && x.bodegaId === u.bodegaId; }).map(d => d.id);
+  }
   /** Un producto contado, en una transacción. → {tipo: 'consumo'|'sobrante'|'ok', q, ya?}. Sin reposición: también lo usa Ubicar
       (conteo opcional antes de dejar, 4.351) con est = {ubicacion, opId: 'ubc-<op de Ubicar>'}. */
   async function confirmarLinea(est, fila) {
@@ -118,10 +123,13 @@
     const M = MOTIVOS[fila.motivo] || MOTIVOS.consumo;
     /* B.A.: se relee qué lotes hay hoy en la ubicación (otro pudo ubicar otro lote entre medio) */
     const fresca = (await cargarUbicacion(u)).find(x => x.insumoId === fila.insumoId), ids = (fresca ? fresca.lotes : []).map(a => a.id);
+    /* B.A. (4.355): un sobrante de esta ubicación y producto aún sin aprobar bloquea recontarlo (si no, al aprobar ambos se sumaría dos veces) */
+    const pendAj = await sobrantesPendientes(u, fila.insumoId).catch(() => []);
     return F.runTransaction(D, async (tx) => {
       const h = await tx.get(refH), aj = await tx.get(refAj);
       if (h.exists()) { const x = h.data(); return { ya: true, tipo: x.type === 'CONSUMO_UBICACION' ? 'consumo' : 'merma', q: ent(x.quantity), esperado: ent(x.esperado), contado: ent(x.contado) }; }
       if (aj.exists()) { const x = aj.data(); return { ya: true, tipo: 'sobrante', q: ent(x.cantidad), esperado: ent(x.esperado), contado: ent(x.contado) }; }
+      for (const id of pendAj) { const p = await tx.get(F.doc(D, 'Solicitudes_Ajuste', id)); if (p.exists() && p.data().status === 'pendiente') throw Object.assign(new Error(`${fila.nombre}: hay un sobrante esperando aprobación de admin (${ent(p.data().cantidad)} u.). Cuéntalo cuando lo aprueben o rechacen.`), { sobrantePendiente: true }); }
       const si = await tx.get(refI), lotes = [];
       for (const a of ids.map(id => ({ id }))) { const s = await tx.get(F.doc(D, 'Asignaciones_Ubicacion', a.id)); if (s.exists() && ent(s.data().cantidad) > 0) lotes.push({ id: a.id, lote: s.data().lote, vence: s.data().vence, cantidad: ent(s.data().cantidad) }); }
       const esperado = lotes.reduce((t, a) => t + a.cantidad, 0), d = si.exists() ? si.data() : null;
@@ -147,7 +155,7 @@
         const sob = contado - esperado, st = d ? num(d.quantity) : 0;
         tx.set(refAj, { code: `PDU-${u.codigo}`, insumoId: fila.insumoId, insumoName: (d && d.name) || fila.nombre, cantidad: sob, previousStock: st, projectedStock: st + sob,
           justificacion: `Sobrante al contar ${ruta}: había ${esperado} ubicadas y se contaron ${contado}.`, motivo: 'Sobrante al contar ubicación', observacion: String(fila.nota || '').slice(0, 300),
-          status: 'pendiente', date: F.serverTimestamp(), requester: usuario(), origen: 'punto-de-uso', ubicacion: u.codigo, bodegaId: u.bodegaId, opConteo: est.opId, esperado, contado });
+          status: 'pendiente', date: F.serverTimestamp(), requester: usuario(), origen: 'punto-de-uso', ubicacion: u.codigo, ubicacionRuta: ruta, bodegaId: u.bodegaId, opConteo: est.opId, esperado, contado });
         return { tipo: 'sobrante', q: sob, esperado, contado };
       }
       return { tipo: 'ok', q: 0, esperado, contado };
@@ -172,10 +180,11 @@
       });
       if (!lineas.length && !prev) return null;
       const ahora = new Date().toISOString(), zn = String(z.name || u.bodegaNombre || '');
+      const rc = prev && prev.reconteo ? reconteoTrasContar(prev.reconteo, u.codigo, usuario(), ahora) : null;   /* 4.355 */
       const data = { tipo: 'SOLICITUD_INSUMOS', numero: ref.id, estado: 'NUEVA', origen: 'punto-de-uso', zonaId: u.bodegaId, uid: '', requester: usuario(), solicitante: `Conteo de ${zn}`, correo: usuario(), servicio: zn,
         bodega: zn, bodegaSolicitada: zn, destino: 'bodega', bodegaRepone: String(z.abasteceNombre || ''), nota: `Reposición automática del conteo de ubicaciones (${fecha}). Bodega revisa y acepta o pide reconteo.`,
         lineas: lineas.length ? lineas : [{ nombre: 'Ubicaciones completas: sin reposición', cantidad: 0, soloConteo: true }],
-        conteo: { estado: 'aplicado', fin: ahora, items }, creadoEn: (prev && prev.creadoEn) || ahora, actualizadoEn: ahora,
+        conteo: { estado: 'aplicado', fin: ahora, items }, ...(rc ? { reconteo: rc } : {}), creadoEn: (prev && prev.creadoEn) || ahora, actualizadoEn: ahora,
         historial: ((prev && prev.historial) || [{ estado: 'NUEVA', por: usuario(), en: ahora }]).concat(prev ? [{ estado: 'NUEVA', por: usuario(), en: ahora, nota: `Conteo de ${u.codigo}` }] : []) };
       tx.set(ref, data);
       return { id: ref.id, lineas: data.lineas };
@@ -218,6 +227,46 @@
     return UB().ubicarLinea({ opId: est.opId, ubicacion: u, folio: '' }, { id: lineaId, tipo: 'bodega', insumoId: ficha.id, nombre: ficha.name, lote: p.lote, vence: p.vence, qty: q, controlado: !!ficha.controlado, reponer: { solId: p.solId, li: p.li, grupo: p.grupo } });
   }
 
+  // ---------------- 4.355: pedir reconteo (bodega) y avisos al leer la ubicación ----------------
+  /** Puro: el reconteo pedido tras contar la ubicación `codigo`: la saca de la lista; sin pendientes queda «hecho». */
+  function reconteoTrasContar(rc, codigo, por, en) {
+    const quedan = (rc.ubicaciones || []).filter(c => String(c).toUpperCase() !== String(codigo).toUpperCase());
+    if (rc.estado !== 'pedido' || quedan.length === (rc.ubicaciones || []).length) return rc;
+    return { ...rc, ubicaciones: quedan, recontadas: (rc.recontadas || []).concat([{ codigo, por, en }]), ...(quedan.length ? {} : { estado: 'hecho', hechoEn: en }) };
+  }
+  /** Bodega pide recontar la solicitud borrador de la zona (todas sus ubicaciones o las indicadas). Solo marca la solicitud: NO toca stock. */
+  async function pedirReconteo(solId, ubicaciones, nota) {
+    const F = fs(), D = db(), ref = F.doc(D, 'Solicitudes_Insumos', solId);
+    return F.runTransaction(D, async (tx) => {
+      const s = await tx.get(ref); if (!s.exists()) throw new Error('La solicitud ya no existe.');
+      const x = s.data(); if (x.origen !== 'punto-de-uso') throw new Error('Esta solicitud no viene de un conteo de ubicaciones.');
+      if (x.estado !== 'NUEVA') throw new Error('Bodega ya empezó a prepararla: el reconteo se pide mientras está como borrador.');
+      const todas = [...new Set(((x.conteo && x.conteo.items) || []).map(i => String(i.k || '').split('|')[0]).concat((x.lineas || []).map(l => l.ubicacionId)).filter(Boolean))];
+      const pedidas = (Array.isArray(ubicaciones) && ubicaciones.length ? ubicaciones.filter(c => todas.includes(c)) : todas);
+      if (!pedidas.length) throw new Error('La solicitud no tiene ubicaciones contadas.');
+      const prev = x.reconteo && x.reconteo.estado === 'pedido' ? x.reconteo.ubicaciones || [] : [], ahora = new Date().toISOString();
+      const rc = { estado: 'pedido', ubicaciones: [...new Set(prev.concat(pedidas))], por: usuario(), en: ahora, nota: String(nota || '').slice(0, 300) };
+      tx.update(ref, { reconteo: rc, actualizadoEn: ahora, historial: (x.historial || []).concat([{ estado: 'NUEVA', por: usuario(), en: ahora, nota: `Reconteo pedido: ${pedidas.join(', ')}` }]) });
+      return rc;
+    });
+  }
+  /** Avisos al leer la ubicación: reconteo pedido por bodega y «ubicado sin respaldo» (solo lectura; no corrige nada). */
+  async function avisosUbicacion(u) {
+    const f = fs(), out = [];
+    try { (await solicitudesZona(u.bodegaId)).filter(s => s.reconteo && s.reconteo.estado === 'pedido' && (s.reconteo.ubicaciones || []).map(c => String(c).toUpperCase()).includes(String(u.codigo).toUpperCase()))
+      .forEach(s => out.push({ tipo: 'reconteo', texto: `Bodega pidió recontar esta ubicación (${s.id})${s.reconteo.nota ? ': ' + s.reconteo.nota : ''}.` })); } catch (e) { /* sin datos */ }
+    try {
+      const sn = await f.getDocs(f.query(f.collection(db(), 'Asignaciones_Ubicacion'), f.where('bodegaId', '==', u.bodegaId), f.limit(3000))), por = new Map();
+      (sn.docs || []).map(d => ({ id: d.id, ...d.data() })).forEach(a => { if (!por.has(a.insumoId)) por.set(a.insumoId, []); por.get(a.insumoId).push(a); });
+      const aqui = [...por].filter(([, l]) => l.some(a => String(a.codigo || '').toUpperCase() === String(u.codigo).toUpperCase() && ent(a.cantidad) > 0));
+      for (const [id, l] of aqui) {
+        const s = await f.getDoc(f.doc(db(), 'Insumos', id)), ficha = s.exists() ? s.data() : { quantity: 0, batches: [] };
+        UB().sinRespaldo(ficha, l).forEach(x => out.push({ tipo: 'sinRespaldo', insumoId: id, texto: `Ubicado sin respaldo: ${ficha.name || l[0].insumoName || id}, lote ${x.lote}: ubicadas ${x.asignado} u. (${x.ubicaciones.join(', ')}) y el stock tiene ${x.stock}. Revisa el stock: no se corrige solo.` }));
+      }
+    } catch (e) { /* sin permiso o sin red */ }
+    return out;
+  }
+
   // ---------------- pantalla ----------------
   let est = null, insumos = [], lector = null, pends = [], ocupado = false;
   const raiz = () => document.getElementById('pdu-root');
@@ -232,6 +281,7 @@
     if (est.modo === 'contar' && est.fase === 'revisar' && !est.res) { toast('Termina primero', 'Confirma o vuelve a contar esta ubicación antes de leer otra.', 'warning'); return; }
     est = nuevo(est.modo, u);
     try { if (est.modo === 'contar') est.filas = (await cargarUbicacion(u)).map(f => ({ ...f, contado: '' })); else pends = await pendientesEn(u); } catch (e) { toast('Sin datos', e.message || String(e), 'warning'); }
+    est.avisos = await avisosUbicacion(u).catch(() => []);   /* 4.355 */
     guardar(); pintar();
   }
   async function alLeer(r) {
@@ -248,7 +298,7 @@
   function ubicHTML() {
     const u = est.ubicacion;
     return `<div class="ubr-ubic${u ? ' ubr-ubic--ok' : ''}">${u ? `<span class="ubr-paso-n" aria-hidden="true"><i class="ph-bold ph-map-pin"></i></span><div class="ubr-ubic-t"><small>Ubicación · ${esc(u.bodegaNombre)}</small><b>${esc(u.ruta)}</b><code>${esc(u.codigo)}</code></div>`
-      : `<span class="ubr-paso-n" aria-hidden="true">1</span><div class="ubr-ubic-t"><b>Lee la ubicación</b><small>Pistolea la etiqueta o usa la cámara.</small></div>`}</div>`;
+      : `<span class="ubr-paso-n" aria-hidden="true">1</span><div class="ubr-ubic-t"><b>Lee la ubicación</b><small>Pistolea la etiqueta o usa la cámara.</small></div>`}</div>${u && (est.avisos || []).length ? `<div class="pdu-avisos" role="status">${est.avisos.map(a => `<p class="act-hint pdu-aviso pdu-aviso--${a.tipo === 'reconteo' ? 'rc' : 'sr'}"><i class="ph-bold ph-${a.tipo === 'reconteo' ? 'arrow-counter-clockwise' : 'warning'}" aria-hidden="true"></i> ${esc(a.texto)}</p>`).join('')}</div>` : ''}`;
   }
   function listaContar() {
     if (!est.ubicacion) return '';
@@ -345,7 +395,7 @@
   }
   if (typeof document !== 'undefined' && document.readyState) { if (document.readyState === 'loading') document.addEventListener('DOMContentLoaded', iniciar); else iniciar(); }
 
-  const api = { abrir, MOTIVOS, sinContar, planFaltante, agrupar, aReponer, pendientePedido, pendientesReponer, elegirPendiente, idSolicitud, puedeRecontar, filaLeida, solicitudesZona, cargarUbicacion, guardarMaximo, confirmarLinea, confirmar, reposicion, pendientesEn, reponer, nuevo };
+  const api = { abrir, MOTIVOS, sinContar, planFaltante, agrupar, aReponer, pendientePedido, pendientesReponer, elegirPendiente, idSolicitud, puedeRecontar, filaLeida, solicitudesZona, cargarUbicacion, guardarMaximo, confirmarLinea, confirmar, reposicion, pendientesEn, reponer, nuevo, pedirReconteo, reconteoTrasContar, avisosUbicacion };
   window.SAR_PuntoUso = api;
   if (typeof module !== 'undefined' && module.exports) module.exports = api;
 })(typeof window !== 'undefined' ? window : globalThis, typeof document !== 'undefined' ? document : {});

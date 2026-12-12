@@ -200,6 +200,8 @@
       /* 4.344: ubicación por ficha + lote (Asignaciones_Ubicacion, desde «Ubicar») */
       const asg = window.SAR_Ubicar && window.SAR_Ubicar.asignacionesDe ? await window.SAR_Ubicar.asignacionesDe(docs.map(d => d.id)).catch(() => new Map()) : new Map();
       const ubicTxt = (x) => (asg.get(x.id) || []).filter(a => String(a.lote || 'S/L').toUpperCase() === String(x.lote || 'S/L').toUpperCase()).map(a => `${a.codigo} (${a.ruta || ''}) · ${num(a.cantidad)}`).join(' / ');
+      /* 4.355: «ubicado sin respaldo»: lo ubicado de un lote supera su stock en esa bodega (solo aviso; no se corrige solo) */
+      const sinResp = window.SAR_Ubicar && window.SAR_Ubicar.sinRespaldo ? docs.flatMap(d => window.SAR_Ubicar.sinRespaldo(d, asg.get(d.id) || []).map(x => ({ ...x, bodega: d.location || '' }))) : [];
       const lleg = EB() ? EB().llegadasPorLote(movs, filas, { bultos }) : [];
       const porBod = {}; filas.forEach(x => { porBod[x.bodega] = (porBod[x.bodega] || 0) + x.cantidad; });
       const cat = (docs.find(d => d.category && d.category !== 'General') || docs[0] || {}).category || '';
@@ -207,6 +209,7 @@
           <div class="fp-kpis"><div><b>${total.toLocaleString('es-CL')}</b><span>unidades en stock</span></div><div><b>${Object.keys(porBod).length}</b><span>bodega(s)</span></div><div><b>${filas.length ? fmtV(filas[0].vence) : '—'}</b><span>próximo vencimiento</span></div></div></div></div>
         <h3 class="fp-h">Fotos</h3><div id="fp-fotos-c"><p class="fp-v">Cargando fotos…</p></div>
         <h3 class="fp-h">Dónde está y por lote</h3>
+        ${sinResp.length ? `<div class="fp-alerta" role="status">${sinResp.map(x => `<p class="fp-v"><i class="ph-bold ph-warning" aria-hidden="true"></i> <b>Ubicado sin respaldo</b> · ${esc(x.bodega)}, lote ${esc(x.lote)}: ubicadas ${esc(x.asignado)} u. (${esc(x.ubicaciones.join(', '))}) y el stock tiene ${esc(x.stock)}. Revisa el stock o recuenta la ubicación.</p>`).join('')}</div>` : ''}
         ${filas.length ? `<div class="fp-tw"><table class="fp-tb"><thead><tr><th>Bodega</th><th>Ubicación</th><th>Lote</th><th>Vence</th><th>Cantidad</th></tr></thead><tbody>${filas.map(x => `<tr><td>${esc(x.bodega)}</td><td>${esc(x.estante || ubicTxt(x) || '—')}</td><td>${esc(x.lote)}</td><td class="${venceClase(x.vence)}">${fmtV(x.vence)}</td><td><b>${x.cantidad.toLocaleString('es-CL')}</b></td></tr>`).join('')}</tbody></table></div>` : '<p class="fp-v">Sin stock en ninguna bodega.</p>'}<!-- guardian-ok: venceClase/fmtV dan clase y fecha fijas; cantidad es número -->
         ${EB() ? `<h3 class="fp-h">Llegadas por lote</h3>${lleg.length ? `<ul class="fp-lleg">${lleg.map(llegadaHTML).join('')}</ul><p class="fp-v">Fecha y OC del primer ingreso de cada lote. Los ingresos antiguos sin N° de OC muestran «—».</p>` : '<p class="fp-v">Sin lotes ni ingresos registrados.</p>'}` : ''}<!-- guardian-ok: llegadaHTML/ocDeIngresoHTML escapan cada dato; fmtF da una fecha -->
         <h3 class="fp-h">Ingresos y movimientos</h3>

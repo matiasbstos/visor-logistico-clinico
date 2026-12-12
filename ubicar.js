@@ -122,6 +122,63 @@
     return { bodegaId: u.bodegaId, codigo: u.codigo, ruta: u.ruta || u.codigo, insumoId, insumoName: l.nombre, lote: loteK(l.lote), vence: String(l.vence || a.vence || ''), cantidad: ent(a.cantidad) + q,
       modelo: 'insumo-lote', ultimaOp: extra.histId, actualizadoPor: usuario(), actualizadoEn: new Date().toISOString() };
   }
+  // ---------------- 4.355 (fase 2): las salidas bajan la Asignación; alerta «ubicado sin respaldo» ----------------
+  /** Ids de asignaciones con cantidad de esas fichas. FUERA de la tx (Firestore no consulta dentro); la tx relee cada doc. → {insumoId: [ids]} */
+  async function idsAsignaciones(insumoIds) {
+    const F = fs(), D = db(), out = {};
+    for (const id of [...new Set((insumoIds || []).filter(Boolean))]) {
+      out[id] = [];
+      try { const sn = await F.getDocs(F.query(F.collection(D, 'Asignaciones_Ubicacion'), F.where('insumoId', '==', id), F.limit(200))); (sn.docs || []).forEach(x => { const a = x.data(); if (a.modelo !== 'maximo' && ent(a.cantidad) > 0) out[id].push(x.id); }); } catch (e) { /* sin permiso o sin red: la salida sigue sin tocar ubicaciones */ }
+    }
+    return out;
+  }
+  /** Zona de uso (Enfermería, Estación, Sala…: todo su stock está ubicado). B.A.: solo ahí la baja automática por FEFO. */
+  const esZonaUso = (b) => !!b && ['uso', 'stock_turno'].includes(String(b.type || b.tipoZona || '').toLowerCase());
+  /** En la tx, fase de LECTURA (antes de toda escritura). Lee también la bodega de cada asignación (zonaUso). → [{id, ref, codigo, bodegaId, lote, vence, cantidad, zonaUso, …}] */
+  async function leerAsignacionesTx(tx, ids) {
+    const F = fs(), D = db(), out = [], bods = new Map();
+    for (const id of ids || []) { const ref = F.doc(D, 'Asignaciones_Ubicacion', id), s = await tx.get(ref); if (s.exists() && ent(s.data().cantidad) > 0) out.push({ ...s.data(), id, ref, cantidad: ent(s.data().cantidad) }); }
+    for (const a of out) { if (!bods.has(a.bodegaId)) { const b = a.bodegaId ? await tx.get(F.doc(D, 'Bodegas', String(a.bodegaId))) : null; bods.set(a.bodegaId, esZonaUso(b && b.exists() ? b.data() : null)); } a.zonaUso = bods.get(a.bodegaId); }
+    return out;
+  }
+  /** Puro: de qué asignaciones sale cada salida. salidas = [{lote, vence?, q}]; pref = ubicación que indicó el usuario (va primero).
+      Si no indicó: la del lote que vence antes (FEFO por asignación), SOLO en zonas de uso (B.A.: en una bodega normal con parte del
+      stock sin ubicar, la salida pudo salir del estante general; ahí solo baja la ubicación indicada). Nunca más de lo asignado (el resto salió de stock sin ubicar).
+      Descuenta en `asigs` para que varias salidas de la misma tx no se pisen. → [{id, codigo, lote, q}] */
+  function planBajaAsignacion(asigs, salidas, pref) {
+    const out = [], p = String(pref || '').toUpperCase();
+    (salidas || []).forEach(s => {
+      let f = ent(s.q); if (!f) return;
+      const cand = (asigs || []).filter(a => ent(a.cantidad) > 0 && (a.zonaUso || (p && String(a.codigo || '').toUpperCase() === p)) && (s.lote == null || s.lote === '' || loteK(a.lote) === loteK(s.lote)))
+        .sort((a, b) => (String(b.codigo || '').toUpperCase() === p) - (String(a.codigo || '').toUpperCase() === p) || String(a.vence || '9999').localeCompare(String(b.vence || '9999')) || String(a.codigo || '').localeCompare(String(b.codigo || '')));
+      cand.forEach(a => { if (f <= 0) return; const q = Math.min(f, ent(a.cantidad)); a.cantidad = ent(a.cantidad) - q; f -= q; out.push({ id: a.id, codigo: a.codigo, ruta: a.ruta || a.codigo, lote: loteK(a.lote), q }); });
+    });
+    return out;
+  }
+  /** En la tx, fase de ESCRITURA: baja las asignaciones de las salidas. → [{codigo, ruta, lote, q}] para el movimiento (`ubicaciones`). */
+  function bajarAsignacionesTx(tx, asigs, salidas, o) {
+    const plan = planBajaAsignacion(asigs, salidas, o && o.ubicacion), ahora = new Date().toISOString();
+    [...new Set(plan.map(x => x.id))].forEach(id => { const a = asigs.find(x => x.id === id); tx.update(a.ref, { cantidad: ent(a.cantidad), ultimaOp: (o && o.op) || '', actualizadoPor: usuario(), actualizadoEn: ahora }); });
+    return plan.map(({ codigo, ruta, lote, q }) => ({ codigo, ruta, lote, q }));
+  }
+  /** Sobrante de un conteo de ubicación aprobado (Solicitudes_Ajuste de punto de uso): LECTURA en la tx. sol = datos de la solicitud. */
+  async function leerSobranteTx(tx, sol, insumoId, lote) {
+    if (!sol || sol.origen !== 'punto-de-uso' || !sol.ubicacion || !sol.bodegaId) return null;
+    const F = fs(), D = db(), ref = F.doc(D, 'Asignaciones_Ubicacion', idAsignacion(sol.bodegaId, sol.ubicacion, insumoId, lote)), s = await tx.get(ref);
+    return { ref, prev: s.exists() ? s.data() : null, u: { bodegaId: sol.bodegaId, codigo: String(sol.ubicacion).toUpperCase(), ruta: (s.exists() && s.data().ruta) || sol.ubicacionRuta || sol.ubicacion }, insumoId, nombre: sol.insumoName || '' };
+  }
+  /** …y ESCRITURA: suma q a la asignación de esa ubicación y lote. */
+  function sumarSobranteTx(tx, x, l, q, op) { if (x && ent(q) > 0) tx.set(x.ref, asignacionDoc(x.prev, x.u, x.insumoId, { nombre: x.nombre, lote: l.lote, vence: l.vence }, ent(q), { histId: op || '' })); }
+  /** Puro: lotes de una ficha con más ubicado que stock. asigs = asignaciones de esa ficha (cualquier ubicación). Lo reservado por actas
+      sin confirmar sigue en el estante: cuenta como respaldo. → [{lote, asignado, stock, ubicaciones: [código]}] */
+  function sinRespaldo(ficha, asigs) {
+    if (!ficha) return [];
+    const st = new Map(); lotesDe(ficha).forEach(b => st.set(loteK(b.batch), (st.get(loteK(b.batch)) || 0) + num(b.quantity)));
+    const asg = new Map(); (asigs || []).filter(a => a.modelo !== 'maximo' && ent(a.cantidad) > 0).forEach(a => { const k = loteK(a.lote), x = asg.get(k) || { t: 0, c: [] }; x.t += ent(a.cantidad); x.c.push(a.codigo); asg.set(k, x); });
+    let holgura = num(ficha.reservado); const out = [];
+    [...asg].forEach(([lote, x]) => { const s = st.get(lote) || 0; let exceso = x.t - s; if (exceso > 0 && holgura > 0) { const h = Math.min(holgura, exceso); holgura -= h; exceso -= h; } if (exceso > 0) out.push({ lote, asignado: x.t, stock: s, ubicaciones: x.c }); });
+    return out;
+  }
   /** Una línea, en una transacción. → {ya?, folio, tipo}. */
   async function ubicarLinea(est, l, opc) {
     const F = fs(), D = db(), u = est.ubicacion, q = ent(l.qty), o = opc || {};
@@ -510,7 +567,7 @@
   }
   if (typeof document !== 'undefined' && document.readyState) { if (document.readyState === 'loading') document.addEventListener('DOMContentLoaded', iniciar); else iniciar(); }
 
-  const api = { abrir, ubicar, ubicarLinea, contarAntes, muestraConteo, conCuenta, quitarLinea, resolverUbicacion, agregarLinea, claveLinea, filasStock, idAsignacion, idMaximo, cerrarPorReponer, resumen, nuevoEstado, asignacionesDe, marcarExistencias, _estado: () => est };
+  const api = { idsAsignaciones, leerAsignacionesTx, planBajaAsignacion, bajarAsignacionesTx, leerSobranteTx, sumarSobranteTx, sinRespaldo, abrir, ubicar, ubicarLinea, contarAntes, muestraConteo, conCuenta, quitarLinea, resolverUbicacion, agregarLinea, claveLinea, filasStock, idAsignacion, idMaximo, cerrarPorReponer, resumen, nuevoEstado, asignacionesDe, marcarExistencias, _estado: () => est };
   window.SAR_Ubicar = api;
   if (typeof module !== 'undefined' && module.exports) module.exports = api;
 })(typeof window !== 'undefined' ? window : globalThis, typeof document !== 'undefined' ? document : {});

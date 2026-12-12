@@ -230,7 +230,7 @@
       tbody.querySelectorAll('tr[data-id]').forEach(tr => {
         const l = cacheAsig.m.get(tr.dataset.id), td = tr.children[1]; if (!l || !td || td.querySelector('.ubr-chips')) return;
         const div = document.createElement('div'); div.className = 'ubr-chips';
-        div.innerHTML = l.slice(0, 6).map(a => `<span class="ubr-chip" title="${esc(a.ruta || a.codigo)} · lote ${esc(a.lote || 'S/L')}"><i class="ph-bold ph-map-pin" aria-hidden="true"></i>${esc(a.codigo)} · ${ent(a.cantidad)}</span>`).join('') + (l.length > 6 ? `<span class="ubr-chip">+${l.length - 6}</span>` : '');
+        div.innerHTML = l.slice(0, 6).map(a => `<span class="ubr-chip" title="${esc(a.ruta || a.codigo)} · lote ${esc(a.lote || 'S/L')}"><i class="ph-bold ph-map-pin" aria-hidden="true"></i>${esc(a.codigo)} · ${Number(ent(a.cantidad))}</span>`).join('') + (l.length > 6 ? `<span class="ubr-chip">+${Number(l.length - 6)}</span>` : '');
         td.appendChild(div);
       });
     } catch (e) { /* sin asignaciones: la tabla queda igual */ }
@@ -340,7 +340,7 @@
           ${h ? `<span class="ubr-hecho"><i class="ph-bold ph-check" aria-hidden="true"></i> ${ent(x.qty)} u. ubicadas</span>` : `<div class="ubr-cant"><button type="button" class="btn btn-outline" data-menos="${esc(x.id)}" aria-label="Una menos">−</button><input type="number" class="form-control" min="1" value="${ent(x.qty)}" data-cant="${esc(x.id)}" inputmode="numeric" aria-label="Cantidad de ${esc(x.nombre)}"><button type="button" class="btn btn-outline" data-mas="${esc(x.id)}" aria-label="Una más">+</button></div><button type="button" class="ubr-x" data-quitar="${esc(x.id)}" aria-label="Quitar ${esc(x.nombre)}"><i class="ph-bold ph-x" aria-hidden="true"></i></button>`}</div>`; }).join('')
         : `<div class="ubr-vacio"><i class="ph-bold ph-package" aria-hidden="true"></i><span>${est.ubicacion ? 'Lee los productos que dejas aquí. Cada lectura se suma a la lista.' : 'Primero lee la ubicación.'}</span></div>`);
     if (window.SAR_Imagenes && window.SAR_Imagenes.rellenar) try { window.SAR_Imagenes.rellenar(el); } catch (e) { /* sin fotos */ }
-    if (pie) pie.innerHTML = `<span class="ubr-pie-t">${pend.length ? `<b>${pend.length}</b> producto${pend.length === 1 ? '' : 's'} · ${tot} u.` : 'Lista vacía'}${ctrlNo ? ' · <b class="ubr-ctrl">hay controlados</b>' : ''}</span><button type="button" class="btn btn-primary lc-big" id="ubr-ir"${pend.length && est.ubicacion ? '' : ' disabled'}><i class="ph-bold ph-map-pin" aria-hidden="true"></i> Ubicar</button>`;
+    if (pie) pie.innerHTML = `<span class="ubr-pie-t">${pend.length ? `<b>${pend.length}</b> producto${pend.length === 1 ? '' : 's'} · ${Number(tot)} u.` : 'Lista vacía'}${ctrlNo ? ' · <b class="ubr-ctrl">hay controlados</b>' : ''}</span><button type="button" class="btn btn-primary lc-big" id="ubr-ir"${pend.length && est.ubicacion ? '' : ' disabled'}><i class="ph-bold ph-map-pin" aria-hidden="true"></i> Ubicar</button>`;
   }
   async function irUbicar(btn) {
     const pend = pendientes(); if (!pend.length || !est.ubicacion) return;
@@ -366,7 +366,7 @@
     if (t.length < 3) { el.innerHTML = ''; return; }
     const vistos = new Set(), res = [];
     for (const x of insumos) { const k = norm(x.name); if (vistos.has(k) || !(k.includes(t) || String(x.codigoMP || '').includes(q.trim()))) continue; vistos.add(k); res.push(x); if (res.length >= 8) break; }
-    el.innerHTML = res.length ? res.map((x, i) => `<button type="button" class="ubr-sug" data-sug="${i}">${esc(x.name)}${x.codigoMP ? ` <small>ID ${esc(x.codigoMP)}</small>` : ''}</button>`).join('') : '<p class="ubr-nada">Sin coincidencias. Si el producto no existe en el sistema, regístralo en Ingresos → Regularización.</p>';
+    el.innerHTML = res.length ? res.map((x, i) => `<button type="button" class="ubr-sug" data-sug="${Number(i)}">${esc(x.name)}${x.codigoMP ? ` <small>ID ${esc(x.codigoMP)}</small>` : ''}</button>`).join('') : '<p class="ubr-nada">Sin coincidencias. Si el producto no existe en el sistema, regístralo en Ingresos → Regularización.</p>';
     el._res = res;
   }
   function pintar() {

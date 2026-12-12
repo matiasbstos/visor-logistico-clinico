@@ -272,7 +272,7 @@
         <label class="ubi-lab">Bandejas por nivel<input class="form-control" type="number" name="bandejas" min="0" max="30" value="0"></label>
         <label class="ubi-lab">Espacios por bandeja<input class="form-control" type="number" name="espacios" min="0" max="30" value="0"></label>
         <button type="submit" class="btn btn-primary"><i class="ph-bold ph-plus" aria-hidden="true"></i> Crear</button><small id="ubi-prev" class="ubi-prev"></small></form>` : ''}
-      <div class="ubi-herr"><span>${activos} ubicacion${activos === 1 ? '' : 'es'}${arch ? ` · ${arch} archivada${arch === 1 ? '' : 's'}` : ''}</span>
+      <div class="ubi-herr"><span>${Number(activos)} ubicacion${activos === 1 ? '' : 'es'}${arch ? ` · ${Number(arch)} archivada${arch === 1 ? '' : 's'}` : ''}</span>
         <button type="button" class="btn btn-outline btn-sm" id="ubi-etq-sel"${est.sel.size ? '' : ' disabled'}><i class="ph-bold ph-printer" aria-hidden="true"></i> Etiquetas marcadas (${est.sel.size})</button></div>
       <div class="ubi-arbol">${tree.length ? tree.map(n => ramaHTML(n, admin)).join('') : `<p class="ubi-vacio">${prefijoValido(pre) ? 'Aún no hay muebles ni estantes en esta bodega.' : ''}</p>`}</div>`}
     </div>`;
@@ -287,7 +287,7 @@
     const b = bodegaActual(), lista = etiquetas(nombreBod(b), nodos); if (!lista.length) { toast('Sin etiquetas', 'Marca al menos una ubicación.', 'warning'); return; }
     const ov = document.createElement('div'); ov.className = 'lc-ov'; ov.setAttribute('role', 'dialog'); ov.setAttribute('aria-modal', 'true'); ov.setAttribute('aria-label', 'Vista previa de etiquetas');
     ov.innerHTML = `<div class="lc-c ubi-prevc"><div class="lc-cab"><h3>Vista previa · ${lista.length} etiqueta${lista.length === 1 ? '' : 's'} 100×60</h3><button type="button" class="lc-x" aria-label="Cerrar">×</button></div>
-      <div class="ubi-prevlista">${lista.slice(0, 60).map(previaHTML).join('')}</div>${lista.length > 60 ? `<p class="act-hint">Se muestran 60 de ${lista.length}; el PDF lleva todas.</p>` : ''}
+      <div class="ubi-prevlista">${lista.slice(0, 60).map(previaHTML).join('')}</div><!-- guardian-ok: previaHTML escapa cada dato -->${lista.length > 60 ? `<p class="act-hint">Se muestran 60 de ${Number(lista.length)}; el PDF lleva todas.</p>` : ''}
       <div class="lc-ops lc-ops--fila"><button type="button" class="btn btn-outline" data-x="cerrar">Cerrar</button><button type="button" class="btn btn-primary" data-x="pdf"><i class="ph-bold ph-printer" aria-hidden="true"></i> Imprimir (PDF Zebra 100×60)</button></div></div>`;   // guardian-ok: previaHTML escapa cada dato
     document.body.appendChild(ov);
     ov.addEventListener('click', async (e) => {

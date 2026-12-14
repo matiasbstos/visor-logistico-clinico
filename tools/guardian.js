@@ -39,7 +39,7 @@ function git(args, opc) {
   catch (e) { return { ok: false, out: String(e.stdout || ''), err: String(e.stderr || e.message || '') }; }
 }
 let RAIZ = process.cwd();
-{ const r = git(['rev-parse', '--show-toplevel'], { cwd: process.cwd() }); RAIZ = r.ok ? r.out.trim() : path.resolve(__dirname, '..'); }
+{ const r = git(['rev-parse', '--show-toplevel'], { cwd: process.cwd() }); RAIZ = path.resolve(r.ok ? r.out.trim() : path.resolve(__dirname, '..')); }
 const leer = (rel) => { try { return fs.readFileSync(path.join(RAIZ, rel), 'utf8'); } catch (e) { return null; } };
 const enBase = (ref, rel) => { const r = git(['show', `${ref}:${rel}`]); return r.ok ? r.out : null; };
 const lineaDe = (txt, idx) => txt.slice(0, idx).split('\n').length;

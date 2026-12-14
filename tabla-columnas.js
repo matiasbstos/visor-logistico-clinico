@@ -21,10 +21,10 @@
     /** Puro: CSS de una tabla según su configuración { ocultas:[i], anchos:{i:px}, fijar:bool, compacta:bool }. Índices desde 1. */
     function reglas(id, cfg) {
         const t = `table[data-tc="${id}"]`, out = [];
-        (cfg.ocultas || []).forEach(i => out.push(`${t} thead th:nth-child(${i}), ${t} tbody td:nth-child(${i}):not([colspan]) { display: none; }`));
-        Object.keys(cfg.anchos || {}).forEach(i => { const w = Math.max(48, Math.min(640, Number(cfg.anchos[i]) || 0)); if (w) out.push(`${t} thead th:nth-child(${i}) { width: ${w}px; min-width: ${w}px; max-width: ${w}px; }`); });
-        if (cfg.fijar) out.push(`${t} thead th:first-child, ${t} tbody td:first-child:not([colspan]) { position: sticky; left: 0; z-index: 2; background: #fff; box-shadow: 1px 0 0 #E2E8F0; } ${t} thead th:first-child { background: #F1F5F9; z-index: 3; }`);
-        if (cfg.compacta) out.push(`${t} thead th, ${t} tbody td { padding-top: 4px !important; padding-bottom: 4px !important; font-size: 12.5px; }`);
+        (cfg.ocultas || []).forEach(i => out.push(`${t} > thead > tr > th:nth-child(${i}), ${t} > tbody > tr > td:nth-child(${i}):not([colspan]) { display: none; }`));
+        Object.keys(cfg.anchos || {}).forEach(i => { const w = Math.max(48, Math.min(640, Number(cfg.anchos[i]) || 0)); if (w) out.push(`${t} > thead > tr > th:nth-child(${i}) { width: ${w}px; min-width: ${w}px; max-width: ${w}px; }`); });
+        if (cfg.fijar) out.push(`${t} > thead > tr > th:first-child, ${t} > tbody > tr > td:first-child:not([colspan]) { position: sticky; left: 0; z-index: 2; background: #fff; box-shadow: 1px 0 0 #E2E8F0; } ${t} > thead > tr > th:first-child { background: #F1F5F9; z-index: 3; }`);
+        if (cfg.compacta) out.push(`${t} > thead > tr > th, ${t} > tbody > tr > td { padding-top: 4px !important; padding-bottom: 4px !important; font-size: 12.5px; }`);
         return out.join('\n');
     }
 

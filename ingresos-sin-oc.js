@@ -124,9 +124,10 @@
     let total = 0;
     ingresos.forEach(g => {
       total += g.q;
+      const fechaIng = g.fechaIngreso || new Date().toISOString().slice(0, 10);
       const ex = lotes.find(b => limpio(b.batch).toUpperCase() === g.lote && vN(b.expirationDate) === vN(g.vence));
-      if (ex) { ex.quantity += g.q; if (g.porCaja > 0 && !(num(ex.porCaja) > 0)) ex.porCaja = g.porCaja; if (!ex.codigoLote && g.codigoLote) ex.codigoLote = g.codigoLote; }
-      else lotes.push({ batch: g.lote, quantity: g.q, expirationDate: g.vence, provider: g.proveedor || 'S/I', ...(g.porCaja > 0 ? { porCaja: g.porCaja } : {}), ...(g.codigoLote ? { codigoLote: g.codigoLote } : {}) });
+      if (ex) { ex.quantity += g.q; if (g.porCaja > 0 && !(num(ex.porCaja) > 0)) ex.porCaja = g.porCaja; if (!ex.codigoLote && g.codigoLote) ex.codigoLote = g.codigoLote; if (!ex.fechaIngreso) ex.fechaIngreso = fechaIng; }
+      else lotes.push({ batch: g.lote, quantity: g.q, expirationDate: g.vence, fechaIngreso: fechaIng, provider: g.proveedor || 'S/I', ...(g.porCaja > 0 ? { porCaja: g.porCaja } : {}), ...(g.codigoLote ? { codigoLote: g.codigoLote } : {}) });
     });
     if (typeof window.fefoCompare === 'function') lotes.sort(window.fefoCompare);
     return { batches: lotes, quantity: num(datos && datos.quantity) + total };
@@ -299,7 +300,7 @@
       for (const g0 of grupos.values()) {
         const g = { ...g0, lineas: g0.lineas.filter(l => !yaRet.has(l.k)) }; if (!g.lineas.length) continue;
         const s = snaps.get(g.id), antes = s.exists() ? s.data() : null, l0 = g.lineas[0];
-        const ingresos = g.lineas.map(l => ({ q: l.q, lote: l.lote, vence: l.vence, porCaja: l.modo === 'cajas' ? Math.floor(num(l.porCaja)) : 0, codigoLote: codLote.get(l.k) || '', proveedor: origen }));
+        const ingresos = g.lineas.map(l => ({ q: l.q, lote: l.lote, vence: l.vence, fechaIngreso: ahora.slice(0, 10), porCaja: l.modo === 'cajas' ? Math.floor(num(l.porCaja)) : 0, codigoLote: codLote.get(l.k) || '', proveedor: origen }));
         const m = mezclar(antes, ingresos);
         const cq = antes && cuadra && cuadra.aplicar ? cuadra.aplicar({ doc: f.doc, collection: f.collection, serverTimestamp: f.serverTimestamp }, db, tx, { ref: g.ref, antes, quantity: m.quantity, batches: m.batches, documento: folio || 'Ingreso sin OC', bodega: antes.location || destino, nombre: antes.name, usuario: user }) : null;
         const pc = (ingresos.find(x => x.porCaja > 0) || {}).porCaja || 0, cs = (antes && antes.codigoSAR) || codSAR.get(l0.nombre) || '';

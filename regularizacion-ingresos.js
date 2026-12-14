@@ -1377,7 +1377,7 @@
             name: ctxFresco.nom,
             name_lowercase: ctxFresco.nom.toLowerCase(),
             quantity: sumarEnDestino,
-            batches: sumarEnDestino > 0 ? [{ batch: ctxFresco.lote, quantity: sumarEnDestino, expirationDate: venceGuardar, provider: ctxFresco.proveedor || 'S/I', ...(codigoLote ? { codigoLote } : {}) }] : [],
+            batches: sumarEnDestino > 0 ? [{ batch: ctxFresco.lote, quantity: sumarEnDestino, expirationDate: venceGuardar, fechaIngreso: ahoraISO.slice(0, 10), ...(ctxFresco.oc ? { oc: ctxFresco.oc } : {}), provider: ctxFresco.proveedor || 'S/I', ...(codigoLote ? { codigoLote } : {}) }] : [],
             batch: ctxFresco.lote,
             expirationDate: venceGuardar,
             provider: ctxFresco.proveedor || 'S/I',
@@ -1398,6 +1398,7 @@
           const dDest = snapDestino.data();
           const lotesDest = lotesDeInsumoDoc(dDest).map(l => ({
             batch: l.batch, quantity: l.quantity, expirationDate: l.expirationDate || 'N/A',
+            ...(l.fechaIngreso ? { fechaIngreso: l.fechaIngreso } : {}), ...(l.oc ? { oc: l.oc } : {}),
             ...(l.provider ? { provider: l.provider } : {}), ...(l.codigoLote ? { codigoLote: l.codigoLote } : {}), ...(ent(l.porCaja) > 0 ? { porCaja: ent(l.porCaja) } : {})
           }));
           const idxLote = lotesDest.findIndex(l => canonLote(l.batch) === canonLote(ctxFresco.lote));
@@ -1406,9 +1407,11 @@
             // 4.358: nunca N/A encima de una fecha; otra fecha solo como rectificación confirmada (queda en rectificaciones.vence)
             if (esFecha(venceGuardar) && (rectVence || !esFecha(lotesDest[idxLote].expirationDate))) lotesDest[idxLote].expirationDate = venceGuardar;
             if (ctxFresco.proveedor) lotesDest[idxLote].provider = ctxFresco.proveedor;
+            if (!lotesDest[idxLote].fechaIngreso) lotesDest[idxLote].fechaIngreso = ahoraISO.slice(0, 10);
+            if (ctxFresco.oc && !lotesDest[idxLote].oc) lotesDest[idxLote].oc = ctxFresco.oc;
             if (codigoLote && !lotesDest[idxLote].codigoLote) lotesDest[idxLote].codigoLote = codigoLote;
           } else if (sumarEnDestino > 0) {
-            lotesDest.push({ batch: ctxFresco.lote, quantity: sumarEnDestino, expirationDate: venceGuardar, provider: ctxFresco.proveedor || 'S/I', ...(codigoLote ? { codigoLote } : {}) });
+            lotesDest.push({ batch: ctxFresco.lote, quantity: sumarEnDestino, expirationDate: venceGuardar, fechaIngreso: ahoraISO.slice(0, 10), ...(ctxFresco.oc ? { oc: ctxFresco.oc } : {}), provider: ctxFresco.proveedor || 'S/I', ...(codigoLote ? { codigoLote } : {}) });
           }
           if (typeof window.fefoCompare === 'function') lotesDest.sort(window.fefoCompare);
           const proxD = lotesDest[0];

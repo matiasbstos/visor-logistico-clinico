@@ -348,17 +348,27 @@
     return m;
   }
   let cacheAsig = null;
-  /** Existencias: agrega bajo el nombre de cada fila los chips de ubicación (código · cantidad). */
-  async function marcarExistencias(tbody) {
-    if (!tbody || !fs() || !db()) return;
+  /** Devuelve Map(insumoId -> asignaciones activas) reutilizando caché de 60 s. Nunca lanza. */
+  async function mapaAsignaciones(forzar) {
+    if (!fs() || !db()) return new Map();
     try {
-      if (!cacheAsig || Date.now() - cacheAsig.t > 60000) {
+      if (forzar || !cacheAsig || Date.now() - cacheAsig.t > 60000) {
         const f = fs(), sn = await f.getDocs(f.query(f.collection(db(), 'Asignaciones_Ubicacion'), f.limit(3000))), m = new Map();
         (sn.docs || []).forEach(x => { const a = x.data(); if (a.insumoId && ent(a.cantidad) > 0) { if (!m.has(a.insumoId)) m.set(a.insumoId, []); m.get(a.insumoId).push(a); } });
         cacheAsig = { t: Date.now(), m };
       }
+      return cacheAsig.m;
+    } catch (e) { return new Map(); }
+  }
+  /** Existencias: agrega bajo el nombre de cada fila los chips de ubicación (código · cantidad). */
+  async function marcarExistencias(tbody) {
+    if (!tbody || !fs() || !db()) return;
+    try {
+      const m = await mapaAsignaciones();
       tbody.querySelectorAll('tr[data-id]').forEach(tr => {
-        const l = cacheAsig.m.get(tr.dataset.id), td = tr.children[1]; if (!l || !td || td.querySelector('.ubr-chips')) return;
+        const ids = tr.dataset.docIds ? tr.dataset.docIds.split(',').filter(Boolean) : [tr.dataset.id];
+        const l = ids.flatMap(id => m.get(id) || []), td = tr.children[1];
+        if (!l.length || !td || td.querySelector('.ubr-chips')) return;
         const div = document.createElement('div'); div.className = 'ubr-chips';
         div.innerHTML = l.slice(0, 6).map(a => `<span class="ubr-chip" title="${esc(a.ruta || a.codigo)} · lote ${esc(a.lote || 'S/L')}"><i class="ph-bold ph-map-pin" aria-hidden="true"></i>${esc(a.codigo)} · ${Number(ent(a.cantidad))}</span>`).join('') + (l.length > 6 ? `<span class="ubr-chip">+${Number(l.length - 6)}</span>` : '');
         td.appendChild(div);
@@ -570,7 +580,7 @@
   }
   if (typeof document !== 'undefined' && document.readyState) { if (document.readyState === 'loading') document.addEventListener('DOMContentLoaded', iniciar); else iniciar(); }
 
-  const api = { idsAsignaciones, leerAsignacionesTx, planBajaAsignacion, bajarAsignacionesTx, leerSobranteTx, sumarSobranteTx, sinRespaldo, abrir, ubicar, ubicarLinea, contarAntes, muestraConteo, conCuenta, quitarLinea, resolverUbicacion, agregarLinea, claveLinea, filasStock, idAsignacion, idMaximo, cerrarPorReponer, resumen, nuevoEstado, asignacionesDe, marcarExistencias, _estado: () => est };
+  const api = { idsAsignaciones, leerAsignacionesTx, planBajaAsignacion, bajarAsignacionesTx, leerSobranteTx, sumarSobranteTx, sinRespaldo, abrir, ubicar, ubicarLinea, contarAntes, muestraConteo, conCuenta, quitarLinea, resolverUbicacion, agregarLinea, claveLinea, filasStock, idAsignacion, idMaximo, cerrarPorReponer, resumen, nuevoEstado, asignacionesDe, mapaAsignaciones, marcarExistencias, _estado: () => est };
   window.SAR_Ubicar = api;
   if (typeof module !== 'undefined' && module.exports) module.exports = api;
 })(typeof window !== 'undefined' ? window : globalThis, typeof document !== 'undefined' ? document : {});

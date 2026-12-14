@@ -1629,9 +1629,10 @@
         let total = 0;
         ingresos.forEach(g => {
             total += g.cantidad;
+            const fechaIng = g.fechaIngreso || hoyISO();
             const ex = lotes.find(b => b.batch === g.lote && (b.expirationDate || 'N/A') === g.vence);
-            if (ex) { ex.quantity = num(ex.quantity) + g.cantidad; if (g.porCaja > 0 && !(num(ex.porCaja) > 0)) ex.porCaja = g.porCaja; }
-            else lotes.push({ batch: g.lote, quantity: g.cantidad, expirationDate: g.vence, ...(g.porCaja > 0 ? { porCaja: g.porCaja } : {}) });
+            if (ex) { ex.quantity = num(ex.quantity) + g.cantidad; if (g.porCaja > 0 && !(num(ex.porCaja) > 0)) ex.porCaja = g.porCaja; if (!ex.fechaIngreso && fechaIng) ex.fechaIngreso = fechaIng; if (!ex.oc && g.oc) ex.oc = g.oc; if ((!ex.provider || /^s\/?i$/i.test(ex.provider)) && g.proveedor) ex.provider = g.proveedor; }
+            else lotes.push({ batch: g.lote, quantity: g.cantidad, expirationDate: g.vence, fechaIngreso: fechaIng, ...(g.oc ? { oc: g.oc } : {}), ...(g.proveedor ? { provider: g.proveedor } : {}), ...(g.porCaja > 0 ? { porCaja: g.porCaja } : {}) });
         });
         if (typeof window.fefoCompare === 'function') lotes.sort(window.fefoCompare);
         const pc = (ingresos.find(g => g.porCaja > 0) || {}).porCaja || 0;
@@ -1750,7 +1751,7 @@
                 const dec = decide.get(nombre0 + '\u0001' + cod) || {}, nombre = dec.nombre || nombre0;
                 if (!ref) ref = f.doc(f.collection(db(), 'Insumos'), `tras_${slug(nombre)}__${slug(central)}`);
                 const g = grupos.get(ref.path) || { ref, nombre, codigo: cod, ingresos: [], lineas: [], ...(dec.motivo ? { motivo: dec.motivo } : {}), ...(dec.nueva ? { nueva: true } : {}) };
-                g.ingresos.push({ cantidad: d.cantidad, lote: (d.lote || '').trim().toUpperCase() || 'S/L', vence: d.vence || 'N/A', porCaja: (() => { const pc = num(d.cajas) > 0 && d.cantidad % num(d.cajas) === 0 ? d.cantidad / num(d.cajas) : 0; if (!pc) return 0;
+                g.ingresos.push({ cantidad: d.cantidad, lote: (d.lote || '').trim().toUpperCase() || 'S/L', vence: d.vence || 'N/A', fechaIngreso: fecha || hoyISO(), ...(oc.numeroOC ? { oc: String(oc.numeroOC) } : {}), ...(oc.proveedor || provDoc ? { proveedor: oc.proveedor || provDoc } : {}), porCaja: (() => { const pc = num(d.cajas) > 0 && d.cantidad % num(d.cajas) === 0 ? d.cantidad / num(d.cajas) : 0; if (!pc) return 0;
                     /* «Cajas o bultos»: si el producto ya tiene unidades por caja (o el nombre lo dice, «CAJA 50») y no calza, eran bultos: no se guarda */
                     const conocido = num(g.unidadesPorCaja) || (window.SAR_Bultos && window.SAR_Bultos.sugerirPorCaja ? num(window.SAR_Bultos.sugerirPorCaja(g.nombre || d.insumoName || '')) : 0);
                     return !conocido || conocido === pc ? pc : 0; })() });   /* v21.236: unidades por caja al lote (se ven en Editar insumo) */ g.lineas.push(d); d._ref = ref.id; grupos.set(ref.path, g);

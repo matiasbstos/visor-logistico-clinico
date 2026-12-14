@@ -56,7 +56,9 @@
             { t: 'Mira lo pendiente', x: 'Pestaña «Préstamos otorgados»: por centro, producto, lote y acta ves prestado, devuelto y pendiente.', img: 'prestamos-otorgados-4.webp' },
             { t: 'Cuando devuelven', x: 'La devolución se registra en Ingresos sin OC, motivo «Nos devuelven lo que prestamos».', img: null }
         ] },
-        { id: 'existencias-lote-oc', titulo: 'Existencias: buscar por lote y OC', resumen: 'Buscar un producto por nombre, lote u orden de compra y ver cuándo llegó.', vistas: ['view-inventario'], pasos: [
+        { id: 'existencias-lote-oc', titulo: 'Existencias: vista por producto, desglose y búsqueda', resumen: 'Ver cada producto en una sola fila con su stock Contable y Disponible, expandir el desglose por bodega y lote, y buscar por nombre, lote u orden de compra.', vistas: ['view-inventario'], pasos: [
+            { t: 'Una fila por producto maestro', x: 'En Existencias ves cada producto en una sola fila con su código SAR, su stock Contable, su stock Disponible (suma del disponible de cada bodega) y en cuántas bodegas y lotes tiene presencia. Si filtras por una bodega específica, los totales muestran solo esa bodega.', img: null },
+            { t: 'Expande el desglose', x: 'Toca «Ver desglose» para ver cada bodega, ubicación física (estante/rack), lote, vencimiento (orden FEFO), fecha de ingreso (FIFO), proveedor, Contable y Disponible. Si necesitas revisar lotes agotados, activa «Mostrar lotes/bodegas en 0».', img: null },
             { t: 'Elige cómo buscar', x: 'Arriba del buscador de Existencias hay tres opciones: Nombre, Lote u Orden de compra.', img: 'existencias-lote-oc-1.webp' },
             { t: 'Busca por lote', x: 'Escribe el lote (da lo mismo mayúsculas, guiones o puntos). Con 3 o más caracteres busca parecidos.', img: 'existencias-lote-oc-2.webp' },
             { t: 'Busca por orden de compra', x: 'Escribe el N° de la OC o solo parte de él (por ejemplo 1030).', img: 'existencias-lote-oc-3.webp' },

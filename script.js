@@ -3307,7 +3307,7 @@ document.addEventListener('DOMContentLoaded', () => {
             if (!inventoryTableBody) return;
 
             try {
-                inventoryTableBody.innerHTML = '<tr><td colspan="7" style="text-align:center; padding:32px;"><i class="ph-spinner ph-spin" style="font-size:24px;"></i><br>Cargando inventario...</td></tr>';
+                inventoryTableBody.innerHTML = '<tr><td colspan="8" style="text-align:center; padding:32px;"><i class="ph-spinner ph-spin" style="font-size:24px;"></i><br>Cargando inventario...</td></tr>';
 
                 const insumosRef = collection(db, 'Insumos');
                 let snapshot = await getDocs(insumosRef);
@@ -3349,7 +3349,10 @@ document.addEventListener('DOMContentLoaded', () => {
                     }
                 }
 
-                globalInventorySnapshots = snapshot.docs.filter(d => !(d.data() || {}).fusionadoEn);   /* fusión segura: las fichas unidas (FUSIONADO) no se listan */
+                globalInventorySnapshots = snapshot.docs.filter(d => {
+                    const x = d.data() || {};
+                    return !x.fusionadoEn && String(x.estado || '').toUpperCase() !== 'FUSIONADO' && String(x.status || '').toUpperCase() !== 'FUSIONADO';
+                });   /* fusión segura: las fichas unidas (FUSIONADO) no se listan */
                 window.globalInventorySnapshots = globalInventorySnapshots;
                 if (window.SAR_AliasInsumos) window.SAR_AliasInsumos.hidratarLista(globalInventorySnapshots);
                 applyInventoryFilters();
@@ -3417,48 +3420,50 @@ document.addEventListener('DOMContentLoaded', () => {
             if (_EB) { try { await _EB.preparar(searchText, searchText.length >= 2 ? baseSnapshots : []); } catch (eBus) { console.warn('Búsqueda por lote/OC:', eBus); } }
             if (_seqFiltro !== window.__invFiltroSeq) return;
 
-            filteredInventorySnapshots = baseSnapshots.filter(docSnap => {
-                const data = docSnap.data();
-                if (locFilter !== 'all' && locFilter !== 'Bandeja') {
-                    const loc = data.location || data.ubicacion || 'Bodega Central';
-                    if (loc !== locFilter) return false;
-                }
-                if (catFilter !== 'all') {
-                    const cat = data.category || data.categoria || 'General';
-                    // We only do exact match if not 'all'. But categories can be flexible.
-                    if (catFilter === 'Insumo Médico' && !cat.toLowerCase().includes('insumo')) return false;
-                    if (catFilter === 'Medicamento' && !cat.toLowerCase().includes('medicamento')) return false;
-                    if (catFilter !== 'Insumo Médico' && catFilter !== 'Medicamento') {
-                        const nz = (t) => String(t || '').normalize('NFD').replace(/[\u0300-\u036f]/g, '').toLowerCase().trim();
-                        if (nz(cat) !== nz(catFilter)) return false;
+            if (window.SAR_ExistenciasMaestro) {
+                filteredInventorySnapshots = window.SAR_ExistenciasMaestro.agrupar(baseSnapshots, {
+                    locFilter, catFilter, statFilter, searchText, modoBus: _modoBus, existBusq: _EB
+                });
+            } else {
+                filteredInventorySnapshots = baseSnapshots.filter(docSnap => {
+                    const data = docSnap.data();
+                    if (locFilter !== 'all' && locFilter !== 'Bandeja') {
+                        const loc = data.location || data.ubicacion || 'Bodega Central';
+                        if (loc !== locFilter) return false;
                     }
-                }
-                // v21.186: por defecto no se muestran los productos agotados (stock 0 sin sobregiro): ya se entregaron todos y solo ensuciaban la lista; con la búsqueda sí aparecen
-                { const q0 = Number(data.physicalCount || data.quantity || data.cantidad || 0), sob = Number(data.sobregiro || 0);
-                  if (statFilter === 'conStock' && q0 <= 0 && !(sob > 0) && searchText.length < 2) return false;
-                  if (statFilter === 'agotado' && q0 > 0) return false; }
-                if (statFilter !== 'all' && statFilter !== 'conStock' && statFilter !== 'agotado') {
-                    const qty = Number(data.physicalCount || data.quantity || data.cantidad || 0);
-                    const min = Number(data.criticalStock || data.criticalLimit || data.stock_minimo || 50);
-                    const isCrit = qty <= min;
-                    if (statFilter === 'critical' && !isCrit) return false;
-                    if (statFilter === 'normal' && isCrit) return false;
-                }
-                if (searchText.length >= 2 && _EB && _modoBus !== 'nombre') return _EB.coincide(docSnap.id, data, searchText);   /* 4.339: por lote o por OC */
-                if (searchText.length >= 2) {
-                    const name = (data.name || data.nombre || data.descripcion || '').toLowerCase();
-                    const code = (data.code || data.codigo || data.codigoSAR || '').toLowerCase();
-                    const coincideAlias = window.SAR_AliasInsumos
-                        ? window.SAR_AliasInsumos.coincideBusqueda({ ...data, name: data.name || data.nombre || data.descripcion || '', code: data.code || data.codigo || data.codigoSAR || '' }, searchText)
-                        : false;
-                    if (!coincideAlias && !name.includes(searchText) && !code.includes(searchText) && !String(data.codigoMP || '').includes(searchText) && !(window.SAR_IdProducto && window.SAR_IdProducto.coincide(name, searchText))) return false;
-                }
-                return true;
-            });
-
-            // Lo último que ingresó o se movió va primero (antes quedaba al final, en una página que no se veía)
-            const tsMod = (d) => { const u = d && d.updatedAt; return u && typeof u.toMillis === 'function' ? u.toMillis() : (u && u.seconds ? u.seconds * 1000 : 0); };
-            filteredInventorySnapshots.sort((a, b) => tsMod(b.data()) - tsMod(a.data()));
+                    if (catFilter !== 'all') {
+                        const cat = data.category || data.categoria || 'General';
+                        if (catFilter === 'Insumo Médico' && !cat.toLowerCase().includes('insumo')) return false;
+                        if (catFilter === 'Medicamento' && !cat.toLowerCase().includes('medicamento')) return false;
+                        if (catFilter !== 'Insumo Médico' && catFilter !== 'Medicamento') {
+                            const nz = (t) => String(t || '').normalize('NFD').replace(/[\u0300-\u036f]/g, '').toLowerCase().trim();
+                            if (nz(cat) !== nz(catFilter)) return false;
+                        }
+                    }
+                    { const q0 = Number(data.physicalCount || data.quantity || data.cantidad || 0), sob = Number(data.sobregiro || 0);
+                      if (statFilter === 'conStock' && q0 <= 0 && !(sob > 0)) return false;
+                      if (statFilter === 'agotado' && q0 > 0) return false; }
+                    if (statFilter !== 'all' && statFilter !== 'conStock' && statFilter !== 'agotado') {
+                        const qty = Number(data.physicalCount || data.quantity || data.cantidad || 0);
+                        const min = Number(data.criticalStock || data.criticalLimit || data.stock_minimo || 50);
+                        const isCrit = qty <= min;
+                        if (statFilter === 'critical' && !isCrit) return false;
+                        if (statFilter === 'normal' && isCrit) return false;
+                    }
+                    if (searchText.length >= 2 && _EB && _modoBus !== 'nombre') return _EB.coincide(docSnap.id, data, searchText);
+                    if (searchText.length >= 2) {
+                        const name = (data.name || data.nombre || data.descripcion || '').toLowerCase();
+                        const code = (data.code || data.codigo || data.codigoSAR || '').toLowerCase();
+                        const coincideAlias = window.SAR_AliasInsumos
+                            ? window.SAR_AliasInsumos.coincideBusqueda({ ...data, name: data.name || data.nombre || data.descripcion || '', code: data.code || data.codigo || data.codigoSAR || '' }, searchText)
+                            : false;
+                        if (!coincideAlias && !name.includes(searchText) && !code.includes(searchText) && !String(data.codigoMP || '').includes(searchText) && !(window.SAR_IdProducto && window.SAR_IdProducto.coincide(name, searchText))) return false;
+                    }
+                    return true;
+                });
+                const tsMod = (d) => { const u = d && d.updatedAt; return u && typeof u.toMillis === 'function' ? u.toMillis() : (u && u.seconds ? u.seconds * 1000 : 0); };
+                filteredInventorySnapshots.sort((a, b) => tsMod(b.data()) - tsMod(a.data()));
+            }
 
             currentPageIndex = 0;
             renderCurrentPage();
@@ -3504,202 +3509,314 @@ document.addEventListener('DOMContentLoaded', () => {
             }
         }
 
-        // Renderizador optimizado adaptado al DocumentSnapshot de Firestore nativo
+        // Renderizador unificado por producto maestro (Bloque 1 WMS)
+        function formatDateExistencias(dateValue) {
+            if (!dateValue || dateValue === 'N/A') return '---';
+            let dateStr = '';
+            if (typeof dateValue === 'number') {
+                const d = new Date(Math.round((dateValue - 25569) * 86400 * 1000));
+                dateStr = d.toISOString().split('T')[0];
+            } else {
+                dateStr = String(dateValue).trim();
+            }
+            if (!dateStr || dateStr.length < 5) return dateStr;
+            const parts = dateStr.includes('-') ? dateStr.split('-') : dateStr.split('/');
+            if (parts.length !== 3) return dateStr;
+            if (parts[0].length === 4) return `${parts[2]} / ${parts[1]} / ${parts[0]}`;
+            return `${parts[0]} / ${parts[1]} / ${parts[2]}`;
+        }
+
         function renderInventoryTableFromSnapshot(snapshot) {
             if (!inventoryTableBody) return;
 
             inventoryTableBody.innerHTML = ''; // Limpiamos la vista actual
 
             if (snapshot.empty) {
-                inventoryTableBody.innerHTML = '<tr><td colspan="7" style="text-align:center;">No hay insumos registrados.</td></tr>';
+                inventoryTableBody.innerHTML = '<tr><td colspan="8" style="text-align:center;">No hay insumos registrados.</td></tr>';
                 return;
             }
 
-            snapshot.forEach(docSnapshot => {
-                const _data = docSnapshot.data();
-                const _aliasInfo = window.SAR_AliasInsumos
-                    ? window.SAR_AliasInsumos.obtener(_data)
-                    : { aliases: Array.isArray(_data.aliases) ? _data.aliases : [], alias_candidatos: (_data.alias_candidatos && typeof _data.alias_candidatos === 'object') ? _data.alias_candidatos : {}, alias_principal: String(_data.alias_principal || '') };
-                const item = {
-                    ..._data,
-                    name: _data.descripcion || _data.nombre || _data.name || 'Sin nombre',
-                    aliases: _aliasInfo.aliases,
-                    alias_candidatos: _aliasInfo.alias_candidatos,
-                    alias_principal: _aliasInfo.alias_principal,
-                    quantity: _data.quantity !== undefined ? Number(_data.quantity || 0) : Number(_data.cantidad || 0),   /* v21.235: quantity es el dato vivo (cantidad podía quedar desfasada) */
-                    unitPrice: _data.costo_unitario !== undefined ? Number(_data.costo_unitario) : Number(_data.precio || _data.unitPrice || 0),
-                    location: _data.ubicacion || _data.location || 'Bodega Central',
-                    expirationDate: _data.vencimiento || _data.fechaVencimiento || _data.expirationDate || 'N/A',
-                    batch: _data.lote || _data.batch || 'N/A',
-                    category: _data.categoria || _data.category || 'General',
-                    code: _data.codigoSAR || _data.code || _data.codigo || '#N/A',
-                    criticalLimit: _data.stock_minimo !== undefined ? Number(_data.stock_minimo) : Number(_data.criticalLimit || 50)
-                };
+            const esc = window.escapeHTML;
+            window.__desgloseDatos = window.__desgloseDatos || {};
+            window.__desgloseDatosByDocId = window.__desgloseDatosByDocId || {};
+
+            snapshot.forEach(entry => {
+                // Soporta tanto grupos maestros (SAR_ExistenciasMaestro) como DocumentSnapshot fallback
+                const esMaestro = entry && Array.isArray(entry.fichas);
+                const maestro = esMaestro ? entry : (() => {
+                    const _d = entry.data();
+                    return window.SAR_ExistenciasMaestro
+                        ? window.SAR_ExistenciasMaestro.agrupar([{ id: entry.id, data: _d }])[0]
+                        : null;
+                })();
+                if (!maestro) return;
+
                 const tr = document.createElement('tr');
+                const isCritical = maestro.disponibleTotal <= (maestro.criticalLimit || 50) || !!maestro.criticoUtil;
+                if (isCritical || maestro.peorNivel === 'vencido' || maestro.peorNivel === 'urgente') tr.classList.add('table-row-danger');
 
-                // Evaluación dinámica (Usando la metadata robusta definida en el JSON)
-                const _al = window.SAR_LotesAlertas ? window.SAR_LotesAlertas.analizar(_data) : null;
-                const isCritical = item.quantity <= (item.criticalLimit || 50) || !!(_al && _al.criticoUtil);
-                if (isCritical || (_al && (_al.peor === 'vencido' || _al.peor === 'urgente'))) tr.classList.add('table-row-danger');
+                const codeClass = isCritical && maestro.disponibleTotal <= 20 ? 'text-danger' : 'text-primary';
+                const badgeContable = maestro.contableTotal < 0
+                    ? 'badge-red-solid'
+                    : (isCritical && maestro.contableTotal <= 20 ? 'badge-red-solid' : (isCritical ? 'badge-orange' : 'badge-green'));
+                const badgeDisp = maestro.disponibleTotal <= 0
+                    ? 'badge-red-solid'
+                    : (isCritical && maestro.disponibleTotal <= 20 ? 'badge-red-solid' : (isCritical ? 'badge-orange' : 'badge-green'));
 
-                const totalValue = (item.quantity || 0) * (item.unitPrice || 0);
-                const formattedTotal = '$' + totalValue.toLocaleString('es-CL');
-                const formattedPrice = '$' + (item.unitPrice || 0).toLocaleString('es-CL');
+                const contableMarkup = `<div style="display:flex;flex-direction:column;align-items:center;gap:2px;"><span class="${badgeContable}">${Number(maestro.contableTotal).toLocaleString('es-CL')}</span>${maestro.sobregiroTotal > 0 ? `<small class="exm-sub">Adeudado: ${Number(maestro.sobregiroTotal).toLocaleString('es-CL')}</small>` : ''}</div>`;
+                const dispSub = maestro.disponibleTotal <= 0
+                    ? `<span class="text-danger" style="font-size:8px;font-weight:700;">AGOTADO</span>`
+                    : (isCritical && maestro.disponibleTotal <= 20 ? `<span class="text-danger" style="font-size:8px;font-weight:700;">STOCK CRÍTICO</span>` : '');
+                const fisicoNote = maestro.mostrarFisico
+                    ? `<small class="stk-reserva" title="Físico en bodega incluyendo unidades reservadas por actas por confirmar">Físico: ${Number(maestro.fisicoTotal).toLocaleString('es-CL')}${maestro.reservadoTotal > 0 ? ` (${Number(maestro.reservadoTotal).toLocaleString('es-CL')} res.)` : ''}</small>`
+                    : '';
+                const dispMarkup = `<div style="display:flex;flex-direction:column;align-items:center;gap:2px;"><span class="${badgeDisp}">${Number(maestro.disponibleTotal).toLocaleString('es-CL')}</span>${dispSub}${fisicoNote}</div>`;
 
-                // Función interna robusta para formateo de fecha (Senior Level)
-                const formatDate = (dateValue) => {
-                    if (!dateValue || dateValue === 'N/A') return '---';
+                const repFicha = maestro.fichas[0] ? maestro.fichas[0].data : {};
+                const aliasInfo = window.SAR_AliasInsumos
+                    ? window.SAR_AliasInsumos.obtener(repFicha)
+                    : { aliases: [], alias_candidatos: {}, alias_principal: '' };
+                const aliasSubMarkup = window.SAR_AliasInsumos
+                    ? window.SAR_AliasInsumos.htmlEtiqueta({ ...repFicha, ...aliasInfo, name: maestro.name }, 'div')
+                    : '';
+                const thumbMarkup = window.SAR_Imagenes ? window.SAR_Imagenes.thumb(maestro.name, { codigo: maestro.codigoMP }) : '';
+                const nameMarkup = maestro.enCuarentena
+                    ? `<div class="item-name text-danger">${thumbMarkup}${esc(maestro.name)} (CUARENTENA)</div>${aliasSubMarkup}`
+                    : `<div class="item-name">${thumbMarkup}${esc(maestro.name)}${maestro.codigoMP ? ` <small class="soc-id">ID ${esc(maestro.codigoMP)}</small>` : ''}</div>${aliasSubMarkup}`;
 
-                    let dateStr = "";
-                    // Caso 1: Es un número (Serial de Excel que persistió en DB)
-                    if (typeof dateValue === 'number') {
-                        const d = new Date(Math.round((dateValue - 25569) * 86400 * 1000));
-                        dateStr = d.toISOString().split('T')[0];
-                    } else {
-                        dateStr = dateValue.toString();
-                    }
-
-                    if (!dateStr || dateStr.length < 5) return dateStr;
-
-                    // Soporte para separadores - o /
-                    const parts = dateStr.includes('-') ? dateStr.split('-') : dateStr.split('/');
-                    if (parts.length !== 3) return dateStr;
-
-                    // Si viene como YYYY-MM-DD (ISO) vs DD/MM/YYYY
-                    if (parts[0].length === 4) {
-                        return `${parts[2]} / ${parts[1]} / ${parts[0]}`;
-                    }
-                    return `${parts[0]} / ${parts[1]} / ${parts[2]}`;
-                };
-                const visualExpDate = formatDate(item.expirationDate);
-
-                let quantityMarkup = "";
-                let codeClass = "text-primary";
-
-                if (isCritical && item.quantity <= 20) {
-                    quantityMarkup = `<div style="display:flex;flex-direction:column;align-items:center;gap:4px;"><span class="badge-red-solid">${item.quantity}</span><span class="text-danger" style="font-size:8px;font-weight:700;">${Number(item.quantity) <= 0 ? 'AGOTADO' : 'STOCK CRÍTICO'}</span></div>`;
-                    codeClass = "text-danger";
-                } else if (isCritical) {
-                    quantityMarkup = `<span class="badge-orange">${(item.quantity || 0).toLocaleString('en-US')}</span>`;
-                } else {
-                    quantityMarkup = `<span class="badge-green">${(item.quantity || 0).toLocaleString('en-US')}</span>`;
-                }
-                if (Number(_data.reservado) > 0) quantityMarkup += `<small class="stk-reserva" title="Reservado por actas por confirmar (${window.escapeHTML(Object.keys(_data.reservas || {}).join(', '))}): no está disponible">+${Number(_data.reservado).toLocaleString('en-US')} reservado</small>`;   /* v21.235 */
-
-                const categoryClass = isCritical ? "item-category text-danger" : "item-category";
-                const isQuarantined = item.status === 'CUARENTENA';
-                const rowStyle = isQuarantined ? 'background-color: rgba(239, 68, 68, 0.1); border-left: 4px solid var(--danger);' : '';
-                const aliasSubMarkup = window.SAR_AliasInsumos ? window.SAR_AliasInsumos.htmlEtiqueta(item, 'div') : '';
-                const nameMarkup = isQuarantined ?
-                    `<div class="item-name text-danger"><i class="ph-fill ph-warning"></i> ${window.escapeHTML(item.name) || 'Sin Nombre'} (CUARENTENA)</div>${aliasSubMarkup}` :
-                    `<div class="item-name">${window.SAR_Imagenes ? window.SAR_Imagenes.thumb(item.name, { codigo: item.codigoMP }) : ''}${window.escapeHTML(item.name) || 'Sin Nombre'}${item.codigoMP ? ` <small class="soc-id">ID ${window.escapeHTML(String(item.codigoMP))}</small>` : ''}</div>${aliasSubMarkup}`;
-                const hitMarkup = window.SAR_ExistBusq ? window.SAR_ExistBusq.htmlCoincidencia(docSnapshot.id) : '';   /* 4.339: qué lote u OC coincidió (ya escapado) */
-
-                // ==============================
-                // MULTI-LOTE RENDERING (FEFO)
-                // ==============================
-                let batchesMarkup = '';
-                if (item.batches && Array.isArray(item.batches) && item.batches.length > 0) {
-                    const _lotesAl = _al ? _al.lotes : [];
-                    item.batches.forEach((b, bi) => {
-                        const bExp = formatDate(b.expirationDate), la = _lotesAl[bi] && _lotesAl[bi].batch === (b.batch || 'S/L') ? _lotesAl[bi] : null;
-                        const col = la ? ({ vencido: 'var(--danger, #dc2626)', urgente: '#ea580c', precaucion: '#b45309' }[la.nivel] || '') : '';
-                        const tag = la && la.nivel !== 'ok' && la.nivel !== 'sin_fecha' ? ` <b style="color:${col};">⚠ ${window.SAR_LotesAlertas.etiqueta(la)}</b>` : '';
-                        batchesMarkup += `<div class="${categoryClass}" style="font-size:10px; margin-bottom:2px;${col ? ' color:' + col + ';' : ''}">
-                            <strong>${window.escapeHTML(b.batch)}</strong> | Cant: ${b.quantity} | Vto: ${bExp}${b.provider && b.provider !== 'S/I' ? ' | ' + window.escapeHTML(String(b.provider).trim()) : ''}${tag}
-                        </div>`;
+                const hitsArr = [];
+                if (window.SAR_ExistBusq) {
+                    maestro.docIds.forEach(did => {
+                        const h = window.SAR_ExistBusq.htmlCoincidencia(did);
+                        if (h && !hitsArr.includes(h)) hitsArr.push(h);
                     });
-                    if (_al && _al.criticoUtil) batchesMarkup += `<div style="font-size:10px; font-weight:700; color:var(--danger, #dc2626);">⚠ Stock vigente bajo el mínimo: ${_al.util} u. (mínimo ${_al.minimo})</div>`;
-                } else {
-                    batchesMarkup = `<div class="${categoryClass}">LOTE: ${window.escapeHTML(item.batch) || 'N/A'}</div><div class="${categoryClass}">Vto: ${visualExpDate}</div>`;
+                }
+                const hitMarkup = hitsArr.join('');
+
+                const pv = maestro.proxVencimiento;
+                let vtoMarkup = '<span class="exm-sub">Sin lotes</span>';
+                if (pv) {
+                    const colAl = pv.alerta ? ({ vencido: 'var(--danger, #dc2626)', urgente: '#ea580c', precaucion: '#b45309' }[pv.alerta.nivel] || '') : '';
+                    const tagAl = pv.alerta && pv.alerta.texto ? ` · <b style="color:${colAl || 'inherit'};">${esc(pv.alerta.texto)}</b>` : '';
+                    vtoMarkup = `<div class="item-category" style="font-size:11px;${colAl ? 'color:' + colAl + ';' : ''}"><strong>${esc(pv.lote || 'S/L')}</strong> · ${esc(formatDateExistencias(pv.vencimiento))}${tagAl}</div>`;
+                }
+                if (maestro.criticoUtil) {
+                    vtoMarkup += `<div style="font-size:10px;font-weight:700;color:var(--danger,#dc2626);">Vigente bajo mínimo: ${Number(maestro.utilVigente || 0).toLocaleString('es-CL')} u.</div>`;
                 }
 
-                tr.dataset.id = docSnapshot.id;
-                tr.style.cssText = rowStyle;
+                const nBod = maestro.bodegasActivas.length;
+                const presenciaMarkup = nBod === 1
+                    ? `<div class="font-bold">${esc(maestro.bodegasActivas[0])}</div><span class="exm-sub">${Number(maestro.lotesActivos)} lote${maestro.lotesActivos === 1 ? '' : 's'}</span>`
+                    : (nBod > 1
+                        ? `<div class="font-bold">${Number(nBod)} bodegas · ${Number(maestro.lotesActivos)} lote${maestro.lotesActivos === 1 ? '' : 's'}</div><span class="exm-sub">${esc(maestro.bodegasActivas.slice(0, 3).join(', '))}${nBod > 3 ? '…' : ''}</span>`
+                        : `<div class="font-bold">${Number(maestro.bodegasTotales.length)} bodega(s) en 0</div><span class="exm-sub">Sin stock activo</span>`);
+
+                const formattedTotal = '$' + Math.round(Number(maestro.valorDisponible) || 0).toLocaleString('es-CL');
+                const formattedPrice = '$' + Math.round(Number(maestro.unitPrice) || 0).toLocaleString('es-CL');
+
+                tr.dataset.id = maestro.id;
+                tr.dataset.masterKey = maestro.clave;
+                tr.dataset.docIds = maestro.docIds.join(',');
+                if (maestro.enCuarentena) tr.style.cssText = 'background-color: rgba(239, 68, 68, 0.08); border-left: 4px solid var(--danger);';
+
                 tr.innerHTML = `
-                <td><div class="${codeClass} font-bold text-sm">${window.escapeHTML(item.code) || '#N/A'}</div></td>
-                <td>${nameMarkup}${hitMarkup}<div class="${categoryClass}">${window.escapeHTML(item.category) || ''}</div></td><!-- guardian-ok: nameMarkup y hitMarkup ya vienen escapados; categoryClass es una clase fija -->
-                <td class="font-bold">${formattedPrice}</td>
-                <td>${quantityMarkup}</td>
-                <td class="font-bold">${formattedTotal}</td>
-                <td><div style="display:flex; flex-direction:column; gap:2px;">${batchesMarkup}</div>${Array.isArray(item.batches) && item.batches.length ? `<button type="button" class="btn btn-outline btn-sm btn-desglose" data-id="${docSnapshot.id}" aria-expanded="false" style="margin-top:6px; padding:2px 8px; font-size:11px;"><i class="ph ph-caret-down"></i> Ver desglose</button>` : ''}</td>
-                <td><div class="font-bold">${window.escapeHTML(item.location || item.ubicacion || 'Bodega Central')}</div></td>
+                <td><div class="${esc(codeClass)} font-bold text-sm">${esc(maestro.codigoSAR || '#N/A')}</div>${maestro.provisional ? '<span class="exm-tag-prov">Provisional</span>' : ''}</td>
+                <td>${nameMarkup}${hitMarkup}<div class="item-category">${esc(maestro.category || '')}</div><button type="button" class="btn btn-outline btn-sm btn-desglose" data-id="${esc(maestro.clave)}" aria-expanded="false" style="margin-top:6px; padding:2px 8px; font-size:11px;"><i class="ph ph-caret-down"></i> Ver desglose</button></td><!-- guardian-ok: nameMarkup y hitMarkup ya vienen escapados -->
+                <td>${contableMarkup}</td><!-- guardian-ok: contableMarkup armado con Number() -->
+                <td>${dispMarkup}</td><!-- guardian-ok: dispMarkup armado con Number() -->
+                <td>${vtoMarkup}</td><!-- guardian-ok: vtoMarkup escapado con esc() y Number() -->
+                <td>${presenciaMarkup}</td><!-- guardian-ok: presenciaMarkup escapado con esc() y Number() -->
+                <td class="font-bold">${esc(formattedTotal)}<span class="exm-sub">Unit.: ${esc(formattedPrice)}</span></td>
                 <td>
                     <div style="display:flex;gap:8px">
                         ${isCritical ? '<button class="btn btn-primary text-sm font-bold" style="background-color: #3730a3;"><i class="ph-fill ph-sparkle"></i> ALTERNATIVA</button>' : '<button class="btn btn-outline text-primary text-sm font-bold"><i class="ph-fill ph-sparkle"></i> ALTERNATIVA</button>'}
                         <button class="btn btn-icon btn-mover-bodega" title="Mover a otra bodega" aria-label="Mover a otra bodega"><i class="ph ph-arrows-left-right"></i></button>
                         <button type="button" class="btn btn-icon btn-ficha-producto" title="Detalle del producto: lotes, cuándo llegó y con qué OC" aria-label="Detalle del producto"><i class="ph ph-info"></i></button>
                         <button class="btn btn-icon btn-kardex" title="Ver Kardex y Trazabilidad"><i class="ph ph-chart-line-up"></i></button>
-                        <button class="btn btn-icon btn-edit-insumo"><i class="ph ph-pencil-simple"></i></button>
-                        <button class="btn btn-icon btn-delete-insumo admin-only"><i class="ph ph-trash"></i></button>
+                        <button class="btn btn-icon btn-edit-insumo" title="Editar o ajustar"><i class="ph ph-pencil-simple"></i></button>
+                        <button class="btn btn-icon btn-delete-insumo admin-only" title="Eliminar"><i class="ph ph-trash"></i></button>
                     </div>
                 </td>
             `;
                 inventoryTableBody.appendChild(tr);
-                (window.__desgloseDatos = window.__desgloseDatos || {})[docSnapshot.id] = _data;
-                if (window.__desgloseAbiertos && window.__desgloseAbiertos.has(docSnapshot.id) && window.__desglosePintar) window.__desglosePintar(tr, true);
+                window.__desgloseDatos[maestro.clave] = maestro;
+                maestro.fichas.forEach(f => { window.__desgloseDatosByDocId[f.id] = f.data; });
+                if (window.__desgloseAbiertos && window.__desgloseAbiertos.has(maestro.clave) && window.__desglosePintar) window.__desglosePintar(tr, true);
             });
-            if (window.SAR_Ubicar && window.SAR_Ubicar.marcarExistencias) window.SAR_Ubicar.marcarExistencias(inventoryTableBody);   /* 4.344: dónde quedó ubicado (mueble, repisa, bandeja) */
+            if (window.SAR_Ubicar && window.SAR_Ubicar.marcarExistencias) window.SAR_Ubicar.marcarExistencias(inventoryTableBody);
 
-            // Offload predictivo al Main Thread Idle time (Mejora de UX)
             if (window.requestIdleCallback) {
                 window.requestIdleCallback(processPredictiveColumns);
             } else {
-                setTimeout(processPredictiveColumns, 0); // Fallback Safari
+                setTimeout(processPredictiveColumns, 0);
             }
         }
 
-        // Desglose por lote (v21.127): fila desplegable bajo el producto con la cantidad, % del total, vencimiento y proveedor de cada lote
+        // Desglose unificado por (Bodega + Lote), ordenado FEFO -> FIFO, con toggle de saldos en cero
         window.__desgloseAbiertos = window.__desgloseAbiertos || new Set();
-        // Códigos de lote faltantes + mismo producto en otras bodegas (v21.135)
-        window.__desgloseExtra = async function (fila, id, d, a) {
-            const caja = fila.querySelector('td'); if (!caja) return;
+        window.__desgloseCeros = window.__desgloseCeros || new Set();
+        window.__exmLlegadas = window.__exmLlegadas || new Map();
+
+        window.__desgloseHidratar = async function (tr, key, maestro) {
+            if (!maestro) return;
+            let cambio = false;
             try {
-                const esc = window.escapeHTML, A = window.SAR_LotesAlertas;
-                // 1) lotes sin código: se codifican y se guardan (idempotente)
-                if (window.SAR_CodigoSAR && (d.batches || []).some(b => !b.codigoLote) && ['superadmin', 'admin', 'operador'].includes(userRole)) {
-                    const copia = (d.batches || []).map(b => ({ ...b })), cod = await window.SAR_CodigoSAR.codificarLotes(d.name, copia);
-                    if (cod) {
-                        await runTransaction(db, async (tx) => {
-                            const r = doc(db, 'Insumos', id), sn = await tx.get(r); if (!sn.exists()) return;
-                            const act = (sn.data().batches || []).map(b => { const m = copia.find(c => window.SAR_CodigoSAR.claveLote(c.batch, c.expirationDate) === window.SAR_CodigoSAR.claveLote(b.batch, b.expirationDate)); return b.codigoLote || !m ? b : { ...b, codigoLote: m.codigoLote }; });
-                            tx.update(r, { batches: act });
-                        });
-                        d.batches = copia; window.__desgloseDatos[id] = d;
-                        if (fila.isConnected) { const trp = fila.previousElementSibling; if (trp) { window.__desglosePintar(trp, true); return; } }
+                if (window.SAR_Ubicar && window.SAR_Ubicar.mapaAsignaciones && !window.__exmAsigMap) {
+                    window.__exmAsigMap = await window.SAR_Ubicar.mapaAsignaciones();
+                    cambio = true;
+                }
+            } catch (e) { /* opcional */ }
+
+            // Codificar lotes sin codigoLote (misma regla previa)
+            if (window.SAR_CodigoSAR && ['superadmin', 'admin', 'operador'].includes(userRole)) {
+                for (const f of maestro.fichas) {
+                    if ((f.data.batches || []).some(b => !b.codigoLote)) {
+                        const copia = (f.data.batches || []).map(b => ({ ...b }));
+                        const cod = await window.SAR_CodigoSAR.codificarLotes(f.data.name, copia);
+                        if (cod) {
+                            await runTransaction(db, async (tx) => {
+                                const r = doc(db, 'Insumos', f.id), sn = await tx.get(r); if (!sn.exists()) return;
+                                const act = (sn.data().batches || []).map(b => {
+                                    const m = copia.find(c => window.SAR_CodigoSAR.claveLote(c.batch, c.expirationDate) === window.SAR_CodigoSAR.claveLote(b.batch, b.expirationDate));
+                                    return b.codigoLote || !m ? b : { ...b, codigoLote: m.codigoLote };
+                                });
+                                tx.update(r, { batches: act });
+                            });
+                            f.data.batches = copia;
+                            cambio = true;
+                        }
                     }
                 }
-                // 2) mismo producto en otras bodegas
-                const sn = await getDocs(query(collection(db, 'Insumos'), where('name', '==', d.name)));
-                const otros = []; sn.forEach(x => { if (x.id !== id && !x.data().fusionadoEn) otros.push(x.data()); });
-                if (!otros.length) return;
-                const fecha = (v) => { const f = A && A.parseFecha(v); return f ? f.toLocaleDateString('es-CL') : '—'; };
-                const tot = otros.reduce((t, o) => t + (Number(o.quantity) || 0), 0) + a.total;
-                const lin = []; otros.forEach(o => (A ? A.analizar(o).lotes : []).forEach(l => lin.push(`<tr><td>${esc(o.location || '')}</td><td><strong>${esc(l.batch)}</strong>${l.codigoLote ? ' · <small>' + esc(l.codigoLote) + '</small>' : ''}</td><td style="text-align:right;">${l.quantity.toLocaleString('es-CL')}</td><td>${fecha(l.expirationDate)}</td><td style="color:${{ vencido: '#dc2626', urgente: '#ea580c', precaucion: '#b45309' }[l.nivel] || 'inherit'}">${l.nivel === 'sin_fecha' ? 'Sin fecha' : (A.etiqueta(l) || 'Vigente · ' + l.dias + ' d')}</td></tr>`)));
-                caja.insertAdjacentHTML('beforeend', `<div style="margin-top:10px;font-weight:700;">Mismo producto en otras bodegas · total en todas: ${tot.toLocaleString('es-CL')}</div><table class="table" style="width:100%;font-size:12px;"><thead><tr><th>Bodega</th><th>Lote</th><th style="text-align:right;">Cantidad</th><th>Vencimiento</th><th>Estado</th></tr></thead><tbody>${lin.join('')}</tbody></table>`);
-            } catch (e) { /* el desglose principal ya se mostró */ }
+            }
+
+            // Hidratar fechaIngreso/OC de respaldo para lotes antiguos que no lo traen en batches[]
+            if (!window.__exmLlegadas.has(key) && window.SAR_ExistBusq && window.SAR_ExistBusq.registrosLlegada) {
+                const faltaIngreso = maestro.fichas.some(f => (f.data.batches || []).some(b => !b.fechaIngreso));
+                if (faltaIngreso) {
+                    try {
+                        const ids = maestro.docIds.slice(0, 10);
+                        const movsMap = new Map();
+                        if (ids.length) {
+                            const qs = [
+                                query(collection(db, 'Historial_Movimientos'), where('insumoId', 'in', ids), limit(400)),
+                                query(collection(db, 'Historial_Movimientos'), where('idInsumoDestino', 'in', ids), limit(400))
+                            ];
+                            const res = await Promise.all(qs.map(q => getDocs(q).catch(() => null)));
+                            res.forEach(sn => sn && sn.forEach(d => movsMap.set(d.id, d.data())));
+                        }
+                        const regs = window.SAR_ExistBusq.registrosLlegada([...movsMap.values()]);
+                        const porLote = new Map();
+                        regs.forEach(r => {
+                            const k = window.SAR_ExistBusq.canonLote(r.lote) || 'SL';
+                            if (!porLote.has(k)) {
+                                porLote.set(k, {
+                                    fechaISO: r.fecha ? r.fecha.toISOString().slice(0, 10) : '',
+                                    oc: r.oc || '',
+                                    proveedor: r.proveedor || ''
+                                });
+                            }
+                        });
+                        window.__exmLlegadas.set(key, porLote);
+                        if (porLote.size) cambio = true;
+                    } catch (e) { window.__exmLlegadas.set(key, new Map()); }
+                } else {
+                    window.__exmLlegadas.set(key, new Map());
+                }
+            }
+
+            if (cambio && tr.isConnected && window.__desgloseAbiertos.has(key)) {
+                window.__desglosePintar(tr, true, { sinHidratar: true });
+            }
         };
-        window.__desglosePintar = function (tr, abrir) {
-            const id = tr.dataset.id, ya = tr.nextElementSibling && tr.nextElementSibling.classList.contains('desglose-row') ? tr.nextElementSibling : null;
+
+        window.__desglosePintar = function (tr, abrir, opc) {
+            const key = tr.dataset.masterKey || tr.dataset.id;
+            const ya = tr.nextElementSibling && tr.nextElementSibling.classList.contains('desglose-row') ? tr.nextElementSibling : null;
             const btn = tr.querySelector('.btn-desglose');
-            if (!abrir) { if (ya) ya.remove(); window.__desgloseAbiertos.delete(id); if (btn) { btn.setAttribute('aria-expanded', 'false'); btn.innerHTML = '<i class="ph ph-caret-down"></i> Ver desglose'; } return; }
-            const d = (window.__desgloseDatos || {})[id], A = window.SAR_LotesAlertas; if (!d || !A) return;
-            const a = A.analizar(d), total = a.lotes.reduce((t, l) => t + l.quantity, 0) || 1, esc = window.escapeHTML;
-            const orden = a.lotes.slice().sort((x, y) => (x.dias === null ? 1e9 : x.dias) - (y.dias === null ? 1e9 : y.dias));
-            const col = { vencido: 'var(--danger, #dc2626)', urgente: '#ea580c', precaucion: '#b45309' };
-            const fecha = (v) => { const f = A.parseFecha(v); return f ? f.toLocaleDateString('es-CL') : '—'; };
-            const filas = orden.map((l, i) => `<tr><td><strong>${esc(l.batch)}</strong>${l.codigoLote ? `<br><small>${esc(l.codigoLote)}</small>` : ''}${i === 0 && a.lotes.length > 1 ? ' <small>(sale primero · FEFO)</small>' : ''}</td><td style="text-align:right;"><strong>${l.quantity.toLocaleString('es-CL')}</strong></td><td style="text-align:right;">${Math.round(l.quantity * 100 / total)}%</td><td>${fecha(l.expirationDate)}</td><td style="color:${col[l.nivel] || 'inherit'}; font-weight:${col[l.nivel] ? 700 : 400};">${l.nivel === 'sin_fecha' ? 'Sin fecha' : (A.etiqueta(l) || 'Vigente · ' + l.dias + ' d')}</td><td>${esc(String(l.provider || '—').trim())}</td></tr>`).join('');
-            const nueva = document.createElement('tr'); nueva.className = 'desglose-row';
-            nueva.innerHTML = `<td colspan="8" style="background:var(--surface-2, #f8fafc); padding:10px 16px;"><div style="font-weight:700; margin-bottom:6px;">Desglose de ${esc(d.name || '')} · ${esc(d.location || '')}</div>
-                <table class="table" style="width:100%; font-size:12px;"><thead><tr><th>Lote</th><th style="text-align:right;">Cantidad</th><th style="text-align:right;">% del total</th><th>Vencimiento</th><th>Estado</th><th>Proveedor</th></tr></thead><tbody>${filas}</tbody>
-                <tfoot><tr><td><strong>Total</strong></td><td style="text-align:right;"><strong>${a.total.toLocaleString('es-CL')}</strong></td><td></td><td colspan="3">Vigente (sin vencidos ni por vencer en 30 d): <strong>${a.util.toLocaleString('es-CL')}</strong> · mínimo ${a.minimo}</td></tr></tfoot></table></td>`;
-            if (ya) ya.remove(); tr.after(nueva); window.__desgloseAbiertos.add(id);
-            window.__desgloseExtra(nueva, id, d, a);
+            if (!abrir) {
+                if (ya) ya.remove();
+                window.__desgloseAbiertos.delete(key);
+                if (btn) { btn.setAttribute('aria-expanded', 'false'); btn.innerHTML = '<i class="ph ph-caret-down"></i> Ver desglose'; }
+                return;
+            }
+            const maestro = (window.__desgloseDatos || {})[key], esc = window.escapeHTML;
+            if (!maestro || !window.SAR_ExistenciasMaestro) return;
+
+            const incluirCeros = window.__desgloseCeros.has(key);
+            const desg = window.SAR_ExistenciasMaestro.construirDesglose(maestro, {
+                incluirCeros,
+                asignacionesMap: window.__exmAsigMap || null,
+                llegadasMap: window.__exmLlegadas.get(key) || null
+            });
+            const colAl = { vencido: 'var(--danger, #dc2626)', urgente: '#ea580c', precaucion: '#b45309' };
+
+            const filasHtml = desg.visibles.length ? desg.visibles.map((r, i) => {
+                const vtoTxt = r.vencimiento ? formatDateExistencias(r.vencimiento) : '—';
+                const estTxt = !r.alerta || r.alerta.nivel === 'sin_fecha'
+                    ? ''
+                    : (r.alerta.texto ? `<br><small style="color:${colAl[r.alerta.nivel] || 'inherit'};font-weight:700;">${esc(r.alerta.texto)}</small>` : '');
+                const ingTxt = r.fechaIngreso ? formatDateExistencias(r.fechaIngreso) : '—';
+                const ubHtml = r.ubicacionAsignada
+                    ? `<span class="exm-ub" title="${esc(r.ubicacionRuta || r.ubicacion)}">${esc(r.ubicacion)}</span>`
+                    : `<span class="exm-ub-sin">Sin asignar</span>`;
+                const fefoTag = i === 0 && !r.enCero && desg.totalActivos > 1 ? '<br><small>Sale primero (FEFO)</small>' : '';
+                return `<tr class="${r.enCero ? 'exm-row-zero' : ''}">
+                    <td><b>${esc(r.bodega)}</b></td>
+                    <td>${ubHtml}</td><!-- guardian-ok: ubHtml ya viene escapado -->
+                    <td><strong>${esc(r.lote)}</strong>${r.codigoLote ? `<br><small>${esc(r.codigoLote)}</small>` : ''}${r.oc ? `<br><small>OC ${esc(r.oc)}</small>` : ''}${fefoTag}</td>
+                    <td>${esc(vtoTxt)}${estTxt}</td><!-- guardian-ok: estTxt ya viene escapado -->
+                    <td>${esc(ingTxt)}</td>
+                    <td>${esc(r.proveedor)}</td>
+                    <td style="text-align:right;"><strong>${Number(r.contable).toLocaleString('es-CL')}</strong>${r.sobregiro > 0 ? `<br><small class="text-danger">Adeuda ${Number(r.sobregiro).toLocaleString('es-CL')}</small>` : ''}</td>
+                    <td style="text-align:right;"><strong>${Number(r.disponible).toLocaleString('es-CL')}</strong>${r.reservado > 0 ? `<br><small>Res. ${Number(r.reservado).toLocaleString('es-CL')}</small>` : ''}</td>
+                    <td>
+                        <div style="display:flex;gap:4px;justify-content:flex-end;">
+                            <button type="button" class="btn btn-icon btn-mover-bodega" data-doc-id="${esc(r.docId)}" title="Mover desde ${esc(r.bodega)}" aria-label="Mover desde ${esc(r.bodega)}"><i class="ph ph-arrows-left-right"></i></button>
+                            <button type="button" class="btn btn-icon btn-edit-insumo" data-doc-id="${esc(r.docId)}" title="Editar o ajustar en ${esc(r.bodega)}" aria-label="Editar en ${esc(r.bodega)}"><i class="ph ph-pencil-simple"></i></button>
+                            <button type="button" class="btn btn-icon btn-delete-insumo admin-only" data-doc-id="${esc(r.docId)}" title="Eliminar en ${esc(r.bodega)}" aria-label="Eliminar en ${esc(r.bodega)}"><i class="ph ph-trash"></i></button>
+                        </div>
+                    </td>
+                </tr>`;
+            }).join('') : `<tr><td colspan="9" style="text-align:center;">Sin lotes activos en esta selección.${desg.totalCeros > 0 ? ' Activa «Mostrar lotes/bodegas en 0» para ver lotes agotados.' : ''}</td></tr>`;
+
+            const toggleHtml = desg.totalCeros > 0
+                ? `<label class="exm-zero-toggle"><input type="checkbox" class="exm-chk-ceros" data-key="${esc(key)}"${incluirCeros ? ' checked' : ''}> Mostrar lotes/bodegas en 0 (${Number(desg.totalCeros)})</label>`
+                : '';
+
+            const nueva = document.createElement('tr');
+            nueva.className = 'desglose-row';
+            nueva.innerHTML = `<td colspan="8" class="exm-desglose-box">
+                <div class="exm-desglose-head">
+                    <div class="exm-desglose-title">${esc(maestro.name)} · Contable: ${Number(maestro.contableTotal).toLocaleString('es-CL')} · Disponible: ${Number(maestro.disponibleTotal).toLocaleString('es-CL')}</div>
+                    ${toggleHtml}<!-- guardian-ok: toggleHtml escapado con esc() y Number() -->
+                </div>
+                <div class="table-wrapper">
+                    <table class="table exm-desglose-table">
+                        <thead><tr><th>Bodega</th><th>Ubicación</th><th>Lote</th><th>Vencimiento</th><th>Ingreso</th><th>Proveedor</th><th style="text-align:right;">Contable</th><th style="text-align:right;">Disponible</th><th style="text-align:right;">Acciones</th></tr></thead>
+                        <tbody>${filasHtml}<!-- guardian-ok: filasHtml escapado con esc() y Number() --></tbody>
+                        <tfoot><tr><td colspan="6"><strong>Total consolidado</strong> · Vigente: <strong>${Number(maestro.utilVigente != null ? maestro.utilVigente : maestro.disponibleTotal).toLocaleString('es-CL')}</strong> · mínimo ${Number(maestro.criticalLimit)}</td><td style="text-align:right;"><strong>${Number(maestro.contableTotal).toLocaleString('es-CL')}</strong></td><td style="text-align:right;"><strong>${Number(maestro.disponibleTotal).toLocaleString('es-CL')}</strong></td><td></td></tr></tfoot>
+                    </table>
+                </div>
+            </td>`;
+            if (ya) ya.remove();
+            tr.after(nueva);
+            window.__desgloseAbiertos.add(key);
             if (btn) { btn.setAttribute('aria-expanded', 'true'); btn.innerHTML = '<i class="ph ph-caret-up"></i> Ocultar desglose'; }
+            if (!(opc && opc.sinHidratar)) window.__desgloseHidratar(tr, key, maestro);
         };
+
         document.addEventListener('click', (e) => {
             const b = e.target && e.target.closest ? e.target.closest('.btn-desglose') : null; if (!b) return;
             const tr = b.closest('tr'); if (tr) window.__desglosePintar(tr, b.getAttribute('aria-expanded') !== 'true');
+        });
+        document.addEventListener('change', (e) => {
+            const chk = e.target && e.target.classList && e.target.classList.contains('exm-chk-ceros') ? e.target : null;
+            if (!chk) return;
+            const key = chk.dataset.key;
+            if (chk.checked) window.__desgloseCeros.add(key); else window.__desgloseCeros.delete(key);
+            const rowDesg = chk.closest('tr.desglose-row');
+            const tr = rowDesg && rowDesg.previousElementSibling;
+            if (tr) window.__desglosePintar(tr, true, { sinHidratar: true });
         });
 
         function processPredictiveColumns() {
@@ -4474,12 +4591,47 @@ document.addEventListener('DOMContentLoaded', () => {
            9d. ELIMINACIÓN DE INSUMOS (ADMIN ONLY)
            ---------------------------------------------------- */
         if (inventoryTableBody) {
+            async function elegirDocIdMaestro(btn, tituloAccion) {
+                if (btn.dataset && btn.dataset.docId) return btn.dataset.docId;
+                const tr = btn.closest('tr');
+                if (!tr) return null;
+                const key = tr.dataset.masterKey || tr.dataset.id;
+                const maestro = (window.__desgloseDatos || {})[key];
+                if (!maestro || !Array.isArray(maestro.fichas) || maestro.fichas.length <= 1) {
+                    return (maestro && maestro.id) || tr.dataset.id;
+                }
+                const esc = window.escapeHTML;
+                return new Promise((resolve) => {
+                    const ov = document.createElement('div');
+                    ov.className = 'modal-overlay active';
+                    ov.style.zIndex = '99992';
+                    ov.innerHTML = `<div class="modal-content" style="max-width:480px;">
+                        <div class="modal-header"><h3>${esc(tituloAccion)} · Elegir bodega</h3><button type="button" class="btn-close-modal" aria-label="Cerrar">&times;</button></div>
+                        <div class="modal-body">
+                            <p class="text-muted text-sm" style="margin-bottom:8px;"><b>${esc(maestro.name)}</b> tiene presencia en ${Number(maestro.fichas.length)} bodegas. Selecciona sobre cuál bodega deseas operar:</p>
+                            <div class="exm-bodega-picker">
+                                ${maestro.fichas.map(f => `<button type="button" class="exm-bodega-op" data-pick-id="${esc(f.id)}">
+                                    <div><b>${esc(f.bodega)}</b><small>Contable: ${Number(f.contable).toLocaleString('es-CL')} · Disponible: ${Number(f.disponible).toLocaleString('es-CL')}</small></div>
+                                    <i class="ph ph-caret-right"></i>
+                                </button>`).join('')}
+                            </div>
+                        </div>
+                    </div>`;
+                    const cerrar = (val) => { ov.remove(); resolve(val); };
+                    ov.addEventListener('click', (ev) => {
+                        if (ev.target === ov || ev.target.closest('.btn-close-modal')) { cerrar(null); return; }
+                        const op = ev.target.closest('[data-pick-id]');
+                        if (op) cerrar(op.dataset.pickId);
+                    });
+                    document.body.appendChild(ov);
+                });
+            }
+
             inventoryTableBody.addEventListener('click', async (e) => {
                 const deleteBtn = (e.target && typeof e.target.closest === "function" ? e.target.closest('.btn-delete-insumo') : null);
                 if (deleteBtn) {
                     e.preventDefault();
 
-                    // RBAC: Validación doble de seguridad
                     const currentRole = document.body.getAttribute('data-user-role');
                     if (currentRole !== 'admin' && currentRole !== 'superadmin') {
                         showToast('Acceso Denegado', 'No tienes permisos de administrador para borrar registros.', 'error');
@@ -4487,20 +4639,20 @@ document.addEventListener('DOMContentLoaded', () => {
                     }
 
                     const tr = deleteBtn.closest('tr');
-                    const docId = tr.dataset.id;
-                    const itemName = tr.querySelector('.item-name').textContent;
+                    const trMaster = tr && tr.classList.contains('desglose-row') ? tr.previousElementSibling : tr;
+                    const docId = await elegirDocIdMaestro(deleteBtn, 'Eliminar registro');
+                    if (!docId) return;
+                    const itemName = (trMaster && trMaster.querySelector('.item-name') ? trMaster.querySelector('.item-name').textContent : '') || 'Insumo';
 
-                    // Confirmación de Seguridad solicitada
                     if (await window.SAR_Progreso.confirmar({ titulo: '¿Eliminar este registro?', texto: `<b>${window.escapeHTML(itemName)}</b>. Esta acción no se puede deshacer.`, si: 'Eliminar', no: 'Cancelar', peligro: true })) {
                         try {
                             showToast('Borrando...', 'Comunicando con Firestore...', 'info');
-                            // v21.281 (B.A. #8): nunca se borra con stock. Transacción que exige stock 0 y sin reservas; el movimiento (delta 0) va en ella.
                             await runTransaction(db, async (tx) => {
                                 const ref = doc(db, 'Insumos', docId), sx = await tx.get(ref);
-                                if (!sx.exists()) { const e = new Error('El producto ya no existe.'); e.code = 'sar/sin-producto'; throw e; }
+                                if (!sx.exists()) { const err = new Error('El producto ya no existe.'); err.code = 'sar/sin-producto'; throw err; }
                                 const d = sx.data(), q = Number(d.quantity) || 0, rv = Number(d.reservado) || 0;
-                                if (rv > 0) { const e = new Error(`Tiene ${rv} u. reservadas por actas por confirmar. Confírmalas o elimínalas antes.`); e.code = 'sar/con-stock'; throw e; }
-                                if (q !== 0) { const e = new Error(`«${d.name || itemName}» tiene ${q} u. en ${d.location || 'su bodega'}. Antes de eliminarlo déjalo en 0 con un Ajuste (con motivo) o muévelo con Transferencias.`); e.code = 'sar/con-stock'; throw e; }
+                                if (rv > 0) { const err = new Error(`Tiene ${rv} u. reservadas por actas por confirmar. Confírmalas o elimínalas antes.`); err.code = 'sar/con-stock'; throw err; }
+                                if (q !== 0) { const err = new Error(`«${d.name || itemName}» tiene ${q} u. en ${d.location || 'su bodega'}. Antes de eliminarlo déjalo en 0 con un Ajuste (con motivo) o muévelo con Transferencias.`); err.code = 'sar/con-stock'; throw err; }
                                 tx.delete(ref);
                                 tx.set(doc(collection(db, 'Historial_Movimientos')), {
                                     date: serverTimestamp(), type: 'salida', insumoName: d.name || itemName, insumoId: docId, idInsumoOrigen: docId,
@@ -4509,7 +4661,7 @@ document.addEventListener('DOMContentLoaded', () => {
                                 });
                             });
                             showToast('Registro Eliminado', 'El producto ha sido removido del sistema.', 'success');
-                            tr.remove(); // Eliminación instantánea del DOM para UX premium
+                            if (window.loadFirstPage) window.loadFirstPage();
                         } catch (err) {
                             console.error("Delete Error:", err);
                             if (err && /^sar\//.test(err.code || '')) window.showAlertCenter('No se puede eliminar', err.message, true);
@@ -4525,10 +4677,12 @@ document.addEventListener('DOMContentLoaded', () => {
                 if (kardexBtn) {
                     e.preventDefault();
                     const tr = kardexBtn.closest('tr');
-                    const docId = tr.dataset.id;
-                    const itemName = tr.querySelector('.item-name').textContent;
+                    const key = tr && (tr.dataset.masterKey || tr.dataset.id);
+                    const maestro = (window.__desgloseDatos || {})[key];
+                    const docId = (maestro && maestro.id) || (tr && tr.dataset.id);
+                    const itemName = (maestro && maestro.name) || (tr && tr.querySelector('.item-name') ? tr.querySelector('.item-name').textContent : '');
                     if (window.openKardexModal) {
-                        window.openKardexModal(docId, itemName);
+                        window.openKardexModal(docId, itemName, maestro);
                     }
                 }
             });
@@ -4538,8 +4692,10 @@ document.addEventListener('DOMContentLoaded', () => {
                 const fb = (e.target && typeof e.target.closest === 'function') ? e.target.closest('.btn-ficha-producto') : null;
                 if (!fb || !window.SAR_Ficha) return;
                 e.preventDefault();
-                const tr = fb.closest('tr'), d = (window.__desgloseDatos || {})[tr && tr.dataset.id] || {};
-                window.SAR_Ficha.abrir({ nombre: d.name || d.nombre || d.descripcion || (tr.querySelector('.item-name') || {}).textContent || '', codigo: d.codigoMP || '' });
+                const tr = fb.closest('tr'), key = tr && (tr.dataset.masterKey || tr.dataset.id);
+                const maestro = (window.__desgloseDatos || {})[key] || {};
+                const d = (window.__desgloseDatosByDocId || {})[tr && tr.dataset.id] || {};
+                window.SAR_Ficha.abrir({ nombre: maestro.name || d.name || d.nombre || d.descripcion || (tr.querySelector('.item-name') || {}).textContent || '', codigo: maestro.codigoMP || d.codigoMP || '' });
             });
 
             // 9d-1.6 MOVER UN PRODUCTO DEL STOCK A OTRA BODEGA (abre la transferencia con el producto ya elegido)
@@ -4548,7 +4704,8 @@ document.addEventListener('DOMContentLoaded', () => {
                 if (!mv) return;
                 e.preventDefault();
                 try {
-                    const id = mv.closest('tr').dataset.id;
+                    const id = await elegirDocIdMaestro(mv, 'Mover a otra bodega');
+                    if (!id) return;
                     const ds = await getDoc(doc(db, 'Insumos', id));
                     if (!ds.exists()) { showToast('Mover', 'El producto ya no existe.', 'warning'); return; }
                     const d = ds.data(), from = d.location || 'Bodega Central';
@@ -4569,8 +4726,8 @@ document.addEventListener('DOMContentLoaded', () => {
                 const editBtn = (e.target && typeof e.target.closest === "function" ? e.target.closest('.btn-edit-insumo') : null);
                 if (editBtn) {
                     e.preventDefault();
-                    const tr = editBtn.closest('tr');
-                    const docId = tr.dataset.id;
+                    const docId = await elegirDocIdMaestro(editBtn, 'Editar o ajustar producto');
+                    if (!docId) return;
 
                     try {
                         showToast('Cargando...', 'Recuperando datos del insumo...', 'info');
@@ -9578,7 +9735,7 @@ document.addEventListener('DOMContentLoaded', () => {
     // ==========================================
     let kardexChartInstance = null;
 
-    window.openKardexModal = async function (docId, itemName) {
+    window.openKardexModal = async function (docId, itemName, maestro) {
         if (typeof window.openModal !== 'function') {
             console.error('openModal no disponible');
             return;
@@ -9610,12 +9767,17 @@ document.addEventListener('DOMContentLoaded', () => {
         tbody.innerHTML = '<tr><td colspan="6" style="text-align:center;"><i class="ph-spinner ph-spin"></i> Cargando historial analítico...</td></tr>';
 
         try {
-            // 1. Obtener Stock Actual del Insumo
-            const insumoDoc = await getDoc(doc(db, 'Insumos', docId));
+            // 1. Obtener Stock Actual del Insumo (consolidado si viene de fila maestra)
             let currentStock = 0;
-            if (insumoDoc.exists()) {
-                currentStock = Number(insumoDoc.data().quantity) || 0;
+            if (maestro && typeof maestro.disponibleTotal === 'number') {
+                currentStock = maestro.disponibleTotal;
                 stockActualEl.textContent = currentStock;
+            } else {
+                const insumoDoc = await getDoc(doc(db, 'Insumos', docId));
+                if (insumoDoc.exists()) {
+                    currentStock = Number(insumoDoc.data().quantity) || 0;
+                    stockActualEl.textContent = currentStock;
+                }
             }
 
             // 2. Obtener Historial de Movimientos Globales y filtrar localmente (evita errores de composite index en producción en vivo)

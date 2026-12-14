@@ -8486,3 +8486,25 @@ html.eqa-bloq{overflow:hidden}
   .tend-graf { height: 180px; }
 }
 body[data-user-role="enfermero"] .menu-item[data-target="view-tendencias"] { display: none !important; }
+
+/* ---------------- Existencias: vista unificada por maestro (Bloque 1 WMS) ---------------- */
+.exm-sub { display: block; font-size: 11px; color: var(--text-muted, #64748b); margin-top: 2px; line-height: 1.3; }
+.exm-tag-prov { display: inline-block; margin-top: 3px; padding: 1px 6px; border-radius: 6px; font-size: 10px; font-weight: 600; background: #fef3c7; color: #92400e; }
+.exm-desglose-box { background: var(--surface-2, #f8fafc); padding: 12px 16px; border-top: 1px solid #e2e8f0; border-bottom: 1px solid #e2e8f0; }
+.exm-desglose-head { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 10px; margin-bottom: 8px; }
+.exm-desglose-title { font-weight: 700; font-size: 13px; color: #0f172a; }
+.exm-zero-toggle { display: inline-flex; align-items: center; gap: 6px; font-size: 12px; color: #475569; cursor: pointer; user-select: none; }
+.exm-desglose-table { width: 100%; font-size: 12px; background: #fff; border-radius: 8px; overflow: hidden; border: 1px solid #e2e8f0; }
+.exm-desglose-table th { font-size: 11px; text-transform: uppercase; letter-spacing: .02em; color: #475569; background: #f1f5f9; }
+.exm-row-zero { opacity: 0.6; background: #f8fafc; }
+.exm-ub { display: inline-block; padding: 2px 7px; border-radius: 6px; background: #eff6ff; color: #1d4ed8; font-weight: 600; font-size: 11px; }
+.exm-ub-sin { font-size: 11px; color: #94a3b8; font-style: italic; }
+.exm-bodega-picker { display: flex; flex-direction: column; gap: 8px; margin-top: 10px; }
+.exm-bodega-op { display: flex; align-items: center; justify-content: space-between; gap: 12px; width: 100%; text-align: left; padding: 10px 12px; border: 1px solid #cbd5e1; border-radius: 10px; background: #fff; cursor: pointer; }
+.exm-bodega-op:hover { border-color: var(--primary, #2563eb); background: #f8fafc; }
+.exm-bodega-op b { display: block; font-size: 13px; color: #0f172a; }
+.exm-bodega-op small { display: block; font-size: 11.5px; color: #475569; }
+.sal-desg-wrap { padding: 8px 12px 12px; background: #f8fafc; border-bottom: 1px solid #e2e8f0; }
+.sal-desg-tabla { width: 100%; font-size: 12px; border-collapse: collapse; background: #fff; border: 1px solid #e2e8f0; border-radius: 8px; }
+.sal-desg-tabla th, .sal-desg-tabla td { padding: 6px 8px; border-bottom: 1px solid #f1f5f9; text-align: left; }
+.sal-desg-tabla th.n, .sal-desg-tabla td.n { text-align: right; }

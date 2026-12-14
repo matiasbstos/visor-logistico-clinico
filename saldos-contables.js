@@ -17,12 +17,15 @@
     const clp = (n) => '$' + Math.round(num(n)).toLocaleString('es-CL');
 
     let filas = [], soloPend = false, bodega = '', cargando = false, tab = 'disp', busq = '', cont = null, contCargando = false, contQ = '';
+    const desgAbiertos = new Set(), desgCeros = new Set();
+
+    const esVigenteDoc = (d) => !!(d && !d.fusionadoEn && String(d.estado || '').toUpperCase() !== 'FUSIONADO' && String(d.status || '').toUpperCase() !== 'FUSIONADO');
 
     function fila(id, d) {
         const q = num(d.quantity), sg = num(d.sobregiro), pu = num(d.unitPrice);
         const contable = q - sg;
         const estado = sg > 0 ? (q > 0 ? 'LISTO' : 'SIN_RESPALDO') : (d.provisional ? 'PROVISIONAL' : 'OK');
-        return { id, nombre: d.name || '', bodega: d.location || '', q, sg, contable, disp: Math.max(0, contable), pu, valSg: sg * pu, valContable: contable * pu, valDisp: Math.max(0, contable) * pu, estado, codigo: String(d.codigoMP || ''), provisional: !!d.provisional, actas: (window.SAR_ActasEntrega && window.SAR_ActasEntrega.detalleDe ? window.SAR_ActasEntrega.detalleDe(d) : []) };
+        return { id, raw: d, nombre: d.name || '', bodega: d.location || '', codigoSAR: d.codigoSAR || '', q, sg, contable, disp: Math.max(0, contable), pu, valSg: sg * pu, valContable: contable * pu, valDisp: Math.max(0, contable) * pu, estado, codigo: String(d.codigoMP || ''), provisional: !!d.provisional, actas: (window.SAR_ActasEntrega && window.SAR_ActasEntrega.detalleDe ? window.SAR_ActasEntrega.detalleDe(d) : []) };
     }
     const actasTxt = (r) => (r.actas || []).map(a => `${a.acta} (${a.qty})`).join(', ');
     const ETIQ = { SIN_RESPALDO: 'Sin respaldo', LISTO: 'Listo para cuadrar', PROVISIONAL: 'Provisional', OK: 'OK' };
@@ -32,7 +35,7 @@
         try {
             const col = f.collection(db(), 'Insumos');
             const snap = await f.getDocs(f.query(col, f.limit(3000)));
-            filas = []; snap.forEach(d => filas.push(fila(d.id, d.data())));
+            filas = []; snap.forEach(d => { const data = d.data(); if (esVigenteDoc(data)) filas.push(fila(d.id, data)); });
             filas.sort((a, b) => (b.sg - a.sg) || a.nombre.localeCompare(b.nombre, 'es'));
         } catch (e) { toast('Saldos', 'No se pudieron cargar los saldos: ' + e.message, 'error'); filas = []; }
         cargando = false; pintar();
@@ -79,7 +82,7 @@
         const f = fs();
         // El informe lleva TODO el stock (no solo lo con sobregiro) y las recepciones de OC.
         const sn = await f.getDocs(f.query(f.collection(db(), 'Insumos'), f.limit(3000)));
-        const todas = []; sn.forEach(d => todas.push(fila(d.id, d.data())));
+        const todas = []; sn.forEach(d => { const data = d.data(); if (esVigenteDoc(data)) todas.push(fila(d.id, data)); });
         todas.sort((a, b) => a.bodega.localeCompare(b.bodega, 'es') || a.nombre.localeCompare(b.nombre, 'es'));
         if (recs == null) await cargarRec();
         let porRecibir = [], grupos = []; try { if (window.SAR_Pendientes) { const dd = await window.SAR_Pendientes.datos(); porRecibir = dd.porRecibir; grupos = dd.grupos; } } catch (e) { /* el informe sale sin estas secciones */ }
@@ -246,15 +249,58 @@
         pintarSeg();
         const r = root(); if (!r) return;
         const t = (busq || '').trim().toLowerCase();
-        const vis = filas.filter(x => (!bodega || x.bodega === bodega) && (!soloPend || x.sg > 0) && (!t || (x.nombre + ' ' + x.codigo + ' ' + x.bodega).toLowerCase().includes(t)));
+        const vis = filas.filter(x => (!bodega || x.bodega === bodega) && (!soloPend || x.sg > 0) && (!t || (x.nombre + ' ' + x.codigo + ' ' + x.codigoSAR + ' ' + x.bodega).toLowerCase().includes(t)));
         const bodegas = [...new Set(filas.map(x => x.bodega).filter(Boolean))].sort((a, b) => a.localeCompare(b, 'es'));
         const sum = (k) => vis.reduce((s, x) => s + x[k], 0);
         const listos = vis.filter(x => x.estado === 'LISTO');
+        const EM = window.SAR_ExistenciasMaestro;
+        const visPorId = new Map(vis.map(x => [x.id, x]));
+        const grupos = EM
+            ? EM.agrupar(vis.map(x => ({ id: x.id, data: x.raw })), { locFilter: 'all', catFilter: 'all', statFilter: 'all', searchText: '' })
+                .sort((a, b) => (b.sobregiroTotal - a.sobregiroTotal) || a.name.localeCompare(b.name, 'es'))
+            : null;
+        const estadoGrupo = (g) => {
+            const fsG = g.fichas.map(f => visPorId.get(f.id)).filter(Boolean);
+            if (fsG.some(f => f.estado === 'LISTO')) return 'LISTO';
+            if (fsG.some(f => f.estado === 'SIN_RESPALDO')) return 'SIN_RESPALDO';
+            if (g.provisional) return 'PROVISIONAL';
+            return 'OK';
+        };
+        const renderDesgloseSaldos = (g) => {
+            if (!EM || !desgAbiertos.has(g.clave)) return '';
+            const incluirCeros = desgCeros.has(g.clave);
+            const desg = EM.construirDesglose(g, { incluirCeros });
+            const filasD = desg.visibles.length ? desg.visibles.map(d => {
+                const fr = visPorId.get(d.docId);
+                const acc = fr && fr.estado === 'LISTO'
+                    ? `<button type="button" class="btn btn-outline btn-sm sal-q" data-id="${esc(d.docId)}">Cuadrar</button>`
+                    : (fr && fr.provisional && !fr.codigo ? `<button type="button" class="btn btn-outline btn-sm sal-id" data-id="${esc(d.docId)}" data-n="${esc(fr.nombre)}">Asignar ID</button>` : '');
+                return `<tr class="${d.enCero ? 'exm-row-zero' : ''}"><td><b>${esc(d.bodega)}</b></td><td>${esc(d.ubicacion)}</td><td>${esc(d.lote)}</td><td>${esc(d.vencimiento || '—')}</td><td>${esc(d.fechaIngreso || '—')}</td><td class="n">${num(d.contable)}</td><td class="n"><b>${num(d.disponible)}</b></td><td class="n">${num(d.sobregiro)}</td><td>${acc}<!-- guardian-ok: acc escapado con esc() --></td></tr>`;
+            }).join('') : '<tr><td colspan="9" class="act-hint">Sin lotes activos. Activa el interruptor para ver saldos en 0.</td></tr>';
+            const tog = desg.totalCeros > 0 ? `<label class="exm-zero-toggle"><input type="checkbox" class="sal-chk-ceros" data-key="${esc(g.clave)}"${incluirCeros ? ' checked' : ''}> Mostrar lotes/bodegas en 0 (${num(desg.totalCeros)})</label>` : '';
+            return `<div class="sal-desg-wrap"><div class="exm-desglose-head"><span class="act-hint" style="margin:0;">Desglose por bodega y lote de <b>${esc(g.name)}</b></span>${tog}<!-- guardian-ok: tog escapado con esc() y num() --></div><table class="sal-desg-tabla"><thead><tr><th>Bodega</th><th>Ubicación</th><th>Lote</th><th>Vence</th><th>Ingreso</th><th class="n">Contable</th><th class="n">Disponible</th><th class="n">Sobregiro</th><th></th></tr></thead><tbody>${filasD}<!-- guardian-ok: filasD escapado con esc() y num() --></tbody></table></div>`;
+        };
         const tabs = `<div class="aud-tabs" role="tablist"><button type="button" role="tab" class="aud-tab${tab === 'disp' ? ' on' : ''}" data-tab="disp" aria-selected="${tab === 'disp'}"><i class="ph ph-package"></i> Disponible</button><button type="button" role="tab" class="aud-tab${tab === 'cont' ? ' on' : ''}" data-tab="cont" aria-selected="${tab === 'cont'}"><i class="ph ph-books"></i> Contable</button></div>`;
+        const filasTablaHtml = grupos
+            ? grupos.slice(0, 400).map(g => {
+                const estG = estadoGrupo(g);
+                const actasG = [...new Set(g.fichas.flatMap(f => (visPorId.get(f.id) || {}).actas || []).map(a => `${a.acta} (${a.qty})`))].join(', ');
+                const nBod = g.bodegasActivas.length || g.bodegasTotales.length;
+                const pres = nBod === 1 ? esc(g.bodegasActivas[0] || g.bodegasTotales[0] || '') : `${num(nBod)} bodegas · ${num(g.lotesActivos)} lote${g.lotesActivos === 1 ? '' : 's'}`;
+                const f0 = g.fichas.length === 1 ? visPorId.get(g.fichas[0].id) : null;
+                const acc = `${f0 && f0.estado === 'LISTO' ? `<button type="button" class="btn btn-outline sal-q" data-id="${esc(f0.id)}">Cuadrar</button>` : ''}${f0 && f0.provisional && !f0.codigo ? `<button type="button" class="btn btn-outline sal-id" data-id="${esc(f0.id)}" data-n="${esc(f0.nombre)}">Asignar ID</button>` : ''}<button type="button" class="btn btn-outline btn-sm sal-desg-btn" data-key="${esc(g.clave)}">${desgAbiertos.has(g.clave) ? 'Ocultar' : 'Desglose'}</button>`;
+                const subFis = g.mostrarFisico ? `<small>Físico ${num(g.fisicoTotal)}</small>` : '';
+                return `<div class="sal-fila"><span class="sal-n"><button type="button" class="sal-ver" data-n="${esc(g.name)}" data-c="${esc(g.codigoMP || '')}">${esc(g.name)}</button><small>${esc(g.codigoSAR && g.codigoSAR !== '#N/A' ? g.codigoSAR + ' · ' : '')}${g.codigoMP ? 'ID ' + esc(g.codigoMP) + ' · ' : (g.provisional ? 'sin ID · ' : '')}${actasG ? esc(actasG) : ''}</small></span><span><b>${num(g.disponibleTotal)}</b>${subFis}<!-- guardian-ok: subFis usa num() --></span><span>${num(g.contableTotal)}</span><span class="${g.sobregiroTotal > 0 ? 'act-sin' : ''}">${num(g.sobregiroTotal)}</span><span>${pres}<!-- guardian-ok: pres escapado con esc() y num() --></span><span><i class="sal-e sal-e--${esc(estG)}">${esc(ETIQ[estG])}</i></span><span>${acc}<!-- guardian-ok: acc escapado con esc() --></span></div>${renderDesgloseSaldos(g)}`;
+            }).join('')
+            : vis.slice(0, 400).map(x => `<div class="sal-fila"><span class="sal-n"><button type="button" class="sal-ver" data-n="${esc(x.nombre)}" data-c="${esc(x.codigo || '')}">${esc(x.nombre)}</button><small>${x.codigo ? 'ID ' + esc(x.codigo) + ' · ' : (x.provisional ? 'sin ID · ' : '')}${x.actas.length ? esc(actasTxt(x)) : ''}</small></span><span><b>${num(x.disp)}</b></span><span>${num(x.contable)}</span><span class="${x.sg > 0 ? 'act-sin' : ''}">${num(x.sg)}</span><span>${esc(x.bodega)}</span><span><i class="sal-e sal-e--${esc(x.estado)}">${esc(ETIQ[x.estado])}</i></span><span>${x.estado === 'LISTO' ? `<button type="button" class="btn btn-outline sal-q" data-id="${esc(x.id)}">Cuadrar</button>` : ''}${x.provisional && !x.codigo ? `<button type="button" class="btn btn-outline sal-id" data-id="${esc(x.id)}" data-n="${esc(x.nombre)}">Asignar ID</button>` : ''}</span></div>`).join('');
+        const totalDispVis = grupos ? grupos.reduce((s, g) => s + g.disponibleTotal, 0) : vis.reduce((s, x) => s + x.disp, 0);
+        const totalValDisp = grupos ? grupos.reduce((s, g) => s + g.valorDisponible, 0) : vis.reduce((s, x) => s + x.valDisp, 0);
+        const totalProdVis = grupos ? grupos.length : vis.length;
+        const totalConSg = grupos ? grupos.filter(g => g.sobregiroTotal > 0).length : vis.filter(x => x.sg > 0).length;
         const disp = `
-        <p class="act-hint"><b>Disponible</b> = cuántas unidades hay para entregar: lo que está en sistema menos lo ya entregado sin respaldo (sobregiro). Al ingresar la OC/SDC se <b>cuadra</b> y queda lo disponible.</p>
+        <p class="act-hint"><b>Disponible</b> = cuántas unidades hay para entregar: lo que está en sistema menos lo ya entregado sin respaldo (sobregiro), sumando el disponible de cada bodega. Al ingresar la OC/SDC se <b>cuadra</b> y queda lo disponible.</p>
         <div class="sal-barra">
-          <input type="search" id="sal-q" class="form-control" placeholder="Buscar insumo, ID o bodega…" value="${esc(busq)}" autocomplete="off" aria-label="Buscar insumo">
+          <input type="search" id="sal-q" class="form-control" placeholder="Buscar insumo, ID, SAR o bodega…" value="${esc(busq)}" autocomplete="off" aria-label="Buscar insumo">
           <select id="sal-b" class="form-control" aria-label="Bodega"><option value="">Todas las bodegas</option>${bodegas.map(b => `<option${b === bodega ? ' selected' : ''}>${esc(b)}</option>`).join('')}</select>
           <label class="act-chk"><input type="checkbox" id="sal-sp"${soloPend ? ' checked' : ''}> Solo con sobregiro</label>
           <button type="button" class="btn btn-outline" id="sal-act"><i class="ph ph-arrows-clockwise"></i> Actualizar</button>
@@ -263,11 +309,11 @@
           <button type="button" class="btn btn-outline btn-sm" id="sal-cc" title="Informe contable en CSV">CSV contable</button>
           ${listos.length ? `<button type="button" class="btn btn-primary" id="sal-todo">Cuadrar ${listos.length} listo${listos.length > 1 ? 's' : ''}</button>` : ''}
         </div>
-        <div class="sal-res"><div><b>${vis.reduce((s, x) => s + x.disp, 0).toLocaleString('es-CL')}</b><span>unidades disponibles</span></div><div><b>${vis.length}</b><span>productos en bodega</span></div><div><b>${vis.filter(x => x.sg > 0).length}</b><span>con sobregiro (${sum('sg')} u.)</span></div><div><b>${clp(vis.reduce((s, x) => s + x.valDisp, 0))}</b><span>valor disponible</span></div></div>
+        <div class="sal-res"><div><b>${totalDispVis.toLocaleString('es-CL')}</b><span>unidades disponibles</span></div><div><b>${totalProdVis}</b><span>productos</span></div><div><b>${totalConSg}</b><span>con sobregiro (${sum('sg')} u.)</span></div><div><b>${clp(totalValDisp)}</b><span>valor disponible</span></div></div>
         ${cargando ? (window.SAR_Progreso ? window.SAR_Progreso.cargando('Cargando el informe…') : 'Cargando el informe…') : !vis.length ? '<p class="act-hint">Sin insumos para mostrar.</p>' : `
-        <p class="act-hint">Toca el nombre de un insumo para ver toda su historia (contable) con el detalle de cada movimiento.</p>
-        <div class="sal-tabla"><div class="sal-fila sal-cab"><span>Insumo</span><span>Disponible</span><span>En sistema</span><span>Sobregiro</span><span>Bodega</span><span>Estado</span><span></span></div>
-        ${vis.slice(0, 400).map(x => `<div class="sal-fila"><span class="sal-n"><button type="button" class="sal-ver" data-n="${esc(x.nombre)}" data-c="${esc(x.codigo || '')}">${esc(x.nombre)}</button><small>${x.codigo ? 'ID ' + esc(x.codigo) + ' · ' : (x.provisional ? 'sin ID · ' : '')}${x.actas.length ? esc(actasTxt(x)) : ''}</small></span><span><b>${x.disp}</b></span><span>${x.q}</span><span class="${x.sg > 0 ? 'act-sin' : ''}">${x.sg}</span><span>${esc(x.bodega)}</span><span><i class="sal-e sal-e--${x.estado}">${ETIQ[x.estado]}</i></span><span>${x.estado === 'LISTO' ? `<button type="button" class="btn btn-outline sal-q" data-id="${esc(x.id)}">Cuadrar</button>` : ''}${x.provisional && !x.codigo ? `<button type="button" class="btn btn-outline sal-id" data-id="${esc(x.id)}" data-n="${esc(x.nombre)}">Asignar ID</button>` : ''}</span></div>`).join('')}</div>${vis.length > 400 ? '<p class="act-hint">Se muestran 400; el informe Excel incluye todos.</p>' : ''}`}`;
+        <p class="act-hint">Toca el nombre de un insumo para ver toda su historia (contable) o abre «Desglose» para ver el detalle por bodega y lote.</p>
+        <div class="sal-tabla"><div class="sal-fila sal-cab"><span>Insumo</span><span>Disponible</span><span>Contable</span><span>Sobregiro</span><span>Presencia</span><span>Estado</span><span></span></div>
+        ${filasTablaHtml}<!-- guardian-ok: filasTablaHtml escapado con esc() y num() --></div>${(grupos ? grupos.length : vis.length) > 400 ? '<p class="act-hint">Se muestran 400; el informe Excel incluye todos.</p>' : ''}`}`;
         const oxiD = '<div id="oxi-aud-d"></div><div id="sol-aud-d" class="sol-aud"></div>', oxiC = '<div id="oxi-aud-c"></div><div id="oxi-fact-aud"></div><div id="sol-aud-c" class="sol-aud"></div>';
         const conta = `
         <p class="act-hint"><b>Contable</b> es la historia completa de un producto, como un libro: cuándo llegó, a qué bodega, cuándo se movió o salió, ajustes, ediciones y recepciones, cada línea con su motivo y código.</p>
@@ -289,6 +335,12 @@
             const lib = r.querySelector('#aud-lib'); if (lib && !lib.dataset.det) { lib.dataset.det = '1'; const abre = (e) => { const tr = e.target.closest('tr[data-ev]'); if (tr && cont) detalleMov(cont.lib[Number(tr.dataset.ev)]); }; lib.addEventListener('click', abre); lib.addEventListener('keydown', (e) => { if (e.key === 'Enter') abre(e); }); }
             return;
         }
+        r.querySelectorAll('.sal-desg-btn').forEach(b => b.addEventListener('click', () => {
+            const k = b.dataset.key; if (desgAbiertos.has(k)) desgAbiertos.delete(k); else desgAbiertos.add(k); pintar();
+        }));
+        r.querySelectorAll('.sal-chk-ceros').forEach(chk => chk.addEventListener('change', () => {
+            const k = chk.dataset.key; if (chk.checked) desgCeros.add(k); else desgCeros.delete(k); pintar();
+        }));
         r.querySelector('#sal-b').addEventListener('change', (e) => { bodega = e.target.value; pintar(); });
         r.querySelector('#sal-sp').addEventListener('change', (e) => { soloPend = e.target.checked; pintar(); });
         const sq = r.querySelector('#sal-q'); sq.addEventListener('input', () => { busq = sq.value; const pos = sq.selectionStart; pintar(); const n = document.getElementById('sal-q'); if (n) { n.focus(); n.setSelectionRange(pos, pos); } });

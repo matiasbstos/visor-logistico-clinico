@@ -26,6 +26,8 @@ function cierre(src, i) {   // i = índice de la '{' que abre; devuelve el índi
   }
 }
 function extraer(src, marca) {
+  src = src.replace(/\r\n/g, '\n');
+  marca = marca.replace(/\r\n/g, '\n');
   const ini = src.indexOf(marca); if (ini < 0) throw new Error('No encontré: ' + marca.slice(0, 60));
   let k = src.indexOf('(', ini), dep = 0;
   for (; k < src.length; k++) { if (src[k] === '(') dep++; else if (src[k] === ')') { dep--; if (dep === 0) break; } }

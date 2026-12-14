@@ -6,7 +6,7 @@
 'use strict';
 const fs = require('fs'), path = require('path');
 const RAIZ = path.resolve(__dirname, '..');
-const leer = (r) => fs.readFileSync(path.join(RAIZ, r), 'utf8');
+const leer = (r) => fs.readFileSync(path.join(RAIZ, r), 'utf8').replace(/\r\n/g, '\n');
 const norm = (s) => String(s).toLowerCase().normalize('NFD').replace(/[^a-z]/g, '');
 const RANGO = { wiggins: 'coordinador', mycroft: 'coordinador', hannibal: 'coordinador', leonard: 'coordinador', sherlock: 'fiscalizador', lestrade: 'fiscalizador', watson: 'fiscalizador', hudson: 'apoyo', irene: 'apoyo', molly: 'fiscalizador' };
 const EJEMPLOS = {
@@ -61,6 +61,6 @@ function aTexto(o) { return JSON.stringify(o, null, 1) + '\n'; }
 module.exports = { construir, aTexto };
 if (require.main === module) {
   const destino = path.join(RAIZ, 'agentes/equipo.json'), nuevo = aTexto(construir());
-  if (process.argv.includes('--revisar')) { let a = ''; try { a = fs.readFileSync(destino, 'utf8'); } catch (e) { /* falta */ } process.exit(a === nuevo ? 0 : 1); }
+  if (process.argv.includes('--revisar')) { let a = ''; try { a = fs.readFileSync(destino, 'utf8').replace(/\r\n/g, '\n'); } catch (e) { /* falta */ } process.exit(a === nuevo ? 0 : 1); }
   fs.mkdirSync(path.dirname(destino), { recursive: true }); fs.writeFileSync(destino, nuevo); console.log('agentes/equipo.json: ' + JSON.parse(nuevo).agentes.length + ' agentes');
 }

@@ -18,6 +18,7 @@ function cargar(f) { delete require.cache[require.resolve(raiz(f))]; return requ
 
 function entorno() {
   const fsm = crearFirestore();
+  try { window.sessionStorage && window.sessionStorage.removeItem('sar-reg-op'); } catch (e) {}
   window.firebaseFirestore = fsm.F; window.firebaseDb = {}; window.firebaseAuth = { currentUser: { email: 'bodega@sar.cl' } };
   window.SAR_Cola = null;
   cargar('correlativos.js'); cargar('movimientos.js');
@@ -215,7 +216,10 @@ t('guardar dos veces: la 2.ª caja de 60 solo ratifica los 40 pendientes y suma 
 });
 t('a la vez: dos personas regularizan 70 del mismo lote (100 en sistema) → se ratifica 100 en total, excedente 40, stock 140', async () => {
   const { fsm } = entorno(); llenar({ cantidad: 70 });
-  const R1 = cargar('regularizacion-ingresos.js'), R2 = cargar('regularizacion-ingresos.js');
+  try { window.sessionStorage && window.sessionStorage.removeItem('sar-reg-op'); } catch (e) {}
+  const R1 = cargar('regularizacion-ingresos.js');
+  try { window.sessionStorage && window.sessionStorage.removeItem('sar-reg-op'); } catch (e) {}
+  const R2 = cargar('regularizacion-ingresos.js');
   await Promise.all([R1._pruebas.recargar(), R2._pruebas.recargar()]);
   await Promise.all([R1._pruebas.guardar(), R2._pruebas.guardar()]);
   const regs = [1, 2].map(k => fsm.leer('Contadores', `reg-REG-${anio}-0000${k}`)); assert.ok(regs.every(Boolean), avisos.map(a => a.m).join(' | '));

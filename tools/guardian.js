@@ -338,7 +338,7 @@ function chequeoGit() {
   try {
     const E = require('./equipo-json.js'); const actual = leer('agentes/equipo.json');
     if (actual === null) aviso(c, 'agentes/equipo.json', 'no existe: corre node tools/equipo-json.js');
-    else if (actual !== E.aTexto(E.construir())) aviso(c, 'agentes/equipo.json', 'desactualizado respecto de .claude/agents/, docs/EQUIPO_AGENTES.md o docs/BITACORA_AGENTES.json: corre node tools/equipo-json.js');
+    else if (actual.replace(/\r\n/g, '\n') !== E.aTexto(E.construir())) aviso(c, 'agentes/equipo.json', 'desactualizado respecto de .claude/agents/, docs/EQUIPO_AGENTES.md o docs/BITACORA_AGENTES.json: corre node tools/equipo-json.js');
   } catch (e) { aviso(c, 'tools/equipo-json.js', 'no se pudo comprobar: ' + e.message); }
   cerrar(c);
 }

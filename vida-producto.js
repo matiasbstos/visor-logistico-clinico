@@ -149,21 +149,23 @@
     // alias: mismo código en insumos / catálogo
     const cat = await cargarCatalogo();
     cat.forEach(c => { const cod = soloDig(c.codigoMP); if ((cod && p.codigos.has(cod)) || norm(c.descripcion) === norm(sel.nombre) || norm(c.insumoName) === norm(sel.nombre)) { if (cod) p.codigos.add(cod); [c.descripcion, c.insumoName].forEach(n => { if (n) p.nombres.add(norm(n)); }); } });
-    const insumos = (window.insumosDataCache || []).filter(i => coincide(i.name, i.codigoMP || i.code, p));
+    const insumos = (window.insumosDataCache || []).filter(i => coincide(i.name, i.codigoMP || i.code, p) || (sel.codigoSAR && String(i.codigoSAR || '').toUpperCase() === String(sel.codigoSAR).toUpperCase()));
     insumos.forEach(i => p.nombres.add(norm(i.name)));
-    const nombresReales = [...new Set([sel.nombre, ...insumos.map(i => i.name), ...insumos.flatMap(i => Array.isArray(i.nombresAnteriores) ? i.nombresAnteriores : []) /* 4.357: historial con el nombre antiguo */, ...cat.filter(c => coincide(c.descripcion, c.codigoMP, p)).map(c => c.insumoName).filter(Boolean)])].slice(0, 10);
+    const nombresReales = [...new Set([sel.nombre, ...insumos.map(i => i.name), ...insumos.flatMap(i => Array.isArray(i.nombresAnteriores) ? i.nombresAnteriores : []) /* 4.357: historial con el nombre antiguo */, ...insumos.flatMap(i => Array.isArray(i.aliases) ? i.aliases : []), ...cat.filter(c => coincide(c.descripcion, c.codigoMP, p)).map(c => c.insumoName).filter(Boolean)])];
+    const todosIds = [...new Set(insumos.flatMap(i => [i.id, ...(Array.isArray(i.idsFusionados) ? i.idsFusionados : [])]).filter(Boolean))];
+    const trozos = (arr, n) => { const o = []; for (let k = 0; k < arr.length; k += n) o.push(arr.slice(k, k + n)); return o; };
     const [ocs, actas, historial, cajas] = await Promise.all([
       f.getDocs(f.collection(db(), 'Seguimiento_OC')).then(sn => { const l = []; sn.forEach(d => l.push({ id: d.id, ...d.data() })); return l; }).catch(() => []),
       f.getDocs(f.query(f.collection(db(), 'Actas_Entrega'), f.orderBy('creadoEn', 'desc'), f.limit(400))).then(sn => { const l = []; sn.forEach(d => l.push(d.data())); return l; }).catch(() => []),
-      /* v21.231: también los movimientos que guardan el producto como `item` (ajustes, bandejas) o solo por su id */
-      (async () => { if (!nombresReales.length) return []; const H = f.collection(db(), 'Historial_Movimientos'), ids = [...new Set(insumos.map(i => i.id).filter(Boolean))].slice(0, 10), vistos = new Map();
-        const qs = [f.query(H, f.where('insumoName', 'in', nombresReales), f.limit(1000)), f.query(H, f.where('item', 'in', nombresReales), f.limit(1000))];
-        if (ids.length) ['idInsumoOrigen', 'idInsumoDestino', 'insumoId'].forEach(c => qs.push(f.query(H, f.where(c, 'in', ids), f.limit(1000))));
+      /* v21.231 / Bloque 2: consultas `in` fragmentadas en bloques de 10 incluyendo idsFusionados y aliases, deduplicadas por ID */
+      (async () => { if (!nombresReales.length && !todosIds.length) return []; const H = f.collection(db(), 'Historial_Movimientos'), vistos = new Map(), qs = [];
+        trozos(nombresReales, 10).forEach(ch => { qs.push(f.query(H, f.where('insumoName', 'in', ch), f.limit(1000)), f.query(H, f.where('item', 'in', ch), f.limit(1000))); });
+        trozos(todosIds, 10).forEach(ch => { ['idInsumoOrigen', 'idInsumoDestino', 'insumoId'].forEach(c => qs.push(f.query(H, f.where(c, 'in', ch), f.limit(1000)))); });
         const r = await Promise.all(qs.map(q => f.getDocs(q).catch(() => null))); r.forEach(sn => sn && sn.forEach(d => vistos.set(d.id, d.data()))); return [...vistos.values()]; })().catch(() => []),
       /* v21.281: eventos de cajas (campos evInsumo / evNombre: solo los llevan los eventos, así no se leen todas las cajas) */
-      (async () => { const C = f.collection(db(), 'Contadores'), ids = [...new Set(insumos.map(i => i.id).filter(Boolean))].slice(0, 10), vistos = new Map(), qs = [];
-        if (nombresReales.length) qs.push(f.query(C, f.where('evNombre', 'in', nombresReales), f.limit(1000)));
-        if (ids.length) qs.push(f.query(C, f.where('evInsumo', 'in', ids), f.limit(1000)));
+      (async () => { const C = f.collection(db(), 'Contadores'), vistos = new Map(), qs = [];
+        trozos(nombresReales, 10).forEach(ch => qs.push(f.query(C, f.where('evNombre', 'in', ch), f.limit(1000))));
+        trozos(todosIds, 10).forEach(ch => qs.push(f.query(C, f.where('evInsumo', 'in', ch), f.limit(1000))));
         const r = await Promise.all(qs.map(q => f.getDocs(q).catch(() => null))); r.forEach(sn => sn && sn.forEach(d => vistos.set(d.id, d.data()))); return [...vistos.values()]; })().catch(() => [])
     ]);
     return { p, datos: { ocs, actas, historial, insumos, cajas } };

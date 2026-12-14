@@ -57,7 +57,19 @@
     let sg = 0, rsv = 0; const reservas = {};   /* v21.235: lo reservado por actas por confirmar se suma al registro que queda */
     orden.forEach(x => {
       rsv += num(x.data.reservado); Object.entries(x.data.reservas || {}).forEach(([k, v]) => { reservas[k] = num(reservas[k]) + num(v); });
-      lotesDe(x.data).forEach(b => { const k = String(b.batch || 'S/L').toUpperCase() + '|' + String(b.expirationDate || ''); const p = lotes.get(k); if (p) p.quantity += num(b.quantity); else lotes.set(k, { ...b, batch: String(b.batch || 'S/L').toUpperCase(), quantity: num(b.quantity) }); });
+      lotesDe(x.data).forEach(b => {
+        const k = String(b.batch || 'S/L').toUpperCase() + '|' + String(b.expirationDate || '');
+        const p = lotes.get(k);
+        if (p) {
+          p.quantity += num(b.quantity);
+          if (b.fechaIngreso && (!p.fechaIngreso || String(b.fechaIngreso) < String(p.fechaIngreso))) p.fechaIngreso = b.fechaIngreso;
+          if (!p.oc && b.oc) p.oc = b.oc;
+          if (!p.codigoLote && b.codigoLote) p.codigoLote = b.codigoLote;
+          if ((!p.provider || /^s\/?i$/i.test(String(p.provider).trim())) && b.provider && !/^s\/?i$/i.test(String(b.provider).trim())) p.provider = b.provider;
+        } else {
+          lotes.set(k, { ...b, batch: String(b.batch || 'S/L').toUpperCase(), quantity: num(b.quantity) });
+        }
+      });
       sg += num(x.data.sobregiro);
       (Array.isArray(x.data.sobregiroDetalle) ? x.data.sobregiroDetalle : []).forEach(s => { const k = String(s.acta || ''); det.set(k, (det.get(k) || 0) + num(s.qty)); });
     });
@@ -72,6 +84,9 @@
     const alSobre = Array.isArray(sd.aliases) ? sd.aliases : [], vistos = new Set(alSobre.map(norm)), aliases = alSobre.slice();
     otros.forEach(x => (Array.isArray(x.data.aliases) ? x.data.aliases : []).forEach(a => { const k = norm(a); if (k && k !== nomS && !vistos.has(k)) { vistos.add(k); aliases.push(a); } }));
     if (aliases.length !== alSobre.length) { extra.aliases = aliases; hereda.push('aliases'); }
+    const idsPrev = Array.isArray(sd.idsFusionados) ? sd.idsFusionados : [];
+    const idsFus = [...new Set(idsPrev.concat(...otros.map(x => [x.id].concat(Array.isArray(x.data.idsFusionados) ? x.data.idsFusionados : []))).map(z => String(z || '').trim()).filter(z => z && z !== sobre.id))].slice(-60);
+    if (idsFus.length !== idsPrev.length || idsFus.some((z, i) => z !== idsPrev[i])) { extra.idsFusionados = idsFus; hereda.push('idsFusionados'); }
     return { id: sobre.id, quitar: otros.map(x => x.id), hereda, patch: { quantity, cantidad: quantity, batches, sobregiro: sg, sobregiroDetalle: detalle, ...(rsv > 0 || Object.keys(reservas).length ? { reservado: rsv, reservas } : {}), provisional, ...extra } };
   }
 

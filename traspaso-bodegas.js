@@ -94,16 +94,20 @@
       ...(notaFinal ? { nota: notaFinal, observacion: notaFinal } : {})
     };
   }
-  /** Destino: mismo producto en la bodega de llegada, nunca un registro en CUARENTENA. Primero por nombre exacto,
-   *  después por código (como antes de v21.212, sin leer toda la bodega); si el id de respaldo está en cuarentena, otro id. */
+  const sarDe = (d) => { const s = String((d && d.codigoSAR) || '').trim().toUpperCase(); if (s && !['#N/A', 'N/A', 'S/I', 'SIN CODIGO'].includes(s)) return s; const c = String((d && (d.code || d.codigo)) || '').trim().toUpperCase(); return /^SAR-\d+/.test(c) ? c : ''; };
+  const fichaLibre = (dx) => !!(dx && dx.status !== 'CUARENTENA' && dx.status !== 'FUSIONADO' && dx.estado !== 'FUSIONADO' && !dx.fusionadoEn);
+  /** Destino: mismo producto en la bodega de llegada, nunca un registro en CUARENTENA ni FUSIONADO.
+   *  Prioriza coincidencia por codigoSAR + bodega (Bloque 2 WMS), luego nombre, luego codigoMP, y finalmente slug. */
   async function buscarDestino(F, D, d0, hasta, info) {
-    const libre = (q) => (q.docs || []).find(x => x.data().status !== 'CUARENTENA' && !x.data().fusionadoEn);   /* fusión segura: nunca a una ficha unida */
-    let x = libre(await F.getDocs(F.query(F.collection(D, 'Insumos'), F.where('name', '==', d0.name), F.where('location', '==', hasta), F.limit(10))));
+    const libre = (q) => (q.docs || []).find(x => fichaLibre(x.data()));
+    const sar = sarDe(d0);
+    let x = sar ? libre(await F.getDocs(F.query(F.collection(D, 'Insumos'), F.where('codigoSAR', '==', sar), F.where('location', '==', hasta), F.limit(10)))) : null;
+    if (!x) x = libre(await F.getDocs(F.query(F.collection(D, 'Insumos'), F.where('name', '==', d0.name), F.where('location', '==', hasta), F.limit(10))));
     if (!x && d0.codigoMP) x = libre(await F.getDocs(F.query(F.collection(D, 'Insumos'), F.where('codigoMP', '==', d0.codigoMP), F.where('location', '==', hasta), F.limit(10))));
-    if (x) return x.ref;
+    if (x) return x.ref || F.doc(D, 'Insumos', x.id);
     const base = `tras_${slug(d0.name)}__${slug(hasta)}`; let ref = F.doc(D, 'Insumos', base);
     for (let n = 2; n < 6; n++) { const sn = await F.getDoc(ref); if (sn.exists() && sn.data().fusionadoEn) { ref = F.doc(D, 'Insumos', sn.data().fusionadoEn); if (info) info.nuevo = false; break; }   /* respaldo unido → la ficha que quedó (misma bodega) */
-      if (!sn.exists() || sn.data().status !== 'CUARENTENA') { if (info) info.nuevo = !sn.exists(); break; } ref = F.doc(D, 'Insumos', `${base}_${n}`); }
+      if (!sn.exists() || (sn.data().status !== 'CUARENTENA' && sn.data().estado !== 'FUSIONADO' && sn.data().status !== 'FUSIONADO')) { if (info) info.nuevo = !sn.exists(); break; } ref = F.doc(D, 'Insumos', `${base}_${n}`); }
     return ref;
   }
   /* ---------------- 4.359 (fase 1): confirmaciones en lote ----------------
@@ -123,13 +127,15 @@
   const quien = () => ((window.firebaseAuth || window.auth || {}).currentUser || {}).email || 'Usuario';
   /** Destino dentro de la lista de una bodega (ya leída): mismo criterio y orden que buscarDestino. */
   async function destinoEnLista(F, D, d0, hasta, docs, info) {
-    const libre = (f) => docs.find(x => { const dx = x.data(); return f(dx) && dx.status !== 'CUARENTENA' && !dx.fusionadoEn; });
-    let x = libre(dx => dx.name === d0.name);
+    const libre = (f) => docs.find(x => { const dx = x.data(); return f(dx) && fichaLibre(dx); });
+    const sar = sarDe(d0);
+    let x = sar ? libre(dx => sarDe(dx) === sar) : null;
+    if (!x) x = libre(dx => dx.name === d0.name);
     if (!x && d0.codigoMP) x = libre(dx => dx.codigoMP === d0.codigoMP);
-    if (x) return x.ref;
+    if (x) return x.ref || F.doc(D, 'Insumos', x.id);
     const base = `tras_${slug(d0.name)}__${slug(hasta)}`; let ref = F.doc(D, 'Insumos', base);
-    for (let n = 2; n < 6; n++) { const en = docs.find(y => y.id === ref.id), dx = en ? en.data() : (await F.getDoc(ref)).data(); if (dx && dx.fusionadoEn) { ref = F.doc(D, 'Insumos', dx.fusionadoEn); info.nuevo = false; break; }
-      if (!dx || dx.status !== 'CUARENTENA') { info.nuevo = !dx; break; } ref = F.doc(D, 'Insumos', `${base}_${n}`); }
+    for (let n = 2; n < 6; n++) { const en = docs.find(y => y.id === ref.id), dx = en ? en.data() : (await F.getDoc(ref)).data(); if (dx && dx.fusionadoEn) { ref = F.doc(D, 'Insumos', dx.fusionadoEn); if (info) info.nuevo = false; break; }
+      if (!dx || (dx.status !== 'CUARENTENA' && dx.estado !== 'FUSIONADO' && dx.status !== 'FUSIONADO')) { if (info) info.nuevo = !dx; break; } ref = F.doc(D, 'Insumos', `${base}_${n}`); }
     return ref;
   }
   /** Destinos de varias líneas en paralelo. → [{ref} | {err}] */
@@ -532,6 +538,6 @@
     document.querySelectorAll('.menu-item[data-target="view-transferencias"]').forEach(m => m.addEventListener('click', () => setTimeout(abrir, 50)));
   }
   if (document.readyState === 'loading') document.addEventListener('DOMContentLoaded', iniciar); else iniciar();
-  if (typeof module !== 'undefined' && module.exports) module.exports = { sacarFEFO, sacarLotes, juntarLotes, armarMetaDestino };
-  window.SAR_Traspaso = { moverUno, moverVarios, salidaVarios, acreditarDestinoYaDescontado, salidaUno, abrir, sacarFEFO, sacarLotes, juntarLotes, armarMetaDestino };
+  if (typeof module !== 'undefined' && module.exports) module.exports = { sacarFEFO, sacarLotes, juntarLotes, armarMetaDestino, buscarDestino, destinoEnLista };
+  window.SAR_Traspaso = { moverUno, moverVarios, salidaVarios, acreditarDestinoYaDescontado, salidaUno, abrir, sacarFEFO, sacarLotes, juntarLotes, armarMetaDestino, buscarDestino, destinoEnLista };
 })(typeof window !== 'undefined' ? window : {}, typeof document !== 'undefined' ? document : {});

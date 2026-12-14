@@ -34,7 +34,14 @@
 
   // ---------------- lógica pura ----------------
   /** Una ficha unida (FUSIONADO) no se muestra en listas ni buscadores. */
-  const vigente = (d) => !(d && d.fusionadoEn);
+  const vigente = (d) => !!(d && !d.fusionadoEn && String(d.estado || '').toUpperCase().trim() !== 'FUSIONADO' && String(d.status || '').toUpperCase().trim() !== 'FUSIONADO');
+  function codigoSARValido(d) {
+    if (!d) return '';
+    const s = String(d.codigoSAR || '').trim().toUpperCase();
+    if (s && !['#N/A', 'N/A', 'S/I', 'SIN CODIGO'].includes(s)) return s;
+    const c = String(d.code || d.codigo || '').trim().toUpperCase();
+    return /^SAR-\d+/.test(c) ? c : '';
+  }
   /** JSON estable (claves ordenadas; fechas de Firestore como milisegundos) para comparar lo escrito con lo que hay. */
   function estable(v) {
     const o = (x) => { if (x == null || typeof x !== 'object') return x; if (typeof x.toMillis === 'function') return { _ms: x.toMillis() };
@@ -192,8 +199,9 @@
     const f = fs(), D = db(), user = usuario || sesion() || 'admin', fusRef = ref('Fusiones', fusionId);
     const s0 = await f.getDoc(fusRef); if (!s0.exists()) throw new Error('No encontré esa unión.');
     const fu = s0.data(); if (fu.estado !== 'ACTIVA') throw new Error('Esa unión ya se deshizo.');
-    const t0 = ms(fu.fecha), propios = new Set([fu.movId, fu.movId + '-deshacer']);
-    for (const id of [fu.quedaId].concat(fu.quitados || [])) {
+    const t0 = ms(fu.fecha), propios = new Set([fu.movId, fu.movId + '-deshacer', ...(Array.isArray(fu.movIds) ? fu.movIds : [])].filter(Boolean));
+    const idsCheck = [...new Set([fu.quedaId].concat(fu.adoptados || [], fu.quitados || []).filter(Boolean))];
+    for (const id of idsCheck) {
       const h = await leerTodos('Historial_Movimientos', 5000, [f.where('insumoId', '==', id)]);
       if (h == null) throw new Error('No pude revisar el historial (sin conexión o sin permiso): no se deshizo nada.');
       const post = h.filter(d => !propios.has(d.id) && ms(d.data().date) > t0).map(d => d.data()).sort((a, b) => ms(b.date) - ms(a.date));
@@ -234,7 +242,592 @@
     return docs.map(d => ({ id: d.id, ...d.data() })).sort((a, b) => String(b.fechaISO || '').localeCompare(String(a.fechaISO || '')));
   }
 
-  // ---------------- pantalla ----------------
+  // ---------------- fusión controlada multi-bodega (#N/A -> SAR oficial, Bloque 2 WMS) ----------------
+  function validarFichaUnible(x) {
+    if (!x || !x.data || !String(x.data.name || '').trim()) throw new Error(`La ficha ${x && x.id ? x.id : ''} ya no existe: vuelve a revisar.`);
+    if (!vigente(x.data)) throw new Error(`«${x.data.name}» ya fue unida a otra ficha: vuelve a revisar.`);
+    if (x.data.status === 'CUARENTENA') throw new Error(`«${x.data.name}» está en CUARENTENA: no se puede unir.`);
+    if (num(x.data.quantity) < 0) throw new Error(`«${x.data.name}» tiene stock negativo (${num(x.data.quantity)}): corrígelo con un ajuste antes de unir.`);
+    const b = x.data.batches;
+    if (Array.isArray(b) && b.some(l => num(l.quantity) < 0)) throw new Error(`«${x.data.name}» tiene un lote negativo: corrígelo con un ajuste antes de unir.`);
+    if (Array.isArray(b) && b.length && b.reduce((t, l) => t + num(l.quantity), 0) !== num(x.data.quantity)) throw new Error(`«${x.data.name}» tiene lotes que no suman su total: corrígelo con un ajuste antes de unir.`);
+  }
+
+  /**
+   * Planifica una fusión multi-bodega de 1+ fichas origen hacia el producto oficial (con SAR-...).
+   * Invariante estricto: ninguna unidad cambia de bodega; el stock total por bodega antes y después es idéntico.
+   */
+  function planificarMultiBodega(oficialMaster, fichasOficiales, origenDocs) {
+    if (!U()) throw new Error('Falta unificar-duplicados.js.');
+    if (!oficialMaster || !oficialMaster.id || !oficialMaster.data) throw new Error('El producto oficial elegido no existe.');
+    validarFichaUnible(oficialMaster);
+    const sar = codigoSARValido(oficialMaster.data);
+    if (!sar) throw new Error('El producto destino debe tener un código oficial SAR-… válido.');
+    const origs = (origenDocs || []).filter(Boolean);
+    if (!origs.length) throw new Error('Elige al menos un producto duplicado / #N/A de origen.');
+
+    const ofiPorBodega = new Map(), idsOfi = new Set();
+    [oficialMaster].concat(fichasOficiales || []).forEach(x => {
+      if (!x || !x.id || !x.data || !vigente(x.data) || x.data.status === 'CUARENTENA') return;
+      if (codigoSARValido(x.data) !== sar && x.id !== oficialMaster.id) return;
+      idsOfi.add(x.id);
+      const bk = norm(lugar(x.data));
+      if (!bk) return;
+      if (!ofiPorBodega.has(bk) || x.id === oficialMaster.id) ofiPorBodega.set(bk, x);
+    });
+
+    const vistosOrig = new Set();
+    const origenPorBodega = new Map();
+    origs.forEach(x => {
+      if (vistosOrig.has(x.id)) return;
+      vistosOrig.add(x.id);
+      if (idsOfi.has(x.id)) throw new Error(`«${x.data && x.data.name ? x.data.name : x.id}» ya pertenece al producto oficial ${sar}.`);
+      validarFichaUnible(x);
+      const bod = lugar(x.data) || 'Bodega Central';
+      const bk = norm(bod);
+      if (!origenPorBodega.has(bk)) origenPorBodega.set(bk, { bodega: bod, docs: [] });
+      origenPorBodega.get(bk).docs.push(x);
+    });
+
+    const sd = oficialMaster.data;
+    const nombreOficial = String(sd.name || sd.nombre || sd.descripcion || '').trim();
+    const todasFichas = [...ofiPorBodega.values(), ...origs];
+    const mpOficial = String((todasFichas.find(x => String(x.data.codigoMP || '').replace(/\D/g, '')) || { data: {} }).data.codigoMP || '').trim();
+    const catOficial = String(sd.category || sd.categoria || (todasFichas.find(x => x.data.category || x.data.categoria) || { data: {} }).data.category || 'General').trim();
+    const tipoOficial = ['medico', 'aseo', 'oficina'].includes(sd.tipoInsumo) ? sd.tipoInsumo : 'medico';
+    const pcOficial = num(sd.unidadesPorCaja) || num((todasFichas.find(x => num(x.data.unidadesPorCaja) > 0) || { data: {} }).data.unidadesPorCaja);
+    const puOficial = num(sd.unitPrice) || num((todasFichas.find(x => num(x.data.unitPrice) > 0) || { data: {} }).data.unitPrice);
+
+    const nomNorm = norm(nombreOficial);
+    const nombresMap = new Map();
+    const addNombre = (n) => { const t = String(n || '').trim(), k = norm(t); if (k && k !== nomNorm && !nombresMap.has(k)) nombresMap.set(k, t); };
+    todasFichas.forEach(x => {
+      if (!idsOfi.has(x.id)) addNombre(x.data.name);
+      (Array.isArray(x.data.nombresAnteriores) ? x.data.nombresAnteriores : []).forEach(addNombre);
+    });
+    const nombresAnteriores = [...nombresMap.values()].slice(-30);
+
+    const aliasMap = new Map();
+    const addAlias = (a) => { const t = String(a || '').trim(), k = norm(t); if (k && k !== nomNorm && !aliasMap.has(k)) aliasMap.set(k, t); };
+    todasFichas.forEach(x => {
+      if (!idsOfi.has(x.id)) addAlias(x.data.name);
+      (Array.isArray(x.data.aliases) ? x.data.aliases : []).forEach(addAlias);
+    });
+    const aliases = [...aliasMap.values()].slice(-40);
+
+    const stockPorBodegaAntes = {};
+    todasFichas.forEach(x => { const b = lugar(x.data) || 'Bodega Central'; stockPorBodegaAntes[b] = num(stockPorBodegaAntes[b]) + num(x.data.quantity); });
+
+    const operaciones = [];
+    origenPorBodega.forEach((grp, bk) => {
+      if (ofiPorBodega.has(bk)) {
+        const ofi = ofiPorBodega.get(bk);
+        const r = U().fusionar([ofi, ...grp.docs], ofi.id);
+        const bod = lugar(ofi.data) || grp.bodega;
+        operaciones.push({
+          tipo: 'FUSIONAR_MISMA_BODEGA',
+          bodega: bod,
+          destinoId: ofi.id,
+          destinoAntes: ofi.data,
+          quitar: grp.docs,
+          patch: { ...r.patch, codigoSAR: sar, code: sar, productoMaestroId: sar, provisional: false },
+          stockAntes: num(ofi.data.quantity) + grp.docs.reduce((t, x) => t + num(x.data.quantity), 0),
+          stockDespues: num(r.patch.quantity),
+          lotesDespues: r.patch.batches.length
+        });
+      } else {
+        const sugId = U().sugerir(grp.docs).id;
+        const sobre = grp.docs.find(x => x.id === sugId) || grp.docs[0];
+        const otras = grp.docs.filter(x => x.id !== sobre.id);
+        let basePatch;
+        if (grp.docs.length > 1) {
+          basePatch = U().fusionar(grp.docs, sobre.id).patch;
+        } else {
+          const d = sobre.data;
+          const b = lotesDe(d).map(l => ({ ...l, batch: String(l.batch || 'S/L').toUpperCase(), quantity: num(l.quantity) }));
+          basePatch = { quantity: num(d.quantity), cantidad: num(d.quantity), batches: b, sobregiro: num(d.sobregiro), sobregiroDetalle: Array.isArray(d.sobregiroDetalle) ? d.sobregiroDetalle : [] };
+          if (num(d.reservado) > 0 || Object.keys(d.reservas || {}).length) { basePatch.reservado = num(d.reservado); basePatch.reservas = { ...(d.reservas || {}) }; }
+        }
+        const bod = lugar(sobre.data) || grp.bodega;
+        const patch = {
+          ...basePatch,
+          name: nombreOficial,
+          nombre: nombreOficial,
+          descripcion: nombreOficial,
+          name_lowercase: nombreOficial.toLowerCase(),
+          codigoSAR: sar,
+          code: sar,
+          productoMaestroId: sar,
+          provisional: false,
+          ...(!String(sobre.data.codigoMP || '').replace(/\D/g, '') && mpOficial ? { codigoMP: mpOficial } : {}),
+          ...((!sobre.data.category || sobre.data.category === 'General') && catOficial ? { category: catOficial, categoria: catOficial } : {}),
+          ...(!sobre.data.tipoInsumo && tipoOficial ? { tipoInsumo: tipoOficial } : {}),
+          ...(num(sobre.data.unidadesPorCaja) <= 0 && pcOficial > 0 ? { unidadesPorCaja: pcOficial } : {}),
+          ...(num(sobre.data.unitPrice) <= 0 && puOficial > 0 ? { unitPrice: puOficial } : {})
+        };
+        operaciones.push({
+          tipo: 'ADOPTAR_EN_BODEGA',
+          bodega: bod,
+          destinoId: sobre.id,
+          destinoAntes: sobre.data,
+          quitar: otras,
+          patch,
+          stockAntes: grp.docs.reduce((t, x) => t + num(x.data.quantity), 0),
+          stockDespues: num(patch.quantity),
+          lotesDespues: Array.isArray(patch.batches) ? patch.batches.length : 0
+        });
+      }
+    });
+
+    const adoptados = operaciones.filter(o => o.tipo === 'ADOPTAR_EN_BODEGA').map(o => o.destinoId);
+    const quitados = operaciones.flatMap(o => o.quitar.map(x => x.id));
+    const idsFusSet = new Set();
+    todasFichas.forEach(x => { if (Array.isArray(x.data.idsFusionados)) x.data.idsFusionados.forEach(id => idsFusSet.add(String(id))); });
+    quitados.forEach(id => idsFusSet.add(id));
+    const idsFusionados = [...idsFusSet].filter(id => id && !idsOfi.has(id) && !adoptados.includes(id)).slice(-80);
+
+    const stockPorBodegaDespues = {};
+    ofiPorBodega.forEach(x => {
+      if (!operaciones.some(o => o.destinoId === x.id)) {
+        const b = lugar(x.data) || 'Bodega Central';
+        stockPorBodegaDespues[b] = num(stockPorBodegaDespues[b]) + num(x.data.quantity);
+      }
+    });
+    operaciones.forEach(o => { stockPorBodegaDespues[o.bodega] = num(stockPorBodegaDespues[o.bodega]) + num(o.stockDespues); });
+    Object.keys({ ...stockPorBodegaAntes, ...stockPorBodegaDespues }).forEach(b => {
+      if (num(stockPorBodegaAntes[b]) !== num(stockPorBodegaDespues[b])) {
+        throw new Error(`Protección de bodega: el stock de «${b}» cambiaría (${num(stockPorBodegaAntes[b])} → ${num(stockPorBodegaDespues[b])}). Operación abortada.`);
+      }
+    });
+
+    return {
+      codigoSAR: sar,
+      oficialMasterId: oficialMaster.id,
+      oficialesIds: [...idsOfi],
+      nombreOficial,
+      codigoMP: mpOficial,
+      aliases,
+      nombresAnteriores,
+      idsFusionados,
+      operaciones,
+      adoptados,
+      quitados,
+      stockPorBodegaAntes,
+      stockPorBodegaDespues
+    };
+  }
+
+  async function contarMovsIds(ids) {
+    const f = fs(), unicos = [...new Set((ids || []).filter(Boolean))], vistos = new Set();
+    for (let i = 0; i < unicos.length; i += 10) {
+      const ch = unicos.slice(i, i + 10);
+      for (const campo of ['insumoId', 'idInsumoOrigen', 'idInsumoDestino']) {
+        const docs = await leerTodos('Historial_Movimientos', 1000, [f.where(campo, 'in', ch)]);
+        (docs || []).forEach(d => vistos.add(d.id));
+      }
+    }
+    return vistos.size;
+  }
+
+  async function leerHermanosSAR(sar, excluirId) {
+    const f = fs(), m = new Map();
+    for (const campo of ['codigoSAR', 'code']) {
+      const docs = await leerTodos('Insumos', 100, [f.where(campo, '==', sar)]);
+      (docs || []).forEach(d => { if (d.id !== excluirId && vigente(d.data())) m.set(d.id, { id: d.id, data: d.data() }); });
+    }
+    return [...m.values()];
+  }
+
+  async function leerBultosIds(ids) {
+    const f = fs(), unicos = [...new Set((ids || []).filter(Boolean))], encontrados = new Map();
+    if (!unicos.length) return [];
+    const todos = await leerTodos('Contadores', 5000, [f.where('tipo', '==', 'bulto')]);
+    if (todos == null) throw new Error('No pude revisar los bultos (sin conexión o sin permiso): no se une nada.');
+    const set = new Set(unicos);
+    todos.forEach(d => { if (set.has(d.data().insumoId)) encontrados.set(d.id, d.data()); });
+    return [...encontrados.keys()];
+  }
+
+  /** Previsualiza la fusión controlada multi-bodega sin escribir nada. */
+  async function previsualizarMultiBodega(oficialId, origenIds) {
+    const f = fs();
+    const origIds = [...new Set((origenIds || []).filter(Boolean))];
+    if (!oficialId) throw new Error('Elige el producto destino oficial (SAR-…).');
+    if (!origIds.length) throw new Error('Elige al menos un producto duplicado / #N/A.');
+    const sOfi = await f.getDoc(ref('Insumos', oficialId));
+    if (!sOfi.exists()) throw new Error('El producto oficial elegido ya no existe.');
+    const oficialMaster = { id: sOfi.id, data: sOfi.data() };
+    const sar = codigoSARValido(oficialMaster.data);
+    if (!sar) throw new Error('El producto destino debe tener un código oficial SAR-… válido.');
+    const [fichasOficiales, origenSnaps] = await Promise.all([
+      leerHermanosSAR(sar, oficialId),
+      Promise.all(origIds.map(id => f.getDoc(ref('Insumos', id))))
+    ]);
+    const origenDocs = origenSnaps.map((s, k) => ({ id: origIds[k], data: s.exists() ? s.data() : null }));
+    const plan = planificarMultiBodega(oficialMaster, fichasOficiales, origenDocs);
+    const enc = plan.quitados.length ? await descubrir(plan.quitados) : { actas: [], sols: [], bultos: [], asigs: [] };
+    if (plan.adoptados.length) {
+      const solsAd = await leerTodos('Solicitudes_Insumos', 2000);
+      if (solsAd == null) throw new Error('No pude revisar las solicitudes (sin conexión o sin permiso): no se une nada.');
+      const setAd = new Set(plan.adoptados);
+      solsAd.forEach(d => { const x = d.data(); if (!usaSolicitud(x, setAd)) return; const m = bloqueoSolicitud(x, setAd, d.id); if (m) throw new Error(m); });
+    }
+    const bultosAdoptados = plan.adoptados.length ? await leerBultosIds(plan.adoptados) : [];
+    const movsVinculados = await contarMovsIds(origIds);
+    const masterTocado = plan.operaciones.some(o => o.destinoId === plan.oficialMasterId) ? 0 : 1;
+    const nEsc = plan.operaciones.length + plan.quitados.length + masterTocado + enc.actas.length + enc.sols.length + enc.bultos.length + bultosAdoptados.length + enc.asigs.length * 2 + plan.operaciones.length + 1;
+    return { plan, enc, bultosAdoptados, movsVinculados, nEsc };
+  }
+
+  /** Ejecuta la fusión multi-bodega en UNA sola transacción atómica, conservando bodega, ubicación y lotes de cada existencia. */
+  async function unirMultiBodega(oficialId, origenIds, usuario) {
+    const f = fs(), D = db(), user = usuario || sesion() || 'admin';
+    const prev = await previsualizarMultiBodega(oficialId, origenIds);
+    const { plan, enc, bultosAdoptados, nEsc } = prev;
+    if (nEsc > MAX_ESCRITURAS) throw new Error(`Esta unificación cambia ${nEsc} documentos y lo seguro en una sola operación es ${MAX_ESCRITURAS}. Divide los duplicados en lotes más pequeños.`);
+
+    const fusRef = f.doc(col('Fusiones')), fusionId = fusRef.id, iso = new Date().toISOString();
+    const allInsumoIds = [...new Set([plan.oficialMasterId, ...plan.oficialesIds, ...plan.operaciones.map(o => o.destinoId), ...plan.quitados, ...origenIds])];
+
+    return f.runTransaction(D, async (tx) => {
+      // 1) Lecturas frescas en la tx
+      const sIns = await Promise.all(allInsumoIds.map(id => tx.get(ref('Insumos', id))));
+      const porId = new Map();
+      sIns.forEach((s, k) => { if (s.exists()) porId.set(allInsumoIds[k], { id: allInsumoIds[k], data: s.data() }); });
+
+      const quitarSet = new Set(plan.quitados);
+      const conRes = [...new Set(plan.quitados.flatMap(id => { const x = porId.get(id); return x ? Object.entries(x.data.reservas || {}).filter(([, v]) => num(v) > 0).map(([a]) => a) : []; }))].filter(a => !enc.actas.includes(a));
+      const idsActas = enc.actas.concat(conRes);
+      if (nEsc + conRes.length > MAX_ESCRITURAS) throw new Error(`Esta unificación cambia ${nEsc + conRes.length} documentos y supera el máximo seguro (${MAX_ESCRITURAS}).`);
+
+      const [sAct, sSol, sBulQ, sBulA, sAsV] = await Promise.all([
+        Promise.all(idsActas.map(id => tx.get(ref('Actas_Entrega', id)))),
+        Promise.all(enc.sols.map(id => tx.get(ref('Solicitudes_Insumos', id)))),
+        Promise.all(enc.bultos.map(id => tx.get(ref('Contadores', id)))),
+        Promise.all(bultosAdoptados.map(id => tx.get(ref('Contadores', id)))),
+        Promise.all(enc.asigs.map(id => tx.get(ref('Asignaciones_Ubicacion', id))))
+      ]);
+
+      const oficialFresh = porId.get(plan.oficialMasterId);
+      const hermanosFresh = plan.oficialesIds.filter(id => id !== plan.oficialMasterId).map(id => porId.get(id)).filter(Boolean);
+      const origenesFresh = [...new Set(origenIds)].map(id => porId.get(id) || { id, data: null });
+      const planFresh = planificarMultiBodega(oficialFresh, hermanosFresh, origenesFresh);
+
+      const destPorQuitado = new Map();
+      planFresh.operaciones.forEach(op => op.quitar.forEach(q => destPorQuitado.set(q.id, op.destinoId)));
+
+      const destinosAsig = new Map();
+      sAsV.forEach((s, k) => {
+        if (!s.exists()) return;
+        const a = s.data(), destId = destPorQuitado.get(a.insumoId);
+        if (!destId) return;
+        const nuevo = idAsignacionNueva(enc.asigs[k], a.insumoId, destId);
+        if (!destinosAsig.has(nuevo)) destinosAsig.set(nuevo, null);
+      });
+      for (const id of destinosAsig.keys()) destinosAsig.set(id, await tx.get(ref('Asignaciones_Ubicacion', id)));
+
+      // 2) Escrituras atómicas
+      const docs = [], ts = f.serverTimestamp();
+      const idsActualizados = new Set();
+
+      planFresh.operaciones.forEach(op => {
+        const patchCompleto = {
+          ...op.patch,
+          aliases: planFresh.aliases,
+          nombresAnteriores: planFresh.nombresAnteriores,
+          idsFusionados: planFresh.idsFusionados,
+          isCritical: num(op.patch.quantity) <= num(op.destinoAntes.criticalLimit || op.destinoAntes.stock_minimo || 50),
+          updatedAt: ts
+        };
+        tx.update(ref('Insumos', op.destinoId), patchCompleto);
+        idsActualizados.add(op.destinoId);
+        const nuevoD = { ...op.destinoAntes, ...patchCompleto };
+        docs.push({
+          c: 'Insumos', id: op.destinoId, antes: op.destinoAntes, modo: 'set',
+          campos: ['quantity', 'batches', 'name', 'codigoSAR'],
+          huella: estable(tomar(nuevoD, ['quantity', 'batches', 'name', 'codigoSAR']))
+        });
+
+        op.quitar.forEach(q => {
+          const marca = { quantity: 0, cantidad: 0, batches: [], sobregiro: 0, sobregiroDetalle: [], reservado: 0, reservas: {}, isCritical: false, estado: 'FUSIONADO', fusionadoEn: op.destinoId, fusionadoEnISO: iso, fusionadoPor: user, fusionId };
+          tx.update(ref('Insumos', q.id), { ...marca, updatedAt: ts });
+          docs.push({
+            c: 'Insumos', id: q.id, antes: q.data, modo: 'set',
+            campos: ['quantity', 'sobregiro', 'reservado', 'estado', 'fusionadoEn'],
+            huella: estable(tomar(marca, ['quantity', 'sobregiro', 'reservado', 'estado', 'fusionadoEn']))
+          });
+        });
+      });
+
+      if (!idsActualizados.has(planFresh.oficialMasterId)) {
+        const metaOfi = { aliases: planFresh.aliases, nombresAnteriores: planFresh.nombresAnteriores, idsFusionados: planFresh.idsFusionados, updatedAt: ts };
+        tx.update(ref('Insumos', planFresh.oficialMasterId), metaOfi);
+        const nuevoM = { ...oficialFresh.data, ...metaOfi };
+        docs.push({
+          c: 'Insumos', id: planFresh.oficialMasterId, antes: oficialFresh.data, modo: 'set',
+          campos: ['aliases', 'nombresAnteriores', 'idsFusionados'],
+          huella: estable(tomar(nuevoM, ['aliases', 'nombresAnteriores', 'idsFusionados']))
+        });
+      }
+
+      let nAct = 0, nSol = 0, nBul = 0, nAsig = 0;
+      const mapearId = (v) => destPorQuitado.get(v) || v;
+      sAct.forEach((s, k) => {
+        if (!s.exists()) return;
+        const x = s.data(); if (!usaActa(x, quitarSet) || !actaEditable(x)) return;
+        const items = x.items.map(i => (destPorQuitado.has(i.id) ? { ...i, id: destPorQuitado.get(i.id) } : i));
+        tx.update(ref('Actas_Entrega', idsActas[k]), { items }); nAct++;
+        docs.push({ c: 'Actas_Entrega', id: idsActas[k], antes: x, modo: 'campos', campos: ['items', 'estado'], huella: estable(tomar({ ...x, items }, ['items', 'estado'])) });
+      });
+      sSol.forEach((s, k) => {
+        if (!s.exists()) return;
+        const x = s.data(); if (!usaSolicitud(x, quitarSet)) return;
+        const m = bloqueoSolicitud(x, quitarSet, enc.sols[k]); if (m) throw new Error(m);
+        const lineas = (x.lineas || []).map(l => ({
+          ...l,
+          ...(l.insumoId ? { insumoId: mapearId(l.insumoId) } : {}),
+          ...(Array.isArray(l.seleccion) ? { seleccion: l.seleccion.map(z => ({ ...z, insumoId: mapearId(z.insumoId) })) } : {}),
+          ...(l.transito && typeof l.transito === 'object' ? { transito: Object.fromEntries(Object.entries(l.transito).map(([k2, v]) => [k2, mapearId(v)])) } : {})
+        }));
+        tx.update(ref('Solicitudes_Insumos', enc.sols[k]), { lineas }); nSol++;
+        docs.push({ c: 'Solicitudes_Insumos', id: enc.sols[k], antes: x, modo: 'campos', campos: ['lineas'], huella: estable(tomar({ lineas }, ['lineas'])) });
+      });
+
+      const actBulto = (bId, bData, nuevoInsumoId) => {
+        const upd = {
+          ...(nuevoInsumoId ? { insumoId: nuevoInsumoId } : {}),
+          nombre: planFresh.nombreOficial,
+          codigoSAR: planFresh.codigoSAR,
+          ...(planFresh.codigoMP ? { codigoMP: planFresh.codigoMP } : {})
+        };
+        tx.set(ref('Contadores', bId), upd, { merge: true }); nBul++;
+        const nuevoB = { ...bData, ...upd };
+        docs.push({ c: 'Contadores', id: bId, antes: bData, modo: 'set', campos: ['insumoId', 'nombre', 'codigoSAR'], huella: estable(tomar(nuevoB, ['insumoId', 'nombre', 'codigoSAR'])) });
+      };
+      sBulQ.forEach((s, k) => { if (!s.exists()) return; const d = s.data(); if (destPorQuitado.has(d.insumoId)) actBulto(enc.bultos[k], d, destPorQuitado.get(d.insumoId)); });
+      sBulA.forEach((s, k) => { if (!s.exists()) return; actBulto(bultosAdoptados[k], s.data(), null); });
+
+      const acum = new Map();
+      sAsV.forEach((s, k) => {
+        if (!s.exists()) return;
+        const a = s.data(), destId = destPorQuitado.get(a.insumoId);
+        if (!destId) return;
+        const idV = enc.asigs[k], idN = idAsignacionNueva(idV, a.insumoId, destId);
+        nAsig++;
+        if (idN === idV) {
+          tx.update(ref('Asignaciones_Ubicacion', idV), { insumoId: destId });
+          docs.push({ c: 'Asignaciones_Ubicacion', id: idV, antes: a, modo: 'campos', campos: ['insumoId'], huella: estable({ insumoId: destId }) });
+          return;
+        }
+        docs.push({ c: 'Asignaciones_Ubicacion', id: idV, antes: a, modo: 'set', huella: null });
+        tx.delete(ref('Asignaciones_Ubicacion', idV));
+        const sD = destinosAsig.get(idN), base = acum.get(idN) || (sD && sD.exists() ? { ...sD.data() } : null);
+        if (!base) { acum.set(idN, { ...a, insumoId: destId }); return; }
+        if (a.modelo !== 'maximo' && base.modelo !== 'maximo') base.cantidad = num(base.cantidad) + num(a.cantidad);
+        acum.set(idN, base);
+      });
+      acum.forEach((d, idN) => {
+        const sD = destinosAsig.get(idN);
+        tx.set(ref('Asignaciones_Ubicacion', idN), d);
+        docs.push({ c: 'Asignaciones_Ubicacion', id: idN, antes: sD && sD.exists() ? sD.data() : null, modo: 'set', huella: estable(tomar(d, ['insumoId', 'cantidad'])), campos: ['insumoId', 'cantidad'] });
+      });
+
+      // 3) Asientos inmutables en Historial_Movimientos (delta 0, misma bodega en origen y destino)
+      const movIds = [];
+      planFresh.operaciones.forEach((op, k) => {
+        const mId = 'fus-' + fusionId + '-' + k, mRef = ref('Historial_Movimientos', mId);
+        movIds.push(mId);
+        const movida = op.quitar.reduce((t, x) => t + num(x.data.quantity), 0);
+        const texto = op.tipo === 'ADOPTAR_EN_BODEGA'
+          ? `Adopción de identidad oficial ${planFresh.codigoSAR} «${planFresh.nombreOficial}» en ${op.bodega} (stock preservado: ${op.stockDespues} u., sin traslado entre bodegas).`
+          : `Unificación en ${op.bodega} hacia ${planFresh.codigoSAR} «${planFresh.nombreOficial}»: ${op.stockAntes} u. consolidadas en ${op.destinoId}.`;
+        const mov = {
+          ref: mRef, type: 'UNIFICACION_STOCK', efecto: 'STOCK', insumoId: op.destinoId, insumoName: planFresh.nombreOficial,
+          codigoSAR: planFresh.codigoSAR, delta: 0, quantity: movida, batch: 'MULTI-LOTE', document: 'UNIFICACION',
+          bodegaOrigen: op.bodega, bodegaDestino: op.bodega, user, observacion: texto, observations: texto,
+          quitados: op.quitar.map(x => x.id), fusionId
+        };
+        if (window.SAR_Mov && window.SAR_Mov.registrar) window.SAR_Mov.registrar(tx, mov, { f, db: D });
+        else { const m = { ...mov }; delete m.ref; tx.set(mRef, { ...m, origin: op.bodega, dest: op.bodega, item: planFresh.nombreOficial, date: ts }); }
+      });
+
+      const stockAntes = {};
+      origenesFresh.forEach(x => { if (x.data) stockAntes[x.id] = num(x.data.quantity); });
+      planFresh.operaciones.forEach(op => { stockAntes[op.destinoId] = num(op.destinoAntes.quantity); });
+
+      const resumen = `Unificación multi-bodega hacia ${planFresh.codigoSAR} «${planFresh.nombreOficial}» en ${planFresh.operaciones.length} bodega(s): ${planFresh.operaciones.map(o => `${o.bodega} (${o.stockDespues} u.)`).join(', ')}.`;
+      const fus = {
+        id: fusionId, estado: 'ACTIVA', modo: 'multibodega', bodega: planFresh.operaciones.map(o => o.bodega).join(', '),
+        bodegas: planFresh.operaciones.map(o => o.bodega), codigoSAR: planFresh.codigoSAR,
+        nombre: planFresh.nombreOficial, quedaId: planFresh.oficialMasterId, adoptados: planFresh.adoptados,
+        quitados: planFresh.quitados, ids: allInsumoIds, usuario: user, fecha: ts, fechaISO: iso,
+        movId: movIds[0] || ('fus-' + fusionId), movIds, stockAntes,
+        stockDespues: planFresh.operaciones.reduce((t, o) => t + num(o.stockDespues), 0),
+        stockPorBodegaAntes: planFresh.stockPorBodegaAntes, stockPorBodegaDespues: planFresh.stockPorBodegaDespues,
+        conteo: { actas: nAct, solicitudes: nSol, cajas: nBul, ubicaciones: nAsig }, resumen, docs
+      };
+      if (estable(fus).length > MAX_BYTES) throw new Error('La foto para deshacer esta unión es demasiado grande. Divide la unificación en lotes más pequeños.');
+      tx.set(fusRef, fus);
+      return { fusionId, codigoSAR: planFresh.codigoSAR, operaciones: planFresh.operaciones, adoptados: planFresh.adoptados, quitados: planFresh.quitados, conteo: fus.conteo };
+    });
+  }
+
+  /** Asistente controlado para unir productos #N/A / duplicados hacia un producto oficial SAR-... sin mover stock entre bodegas. */
+  async function abrirAsistenteMultiBodega(alTerminar) {
+    if (!esAdmin()) { toast('Solo administración', 'La unificación controlada de productos es exclusiva de administración.', 'warning'); return; }
+    const ov = modal('<p class="act-hint">Cargando catálogo de productos…</p>'), caja = ov.querySelector('.fus-dlg'), f = fs();
+    let docs = [];
+    try {
+      if (Array.isArray(window.globalInventorySnapshots) && window.globalInventorySnapshots.length) {
+        docs = window.globalInventorySnapshots.map(s => ({ id: s.id, data: typeof s.data === 'function' ? s.data() : s.data })).filter(x => x.data && vigente(x.data));
+      } else {
+        const sn = await f.getDocs(f.query(col('Insumos'), f.limit(5000)));
+        sn.forEach(s => { const d = s.data(); if (vigente(d)) docs.push({ id: s.id, data: d }); });
+      }
+    } catch (e) {
+      caja.innerHTML = `<p class="act-err">${esc(e.message || e)}</p><button type="button" class="btn btn-outline" data-x>Cerrar</button>`;
+      caja.querySelector('[data-x]').onclick = () => ov.remove();
+      return;
+    }
+
+    const oficialesPorSAR = new Map();
+    docs.forEach(x => {
+      const sar = codigoSARValido(x.data);
+      if (!sar || x.data.status === 'CUARENTENA') return;
+      const cur = oficialesPorSAR.get(sar);
+      if (!cur || num(x.data.quantity) > num(cur.data.quantity)) oficialesPorSAR.set(sar, x);
+    });
+    const oficiales = [...oficialesPorSAR.values()].sort((a, b) => String(a.data.name || '').localeCompare(String(b.data.name || ''), 'es'));
+    const disponiblesOrig = docs.filter(x => x.data.status !== 'CUARENTENA').sort((a, b) => String(a.data.name || '').localeCompare(String(b.data.name || ''), 'es'));
+
+    caja.innerHTML = `
+      <div style="display:flex;justify-content:space-between;align-items:flex-start;gap:12px;margin-bottom:8px;">
+        <div>
+          <h3 style="margin:0 0 4px;">Unificar producto duplicado (#N/A → Oficial SAR)</h3>
+          <p class="act-hint" style="margin:0;">Selecciona el producto destino oficial (<code>SAR-…</code>) y uno o más duplicados / <code>#N/A</code>. Cada existencia conserva intacta su bodega, ubicación y lotes.</p>
+        </div>
+        <button type="button" class="btn btn-outline btn-sm" data-x aria-label="Cerrar">Cerrar</button>
+      </div>
+      <div style="display:grid;grid-template-columns:repeat(auto-fit,minmax(300px,1fr));gap:14px;margin-top:10px;">
+        <div style="border:1px solid #e2e8f0;border-radius:10px;padding:12px;">
+          <label style="font-weight:700;display:block;margin-bottom:6px;">1. Producto destino oficial (SAR-…)</label>
+          <input type="search" id="fus-mb-q-dest" class="form-control" placeholder="Buscar por nombre, código SAR o ID MP…" autocomplete="off" style="margin-bottom:8px;">
+          <div id="fus-mb-list-dest" style="max-height:220px;overflow:auto;display:flex;flex-direction:column;gap:6px;"></div>
+        </div>
+        <div style="border:1px solid #e2e8f0;border-radius:10px;padding:12px;">
+          <div style="display:flex;justify-content:space-between;align-items:center;gap:8px;margin-bottom:6px;flex-wrap:wrap;">
+            <label style="font-weight:700;">2. Productos origen (duplicados / #N/A)</label>
+            <label style="font-size:12px;color:#475569;display:inline-flex;align-items:center;gap:4px;"><input type="checkbox" id="fus-mb-solo-na" checked> Solo #N/A / provisionales</label>
+          </div>
+          <input type="search" id="fus-mb-q-orig" class="form-control" placeholder="Buscar duplicados por nombre, bodega o ID…" autocomplete="off" style="margin-bottom:8px;">
+          <div id="fus-mb-list-orig" style="max-height:220px;overflow:auto;display:flex;flex-direction:column;gap:6px;"></div>
+        </div>
+      </div>
+      <div id="fus-mb-prev" style="margin-top:12px;"></div>
+      <div id="fus-mb-err" class="act-err" style="color:#b42318;font-weight:600;margin-top:8px;"></div>
+      <div style="display:flex;gap:10px;justify-content:flex-end;flex-wrap:wrap;margin-top:14px;">
+        <button type="button" class="btn btn-outline" data-x>Cancelar</button>
+        <button type="button" class="btn btn-outline" id="fus-mb-ver" disabled>Ver vista previa</button>
+        <button type="button" class="btn btn-primary" id="fus-mb-ok" disabled>Confirmar unificación</button>
+      </div>`;
+
+    caja.querySelectorAll('[data-x]').forEach(b => b.onclick = () => ov.remove());
+    const qDest = caja.querySelector('#fus-mb-q-dest'), lDest = caja.querySelector('#fus-mb-list-dest');
+    const qOrig = caja.querySelector('#fus-mb-q-orig'), lOrig = caja.querySelector('#fus-mb-list-orig'), chkNA = caja.querySelector('#fus-mb-solo-na');
+    const prevEl = caja.querySelector('#fus-mb-prev'), errEl = caja.querySelector('#fus-mb-err');
+    const btnVer = caja.querySelector('#fus-mb-ver'), btnOk = caja.querySelector('#fus-mb-ok');
+
+    let destId = '', origSet = new Set(), ultimaPrev = null;
+    const refrescarBotones = () => {
+      btnVer.disabled = !(destId && origSet.size > 0);
+      btnOk.disabled = !(ultimaPrev && ultimaPrev.oficialId === destId && ultimaPrev.origKey === [...origSet].sort().join(','));
+    };
+
+    const pintarDest = () => {
+      const q = norm(qDest.value);
+      const vis = oficiales.filter(x => !q || norm(x.data.name).includes(q) || norm(codigoSARValido(x.data)).includes(q) || String(x.data.codigoMP || '').includes(q)).slice(0, 60);
+      lDest.innerHTML = vis.length ? vis.map(x => {
+        const sar = codigoSARValido(x.data);
+        const chk = destId === x.id;
+        return `<label style="display:flex;gap:8px;align-items:flex-start;padding:6px 8px;border:1px solid ${chk ? '#2563eb' : '#e2e8f0'};border-radius:8px;cursor:pointer;font-size:12.5px;">
+          <input type="radio" name="fus-mb-dest" value="${esc(x.id)}"${chk ? ' checked' : ''}>
+          <span><b>${esc(sar)}</b> · ${esc(x.data.name)}<br><small style="color:#64748b;">${esc(lugar(x.data))} · Stock ${num(x.data.quantity)}${x.data.codigoMP ? ' · ID ' + esc(x.data.codigoMP) : ''}</small></span>
+        </label>`;
+      }).join('') : '<p class="act-hint">Sin productos oficiales SAR coincidentes.</p>';
+    };
+
+    const pintarOrig = () => {
+      const q = norm(qOrig.value), soloNA = chkNA.checked;
+      const destSar = destId ? codigoSARValido((oficiales.find(x => x.id === destId) || {}).data) : '';
+      const vis = disponiblesOrig.filter(x => {
+        if (x.id === destId || (destSar && codigoSARValido(x.data) === destSar)) return false;
+        if (soloNA && codigoSARValido(x.data) && !x.data.provisional) return false;
+        return !q || norm(x.data.name).includes(q) || norm(lugar(x.data)).includes(q) || String(x.data.codigoMP || '').includes(q);
+      }).slice(0, 80);
+      lOrig.innerHTML = vis.length ? vis.map(x => {
+        const sar = codigoSARValido(x.data) || '#N/A';
+        const chk = origSet.has(x.id);
+        return `<label style="display:flex;gap:8px;align-items:flex-start;padding:6px 8px;border:1px solid ${chk ? '#2563eb' : '#e2e8f0'};border-radius:8px;cursor:pointer;font-size:12.5px;">
+          <input type="checkbox" name="fus-mb-orig" value="${esc(x.id)}"${chk ? ' checked' : ''}>
+          <span><b>${esc(sar)}</b> · ${esc(x.data.name)}<br><small style="color:#64748b;">${esc(lugar(x.data))} · Stock ${num(x.data.quantity)}${x.data.provisional ? ' · provisional' : ''}</small></span>
+        </label>`;
+      }).join('') : '<p class="act-hint">Sin registros coincidentes.</p>';
+    };
+
+    lDest.addEventListener('change', (e) => {
+      if (e.target.name === 'fus-mb-dest') { destId = e.target.value; ultimaPrev = null; prevEl.innerHTML = ''; errEl.textContent = ''; pintarDest(); pintarOrig(); refrescarBotones(); }
+    });
+    lOrig.addEventListener('change', (e) => {
+      if (e.target.name === 'fus-mb-orig') { if (e.target.checked) origSet.add(e.target.value); else origSet.delete(e.target.value); ultimaPrev = null; prevEl.innerHTML = ''; errEl.textContent = ''; pintarOrig(); refrescarBotones(); }
+    });
+    qDest.addEventListener('input', pintarDest);
+    qOrig.addEventListener('input', pintarOrig);
+    chkNA.addEventListener('change', pintarOrig);
+
+    btnVer.onclick = async () => {
+      errEl.textContent = ''; prevEl.innerHTML = '<p class="act-hint">Calculando vista previa…</p>'; btnVer.disabled = true;
+      try {
+        const origIds = [...origSet];
+        const r = await previsualizarMultiBodega(destId, origIds);
+        const { plan, enc, bultosAdoptados, movsVinculados } = r;
+        const filasP = plan.operaciones.map(op => {
+          const acc = op.tipo === 'FUSIONAR_MISMA_BODEGA' ? 'Consolidar en ficha oficial de esta bodega' : 'Adoptar identidad oficial (sin mover de bodega)';
+          return `<tr><td><b>${esc(op.bodega)}</b></td><td>${esc(acc)}</td><td class="n">${num(op.stockAntes)}</td><td class="n"><b>${num(op.stockDespues)}</b></td><td class="n">${num(op.lotesDespues)}</td></tr>`;
+        }).join('');
+        prevEl.innerHTML = `<div style="background:#f8fafc;border:1px solid #cbd5e1;border-radius:10px;padding:12px;font-size:12.5px;">
+          <div style="font-weight:700;color:#0f172a;margin-bottom:6px;">Vista previa hacia ${esc(plan.codigoSAR)} · ${esc(plan.nombreOficial)}</div>
+          <p style="margin:0 0 8px;color:#334155;">Ninguna unidad cambiará de bodega. Las existencias en bodegas sin ficha oficial conservarán su bodega, ubicación y lotes adoptando el código oficial.</p>
+          <table class="sus-t" style="width:100%;background:#fff;"><thead><tr><th>Bodega</th><th>Operación</th><th class="n">Stock antes</th><th class="n">Stock después</th><th class="n">Lotes</th></tr></thead><tbody>${filasP}<!-- guardian-ok: filasP escapado con esc() y num() --></tbody></table>
+          <div class="act-hint" style="margin:8px 0 0;">Alias heredados: <b>${esc(plan.aliases.join(', ') || 'ninguno')}</b></div>
+          <div class="act-hint" style="margin:4px 0 0;">Referencias vinculadas: bultos ${num(enc.bultos.length + bultosAdoptados.length)} · actas ${num(enc.actas.length)} · solicitudes ${num(enc.sols.length)} · ubicaciones ${num(enc.asigs.length)} · movimientos históricos enlazados ${num(movsVinculados)}</div>
+        </div>`;
+        ultimaPrev = { oficialId: destId, origKey: origIds.slice().sort().join(',') };
+      } catch (e) {
+        prevEl.innerHTML = '';
+        errEl.textContent = (e && e.message) || String(e);
+      }
+      refrescarBotones();
+    };
+
+    btnOk.onclick = async () => {
+      if (!ultimaPrev) return;
+      btnOk.disabled = true; btnVer.disabled = true; errEl.textContent = 'Ejecutando unificación atómica…';
+      try {
+        const res = await unirMultiBodega(destId, [...origSet], sesion());
+        ov.remove();
+        toast('Unificación completada', `${res.codigoSAR}: unificada en ${res.operaciones.length} bodega(s) sin mover stock. Puedes revertirla en «Uniones recientes».`, 'success');
+        if (window.loadFirstPage) window.loadFirstPage();
+        if (alTerminar) alTerminar(res);
+      } catch (e) {
+        errEl.textContent = (e && e.message) || String(e);
+        refrescarBotones();
+      }
+    };
+
+    pintarDest();
+    pintarOrig();
+    refrescarBotones();
+  }
   const css = 'position:fixed;inset:0;background:rgba(15,23,42,.55);z-index:99991;display:flex;align-items:center;justify-content:center;padding:12px;';
   function modal(html) { const ov = document.createElement('div'); ov.className = 'fus-ov'; ov.style.cssText = css;
     const dlg = document.createElement('div'); dlg.setAttribute('role', 'dialog'); dlg.setAttribute('aria-modal', 'true'); dlg.className = 'fus-dlg';
@@ -296,7 +889,7 @@
     if (!cont) return; const op = o || {};
     const l = (await recientes(20)).filter(x => !op.bodega || norm(x.bodega) === norm(op.bodega));
     if (!l.length) { cont.innerHTML = ''; return; }
-    cont.innerHTML = `<h4 style="margin:12px 0 6px;">Uniones recientes</h4><table class="sus-t" style="width:100%;"><thead><tr><th>Producto</th><th>Bodega</th><th>Cuándo</th><th>Quién</th><th></th></tr></thead><tbody>${l.map(x => `<tr><td>${esc(x.nombre)} <small>(${esc((x.quitados || []).length + 1)} → 1)</small></td><td>${esc(x.bodega)}</td><td>${esc(fechaTxt(x.fechaISO))}</td><td>${esc(x.usuario)}</td><td>${x.estado === 'ACTIVA' ? `<button type="button" class="btn btn-outline btn-sm" data-desh="${esc(x.id)}">Deshacer</button>` : '<small>Deshecha</small>'}</td></tr><tr data-desh-msg="${esc(x.id)}" style="display:none;"><td colspan="5" class="act-err" style="color:#b42318;"></td></tr>`).join('')}</tbody></table>`;
+    cont.innerHTML = `<h4 style="margin:12px 0 6px;">Uniones recientes</h4><table class="sus-t" style="width:100%;"><thead><tr><th>Producto</th><th>Bodega</th><th>Cuándo</th><th>Quién</th><th></th></tr></thead><tbody>${l.map(x => `<tr><td>${esc(x.nombre)} <small>(${x.modo === 'multibodega' ? `multibodega · ${num((x.bodegas || []).length)} bodega(s)` : `${num((x.quitados || []).length + 1)} → 1`})</small></td><td>${esc(x.bodega)}</td><td>${esc(fechaTxt(x.fechaISO))}</td><td>${esc(x.usuario)}</td><td>${x.estado === 'ACTIVA' ? `<button type="button" class="btn btn-outline btn-sm" data-desh="${esc(x.id)}">Deshacer</button>` : '<small>Deshecha</small>'}</td></tr><tr data-desh-msg="${esc(x.id)}" style="display:none;"><td colspan="5" class="act-err" style="color:#b42318;"></td></tr>`).join('')}</tbody></table>`;
     cont.querySelectorAll('[data-desh]').forEach(b => b.onclick = async () => {
       const id = b.dataset.desh, x = l.find(z => z.id === id), fila = cont.querySelector(`[data-desh-msg="${id}"]`), msg = fila.querySelector('td');
       if (!esAdmin()) { toast('Solo administración', 'Deshacer una unión lo hace un administrador.', 'warning'); return; }
@@ -307,7 +900,7 @@
     });
   }
 
-  const api = { unir, deshacer, comparar, pintarRecientes, recientes, seguir, vigente, estadisticas, descubrir, repuntarLineas, bloqueoSolicitud, idAsignacionNueva, estable, MAX_ESCRITURAS };
+  const api = { unir, unirMultiBodega, previsualizarMultiBodega, planificarMultiBodega, abrirAsistenteMultiBodega, codigoSARValido, deshacer, comparar, pintarRecientes, recientes, seguir, vigente, estadisticas, descubrir, repuntarLineas, bloqueoSolicitud, idAsignacionNueva, estable, MAX_ESCRITURAS };
   window.SAR_Fusion = api;
   if (typeof module !== 'undefined' && module.exports) module.exports = api;
 })(typeof window !== 'undefined' ? window : globalThis, typeof document !== 'undefined' ? document : null);

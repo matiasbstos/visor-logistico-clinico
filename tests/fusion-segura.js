@@ -153,6 +153,132 @@ t('puros: repuntarLineas, idAsignacionNueva y estable', () => {
   assert.strictEqual(FS.estable({ b: 1, a: [1, { d: 2, c: 3 }] }), FS.estable({ a: [1, { c: 3, d: 2 }], b: 1 }));
 });
 
+// ---------------- Bloque 2 WMS: fusión multi-bodega (#N/A -> SAR) y anti-reduplicación ----------------
+const EM = require(R + 'existencias-maestro.js');
+const BF = require(R + 'buscar-ficha.js');
+const prevDoc = globalThis.document;
+globalThis.document = { readyState: 'loading', addEventListener() {}, getElementById: () => null, querySelectorAll: () => [] };
+const TB = require(R + 'traspaso-bodegas.js');
+globalThis.document = prevDoc;
+
+t('Bloque 2 (#N/A Central -> SAR-000050 CAM): preserva 391 u. en Bodega Central sin mover a Central/CAM, actualiza bultos y permite deshacer', async () => {
+  limpiar();
+  const nomOfi = 'TOALLA DE PAPEL ELITE PROFESSIONAL INTERFOLIADA DOBLE HOJA 200 1 PAQUETE';
+  const nomDup = 'TOALLA DE PAPEL ELITE INTERFOLIADA DOBLE HOJA 200 HOJAS 1 PAQUETE RM';
+  await setDoc(doc(db, 'Insumos', 'of_cam'), { name: nomOfi, codigoSAR: 'SAR-000050', codigoMP: '4627231', location: 'Bodega CAM', bodegaNombre: 'Bodega CAM', category: 'Aseo', quantity: 0, batches: [] });
+  await setDoc(doc(db, 'Insumos', 'na_cen'), { name: nomDup, location: 'Bodega Central', bodegaNombre: 'Bodega Central', ubicacionEstante: 'EST-02', quantity: 391, provisional: true, batches: [{ batch: 'S/L', quantity: 391, expirationDate: '', fechaIngreso: '2026-10-05' }] });
+  await setDoc(doc(db, 'Contadores', 'bulto-BUL-2026-000099'), { tipo: 'bulto', folio: 'BUL-2026-000099', insumoId: 'na_cen', nombre: nomDup, bodega: 'Bodega Central', lote: 'S/L', estado: 'CERRADA', contenido: 391 });
+  await setDoc(doc(db, 'Historial_Movimientos', 'h_na_1'), { insumoId: 'na_cen', insumoName: nomDup, type: 'INGRESO_PROVEEDOR', delta: 391, quantity: 391, bodegaOrigen: 'PROVEEDOR', bodegaDestino: 'Bodega Central', date: '2026-10-05T10:00:00.000Z' });
+  const f0 = foto(), histAntes = JSON.stringify(await ver('Historial_Movimientos', 'h_na_1'));
+
+  const prev = await FS.previsualizarMultiBodega('of_cam', ['na_cen']);
+  assert.strictEqual(prev.plan.operaciones.length, 1);
+  assert.strictEqual(prev.plan.operaciones[0].tipo, 'ADOPTAR_EN_BODEGA');
+  assert.strictEqual(prev.plan.operaciones[0].bodega, 'Bodega Central');
+  assert.strictEqual(prev.movsVinculados, 1);
+  assert.strictEqual(prev.bultosAdoptados.length, 1);
+
+  const res = await FS.unirMultiBodega('of_cam', ['na_cen'], 'admin@sar.cl');
+  assert.deepStrictEqual(res.adoptados, ['na_cen']);
+  assert.deepStrictEqual(res.quitados, []);
+
+  const cam = await ver('Insumos', 'of_cam');
+  const cen = await ver('Insumos', 'na_cen');
+  assert.strictEqual(cam.quantity, 0, 'Bodega CAM sigue en 0');
+  assert.strictEqual(cen.quantity, 391, 'Bodega Central conserva sus 391 u.');
+  assert.strictEqual(cen.location, 'Bodega Central');
+  assert.strictEqual(cen.ubicacionEstante, 'EST-02');
+  assert.strictEqual(cen.batches[0].fechaIngreso, '2026-10-05');
+  assert.strictEqual(cen.codigoSAR, 'SAR-000050');
+  assert.strictEqual(cen.name, nomOfi);
+  assert.strictEqual(cen.codigoMP, '4627231');
+  assert.ok(cam.aliases.includes(nomDup) && cen.aliases.includes(nomDup));
+  assert.ok(cam.nombresAnteriores.includes(nomDup) && cen.nombresAnteriores.includes(nomDup));
+
+  const bul = await ver('Contadores', 'bulto-BUL-2026-000099');
+  assert.strictEqual(bul.bodega, 'Bodega Central', 'el bulto no cambia de bodega');
+  assert.strictEqual(bul.codigoSAR, 'SAR-000050');
+  assert.strictEqual(bul.nombre, nomOfi);
+  assert.strictEqual(JSON.stringify(await ver('Historial_Movimientos', 'h_na_1')), histAntes, 'Historial_Movimientos previo es inmutable');
+
+  const agrupados = EM.agrupar([{ id: 'of_cam', data: cam }, { id: 'na_cen', data: cen }], { statFilter: 'all' });
+  assert.strictEqual(agrupados.length, 1, 'Existencias consolida ambos en 1 sola fila maestra');
+  assert.strictEqual(agrupados[0].disponibleTotal, 391);
+  assert.deepStrictEqual(agrupados[0].bodegasActivas, ['Bodega Central']);
+
+  await FS.deshacer(res.fusionId, 'admin@sar.cl');
+  assert.deepStrictEqual(foto(), f0, 'deshacer restaura exacto ambas bodegas y el bulto');
+});
+
+t('Bloque 2 (mixta multi-bodega): misma bodega suma lotes exactos + reservado/sobregiro; otra bodega adopta sin mover stock; deshacer exacto', async () => {
+  limpiar();
+  await setDoc(doc(db, 'Insumos', 'of_cen'), {
+    name: 'GASA ESTERIL 10X10', codigoSAR: 'SAR-000091', codigoMP: '4639049', location: 'Bodega Central',
+    quantity: 20, reservado: 3, reservas: { 'AE-1': 3 }, sobregiro: 1, sobregiroDetalle: [{ acta: 'AE-9', qty: 1 }],
+    batches: [{ batch: 'L1', quantity: 10, expirationDate: '2028-01-01', fechaIngreso: '2026-02-01' }, { batch: 'L2', quantity: 10, expirationDate: '2029-01-01' }]
+  });
+  await setDoc(doc(db, 'Insumos', 'dup_cen'), {
+    name: 'GASA 10X10 PROVISIONAL', location: 'Bodega Central', quantity: 15, reservado: 2, reservas: { 'AE-2': 2 }, sobregiro: 4, sobregiroDetalle: [{ acta: 'AE-9', qty: 4 }],
+    provisional: true, batches: [{ batch: 'l1', quantity: 5, expirationDate: '2028-01-01', fechaIngreso: '2026-01-10' }, { batch: 'L3', quantity: 10, expirationDate: '2030-01-01' }]
+  });
+  await setDoc(doc(db, 'Insumos', 'dup_cam'), {
+    name: 'GASA 10 X 10 CAM', location: 'Bodega CAM', quantity: 12, provisional: true,
+    batches: [{ batch: 'L4', quantity: 12, expirationDate: '2029-06-01' }]
+  });
+  await setDoc(doc(db, 'Actas_Entrega', 'AE-2'), { numero: 'AE-2', estado: 'EMITIDA', items: [{ id: 'dup_cen', cantidad: 2 }] });
+  const f0 = foto();
+
+  const r = await FS.unirMultiBodega('of_cen', ['dup_cen', 'dup_cam'], 'admin@sar.cl');
+  const cen = await ver('Insumos', 'of_cen'), dc = await ver('Insumos', 'dup_cen'), cam = await ver('Insumos', 'dup_cam');
+  assert.strictEqual(cen.quantity, 35, 'Bodega Central: 20 + 15 = 35');
+  assert.strictEqual(cen.reservado, 5);
+  assert.strictEqual(cen.sobregiro, 5);
+  assert.strictEqual(cen.batches.length, 3, 'L1 sumado (15), L2 (10), L3 (10) separados');
+  assert.strictEqual(cen.batches.find(b => b.batch === 'L1').quantity, 15);
+  assert.strictEqual(cen.batches.find(b => b.batch === 'L1').fechaIngreso, '2026-01-10', 'preserva fechaIngreso más antigua');
+  assert.strictEqual(dc.estado, 'FUSIONADO'); assert.strictEqual(dc.fusionadoEn, 'of_cen'); assert.strictEqual(dc.quantity, 0);
+  assert.strictEqual(cam.location, 'Bodega CAM'); assert.strictEqual(cam.quantity, 12, 'Bodega CAM intacta');
+  assert.strictEqual(cam.codigoSAR, 'SAR-000091'); assert.strictEqual(cam.name, 'GASA ESTERIL 10X10');
+  assert.ok(cen.idsFusionados.includes('dup_cen'));
+  assert.strictEqual((await ver('Actas_Entrega', 'AE-2')).items[0].id, 'of_cen');
+
+  await FS.deshacer(r.fusionId, 'admin@sar.cl');
+  assert.deepStrictEqual(foto(), f0);
+});
+
+t('Bloque 2 bloqueos: rechaza destino sin codigoSAR válido, stock negativo o unidades en camino', async () => {
+  limpiar();
+  await setDoc(doc(db, 'Insumos', 'sin_sar'), { name: 'PROD SIN SAR', location: 'Bodega CAM', quantity: 5 });
+  await setDoc(doc(db, 'Insumos', 'dup1'), { name: 'PROD DUP', location: 'Bodega Central', quantity: 5 });
+  await assert.rejects(FS.unirMultiBodega('sin_sar', ['dup1']), /SAR/);
+
+  await setDoc(doc(db, 'Insumos', 'con_sar'), { name: 'PROD OFICIAL', codigoSAR: 'SAR-000777', location: 'Bodega CAM', quantity: 5 });
+  await setDoc(doc(db, 'Solicitudes_Insumos', 'S_TR'), { correlativo: 'SOL-2026-0077', estado: 'EN_CAMINO', lineas: [{ insumoId: 'dup1', transito: { x: 'dup1' } }] });
+  const f0 = foto();
+  await assert.rejects(FS.unirMultiBodega('con_sar', ['dup1']), /en camino/);
+  assert.deepStrictEqual(foto(), f0);
+});
+
+t('Bloque 2 anti-reduplicación: traspaso-bodegas y buscar-ficha priorizan codigoSAR + bodega (excluyendo FUSIONADO)', async () => {
+  limpiar();
+  await setDoc(doc(db, 'Insumos', 'na_adoptado'), { name: 'TOALLA ELITE', codigoSAR: 'SAR-000050', location: 'Bodega Central', quantity: 391 });
+  await setDoc(doc(db, 'Insumos', 'tras_toalla_elite__bodega_central'), { name: 'TOALLA ELITE', codigoSAR: 'SAR-000050', location: 'Bodega Central', quantity: 0, estado: 'FUSIONADO', fusionadoEn: 'na_adoptado' });
+  const ref = await TB.buscarDestino(F, db, { name: 'TOALLA ELITE PRO', codigoSAR: 'SAR-000050' }, 'Bodega Central');
+  assert.strictEqual(ref.id, 'na_adoptado', 'encuentra la ficha adoptada por codigoSAR y no crea tras_...');
+
+  const lista = [{ id: 'na_adoptado', data: () => ({ name: 'TOALLA ELITE', codigoSAR: 'SAR-000050', location: 'Bodega Central', quantity: 391 }) }];
+  const ref2 = await TB.destinoEnLista(F, db, { name: 'OTRO NOMBRE', codigoSAR: 'SAR-000050' }, 'Bodega Central', lista, {});
+  assert.strictEqual(ref2.id, 'na_adoptado');
+
+  const cands = BF.candidatos([
+    { id: 'na_adoptado', name: 'TOALLA ELITE', codigoSAR: 'SAR-000050', location: 'Bodega Central', quantity: 391 },
+    { id: 'fus', name: 'TOALLA ELITE', codigoSAR: 'SAR-000050', location: 'Bodega Central', quantity: 0, estado: 'FUSIONADO' }
+  ], { nombre: 'TOALLA', codigoSAR: 'SAR-000050', bodega: 'Bodega Central' });
+  assert.strictEqual(cands.length, 1);
+  assert.strictEqual(cands[0].id, 'na_adoptado');
+  assert.strictEqual(cands[0].exacta, true);
+});
+
 (async () => {
   for (const [nombre, f] of pruebas) { try { await f(); n++; console.log('  ok  ' + nombre); } catch (e) { mal++; console.log('  MAL ' + nombre + '\n      ' + (e && e.stack || e)); } }
   console.log(`\n${n} ok, ${mal} mal`); process.exit(mal ? 1 : 0);

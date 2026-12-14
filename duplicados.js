@@ -55,7 +55,7 @@
             f.getDocs(f.query(f.collection(db(), 'Catalogo_Productos'), f.limit(4000))).catch(() => null)
         ]);
         const items = [];
-        si.forEach(d => { const x = d.data(); if (x.fusionadoEn) return; items.push({ fuente: 'Stock', id: d.id, nombre: x.name || '', codigo: x.codigoMP || '', bodega: x.location || '', qty: num(x.quantity), sobregiro: num(x.sobregiro), provisional: !!x.provisional, estado: x.status || '' }); });
+        si.forEach(d => { const x = d.data(); if (x.fusionadoEn || x.estado === 'FUSIONADO' || x.status === 'FUSIONADO') return; items.push({ fuente: 'Stock', id: d.id, nombre: x.name || '', codigo: x.codigoMP || '', bodega: x.location || '', qty: num(x.quantity), sobregiro: num(x.sobregiro), provisional: !!x.provisional, estado: x.status || '' }); });
         if (sc) sc.forEach(d => { const x = d.data(); items.push({ fuente: 'Catálogo', id: d.id, nombre: String(x.insumoName || x.descripcion || ''), codigo: x.codigoMP || '', origen: x.origen || '' }); });
         datos = { grupos: agrupar(items), manuales: items.filter(x => x.fuente === 'Stock' && x.provisional).sort((a, b) => a.nombre.localeCompare(b.nombre, 'es')) };
     }
@@ -70,7 +70,7 @@
         const r = root(); if (!r) return;
         r.innerHTML = `<div class="sus-w"><h2>Revisar productos parecidos</h2>
           <p class="act-hint">Aquí aparecen productos con nombres casi iguales (una letra, un punto, un acento) y los ingresados manualmente en actas, para decidir uno a uno si corresponde unificarlos antes de cuadrar. Si las fichas están en la misma bodega, «Unir» abre la comparación para elegir cuál queda (los números o tallas distintas nunca se agrupan).</p>
-          <div class="sus-acc"><button type="button" class="btn btn-outline btn-sm" id="dup-rec">Actualizar</button></div>
+          <div class="sus-acc"><button type="button" class="btn btn-outline btn-sm" id="dup-rec">Actualizar</button> <button type="button" class="btn btn-primary btn-sm admin-only" id="dup-mb">Unificar duplicado (#N/A → SAR-…)</button></div>
           <h3>Posibles duplicados (${datos.grupos.length} grupo(s))</h3>
           ${datos.grupos.length ? datos.grupos.map((g, n) => `<div class="dup-g"><h4>Grupo ${n + 1} · ${esc(g.razon)} (${g.miembros.length})</h4><table class="sus-t"><thead><tr><th></th><th>Nombre</th><th>ID</th><th>Dónde</th><th>Bodega</th><th>Stock</th></tr></thead><tbody>${g.miembros.map(fila).join('')}</tbody></table></div>`).join('') : '<p class="act-hint">No encontré productos parecidos.</p>'}
           <div id="dup-fus"></div>
@@ -78,6 +78,10 @@
           ${datos.manuales.length ? `<table class="sus-t"><thead><tr><th></th><th>Nombre</th><th>ID</th><th>Dónde</th><th>Bodega</th><th>Stock</th></tr></thead><tbody>${datos.manuales.map(fila).join('')}</tbody></table>` : '<p class="act-hint">No hay productos provisionales.</p>'}
         </div>`;
         r.querySelector('#dup-rec').addEventListener('click', abrir);
+        const bMb = r.querySelector('#dup-mb');
+        if (bMb && window.SAR_Fusion && window.SAR_Fusion.abrirAsistenteMultiBodega) {
+            bMb.addEventListener('click', () => window.SAR_Fusion.abrirAsistenteMultiBodega(abrir));
+        }
         r.querySelectorAll('.dup-g > h4').forEach((h, n) => { const b = botones(datos.grupos[n], n); if (b) h.insertAdjacentHTML('beforeend', ' ' + b); });
         r.querySelectorAll('[data-unir-g]').forEach(b => b.addEventListener('click', () => { const u = unibles(datos.grupos[+b.dataset.unirG])[+b.dataset.unirK]; if (u && window.SAR_Fusion) window.SAR_Fusion.comparar(u.ids, abrir); }));
         if (window.SAR_Fusion) window.SAR_Fusion.pintarRecientes(r.querySelector('#dup-fus'), { alDeshacer: abrir });

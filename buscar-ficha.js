@@ -44,14 +44,16 @@
     [i.gtins, i.gtinsPlano].forEach(a => { if (Array.isArray(a)) a.forEach(add); });
     return s;
   };
-  const RAZON = { 1: 'Mismo ID de Mercado Público', 2: 'Mismo código de barras', 3: 'Mismo nombre', 4: 'Nombre anterior o alias', 5: 'Nombre parecido' };
+  const RAZON = { 0: 'Mismo código SAR', 1: 'Mismo ID de Mercado Público', 2: 'Mismo código de barras', 3: 'Mismo nombre', 4: 'Nombre anterior o alias', 5: 'Nombre parecido' };
 
-  /** Puro. lista = fichas de Insumos [{id, name, codigoMP, quantity, location, …}]; q = {nombre, codigoMP, gtin, gtinInsumoId, bodega}.
+  /** Puro. lista = fichas de Insumos [{id, name, codigoMP, quantity, location, …}]; q = {nombre, codigoSAR, codigoMP, gtin, gtinInsumoId, bodega}.
    *  → [{ficha, id, nombre, codigoMP, bodega, stock, nivel, razon, exacta}] ordenadas por nivel y stock (una por ficha, su mejor nivel). */
   function candidatos(lista, q) {
     q = q || {};
     const n = norm(q.nombre), c = compacto(q.nombre), med = medidas(q.nombre), mp = digitos(q.codigoMP), g = gtin14(q.gtin), bq = q.bodega ? normBod(q.bodega) : '';
-    if (!n && !mp && !g) return [];
+    const sarQ = String(q.codigoSAR || '').trim().toUpperCase();
+    const sarValido = sarQ && !['#N/A', 'N/A', 'S/I', 'SIN CODIGO'].includes(sarQ) ? sarQ : '';
+    if (!n && !mp && !g && !sarValido) return [];
     const out = new Map();
     for (const i of (lista || [])) {
       if (excluida(i) || !i.id) continue;
@@ -66,15 +68,18 @@
       else if (c && [i.alias_principal, ...(Array.isArray(i.aliases) ? i.aliases : [])].some(a => a && compacto(a) === c)) rel = 'alias';
       else if (c && ci && mi === med && ci.slice(0, 2) === c.slice(0, 2)) { const tope = Math.max(1, Math.floor(Math.min(c.length, ci.length) * 0.06)); if (lev(c, ci, tope) <= tope) rel = 'parecido'; }
       const porNombre = rel === 'igual' || rel === 'anterior';
-      let nivel = 0, exacta = false;
+      let nivel = -1, exacta = false;
+      const sarI = String(i.codigoSAR || '').trim().toUpperCase();
+      /* Bloque 2 WMS: coincidencia prioritaria por codigoSAR oficial */
+      if (!choca && sarValido && sarI === sarValido) { nivel = 0; exacta = true; }
       /* B.A.: un ID MP puede ser compartido (glucosado/fisiológico 500, nitrilo/látex): solo es exacta si además el nombre coincide o se parece */
-      if (!choca && mp.length >= 4 && digitos(i.codigoMP) === mp) { nivel = 1; exacta = porNombre || rel === 'parecido'; }
+      else if (!choca && mp.length >= 4 && digitos(i.codigoMP) === mp) { nivel = 1; exacta = porNombre || rel === 'parecido'; }
       else if (!choca && g && (gtinsDe(i).has(g) || (q.gtinInsumoId && i.id === q.gtinInsumoId))) nivel = 2;
       else if (rel === 'igual') { nivel = 3; exacta = true; }
       else if (rel === 'anterior') { nivel = 4; exacta = true; }
       else if (rel === 'alias') nivel = 4;
       else if (rel === 'parecido') nivel = 5;
-      if (!nivel) continue;
+      if (nivel < 0) continue;
       const prev = out.get(i.id);
       if (!prev || nivel < prev.nivel) out.set(i.id, { ficha: i, id: i.id, nombre, codigoMP: digitos(i.codigoMP), bodega: bodegaDe(i), stock: num(i.quantity), nivel, razon: RAZON[nivel] + (nivel === 1 && !exacta ? ' (otro nombre)' : ''), exacta, porNombre });
     }

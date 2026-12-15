@@ -995,6 +995,23 @@ document.addEventListener('DOMContentLoaded', () => {
                         }
                         const nuevoStockTransaccion = stockReal + cantidadParsed;
 
+                        if (cantidadParsed < 0 && Number(dataActual.reservado) > 0 && !(opts && opts.conteo != null)) {
+                            const reqQ = Math.abs(cantidadParsed);
+                            const opRes = (opts && opts.merma) ? 'merma' : 'ajuste negativo';
+                            if (window.SAR_Reservas && typeof window.SAR_Reservas.validarConsumoContraReserva === 'function') {
+                                window.SAR_Reservas.validarConsumoContraReserva(dataActual, reqQ, { operacion: opRes, nombre: dataActual.name || insumoNombre });
+                            } else {
+                                const rv = Math.max(0, Number(dataActual.reservado) || 0);
+                                const disp = Math.max(0, stockReal - Math.max(0, Number(dataActual.sobregiro) || 0));
+                                if (disp <= 0 || reqQ > disp) {
+                                    const foliosTxt = Object.keys(dataActual.reservas || {}).filter(k => Number(dataActual.reservas[k]) > 0).join(', ') || 'acta(s) por confirmar';
+                                    const err = new Error(`${dataActual.name || insumoNombre}: bloqueado en ${opRes}: ${disp} u. disponibles y ${rv} u. reservadas (${foliosTxt}).`);
+                                    err.code = 'sar/stock-reservado';
+                                    throw err;
+                                }
+                            }
+                        }
+
                         if (nuevoStockTransaccion < 0) {
                             throw new Error(`Operación denegada: El stock no puede ser menor a 0. Stock actual: ${stockReal}`);
                         }
@@ -3591,8 +3608,16 @@ document.addEventListener('DOMContentLoaded', () => {
                 const dispSub = maestro.disponibleTotal <= 0
                     ? `<span class="text-danger" style="font-size:8px;font-weight:700;">AGOTADO</span>`
                     : (isCritical && maestro.disponibleTotal <= 20 ? `<span class="text-danger" style="font-size:8px;font-weight:700;">STOCK CRÍTICO</span>` : '');
+                const lockTooltip = maestro.bloqueoTotal
+                    ? `Bloqueado por reserva: 0 u. disponibles (${Number(maestro.reservadoTotal).toLocaleString('es-CL')} u. reservadas). Libera o confirma el acta origen.`
+                    : '';
+                const lockTagHtml = maestro.bloqueoTotal
+                    ? `<span class="res-lock-tag" title="${esc(lockTooltip)}">Bloqueado por reserva</span>`
+                    : '';
                 const fisicoNote = maestro.mostrarFisico
-                    ? `<small class="stk-reserva" title="Físico en bodega incluyendo unidades reservadas por actas por confirmar">Físico: ${Number(maestro.fisicoTotal).toLocaleString('es-CL')}${maestro.reservadoTotal > 0 ? ` (${Number(maestro.reservadoTotal).toLocaleString('es-CL')} res.)` : ''}</small>`
+                    ? (maestro.reservadoTotal > 0
+                        ? `<button type="button" class="btn-ver-reservas stk-reserva" data-master-key="${esc(maestro.clave)}" title="Ver detalle de reservas activas y abrir flujo origen">Físico: ${Number(maestro.fisicoTotal).toLocaleString('es-CL')} (${Number(maestro.reservadoTotal).toLocaleString('es-CL')} res.)</button>${lockTagHtml}`
+                        : `<small class="stk-reserva" title="Físico en bodega incluyendo unidades reservadas por actas por confirmar">Físico: ${Number(maestro.fisicoTotal).toLocaleString('es-CL')}</small>`)
                     : '';
                 const dispMarkup = `<div style="display:flex;flex-direction:column;align-items:center;gap:2px;"><span class="${badgeDisp}">${Number(maestro.disponibleTotal).toLocaleString('es-CL')}</span>${dispSub}${fisicoNote}</div>`;
 
@@ -3643,6 +3668,15 @@ document.addEventListener('DOMContentLoaded', () => {
                 tr.dataset.docIds = maestro.docIds.join(',');
                 if (maestro.enCuarentena) tr.style.cssText = 'background-color: rgba(239, 68, 68, 0.08); border-left: 4px solid var(--danger);';
 
+                const lockAttr = maestro.bloqueoTotal ? ' disabled aria-disabled="true"' : '';
+                const lockCls = maestro.bloqueoTotal ? ' is-locked-res' : '';
+                const altBtnHtml = isCritical
+                    ? `<button class="btn btn-primary text-sm font-bold" style="background-color: #3730a3;"><i class="ph-fill ph-sparkle"></i> ALTERNATIVA</button>`
+                    : `<button class="btn btn-outline text-primary text-sm font-bold"><i class="ph-fill ph-sparkle"></i> ALTERNATIVA</button>`;
+                const verResBtnHtml = maestro.reservadoTotal > 0
+                    ? `<button type="button" class="btn btn-icon btn-ver-reservas" data-master-key="${esc(maestro.clave)}" title="Ver reservas activas e ir al acta"><i class="ph ph-lock-key"></i></button>`
+                    : '';
+
                 tr.innerHTML = `
                 <td><div class="${esc(codeClass)} font-bold text-sm">${esc(maestro.codigoSAR || '#N/A')}</div>${maestro.provisional ? '<span class="exm-tag-prov">Provisional</span>' : ''}</td>
                 <td>${nameMarkup}${hitMarkup}<div class="item-category">${esc(maestro.category || '')}</div><button type="button" class="btn btn-outline btn-sm btn-desglose" data-id="${esc(maestro.clave)}" aria-expanded="false" style="margin-top:6px; padding:2px 8px; font-size:11px;"><i class="ph ph-caret-down"></i> Ver desglose</button></td><!-- guardian-ok: nameMarkup y hitMarkup ya vienen escapados -->
@@ -3653,12 +3687,13 @@ document.addEventListener('DOMContentLoaded', () => {
                 <td class="font-bold">${esc(formattedTotal)}<span class="exm-sub">Unit.: ${esc(formattedPrice)}</span></td>
                 <td>
                     <div style="display:flex;gap:8px">
-                        ${isCritical ? '<button class="btn btn-primary text-sm font-bold" style="background-color: #3730a3;"><i class="ph-fill ph-sparkle"></i> ALTERNATIVA</button>' : '<button class="btn btn-outline text-primary text-sm font-bold"><i class="ph-fill ph-sparkle"></i> ALTERNATIVA</button>'}
-                        <button class="btn btn-icon btn-mover-bodega" title="Mover a otra bodega" aria-label="Mover a otra bodega"><i class="ph ph-arrows-left-right"></i></button>
+                        ${altBtnHtml}<!-- guardian-ok: HTML estático sin datos dinámicos -->
+                        ${verResBtnHtml}<!-- guardian-ok: verResBtnHtml escapado con esc() -->
+                        <button class="btn btn-icon btn-mover-bodega${esc(lockCls)}"${lockAttr} title="${esc(maestro.bloqueoTotal ? lockTooltip : 'Mover a otra bodega')}" aria-label="Mover a otra bodega"><i class="ph ph-arrows-left-right"></i></button><!-- guardian-ok: lockAttr es constante estática -->
                         <button type="button" class="btn btn-icon btn-ficha-producto" title="Detalle del producto: lotes, cuándo llegó y con qué OC" aria-label="Detalle del producto"><i class="ph ph-info"></i></button>
                         <button class="btn btn-icon btn-kardex" title="Ver Kardex y Trazabilidad"><i class="ph ph-chart-line-up"></i></button>
-                        <button class="btn btn-icon btn-edit-insumo" title="Editar o ajustar"><i class="ph ph-pencil-simple"></i></button>
-                        <button class="btn btn-icon btn-delete-insumo admin-only" title="Eliminar"><i class="ph ph-trash"></i></button>
+                        <button class="btn btn-icon btn-edit-insumo${esc(lockCls)}"${lockAttr} title="${esc(maestro.bloqueoTotal ? lockTooltip : 'Editar o ajustar')}"><i class="ph ph-pencil-simple"></i></button><!-- guardian-ok: lockAttr es constante estática -->
+                        <button class="btn btn-icon btn-delete-insumo admin-only${esc(lockCls)}"${lockAttr} title="${esc(maestro.bloqueoTotal ? lockTooltip : 'Eliminar')}"><i class="ph ph-trash"></i></button><!-- guardian-ok: lockAttr es constante estática -->
                     </div>
                 </td>
             `;
@@ -3784,6 +3819,18 @@ document.addEventListener('DOMContentLoaded', () => {
                     ? `<span class="exm-ub" title="${esc(r.ubicacionRuta || r.ubicacion)}">${esc(r.ubicacion)}</span>`
                     : `<span class="exm-ub-sin">Sin asignar</span>`;
                 const fefoTag = i === 0 && !r.enCero && desg.totalActivos > 1 ? '<br><small>Sale primero (FEFO)</small>' : '';
+                const resRowBtn = r.reservado > 0
+                    ? `<br><button type="button" class="btn-ver-reservas exm-res-link" data-doc-id="${esc(r.docId)}" data-bodega="${esc(r.bodega)}" title="Ver reservas activas en ${esc(r.bodega)}">Res. ${Number(r.reservado).toLocaleString('es-CL')}</button>`
+                    : '';
+                const lockRowTip = r.bloqueoTotal
+                    ? `Bloqueado por reserva en ${r.bodega}: 0 u. disponibles (${Number(r.docReservado || r.reservado || 0).toLocaleString('es-CL')} u. reservadas). Confirma o anula el acta origen.`
+                    : '';
+                const lockRowTag = r.bloqueoTotal ? `<br><span class="res-lock-tag">Bloqueado por reserva</span>` : '';
+                const lockRowAttr = r.bloqueoTotal ? ' disabled aria-disabled="true"' : '';
+                const lockRowCls = r.bloqueoTotal ? ' is-locked-res' : '';
+                const rowVerResBtn = r.docReservado > 0
+                    ? `<button type="button" class="btn btn-icon btn-ver-reservas" data-doc-id="${esc(r.docId)}" data-bodega="${esc(r.bodega)}" title="Ver reserva e ir al acta"><i class="ph ph-lock-key"></i></button>`
+                    : '';
                 return `<tr class="${r.enCero ? 'exm-row-zero' : ''}">
                     <td><b>${esc(r.bodega)}</b></td>
                     <td>${ubHtml}</td><!-- guardian-ok: ubHtml ya viene escapado -->
@@ -3792,12 +3839,13 @@ document.addEventListener('DOMContentLoaded', () => {
                     <td>${esc(ingTxt)}</td>
                     <td>${esc(r.proveedor)}</td>
                     <td style="text-align:right;"><strong>${Number(r.contable).toLocaleString('es-CL')}</strong>${r.sobregiro > 0 ? `<br><small class="text-danger">Adeuda ${Number(r.sobregiro).toLocaleString('es-CL')}</small>` : ''}</td>
-                    <td style="text-align:right;"><strong>${Number(r.disponible).toLocaleString('es-CL')}</strong>${r.reservado > 0 ? `<br><small>Res. ${Number(r.reservado).toLocaleString('es-CL')}</small>` : ''}</td>
+                    <td style="text-align:right;"><strong>${Number(r.disponible).toLocaleString('es-CL')}</strong>${resRowBtn}<!-- guardian-ok: resRowBtn escapado con esc() y Number() -->${lockRowTag}<!-- guardian-ok: lockRowTag sin interpolación --></td>
                     <td>
                         <div style="display:flex;gap:4px;justify-content:flex-end;">
-                            <button type="button" class="btn btn-icon btn-mover-bodega" data-doc-id="${esc(r.docId)}" title="Mover desde ${esc(r.bodega)}" aria-label="Mover desde ${esc(r.bodega)}"><i class="ph ph-arrows-left-right"></i></button>
-                            <button type="button" class="btn btn-icon btn-edit-insumo" data-doc-id="${esc(r.docId)}" title="Editar o ajustar en ${esc(r.bodega)}" aria-label="Editar en ${esc(r.bodega)}"><i class="ph ph-pencil-simple"></i></button>
-                            <button type="button" class="btn btn-icon btn-delete-insumo admin-only" data-doc-id="${esc(r.docId)}" title="Eliminar en ${esc(r.bodega)}" aria-label="Eliminar en ${esc(r.bodega)}"><i class="ph ph-trash"></i></button>
+                            ${rowVerResBtn}<!-- guardian-ok: rowVerResBtn escapado con esc() -->
+                            <button type="button" class="btn btn-icon btn-mover-bodega${lockRowCls}"${lockRowAttr} data-doc-id="${esc(r.docId)}" title="${esc(r.bloqueoTotal ? lockRowTip : 'Mover desde ' + r.bodega)}" aria-label="Mover desde ${esc(r.bodega)}"><i class="ph ph-arrows-left-right"></i></button>
+                            <button type="button" class="btn btn-icon btn-edit-insumo${lockRowCls}"${lockRowAttr} data-doc-id="${esc(r.docId)}" title="${esc(r.bloqueoTotal ? lockRowTip : 'Editar o ajustar en ' + r.bodega)}" aria-label="Editar en ${esc(r.bodega)}"><i class="ph ph-pencil-simple"></i></button>
+                            <button type="button" class="btn btn-icon btn-delete-insumo admin-only${lockRowCls}"${lockRowAttr} data-doc-id="${esc(r.docId)}" title="${esc(r.bloqueoTotal ? lockRowTip : 'Eliminar en ' + r.bodega)}" aria-label="Eliminar en ${esc(r.bodega)}"><i class="ph ph-trash"></i></button>
                         </div>
                     </td>
                 </tr>`;
@@ -4635,7 +4683,7 @@ document.addEventListener('DOMContentLoaded', () => {
                             <p class="text-muted text-sm" style="margin-bottom:8px;"><b>${esc(maestro.name)}</b> tiene presencia en ${Number(maestro.fichas.length)} bodegas. Selecciona sobre cuál bodega deseas operar:</p>
                             <div class="exm-bodega-picker">
                                 ${maestro.fichas.map(f => `<button type="button" class="exm-bodega-op" data-pick-id="${esc(f.id)}">
-                                    <div><b>${esc(f.bodega)}</b><small>Contable: ${Number(f.contable).toLocaleString('es-CL')} · Disponible: ${Number(f.disponible).toLocaleString('es-CL')}</small></div>
+                                    <div><b>${esc(f.bodega)}</b><small>Contable: ${Number(f.contable).toLocaleString('es-CL')} · Disponible: ${Number(f.disponible).toLocaleString('es-CL')}${f.reservado > 0 ? ` · Reservado: ${Number(f.reservado).toLocaleString('es-CL')}` : ''}${f.bloqueoTotal ? ' · Bloqueado por reserva' : ''}</small></div>
                                     <i class="ph ph-caret-right"></i>
                                 </button>`).join('')}
                             </div>
@@ -4675,7 +4723,12 @@ document.addEventListener('DOMContentLoaded', () => {
                                 const ref = doc(db, 'Insumos', docId), sx = await tx.get(ref);
                                 if (!sx.exists()) { const err = new Error('El producto ya no existe.'); err.code = 'sar/sin-producto'; throw err; }
                                 const d = sx.data(), q = Number(d.quantity) || 0, rv = Number(d.reservado) || 0;
-                                if (rv > 0) { const err = new Error(`Tiene ${rv} u. reservadas por actas por confirmar. Confírmalas o elimínalas antes.`); err.code = 'sar/con-stock'; throw err; }
+                                if (rv > 0) {
+                                    const foliosTxt = Object.keys(d.reservas || {}).filter(k => Number(d.reservas[k]) > 0).join(', ') || 'actas por confirmar';
+                                    const err = new Error(`Tiene ${rv} u. reservadas (${foliosTxt}). Confírmalas o anúlalas antes de eliminar.`);
+                                    err.code = 'sar/stock-reservado';
+                                    throw err;
+                                }
                                 if (q !== 0) { const err = new Error(`«${d.name || itemName}» tiene ${q} u. en ${d.location || 'su bodega'}. Antes de eliminarlo déjalo en 0 con un Ajuste (con motivo) o muévelo con Transferencias.`); err.code = 'sar/con-stock'; throw err; }
                                 tx.delete(ref);
                                 tx.set(doc(collection(db, 'Historial_Movimientos')), {
@@ -4694,6 +4747,37 @@ document.addEventListener('DOMContentLoaded', () => {
                     }
                 }
             });
+
+            // 9d-1.45 DETALLE DE RESERVAS ACTIVAS Y ACCESO DIRECTO AL FLUJO
+            inventoryTableBody.addEventListener('click', (e) => {
+                const resBtn = (e.target && typeof e.target.closest === 'function') ? e.target.closest('.btn-ver-reservas') : null;
+                if (!resBtn || !window.SAR_Reservas) return;
+                e.preventDefault();
+                const docId = resBtn.dataset.docId;
+                if (docId) {
+                    const docData = (window.__desgloseDatosByDocId || {})[docId] || null;
+                    window.SAR_Reservas.abrirModalReservas({
+                        docId,
+                        docData,
+                        nombre: (docData && docData.name) || 'Insumo',
+                        bodega: resBtn.dataset.bodega || (docData && docData.location) || ''
+                    });
+                    return;
+                }
+                const tr = resBtn.closest('tr');
+                const key = resBtn.dataset.masterKey || (tr && (tr.dataset.masterKey || tr.dataset.id));
+                const maestro = key ? (window.__desgloseDatos || {})[key] : null;
+                if (maestro) {
+                    window.SAR_Reservas.abrirModalReservas({ nombre: maestro.name, maestro });
+                }
+            });
+
+            if (!window.__sarResListenerAttached) {
+                window.__sarResListenerAttached = true;
+                window.addEventListener('sar:reservas-actualizadas', () => {
+                    if (typeof window.loadFirstPage === 'function') window.loadFirstPage();
+                });
+            }
 
             // 9d-1.5 ABRIR MODAL KARDEX
             inventoryTableBody.addEventListener('click', async (e) => {

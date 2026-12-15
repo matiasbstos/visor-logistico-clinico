@@ -347,7 +347,11 @@
                 const acc = fr && fr.estado === 'LISTO'
                     ? `<button type="button" class="btn btn-outline btn-sm sal-q" data-id="${esc(d.docId)}">Cuadrar</button>`
                     : (fr && fr.provisional && !fr.codigo ? `<button type="button" class="btn btn-outline btn-sm sal-id" data-id="${esc(d.docId)}" data-n="${esc(fr.nombre)}">Asignar ID</button>` : '');
-                return `<tr class="${d.enCero ? 'exm-row-zero' : ''}"><td><b>${esc(d.bodega)}</b></td><td>${esc(d.ubicacion)}</td><td>${esc(d.lote)}</td><td>${esc(d.vencimiento || '—')}</td><td>${esc(d.fechaIngreso || '—')}</td><td class="n">${num(d.contable)}</td><td class="n"><b>${num(d.disponible)}</b></td><td class="n">${num(d.sobregiro)}</td><td>${acc}<!-- guardian-ok: acc escapado con esc() --></td></tr>`;
+                const resHtml = d.reservado > 0
+                    ? `<br><button type="button" class="btn-ver-reservas exm-res-link" data-doc-id="${esc(d.docId)}" data-bodega="${esc(d.bodega)}" title="Ver reservas activas en ${esc(d.bodega)}">Res. ${num(d.reservado)}</button>`
+                    : '';
+                const lockHtml = d.bloqueoTotal ? '<br><span class="res-lock-tag">Bloqueado por reserva</span>' : '';
+                return `<tr class="${d.enCero ? 'exm-row-zero' : ''}"><td><b>${esc(d.bodega)}</b></td><td>${esc(d.ubicacion)}</td><td>${esc(d.lote)}</td><td>${esc(d.vencimiento || '—')}</td><td>${esc(d.fechaIngreso || '—')}</td><td class="n">${num(d.contable)}</td><td class="n"><b>${num(d.disponible)}</b>${resHtml}<!-- guardian-ok: resHtml escapado con esc() y num() -->${lockHtml}<!-- guardian-ok: lockHtml estático --></td><td class="n">${num(d.sobregiro)}</td><td>${acc}<!-- guardian-ok: acc escapado con esc() --></td></tr>`;
             }).join('') : '<tr><td colspan="9" class="act-hint">Sin lotes activos. Activa el interruptor para ver saldos en 0.</td></tr>';
             const tog = desg.totalCeros > 0 ? `<label class="exm-zero-toggle"><input type="checkbox" class="sal-chk-ceros" data-key="${esc(g.clave)}"${incluirCeros ? ' checked' : ''}> Mostrar lotes/bodegas en 0 (${num(desg.totalCeros)})</label>` : '';
             return `<div class="sal-desg-wrap"><div class="exm-desglose-head"><span class="act-hint" style="margin:0;">Desglose por bodega y lote de <b>${esc(g.name)}</b></span>${tog}<!-- guardian-ok: tog escapado con esc() y num() --></div><table class="sal-desg-tabla"><thead><tr><th>Bodega</th><th>Ubicación</th><th>Lote</th><th>Vence</th><th>Ingreso</th><th class="n">Contable</th><th class="n">Disponible</th><th class="n">Sobregiro</th><th></th></tr></thead><tbody>${filasD}<!-- guardian-ok: filasD escapado con esc() y num() --></tbody></table></div>`;
@@ -361,8 +365,12 @@
                 const pres = nBod === 1 ? esc(g.bodegasActivas[0] || g.bodegasTotales[0] || '') : `${num(nBod)} bodegas · ${num(g.lotesActivos)} lote${g.lotesActivos === 1 ? '' : 's'}`;
                 const f0 = g.fichas.length === 1 ? visPorId.get(g.fichas[0].id) : null;
                 const acc = `${f0 && f0.estado === 'LISTO' ? `<button type="button" class="btn btn-outline btn-sm sal-q" data-id="${esc(f0.id)}">Cuadrar</button>` : ''}${f0 && f0.provisional && !f0.codigo ? `<button type="button" class="btn btn-outline btn-sm sal-id" data-id="${esc(f0.id)}" data-n="${esc(f0.nombre)}">Asignar ID</button>` : ''}<button type="button" class="btn btn-outline btn-sm sal-kdx" data-key="${esc(g.clave)}">Kardex</button><button type="button" class="btn btn-outline btn-sm sal-desg-btn" data-key="${esc(g.clave)}">${desgAbiertos.has(g.clave) ? 'Ocultar' : 'Desglose'}</button>`;
-                const subFis = g.mostrarFisico ? `<small>Físico ${num(g.fisicoTotal)}</small>` : '';
-                return `<div class="sal-fila"><span class="sal-n"><button type="button" class="sal-ver" data-n="${esc(g.name)}" data-c="${esc(g.codigoMP || '')}" data-sar="${esc(g.codigoSAR || '')}" data-ids="${esc((g.docIds || []).join(','))}">${esc(g.name)}</button><small>${esc(g.codigoSAR && g.codigoSAR !== '#N/A' ? g.codigoSAR + ' · ' : '')}${g.codigoMP ? 'ID ' + esc(g.codigoMP) + ' · ' : (g.provisional ? 'sin ID · ' : '')}${actasG ? esc(actasG) : ''}</small></span><span><b>${num(g.disponibleTotal)}</b>${subFis}<!-- guardian-ok: subFis usa num() --></span><span>${num(g.contableTotal)}</span><span class="${g.sobregiroTotal > 0 ? 'act-sin' : ''}">${num(g.sobregiroTotal)}</span><span>${pres}<!-- guardian-ok: pres escapado con esc() y num() --></span><span><i class="sal-e sal-e--${esc(estG)}">${esc(ETIQ[estG])}</i></span><span class="sal-acciones">${acc}<!-- guardian-ok: acc escapado con esc() --></span></div>${renderDesgloseSaldos(g)}`;
+                const subFis = g.mostrarFisico
+                    ? (g.reservadoTotal > 0
+                        ? `<button type="button" class="btn-ver-reservas stk-reserva" data-master-key="${esc(g.clave)}" title="Ver detalle de reservas activas y abrir flujo origen">Físico ${num(g.fisicoTotal)} (${num(g.reservadoTotal)} res.)</button>${g.bloqueoTotal ? '<span class="res-lock-tag">Bloqueado por reserva</span>' : ''}`
+                        : `<small>Físico ${num(g.fisicoTotal)}</small>`)
+                    : '';
+                return `<div class="sal-fila"><span class="sal-n"><button type="button" class="sal-ver" data-n="${esc(g.name)}" data-c="${esc(g.codigoMP || '')}" data-sar="${esc(g.codigoSAR || '')}" data-ids="${esc((g.docIds || []).join(','))}">${esc(g.name)}</button><small>${esc(g.codigoSAR && g.codigoSAR !== '#N/A' ? g.codigoSAR + ' · ' : '')}${g.codigoMP ? 'ID ' + esc(g.codigoMP) + ' · ' : (g.provisional ? 'sin ID · ' : '')}${actasG ? esc(actasG) : ''}</small></span><span><b>${num(g.disponibleTotal)}</b>${subFis}<!-- guardian-ok: subFis escapado con esc() y num() --></span><span>${num(g.contableTotal)}</span><span class="${g.sobregiroTotal > 0 ? 'act-sin' : ''}">${num(g.sobregiroTotal)}</span><span>${pres}<!-- guardian-ok: pres escapado con esc() y num() --></span><span><i class="sal-e sal-e--${esc(estG)}">${esc(ETIQ[estG])}</i></span><span class="sal-acciones">${acc}<!-- guardian-ok: acc escapado con esc() --></span></div>${renderDesgloseSaldos(g)}`;
             }).join('')
             : vis.slice(0, 400).map(x => `<div class="sal-fila"><span class="sal-n"><button type="button" class="sal-ver" data-n="${esc(x.nombre)}" data-c="${esc(x.codigo || '')}">${esc(x.nombre)}</button><small>${x.codigo ? 'ID ' + esc(x.codigo) + ' · ' : (x.provisional ? 'sin ID · ' : '')}${x.actas.length ? esc(actasTxt(x)) : ''}</small></span><span><b>${num(x.disp)}</b></span><span>${num(x.contable)}</span><span class="${x.sg > 0 ? 'act-sin' : ''}">${num(x.sg)}</span><span>${esc(x.bodega)}</span><span><i class="sal-e sal-e--${esc(x.estado)}">${esc(ETIQ[x.estado])}</i></span><span>${x.estado === 'LISTO' ? `<button type="button" class="btn btn-outline sal-q" data-id="${esc(x.id)}">Cuadrar</button>` : ''}${x.provisional && !x.codigo ? `<button type="button" class="btn btn-outline sal-id" data-id="${esc(x.id)}" data-n="${esc(x.nombre)}">Asignar ID</button>` : ''}</span></div>`).join('');
         const totalDispVis = grupos ? grupos.reduce((s, g) => s + g.disponibleTotal, 0) : vis.reduce((s, x) => s + x.disp, 0);
@@ -413,6 +421,22 @@
         r.querySelectorAll('.sal-kdx').forEach(b => b.addEventListener('click', () => {
             const g = grupos ? grupos.find(x => x.clave === b.dataset.key) : null;
             if (g && typeof window.openKardexModal === 'function') window.openKardexModal(g.id, g.name, g);
+        }));
+        r.querySelectorAll('.btn-ver-reservas').forEach(b => b.addEventListener('click', () => {
+            if (!window.SAR_Reservas) return;
+            const docId = b.dataset.docId;
+            if (docId) {
+                const fr = visPorId.get(docId);
+                window.SAR_Reservas.abrirModalReservas({
+                    docId,
+                    docData: (fr && fr.raw) || null,
+                    nombre: (fr && fr.nombre) || 'Insumo',
+                    bodega: b.dataset.bodega || (fr && fr.bodega) || ''
+                });
+                return;
+            }
+            const g = grupos ? grupos.find(x => x.clave === b.dataset.masterKey) : null;
+            if (g) window.SAR_Reservas.abrirModalReservas({ nombre: g.name, maestro: g });
         }));
         r.querySelectorAll('.sal-desg-btn').forEach(b => b.addEventListener('click', () => {
             const k = b.dataset.key; if (desgAbiertos.has(k)) desgAbiertos.delete(k); else desgAbiertos.add(k); pintar();

@@ -211,6 +211,14 @@
       if (d.status === 'CUARENTENA') throw new Error(`${l.nombre} está en CUARENTENA: no se puede mover.`);
       if (/^en tr[aá]nsito$/i.test(String(d.location || '').trim())) throw new Error(`${l.nombre} está «En tránsito»: recíbelo primero en su bodega.`);
       if (d.controlado && !esAdmin(o.rol)) throw new Error(`${l.nombre} es controlado: solo un administrador puede ubicarlo.`);
+      if (!misma) {
+        if (window.SAR_Reservas && typeof window.SAR_Reservas.validarConsumoContraReserva === 'function') {
+          window.SAR_Reservas.validarConsumoContraReserva(d, q, { operacion: 'reubicación entre bodegas', nombre: d.name || l.nombre });
+        } else if (num(d.reservado) > 0) {
+          const disp = Math.max(0, num(d.quantity) - Math.max(0, num(d.sobregiro)));
+          if (disp <= 0 || q > disp) { const err = new Error(`${l.nombre}: solo hay ${disp} u. disponibles (${num(d.reservado)} u. reservadas).`); err.code = 'sar/stock-reservado'; throw err; }
+        }
+      }
       const lotes = lotesDe(d), cand = lotes.filter(b => loteK(b.batch) === loteK(l.lote));
       const lb = cand.find(b => String(b.expirationDate || '') === String(l.vence || '')) || cand.sort((a, b) => num(b.quantity) - num(a.quantity))[0];
       if (!lb || num(lb.quantity) < q) throw new Error(`${l.nombre}: el lote ${loteK(l.lote)} tiene ${lb ? num(lb.quantity) : 0} u. en ${d.location || 'la bodega'} (pediste ${q}).`);

@@ -69,7 +69,7 @@
         for (const l of lotes) {
             if (falta <= 0) break;
             const u = Math.min(l.quantity, falta);
-            if (u > 0) { usados.push({ batch: l.batch, used: u, expirationDate: l.expirationDate, ...(Number(l.porCaja) > 0 ? { porCaja: Number(l.porCaja) } : {}) }); l.quantity -= u; falta -= u; }
+            if (u > 0) { usados.push({ batch: l.batch, used: u, expirationDate: l.expirationDate, ...(Number(l.porCaja) > 0 ? { porCaja: Number(l.porCaja) } : {}), ...(l.provider ? { provider: l.provider } : {}), ...(l.fechaIngreso ? { fechaIngreso: l.fechaIngreso } : {}), ...(l.oc ? { oc: l.oc } : {}), ...(l.codigoLote ? { codigoLote: l.codigoLote } : {}) }); l.quantity -= u; falta -= u; }
         }
         // stock sin lote registrado
         if (falta > 0) usados.push({ batch: 'S/L', used: falta, expirationDate: '' });
@@ -95,7 +95,7 @@
         for (const l of lotes) {
             if (falta <= 0) break;
             const u = Math.min(l.quantity, falta);
-            if (u > 0) { usados.push({ batch: l.batch, used: u, expirationDate: l.expirationDate, ...(Number(l.porCaja) > 0 ? { porCaja: Number(l.porCaja) } : {}) }); l.quantity -= u; falta -= u; }
+            if (u > 0) { usados.push({ batch: l.batch, used: u, expirationDate: l.expirationDate, ...(Number(l.porCaja) > 0 ? { porCaja: Number(l.porCaja) } : {}), ...(l.provider ? { provider: l.provider } : {}), ...(l.fechaIngreso ? { fechaIngreso: l.fechaIngreso } : {}), ...(l.oc ? { oc: l.oc } : {}), ...(l.codigoLote ? { codigoLote: l.codigoLote } : {}) }); l.quantity -= u; falta -= u; }
         }
         if (falta > 0) usados.push({ batch: 'S/L', used: falta, expirationDate: '' });
     }
@@ -156,6 +156,25 @@
     }
     /** Mapa de reservas sin el acta `numero`. */
     const sinReserva = (reservas, numero) => { const o = { ...(reservas || {}) }; delete o[numero]; return o; };
+    function validarReservaActa(d, qty, opc) {
+        if (window.SAR_Reservas && typeof window.SAR_Reservas.validarConsumoContraReserva === 'function') {
+            return window.SAR_Reservas.validarConsumoContraReserva(d, qty, opc);
+        }
+        const o = opc || {}, ex = String(o.excluirFolio || '').trim(), resM = (d && d.reservas) || {};
+        const propio = ex ? Math.max(0, num(resM[ex])) : 0, rv = Math.max(0, num(d && d.reservado) - propio);
+        if (rv <= 0) return { ok: true };
+        const disp = Math.max(0, num(d && d.quantity) - Math.max(0, num(d && d.sobregiro)));
+        const fols = Object.keys(resM).filter(k => k !== ex && num(resM[k]) > 0).join(', ') || 'acta(s) por confirmar';
+        const op = o.operacion ? ` en ${o.operacion}` : '', nm = o.nombre ? `${o.nombre}: ` : '';
+        if (disp <= 0) { const err = new Error(`${nm}Operación bloqueada${op}: 0 u. disponibles y ${rv} u. reservadas (${fols}). Confirma o anula el flujo dueño de la reserva antes de operar.`); err.code = 'sar/stock-reservado'; throw err; }
+        if (num(qty) > disp) { const err = new Error(`${nm}Tope por reserva${op}: solo hay ${disp} u. disponibles (${rv} u. reservadas en ${fols}). No puedes consumir ni mover ${num(qty)} u.`); err.code = 'sar/stock-reservado'; throw err; }
+        return { ok: true };
+    }
+    const notificarReservas = (numero, accion) => {
+        if (typeof window !== 'undefined' && typeof window.dispatchEvent === 'function' && typeof window.CustomEvent === 'function') {
+            window.dispatchEvent(new window.CustomEvent('sar:reservas-actualizadas', { detail: { numero, accion } }));
+        }
+    };
     /** Anulación: devuelve lo descontado y retira del sobregiro lo que nunca salió del sistema. */
     function restaurarConSobregiro(d, usados, sinRespaldo, acta) {
         const res = restaurarLotes(d, usados);
@@ -175,7 +194,15 @@
         for (const u of usados || []) {
             total += num(u.used);
             const ex = arr.find(b => b.batch === u.batch && (b.expirationDate || '') === (u.expirationDate || ''));
-            if (ex) ex.quantity += num(u.used); else arr.push({ batch: u.batch, quantity: num(u.used), expirationDate: u.expirationDate || '', ...(num(u.porCaja) > 0 ? { porCaja: num(u.porCaja) } : {}) });
+            if (ex) {
+                ex.quantity += num(u.used);
+                if (!ex.provider && u.provider) ex.provider = u.provider;
+                if (!ex.fechaIngreso && u.fechaIngreso) ex.fechaIngreso = u.fechaIngreso;
+                if (!ex.oc && u.oc) ex.oc = u.oc;
+                if (!ex.codigoLote && u.codigoLote) ex.codigoLote = u.codigoLote;
+            } else {
+                arr.push({ batch: u.batch, quantity: num(u.used), expirationDate: u.expirationDate || '', ...(num(u.porCaja) > 0 ? { porCaja: num(u.porCaja) } : {}), ...(u.provider ? { provider: u.provider } : {}), ...(u.fechaIngreso ? { fechaIngreso: u.fechaIngreso } : {}), ...(u.oc ? { oc: u.oc } : {}), ...(u.codigoLote ? { codigoLote: u.codigoLote } : {}) });
+            }
         }
         return { batches: arr, quantity: num(d.quantity) + total };
     }
@@ -350,6 +377,7 @@
             const d = vivo.get(i.id) || e.d, bod = bodegaDe(i, origen);
             if ((d.location || '') !== bod) throw new Error(`${i.nombre} ya no está en ${bod}: actualiza la pantalla.`);
             if (d.status === 'CUARENTENA') throw new Error(`${i.nombre} está en CUARENTENA.`);
+            validarReservaActa(d, i.cantidad, { excluirFolio: numero, operacion: 'nueva reserva', nombre: i.nombre });
             const rr = reservarEn(d, i.cantidad, vivo.has(i.id) ? 0 : (legadoDe ? legadoDe(i) : 0), prefDeItem(i));
             if (d.controlado && rr.r < num(i.cantidad)) throw new Error(`${i.nombre} es medicamento controlado: no puede entregarse sin stock en sistema.`);
             vivo.set(i.id, { ...d, quantity: rr.quantity, batches: rr.batches, reservado: num(d.reservado) + rr.r, reservas: { ...(d.reservas || {}), [numero]: num((d.reservas || {})[numero]) + rr.r } });
@@ -476,6 +504,7 @@
         }
         buscarFotosEnSegundoPlano([...items, ...soloPend]);
         await cargarPendConf();
+        notificarReservas(resultado && resultado.numero, 'RESERVA_ACTA');
         return resultado;
     }
 
@@ -609,6 +638,11 @@
             const calc = refs.map((r, k) => {
                 const d0 = vivo.get(r.clave) || datos[k];
                 const rv = opc.numero && r.i.reserva ? num(r.i.reserva.qty) : 0, resto = num(r.i.cantidad) - rv;
+                if (!opc.numero && num(d0.reservado) > 0) {
+                    validarReservaActa(d0, num(r.i.cantidad), { operacion: 'entrega directa', nombre: r.i.nombre });
+                } else if (opc.numero && resto > 0 && (num(d0.reservado) - rv) > 0) {
+                    validarReservaActa(d0, resto, { excluirFolio: opc.numero, operacion: 'confirmar entrega', nombre: r.i.nombre });
+                }
                 const p = resto > 0 ? planificar({ ...d0, name: datos[k].name }, resto, numero, prefDeItem(r.i))
                     : { usados: [], cuadreUsados: [], batches: lotesDeDoc(d0), quantity: num(d0.quantity), sobregiro: num(d0.sobregiro), sobregiroDetalle: detalleDe(d0), cubiertas: [], faltante: 0, cuadrado: 0 };
                 const conRes = rv > 0 || !!(d0._tocaReserva);
@@ -725,6 +759,7 @@
             } catch (e) { /* el acta ya se emitió */ }
         }
         buscarFotosEnSegundoPlano([...items, ...soloPend]);   // sin esperar: el acta ya quedó emitida
+        if (opc && opc.numero) notificarReservas(opc.numero, 'ENTREGA_ACTA');
         return resultado;
     }
 
@@ -747,29 +782,62 @@
         } catch (e) { /* la foto es un extra: nunca debe afectar al acta */ }
     }
 
-    /** Anula un acta emitida: devuelve el stock a la bodega de origen. */
+    /** Anula un acta emitida: devuelve el stock a la bodega de origen de forma atómica e idempotente. */
     async function anular(numero, motivo, usuario) {
         const f = fs();
         const actaRef = f.doc(f.collection(db(), 'Actas_Entrega'), numero);
-        return f.runTransaction(db(), async (tx) => {
+        const resTx = await f.runTransaction(db(), async (tx) => {
             const as = await tx.get(actaRef);
             if (!as.exists()) throw new Error('El acta no existe.');
             const a = as.data();
-            if (a.estado === 'ANULADA') throw new Error('El acta ya estaba anulada.');
+            if (a.estado === 'ANULADA' || a.reservaLiberada) throw new Error('El acta ya estaba anulada.');
             if (a.confirmacion && a.confirmacion.estado === 'PENDIENTE') {   // nunca se entregó: si tenía stock reservado (v21.235), vuelve al disponible
                 const conR = a.reservaStock ? (a.items || []).filter(i => i.id && i.reserva && num(i.reserva.qty) > 0) : [];
-                const leidos = new Map(); for (const i of conR) if (!leidos.has(i.id)) { const ref = f.doc(f.collection(db(), 'Insumos'), i.id), sn = await tx.get(ref); leidos.set(i.id, { ref, d: sn.exists() ? sn.data() : null }); }
+                const leidos = new Map();
+                for (const i of conR) if (!leidos.has(i.id)) { const ref = f.doc(f.collection(db(), 'Insumos'), i.id), sn = await tx.get(ref); leidos.set(i.id, { ref, d: sn.exists() ? sn.data() : null }); }
+                const movRefs = conR.map((_, idx) => f.doc(f.collection(db(), 'Historial_Movimientos'), `lib-${numero}-${idx}`));
+                const movSnaps = [];
+                for (const mr of movRefs) movSnaps.push(await tx.get(mr));
                 const vivoL = new Map();
-                conR.forEach(i => {
-                    const e = leidos.get(i.id); if (!e.d) return;   /* el producto ya no existe (se borró): no hay a dónde devolver; el acta igual se elimina */
-                    const d = vivoL.get(i.id) || e.d, res = restaurarLotes(d, i.reserva.lotes || [{ batch: 'S/L', used: num(i.reserva.qty), expirationDate: '' }]);
-                    vivoL.set(i.id, { ...d, quantity: res.quantity, batches: res.batches, reservado: Math.max(0, num(d.reservado) - num(i.reserva.qty)), reservas: sinReserva(d.reservas, numero) });
-                    /* 4.325: registro único. efecto RESERVA: lo reservado vuelve al disponible. */
-                    window.SAR_Mov.registrar(tx, { type: 'LIBERA_RESERVA', efecto: 'RESERVA', insumoId: i.id, insumoName: d.name || i.nombre || 'S/N', quantity: num(i.reserva.qty), delta: num(i.reserva.qty), bodegaOrigen: window.SAR_Mov.centro(a.centro), bodegaDestino: String(d.location || i.bodega || a.bodegaOrigen || '').trim() || 'Bodega Central', user: usuario, document: numero, documento: numero, actaId: numero,
-                        batch: String((i.reserva.lotes || []).length === 1 ? i.reserva.lotes[0].batch : 'MULTI-LOTE'), lotes: i.reserva.lotes || [], idInsumoDestino: i.id, motivo, observacion: `Acta ${numero} eliminada antes de entregarse: vuelve al stock lo reservado. Motivo: ${motivo}` });
+                const cmp = typeof window.fefoCompare === 'function' ? window.fefoCompare : () => 0;
+                conR.forEach((i, idx) => {
+                    if (movSnaps[idx] && movSnaps[idx].exists()) return;
+                    const e = leidos.get(i.id); if (!e || !e.d) return;   /* el producto ya no existe (se borró): no hay a dónde devolver; el acta igual se elimina */
+                    const d = vivoL.get(i.id) || e.d;
+                    const cantItem = num(i.reserva.qty), resDoc = Math.max(0, num(d.reservado));
+                    const tieneMapa = d.reservas && Object.prototype.hasOwnProperty.call(d.reservas, numero);
+                    const resFolio = tieneMapa ? Math.max(0, num(d.reservas[numero])) : cantItem;
+                    const cantLiberar = Math.min(cantItem, resDoc, resFolio);
+                    if (!(cantLiberar > 0)) return;
+                    const lotesOrig = Array.isArray(i.reserva.lotes) && i.reserva.lotes.length
+                        ? i.reserva.lotes.map(l => ({ batch: String(l.batch || l.lote || 'S/L'), used: num(l.used != null ? l.used : l.q), expirationDate: String(l.expirationDate || l.vence || ''), ...(num(l.porCaja) > 0 ? { porCaja: num(l.porCaja) } : {}), ...(l.provider ? { provider: l.provider } : {}), ...(l.fechaIngreso ? { fechaIngreso: l.fechaIngreso } : {}), ...(l.oc ? { oc: l.oc } : {}), ...(l.codigoLote ? { codigoLote: l.codigoLote } : {}) }))
+                        : [{ batch: 'S/L', used: cantItem, expirationDate: '' }];
+                    let lotesRest = lotesOrig;
+                    if (cantLiberar < cantItem) {
+                        let falta = cantLiberar;
+                        lotesRest = [];
+                        for (const l of lotesOrig) { if (falta <= 0) break; const u = Math.min(num(l.used), falta); if (u > 0) { lotesRest.push({ ...l, used: u }); falta -= u; } }
+                    }
+                    const res = restaurarLotes(d, lotesRest);
+                    const nuevasRes = { ...(d.reservas || {}) };
+                    if (tieneMapa) {
+                        const quedaFolio = Math.max(0, num(nuevasRes[numero]) - cantLiberar);
+                        if (quedaFolio > 0) nuevasRes[numero] = quedaFolio; else delete nuevasRes[numero];
+                    }
+                    vivoL.set(i.id, { ...d, quantity: res.quantity, batches: res.batches, reservado: Math.max(0, resDoc - cantLiberar), reservas: nuevasRes });
+                    const lotesMov = lotesRest.map(l => ({ lote: String(l.batch || 'S/L'), vence: String(l.expirationDate || ''), q: num(l.used), batch: String(l.batch || 'S/L'), expirationDate: String(l.expirationDate || ''), used: num(l.used) }));
+                    /* 4.325 + 4.368: registro único e idempotente (`lib-<acta>-<idx>`). efecto RESERVA: lo reservado vuelve al disponible. */
+                    window.SAR_Mov.registrar(tx, { ref: movRefs[idx], type: 'LIBERA_RESERVA', efecto: 'RESERVA', insumoId: i.id, insumoName: d.name || i.nombre || 'S/N', quantity: cantLiberar, delta: cantLiberar, bodegaOrigen: window.SAR_Mov.centro(a.centro), bodegaDestino: String(d.location || i.bodega || a.bodegaOrigen || '').trim() || 'Bodega Central', user: usuario, document: numero, documento: numero, actaId: numero,
+                        batch: String(lotesMov.length === 1 ? lotesMov[0].lote : 'MULTI-LOTE'), lotes: lotesMov, idInsumoDestino: i.id, motivo, observacion: `Acta ${numero} eliminada antes de entregarse: vuelve al stock lo reservado. Motivo: ${motivo}` });
                 });
-                vivoL.forEach((d, id) => { const limite = num(d.criticalLimit || d.stock_minimo || 50); tx.update(leidos.get(id).ref, { quantity: d.quantity, batches: d.batches, reservado: d.reservado, reservas: d.reservas, isCritical: d.quantity <= limite, updatedAt: f.serverTimestamp() }); });
-                tx.update(actaRef, { estado: 'ANULADA', stockDescontado: false, anuladaEn: f.serverTimestamp(), anuladaPor: usuario, anulacionMotivo: motivo }); return;
+                vivoL.forEach((d, id) => {
+                    const limite = num(d.criticalLimit || d.stock_minimo || 50);
+                    const ord = (d.batches || []).filter(b => num(b.quantity) > 0).sort(cmp);
+                    const prox = ord[0] || (d.batches || [])[0];
+                    tx.update(leidos.get(id).ref, { quantity: d.quantity, batches: d.batches, reservado: d.reservado, reservas: d.reservas, isCritical: d.quantity <= limite, ...(prox ? { batch: prox.batch || 'S/L', expirationDate: prox.expirationDate || '' } : {}), updatedAt: f.serverTimestamp() });
+                });
+                tx.update(actaRef, { estado: 'ANULADA', reservaLiberada: true, stockDescontado: false, confirmacion: { ...(a.confirmacion || {}), estado: 'ANULADA' }, anuladaEn: f.serverTimestamp(), anuladaPor: usuario, anulacionMotivo: motivo });
+                return { liberada: true, conReserva: conR.length > 0 };
             }
             const refs = a.items.map(i => ({ i, ref: f.doc(f.collection(db(), 'Insumos'), i.id), hist: f.doc(f.collection(db(), 'Historial_Movimientos')) }));
             const snaps = []; for (const r of refs) snaps.push(await tx.get(r.ref));
@@ -802,7 +870,10 @@
             }
             if (prest) PO().anularEnTx(tx, estP, { motivo, user: usuario });
             tx.update(actaRef, { estado: 'ANULADA', stockDescontado: false, anuladaEn: f.serverTimestamp(), anuladaPor: usuario, anulacionMotivo: motivo });
+            return { liberada: false };
         });
+        if (resTx && resTx.liberada) notificarReservas(numero, 'LIBERA_RESERVA');
+        return resTx;
     }
 
     // ---------------------------------------------------------------

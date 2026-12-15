@@ -237,6 +237,9 @@
         const cant = num(b.quantity);
         const contable = cant - sg;
         const disponible = Math.max(0, contable);
+        const docReservado = num(f.reservado);
+        const docBloqueoTotal = num(f.disponible) <= 0 && docReservado > 0;
+        const docDispParcial = num(f.disponible) > 0 && docReservado > 0;
         const enCero = cant <= 0 && contable === 0 && disponible === 0;
         const ub = resolverUbicacionFila(f, b.batch, asignacionesMap);
         let alerta = null;
@@ -271,7 +274,10 @@
           sobregiro: sg,
           contable,
           disponible,
-          reservado: i === 0 ? num(f.reservado) : 0,
+          reservado: i === 0 ? docReservado : 0,
+          docReservado,
+          bloqueoTotal: docBloqueoTotal,
+          disponibilidadParcial: docDispParcial,
           enCero,
           alerta
         });
@@ -351,6 +357,8 @@
         bodega: bodegaDe(data),
         data,
         ...s,
+        bloqueoTotal: s.disponible <= 0 && s.reservado > 0,
+        disponibilidadParcial: s.disponible > 0 && s.reservado > 0,
         updatedAtMs: tsMs(data.updatedAt || data.actualizado || data.fechaActualizacion)
       };
 
@@ -411,6 +419,8 @@
         disponibleTotal,
         fisicoTotal,
         mostrarFisico,
+        bloqueoTotal: disponibleTotal <= 0 && reservadoTotal > 0,
+        disponibilidadParcial: disponibleTotal > 0 && reservadoTotal > 0,
         valorDisponible,
         valorContable,
         bodegasTotales,

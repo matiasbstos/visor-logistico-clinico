@@ -12,6 +12,19 @@
   const norm = (s) => String(s == null ? '' : s).normalize('NFD').replace(/[̀-ͯ]/g, '').toLowerCase().trim();
   const slug = (t) => norm(t).replace(/[^a-z0-9]+/g, '-').replace(/^-|-$/g, '').slice(0, 60);
   const lotesDe = (d) => (Array.isArray(d.batches) && d.batches.length ? d.batches.map(b => ({ ...b })) : (num(d.quantity) > 0 ? [{ batch: d.batch || 'S/L', quantity: num(d.quantity), expirationDate: d.expirationDate || '' }] : []));
+  function validarContraReserva(d, qty, op) {
+    if (window.SAR_Reservas && typeof window.SAR_Reservas.validarConsumoContraReserva === 'function') {
+      return window.SAR_Reservas.validarConsumoContraReserva(d, qty, { operacion: op, nombre: d && d.name });
+    }
+    const rv = Math.max(0, num(d && d.reservado));
+    if (rv <= 0) return { ok: true };
+    const disp = Math.max(0, num(d && d.quantity) - Math.max(0, num(d && d.sobregiro)));
+    const folios = Object.keys((d && d.reservas) || {}).filter(k => num(d.reservas[k]) > 0);
+    const fTxt = folios.length ? folios.join(', ') : 'acta(s) por confirmar';
+    if (disp <= 0) { const err = new Error(`${(d && d.name) ? d.name + ': ' : ''}Operación bloqueada en ${op}: 0 u. disponibles y ${rv} u. reservadas (${fTxt}). Confirma o anula el flujo dueño de la reserva antes de operar.`); err.code = 'sar/stock-reservado'; throw err; }
+    if (qty > disp) { const err = new Error(`${(d && d.name) ? d.name + ': ' : ''}Tope por reserva en ${op}: solo hay ${disp} u. disponibles (${rv} u. reservadas en ${fTxt}). No puedes consumir ni mover ${qty} u.`); err.code = 'sar/stock-reservado'; throw err; }
+    return { ok: true };
+  }
 
   /** Puro: saca `qty` unidades por FEFO. Devuelve los lotes que quedan en el origen y los lotes movidos. */
   function sacarFEFO(data, qty, cmp) {
@@ -264,7 +277,9 @@
               if (cajas[j].e) throw cajas[j].e;
               const d = so.data, asgA = asg.get(l.id) || [], qty = l.qty;
               if (d.status === 'CUARENTENA') throw new Error(l.mover ? 'En CUARENTENA: no se puede mover.' : 'En CUARENTENA: no se puede entregar.');
-              if (qty > num(d.quantity)) throw new Error('Stock insuficiente.');
+              validarContraReserva(d, qty, l.mover ? 'traspaso' : 'salida');
+              const disp = Math.max(0, num(d.quantity) - Math.max(0, num(d.sobregiro)));
+              if (qty > disp) throw new Error('Stock insuficiente.');
               const { lotes, movidos } = sacarLotes(d, l.sel);
               escribiendo = true;   /* desde aquí un error deja el lote completo sin aplicar (la tx no se confirma) */
               poner(l.refO, { quantity: num(d.quantity) - qty, batches: lotes, updatedAt: F.serverTimestamp() });

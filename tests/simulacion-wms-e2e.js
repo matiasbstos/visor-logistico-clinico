@@ -277,6 +277,7 @@ window.fefoCompare = (a, b) => {
 // Cargar módulos reales
 const M = require(R + 'movimientos.js');
 require(R + 'correlativos.js');
+const Res = require(R + 'reservas-inventario.js');
 const BF = require(R + 'buscar-ficha.js');
 const V = require(R + 'vida-producto.js');
 const EM = require(R + 'existencias-maestro.js');
@@ -949,6 +950,28 @@ const _watchdog = setTimeout(() => {
     aliasesProducto: maestroPost.aliases || []
   });
 
+  // 5.1b Bloqueo operativo parcial durante reserva activa (traspaso excediendo disponible)
+  sim.setFlujo('5.1b BLOQUEO PARCIAL SOBRE RESERVA');
+  const lotesCamRes = (camPostRes.batches || []).filter(b => num(b.quantity) > 0).map(b => ({
+    clave: `${String(b.batch || 'S/L')}|${String(b.expirationDate || '')}`,
+    qty: num(b.quantity)
+  }));
+  if (lotesCamRes.length) {
+    lotesCamRes[0].qty += 5;
+    await assert.rejects(
+      T.moverUno(ID_OFICIAL_CAM, 'Bodega CAM', 'Bodega Central', lotesCamRes, 'Intento exceder disponible con reserva'),
+      (e) => e && e.code === 'sar/stock-reservado'
+    );
+  }
+  await auditarPaso('5.1b', 'Bloqueo parcial traspaso sobre reserva CAM', `Rechazo traspaso > ${sCamRes.disponible} disp. (${sCamRes.reservado} res.)`, {
+    kardexViaFirestore: true,
+    excludeMovIds: excludeIds,
+    maestroId: ID_OFICIAL_CEN,
+    idsProducto: [...new Set([ID_OFICIAL_CEN, ID_OFICIAL_CAM, ID_NA_FARM, ID_NA_CEN, movPostFus.destinoId])],
+    nombresProducto: aliasesKdx,
+    aliasesProducto: maestroPost.aliases || []
+  });
+
   // 5.2 Confirmar entrega del acta reservada
   sim.setFlujo('5.2 CONFIRMAR ENTREGA ACTA RESERVADA');
   const fakePdf = { name: `${actaRes.numero}.pdf`, type: 'application/pdf', size: 10, arrayBuffer: async () => new Uint8Array([37, 80, 68, 70]).buffer };
@@ -959,6 +982,46 @@ const _watchdog = setTimeout(() => {
     addHallazgo({ paso: '5.2', severidad: 'CRITICA', invariante: 5, titulo: 'confirmarEntrega no liberó la reserva', detalle: JSON.stringify(camPostConf), delta: num(camPostConf.reservado) });
   }
   await auditarPaso('5.2', 'Confirmar entrega acta reservada', `ENTREGA_ACTA ${actaRes.numero} confirma reserva (20 u. CAM)`, {
+    kardexViaFirestore: true,
+    excludeMovIds: excludeIds,
+    maestroId: ID_OFICIAL_CEN,
+    idsProducto: [...new Set([ID_OFICIAL_CEN, ID_OFICIAL_CAM, ID_NA_FARM, ID_NA_CEN, movPostFus.destinoId])],
+    nombresProducto: aliasesKdx,
+    aliasesProducto: maestroPost.aliases || []
+  });
+
+  // 5.2b Reserva total -> bloqueo operativo -> anulación y liberación atómica (LIBERA_RESERVA)
+  sim.setFlujo('5.2b BLOQUEO TOTAL POR RESERVA Y LIBERACION ATOMICA');
+  const dispCamLibre = num(camPostConf.quantity);
+  const actaLock = await AE.emitirDiferido({
+    origen: 'Bodega CAM',
+    centro: 'SAPU BLOQUEO',
+    items: [{ id: ID_OFICIAL_CAM, nombre: PROD_NOMBRE, bodega: 'Bodega CAM', cantidad: dispCamLibre, codigo: '900001' }],
+    pendientes: [],
+    documentos: []
+  }, EMAIL);
+  const camLocked = await ver('Insumos', ID_OFICIAL_CAM);
+  const estCamLock = Res.estadoBloqueoFicha(camLocked);
+  if (!estCamLock.bloqueoTotal || estCamLock.disponible !== 0 || estCamLock.reservado !== dispCamLibre) {
+    addHallazgo({ paso: '5.2b', severidad: 'CRITICA', invariante: 5, titulo: 'Estado bloqueoTotal no activado al reservar 100% del disponible', detalle: JSON.stringify(estCamLock), delta: estCamLock.disponible });
+  }
+  await assert.rejects(
+    AE.emitirDiferido({
+      origen: 'Bodega CAM',
+      centro: 'CESFAM BLOQUEADO',
+      items: [{ id: ID_OFICIAL_CAM, nombre: PROD_NOMBRE, bodega: 'Bodega CAM', cantidad: 1, codigo: '900001' }],
+      pendientes: [],
+      documentos: []
+    }, EMAIL),
+    (e) => e && e.code === 'sar/stock-reservado'
+  );
+  await AE.anular(actaLock.numero, 'Liberación atómica QA', EMAIL);
+  const camUnlocked = await ver('Insumos', ID_OFICIAL_CAM);
+  const estCamUnlock = Res.estadoBloqueoFicha(camUnlocked);
+  if (estCamUnlock.bloqueoTotal || estCamUnlock.reservado !== 0 || estCamUnlock.disponible !== dispCamLibre) {
+    addHallazgo({ paso: '5.2b', severidad: 'CRITICA', invariante: 5, titulo: 'anular() no liberó completamente la reserva', detalle: JSON.stringify(estCamUnlock), delta: estCamUnlock.reservado });
+  }
+  await auditarPaso('5.2b', 'Bloqueo total reserva + anulación atómica', `RESERVA_ACTA -> bloqueo 0 disp -> LIBERA_RESERVA ${actaLock.numero} (+${dispCamLibre} u.)`, {
     kardexViaFirestore: true,
     excludeMovIds: excludeIds,
     maestroId: ID_OFICIAL_CEN,
@@ -1156,7 +1219,7 @@ const _watchdog = setTimeout(() => {
   // --------------------------------------------------------------------------
   // 5. Reporte estructurado por consola + resumen JSON diagnóstico
   // --------------------------------------------------------------------------
-  console.log('=== BITACORA DE SIMULACION WMS (v21.337) ===');
+  console.log('=== BITACORA DE SIMULACION WMS (v21.338) ===');
   for (const r of logBitacora) {
     console.log([r.paso, r.flujo, r.movimiento, r.contableGlobal, r.disponibleGlobal, r.cuadreLotes, r.cuadreKardex, r.estado].join(' | '));
   }

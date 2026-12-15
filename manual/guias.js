@@ -105,6 +105,11 @@
             { t: 'Etiqueta LPN válida en cualquier bodega', x: 'Cada etiqueta BUL muestra el código SAR, producto, lote, vencimiento, proveedor, código de barras y QR. La bodega no se imprime por defecto (solo si marcas «Incluir bodega actual en etiqueta»), para que la etiqueta siga sirviendo después de cualquier traspaso.', img: null },
             { t: 'Pistolea en Transferencias sin elegir origen antes', x: 'Al abrir Transferencias puedes escanear de inmediato un BUL: el sistema detecta su bodega actual y ubicación, fija el origen y carga producto y lote. No se permite mezclar en el mismo traspaso un bulto que figura en otra bodega.', img: null },
             { t: 'Traspaso completo vs parcial y reubicación', x: 'Si trasladas el saldo completo del bulto, el BUL pasa a la bodega destino y queda registrado en su historial y en el Kardex. Si trasladas solo algunas unidades, el bulto permanece en origen con el saldo descontado. Al ubicar un BUL en un estante desde Ubicar, su ubicación actual se actualiza de inmediato.', img: null }
+        ] },
+        { id: 'reservas-bloqueo', titulo: 'Trazabilidad y bloqueo de stock reservado', resumen: 'Ver qué acta reserva el stock, ir directo al documento y desbloquearlo al confirmar o anular.', vistas: ['view-inventario', 'view-auditoria', 'view-actas-entrega'], pasos: [
+            { t: 'Consulta qué acta reserva las unidades', x: 'En Existencias y en Auditoría → Disponible, haz clic sobre «Físico: X (Y res.)» o sobre «Res. Y» en el desglose de bodega. Se abrirá el detalle con el folio del acta, destinatario, fecha, lote y el botón «Ir al acta».', img: null },
+            { t: 'Bloqueo de seguridad sobre lo reservado', x: 'Mientras haya stock reservado por actas por confirmar, ningún traspaso, merma, ajuste negativo o nueva acta puede tocar esas unidades. Si el disponible llega a 0 por reserva, las acciones de salida quedan bloqueadas hasta confirmar la entrega o anular el acta.', img: null },
+            { t: 'Desbloqueo automático al anular o confirmar', x: 'Al anular un acta por confirmar (Botón Eliminar acta), el stock reservado vuelve de inmediato al disponible con el registro LIBERA_RESERVA en el Kardex y Existencias se desbloquea al instante.', img: null }
         ] }
     ];
 })(window);

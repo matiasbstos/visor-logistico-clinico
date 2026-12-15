@@ -2474,3 +2474,15 @@ Pedido del usuario (12-12): descargar el contable y el disponible en Excel, mand
   - Prelectura transaccional de `Historial_Movimientos/lib-<acta>-<idx>`, verificación de `a.estado === 'ANULADA' || a.reservaLiberada`, restauración de `quantity`, `batches[]` (preservando `provider`, `fechaIngreso`, `oc`, `codigoLote`), lote raíz FEFO `batch`/`expirationDate`, limpieza de `reservado` / `reservas[folio]` y registro único `LIBERA_RESERVA` (`MAX_CAMPOS <= 45`), actualizando `confirmacion.estado: 'ANULADA'` y `reservaLiberada: true`.
   - Emisión de evento `sar:reservas-actualizadas` tras reservar, confirmar o anular para refrescar y desbloquear Existencias inmediatamente.
 - **Pruebas:** `tests/reservas-bloqueo.js` (6 casos: mapa explícito, fallback legacy, huérfanas, bloqueo total, tope parcial y doble anulación concurrente idempotente) y ampliación de `tests/simulacion-wms-e2e.js` (23 pasos · 0 hallazgos). Guía agregada en `manual/guias.js`.
+
+### 4.369 Monitor de Salud del Inventario solo lectura y bajo demanda (v21.339)
+
+- **Principio operativo:** El diagnóstico (`salud-inventario.js`, vista `#view-salud-inventario` con contenedor único `#salud-root` separado de `#sal-root` en `#view-auditoria`) **jamás** se ejecuta de forma automática al cargar la app ni al navegar a la vista, y es **100 % solo lectura** (no escribe, corrige ni muta documentos en Firestore; toda resolución enlaza al módulo correspondiente).
+- **Alcance de los 5 chequeos:**
+  1. `fichaVsLotes`: descuadre entre `quantity` y la suma de `batches[]`, o saldos negativos (excluyendo documentos `FUSIONADO`).
+  2. `reservasAnomalas`: reservas huérfanas o descuadradas mediante `SAR_Reservas.resolverReservasFicha` y chequeo inverso contra actas `EMITIDA`/`PENDIENTE` con `reservaStock: true`.
+  3. `bultosLPN`: bultos `BUL-...` huérfanos (`FUSIONADO` o sin ficha), con `bodega` vs `bodegaActual`/ficha inconsistente o cuyo contenido supera `stockLote + reservado`.
+  4. `provisionalesNA`: catálogo `#N/A` con stock, sobregiro o reservado > 0 junto a sugerencias de oficiales `SAR-...` (sin mezclar calibres o tamaños numéricos distintos) y enlace directo al asistente de Fusión Multi-Bodega.
+  5. `sobregirosCobertura`: sobregiros activos (`sobregiro > 0`) mostrando cobertura disponible del mismo `codigoSAR` (o `codigoMP`/nombre) en otras bodegas y acceso directo a Transferencias o Auditoría.
+- **Exportación y compatibilidad:** Incluye exportación CSV (con `celdaSegura` y BOM UTF-8) y Excel (`XLSX`), preservando intactas las funciones históricas `v21.228` (`analizar`, `corregirNombre`, `asignarBodega`, `resolverDeuda`).
+- **Pruebas:** `tests/salud-inventario.js` (7 casos cubriendo inventario sano, los 5 chequeos, 0 escrituras garantizado con espías en `fsmem.js` y neutralización de fórmulas CSV) + verificación E2E en Chromium (`#view-salud-inventario`). Guía agregada en `manual/guias.js`.

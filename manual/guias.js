@@ -110,6 +110,11 @@
             { t: 'Consulta qué acta reserva las unidades', x: 'En Existencias y en Auditoría → Disponible, haz clic sobre «Físico: X (Y res.)» o sobre «Res. Y» en el desglose de bodega. Se abrirá el detalle con el folio del acta, destinatario, fecha, lote y el botón «Ir al acta».', img: null },
             { t: 'Bloqueo de seguridad sobre lo reservado', x: 'Mientras haya stock reservado por actas por confirmar, ningún traspaso, merma, ajuste negativo o nueva acta puede tocar esas unidades. Si el disponible llega a 0 por reserva, las acciones de salida quedan bloqueadas hasta confirmar la entrega o anular el acta.', img: null },
             { t: 'Desbloqueo automático al anular o confirmar', x: 'Al anular un acta por confirmar (Botón Eliminar acta), el stock reservado vuelve de inmediato al disponible con el registro LIBERA_RESERVA en el Kardex y Existencias se desbloquea al instante.', img: null }
+        ] },
+        { id: 'monitor-salud', titulo: 'Monitor de Salud del Inventario (solo lectura)', resumen: 'Diagnóstico bajo demanda de descuadres ficha vs lotes, reservas huérfanas, bultos LPN, catálogo #N/A y sobregiros con cobertura.', vistas: ['view-salud-inventario'], pasos: [
+            { t: 'Ejecutar diagnóstico bajo demanda', x: 'Abre Administración → Salud del inventario. La pantalla permanece en espera y no realiza escrituras ni análisis automáticos hasta que presiones «Ejecutar diagnóstico de salud».', img: null },
+            { t: 'Revisar las 5 secciones y actuar directo', x: 'Explora las 5 secciones (Cuadre ficha vs lotes, Reservas huérfanas, Bultos LPN, Catálogo #N/A y Sobregiros con cobertura). Cada hallazgo enlaza al módulo correspondiente (Ver Kardex, Ver reservas, Abrir Bultos, Unificar duplicados o Transferencias).', img: null },
+            { t: 'Exportar hallazgos para auditoría', x: 'Usa los botones Exportar CSV o Exportar Excel en la cabecera de resultados para descargar el detalle completo sin modificar ningún registro de Firestore.', img: null }
         ] }
     ];
 })(window);

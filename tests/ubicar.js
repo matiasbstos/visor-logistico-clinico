@@ -374,6 +374,49 @@ t('4.351 Contar y reponer: contar cada producto es obligatorio (sin conteo no se
   est.filas[0].contado = 0; const r = await PU.confirmar(est); assert.strictEqual(r.resultados[0].tipo, 'consumo'); assert.strictEqual(r.resultados[0].q, 30);
 });
 
+t('Bloque 4 LPN en Ubicar: actualiza ubicacionActual, bodegaActual e insumoId del BUL-... al ubicar/reubicar', async () => {
+  const est = await escenario(); rol('operador');
+  await setDoc(doc(db, 'Contadores', 'bulto-BUL-2026-009100'), {
+    tipo: 'bulto', folio: 'BUL-2026-009100', codigoSAR: 'SAR-000013', insumoId: 'gasa-c', nombre: 'GASA ESTERIL',
+    lote: 'L1', vence: '2027-01-31', bodega: 'Bodega Central', bodegaActual: 'Bodega Central', ubicacionActual: null,
+    contenido: 20, inicial: 20, estado: 'CERRADA', historial: []
+  });
+  sumar(est, linea({ qty: 20, caja: { folio: 'BUL-2026-009100' } }));
+  const r = await UB.ubicar(est);
+  assert.strictEqual(r.ok, 1, JSON.stringify(r.errores.map(x => x.mensaje)));
+  const b = await ver('Contadores', 'bulto-BUL-2026-009100');
+  const destEnf = F.todos('Insumos').find(x => x.name === 'GASA ESTERIL' && x.location === 'Enfermería');
+  assert.ok(destEnf, 'debe existir ficha en Enfermería');
+  assert.strictEqual(b.bodega, 'Enfermería');
+  assert.strictEqual(b.bodegaActual, 'Enfermería');
+  assert.deepStrictEqual(b.ubicacionActual, { codigo: 'ENF-M01-R2', ruta: 'Mueble 1 · Repisa 2' });
+  assert.strictEqual(b.insumoId, destEnf.id);
+  const tr = b.historial[b.historial.length - 1];
+  assert.strictEqual(tr.accion, 'TRASLADO');
+  assert.strictEqual(tr.de, 'Bodega Central');
+  assert.strictEqual(tr.a, 'Enfermería');
+  assert.deepStrictEqual(tr.ubicacionA, { codigo: 'ENF-M01-R2', ruta: 'Mueble 1 · Repisa 2' });
+  // Reubicar el bulto hacia otra bodega con estante (Bodega Transitoria · Estante 1): actualiza bodegaActual, ubicacionActual e insumoId
+  await setDoc(doc(db, 'Bodegas', 'trans'), { name: 'Bodega Transitoria', prefijo: 'BT', usaEstantes: true, isActive: true });
+  const pBT = Ub.planContenedor({ prefijo: 'BT', bodegaId: 'trans', tipo: 'estante', nombre: 'Estante BT', repisas: 1, existentes: [] });
+  await Ub.crear('trans', pBT);
+  const eReloc = UB.nuevoEstado(await UB.resolverUbicacion('BT-E01-R1'));
+  sumar(eReloc, linea({ insumoId: b.insumoId, bodegaOrigen: 'Enfermería', qty: 20, caja: { folio: 'BUL-2026-009100', ubicacionOrigen: 'ENF-M01-R2' } }));
+  const r2 = await UB.ubicar(eReloc);
+  assert.strictEqual(r2.ok, 1, JSON.stringify(r2.errores.map(x => x.mensaje)));
+  const b2 = await ver('Contadores', 'bulto-BUL-2026-009100');
+  assert.strictEqual(b2.bodegaActual, 'Bodega Transitoria');
+  assert.strictEqual(b2.insumoId, 'gasa-t');
+  assert.deepStrictEqual(b2.ubicacionActual, { codigo: 'BT-E01-R1', ruta: 'Estante BT · Repisa 1' });
+  const B = require(R + 'bultos.js'), T = require(R + 'traspaso-bodegas.js');
+  const readBack = await B.leerLeido('BUL-2026-009100');
+  assert.strictEqual(readBack.b.bodegaActual, 'Bodega Transitoria');
+  assert.deepStrictEqual(readBack.b.ubicacionActual, { codigo: 'BT-E01-R1', ruta: 'Estante BT · Repisa 1' });
+  const v = T.validarBodegaBultoTraspaso(readBack.b, '');
+  assert.strictEqual(v.bodega, 'Bodega Transitoria');
+  assert.strictEqual(v.ubicacion, 'Estante BT · Repisa 1');
+});
+
 (async () => {
   for (const [nombre, f] of pruebas) { try { await f(); n++; console.log('OK    ' + nombre); } catch (e) { mal++; console.log('FALLA ' + nombre + ' → ' + (e && e.stack ? e.stack.split('\n').slice(0, 3).join(' | ') : e)); } finally { db.cortarRespuesta = false; } }
   console.log(`\n${n} OK, ${mal} FALLA`); process.exit(mal ? 1 : 0);

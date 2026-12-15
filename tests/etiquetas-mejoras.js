@@ -237,6 +237,36 @@ t('4.343: «RECIBIDO» siempre en el encabezado (BUL, interior y UNI), todo en n
   assert.ok(/RECIBIDO 01-12-2026/.test(h) && /OC 1234-56-LE26 · REC-2026-000010 · PROV &lt;SPA&gt;/.test(h), 'la vista previa muestra lo mismo (y escapa)');
 });
 
+t('Bloque 4 LPN: codigoSAR destacado en cabecera, bodega opcional desactivada por defecto y persistencia bodegaActual/ubicacionActual', async () => {
+  const { fsm, B } = entorno();
+  const ops = []; let bold = false, pt = 0;
+  function J() { return { setTextColor() {}, setDrawColor() {}, addImage() {}, setFont: (f, st) => { bold = st === 'bold'; }, setFontSize: (v) => { pt = v; }, setLineWidth() {}, line() {}, addPage() {}, rect() {}, text: (txt, x, y, o) => { const w = String(txt).length * pt * 0.2, x0 = o && o.align === 'right' ? x - w : o && o.align === 'center' ? x - w / 2 : x; ops.push({ txt: String(txt), x0, x1: x0 + w, y, bold, pt }); }, splitTextToSize: (s) => [s], getTextWidth: (s) => String(s).length * pt * 0.2, output: () => ({ size: 1 }) }; }
+  window.jspdf = { jsPDF: J }; window.qrcode = () => ({ addData() {}, make() {}, getModuleCount: () => 21, isDark: () => false }); window.SAR_Precintos = require('../precintos-inventario.js');
+  global.Image = class { set src(v) { setTimeout(() => this.onerror && this.onerror(), 0); } };
+
+  const bulLPN = caja({ codigoSAR: 'SAR-000083', bodega: 'Bodega Central', bodegaActual: 'Bodega CAM', ubicacionActual: { codigo: 'CAM-R1', ruta: 'Estante 1' } });
+  ops.length = 0;
+  await B.pdf([bulLPN], 'lpn.pdf', { soloBlob: true });
+  assert.ok(ops.some(o => o.txt === 'SAR-000083' && o.y < 11 && o.bold && o.pt >= 7), 'codigoSAR en cabecera negrita >=7pt');
+  assert.ok(ops.some(o => /^RECIBIDO 01-12-2026/.test(o.txt) && o.y < 11), 'RECIBIDO se mantiene en cabecera');
+  assert.ok(!ops.some(o => /Bodega CAM|Bodega Central/.test(o.txt)), 'bodega desactivada por defecto en etiqueta LPN');
+
+  ops.length = 0;
+  await B.pdf([bulLPN], 'lpn-bod.pdf', { soloBlob: true, incluirBodega: true });
+  assert.ok(ops.some(o => /Bodega CAM/.test(o.txt)), 'con incluirBodega: true muestra la bodega actual');
+
+  const hSin = B.htmlVistaPreviaEtiqueta({ nombre: 'APOSITO', codigoSAR: 'SAR-000083', lote: 'L1', bodega: 'Bodega CAM', total: 20 });
+  assert.ok(/SAR-000083/.test(hSin) && !/Bodega CAM/.test(hSin), 'vista previa LPN omite bodega por defecto');
+  const hCon = B.htmlVistaPreviaEtiqueta({ nombre: 'APOSITO', codigoSAR: 'SAR-000083', lote: 'L1', bodega: 'Bodega CAM', total: 20 }, { incluirBodega: true });
+  assert.ok(/Bodega CAM/.test(hCon), 'vista previa muestra bodega si incluirBodega es true');
+
+  const creados = await B.crear({ nombre: 'APOSITO', insumoId: 'ins1', codigoSAR: 'SAR-000083', bodega: 'Bodega CAM', lote: 'L5', vence: '2030-05-01', total: 40, porCaja: 20, proveedor: 'PROV X' });
+  assert.strictEqual(creados[0].codigoSAR, 'SAR-000083');
+  assert.strictEqual(creados[0].bodegaActual, 'Bodega CAM');
+  assert.strictEqual(creados[0].ubicacionActual, null);
+  assert.strictEqual(fsm.leer('Contadores', 'bulto-' + creados[0].folio).codigoSAR, 'SAR-000083');
+});
+
 (async () => {
   for (const [nombre, f] of pruebas) { try { await f(); n++; console.log('OK   ' + nombre); } catch (e) { mal++; console.log('FALLA ' + nombre + ' → ' + (e && e.stack || e)); } }
   console.log(`\n${n} ok, ${mal} con falla`); process.exitCode = mal ? 1 : 0;

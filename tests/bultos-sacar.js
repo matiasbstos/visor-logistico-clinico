@@ -180,6 +180,47 @@ t('vida del producto: muestra los eventos de la caja sin mover el saldo', () => 
   const k = V.libro(r.eventos); assert.strictEqual(k[k.length - 1].saldo, 300);
 });
 
+t('Bloque 4 leerCajasTx: traspaso completo actualiza bodegaActual, ubicacionActual e insumoId; traspaso parcial mantiene origen', async () => {
+  const { fsm, B } = entorno();
+  fsm.poner('Contadores', 'bulto-BUL-2026-005001', caja({
+    folio: 'BUL-2026-005001', codigoSAR: 'SAR-000083', insumoId: 'ins-orig', bodega: 'Bodega Central', bodegaActual: 'Bodega Central',
+    ubicacionActual: { codigo: 'BC-E1', ruta: 'Estante 1' }, contenido: 50, inicial: 50, porCaja: 50
+  }));
+  fsm.poner('Contadores', 'bulto-BUL-2026-005002', caja({
+    folio: 'BUL-2026-005002', codigoSAR: 'SAR-000083', insumoId: 'ins-orig', bodega: 'Bodega Central', bodegaActual: 'Bodega Central',
+    ubicacionActual: { codigo: 'BC-E1', ruta: 'Estante 1' }, contenido: 50, inicial: 50, porCaja: 50
+  }));
+  await fsm.F.runTransaction({}, async (tx) => {
+    const w = await B.leerCajasTx(tx, fsm.F, {}, [{ folio: 'BUL-2026-005001', qty: 50 }, { folio: 'BUL-2026-005002', qty: 12 }], {
+      ref: 'TRA-2026-00099', destino: 'Bodega CAM', directo: true, destinoInsumoId: 'ins-dest-cam', ubicacionDestino: { codigo: 'CAM-R2', ruta: 'Rack 2' }
+    });
+    w();
+  });
+  const completo = fsm.leer('Contadores', 'bulto-BUL-2026-005001');
+  assert.strictEqual(completo.bodega, 'Bodega CAM');
+  assert.strictEqual(completo.bodegaActual, 'Bodega CAM');
+  assert.deepStrictEqual(completo.ubicacionActual, { codigo: 'CAM-R2', ruta: 'Rack 2' });
+  assert.strictEqual(completo.insumoId, 'ins-dest-cam');
+  const hComp = completo.historial[completo.historial.length - 1];
+  assert.strictEqual(hComp.accion, 'TRASLADO');
+  assert.strictEqual(hComp.de, 'Bodega Central');
+  assert.strictEqual(hComp.a, 'Bodega CAM');
+  assert.deepStrictEqual(hComp.ubicacionDe, { codigo: 'BC-E1', ruta: 'Estante 1' });
+  assert.deepStrictEqual(hComp.ubicacionA, { codigo: 'CAM-R2', ruta: 'Rack 2' });
+  assert.strictEqual(hComp.ref, 'TRA-2026-00099');
+
+  const parcial = fsm.leer('Contadores', 'bulto-BUL-2026-005002');
+  assert.strictEqual(parcial.contenido, 38);
+  assert.strictEqual(parcial.estado, 'ABIERTA');
+  assert.strictEqual(parcial.bodega, 'Bodega Central');
+  assert.strictEqual(parcial.bodegaActual, 'Bodega Central');
+  assert.deepStrictEqual(parcial.ubicacionActual, { codigo: 'BC-E1', ruta: 'Estante 1' });
+  assert.strictEqual(parcial.insumoId, 'ins-orig');
+  const hParc = parcial.historial[parcial.historial.length - 1];
+  assert.strictEqual(hParc.accion, 'SALIDA');
+  assert.strictEqual(hParc.parcial, true);
+});
+
 (async () => {
   for (const [nombre, f] of pruebas) { try { await f(); n++; console.log('OK   ' + nombre); } catch (e) { mal++; console.log('FALLA ' + nombre + ' → ' + (e && e.stack || e)); } }
   console.log(`\n${n} ok, ${mal} con falla`); process.exitCode = mal ? 1 : 0;

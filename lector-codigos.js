@@ -58,7 +58,7 @@
   }
   const esUnidad = (b) => !!b && b.nivel === 'unidad';
   /** Puro: ¿la etiqueta figura en otra bodega? (sin bodega de trabajo no se compara). */
-  const otraBodega = (b, bodega) => !!(bodega && b && b.bodega && normBod(b.bodega) !== normBod(bodega));
+  const otraBodega = (b, bodega) => { const bodB = (b && (b.bodegaActual || b.bodega)) || ''; return !!(bodega && bodB && normBod(bodB) !== normBod(bodega)); };
 
   /* ---------------- códigos del fabricante (v21.306, Ingresos sin OC, DECISIONES 4.337) ----------------
      GTIN (EAN-8, UPC-A, EAN-13, GTIN-14) con dígito verificador, y GS1 (GS1-128 / DataMatrix / QR) con los identificadores
@@ -127,9 +127,12 @@
     const grande = Array.isArray(b.hijos) && b.hijos.length > 0;   // caja grande con cajas interiores etiquetadas
     return new Promise((fin) => {
       if (grande && b.estado !== 'CERRADA') { toast('Caja grande abierta', `${b.folio} tiene cajas interiores con su propia etiqueta: pistolea la caja interior de la que sacas.`, 'warning'); sonar('error'); return fin(null); }
+      const bodB = (b.bodegaActual || b.bodega || '');
+      const ubB = b.ubicacionActual && (b.ubicacionActual.ruta || b.ubicacionActual.codigo) ? (b.ubicacionActual.ruta || b.ubicacionActual.codigo) : '';
+      const sarB = b.codigoSAR && b.codigoSAR !== '#N/A' ? b.codigoSAR : '';
       const ov = ventana(abierta ? 'Caja abierta leída' : 'Caja leída', `
-        <p class="lc-prod"><b>${esc(b.nombre)}</b></p>
-        <p class="lc-det">${esc(b.folio)} · Lote <b>${esc(b.lote || 'S/L')}</b>${b.vence ? ' · Vence ' + esc(b.vence) : ''} · ${esc(b.bodega || '')}</p>
+        <p class="lc-prod">${sarB ? `<span class="bu-tag">${esc(sarB)}</span> ` : ''}<b>${esc(b.nombre)}</b></p>
+        <p class="lc-det">${esc(b.folio)} · Lote <b>${esc(b.lote || 'S/L')}</b>${b.vence ? ' · Vence ' + esc(b.vence) : ''}${bodB ? ' · ' + esc(bodB) : ''}${ubB ? ' (' + esc(ubB) + ')' : ''}</p>
         <p class="lc-det">La caja tiene <b>${num(max)} u.</b>${b.estado === 'ABIERTA' ? ' (abierta)' : ''}${o.yaEnLista ? ` · ya agregaste <b>${num(o.yaEnLista)} u.</b> de esta caja` : ''}</p>
         <div class="lc-ops">
           <button type="button" class="btn btn-primary lc-big" data-lc="toda"><i class="ph-bold ph-package" aria-hidden="true"></i> ${abierta ? `Todo lo que queda · ${num(max)} u.` : `Caja completa · ${num(max)} u.`}</button>
@@ -177,9 +180,10 @@
   /** Caja en otra bodega: ¿está aquí? → true (corregir y seguir) o false. */
   function preguntarOtraBodega(b, bodega) {
     return new Promise((fin) => {
+      const bodB = (b.bodegaActual || b.bodega || '');
       const ov = ventana('La etiqueta figura en otra bodega', `<p class="lc-prod"><b>${esc(b.nombre)}</b> · ${esc(b.folio)}</p>
-        <p class="lc-det">El sistema la tiene en <b>${esc(b.bodega)}</b>, pero estás trabajando en <b>${esc(bodega)}</b>.</p>
-        <p class="lc-det">Si físicamente está aquí, se corrige: ${esUnidad(b) ? 'la unidad' : `las ${num(b.contenido)} u. de la caja`} (lote ${esc(b.lote || 'S/L')}) pasan de ${esc(b.bodega)} a ${esc(bodega)} con un traspaso de corrección, y sigues.</p>
+        <p class="lc-det">El sistema la tiene en <b>${esc(bodB)}</b>, pero estás trabajando en <b>${esc(bodega)}</b>.</p>
+        <p class="lc-det">Si físicamente está aquí, se corrige: ${esUnidad(b) ? 'la unidad' : `las ${num(b.contenido)} u. de la caja`} (lote ${esc(b.lote || 'S/L')}) pasan de ${esc(bodB)} a ${esc(bodega)} con un traspaso de corrección, y sigues.</p>
         <div class="lc-ops lc-ops--fila"><button type="button" class="btn btn-outline" data-lc="no">Cancelar</button><button type="button" class="btn btn-primary" data-lc="si">Está aquí: corregir y seguir</button></div>`);
       const cerrar = (v) => { ov.remove(); fin(v); };
       ov.addEventListener('click', (e) => { if (e.target === ov || e.target.closest('.lc-x')) return cerrar(false); const a = e.target.closest('[data-lc]'); if (a) cerrar(a.dataset.lc === 'si'); });
@@ -209,22 +213,22 @@
   // ---------------- corrección de ubicación ----------------
   /** La etiqueta está físicamente en `bodega` pero el sistema la tiene en b.bodega: se traslada (stock + etiqueta) en un solo movimiento. */
   async function corregirUbicacion(b, bodega) {
-    const F = fs(), D = db(), T = window.SAR_Traspaso, q = esUnidad(b) ? 1 : Math.floor(num(b.contenido));
+    const F = fs(), D = db(), T = window.SAR_Traspaso, q = esUnidad(b) ? 1 : Math.floor(num(b.contenido)), bodOrig = (b.bodegaActual || b.bodega || '');
     // ficha del producto en la bodega donde figura la etiqueta
     let ficha = null;
-    if (b.insumoId) { const s = await F.getDoc(F.doc(D, 'Insumos', b.insumoId)); if (s.exists() && normBod(s.data().location) === normBod(b.bodega)) ficha = { id: s.id, d: s.data() }; }
-    if (!ficha && b.nombre) { const s = await F.getDocs(F.query(F.collection(D, 'Insumos'), F.where('name', '==', b.nombre), F.where('location', '==', b.bodega), F.limit(5))); (s.docs || []).forEach(x => { if (!ficha && x.data().status !== 'CUARENTENA') ficha = { id: x.id, d: x.data() }; }); }
+    if (b.insumoId) { const s = await F.getDoc(F.doc(D, 'Insumos', b.insumoId)); if (s.exists() && normBod(s.data().location) === normBod(bodOrig)) ficha = { id: s.id, d: s.data() }; }
+    if (!ficha && b.nombre) { const s = await F.getDocs(F.query(F.collection(D, 'Insumos'), F.where('name', '==', b.nombre), F.where('location', '==', bodOrig), F.limit(5))); (s.docs || []).forEach(x => { if (!ficha && x.data().status !== 'CUARENTENA') ficha = { id: x.id, d: x.data() }; }); }
     const lotes = ficha ? (Array.isArray(ficha.d.batches) && ficha.d.batches.length ? ficha.d.batches : [{ batch: ficha.d.batch || 'S/L', quantity: ficha.d.quantity, expirationDate: ficha.d.expirationDate || '' }]) : [];
     const lote = lotes.find(l => String(l.batch || 'S/L').toUpperCase() === String(b.lote || 'S/L').toUpperCase() && num(l.quantity) > 0);
     const mover = lote ? Math.min(q, Math.floor(num(lote.quantity))) : 0;
-    const nota = `Corrección de ubicación: ${b.folio} figuraba en ${b.bodega} y está en ${bodega}`;
+    const nota = `Corrección de ubicación: ${b.folio} figuraba en ${bodOrig} y está en ${bodega}`;
     if (mover > 0 && T && T.moverUno) {
-      await T.moverUno(ficha.id, b.bodega, bodega, [{ clave: String(lote.batch || 'S/L') + '|' + String(lote.expirationDate || ''), qty: mover }], nota,
+      await T.moverUno(ficha.id, bodOrig, bodega, [{ clave: String(lote.batch || 'S/L') + '|' + String(lote.expirationDate || ''), qty: mover }], nota,
         { cajas: [{ folio: b.folio, qty: q }], destinoCaja: bodega, directo: true });
       return { movido: mover, faltaba: q - mover };
     }
     // sin stock de ese lote donde figuraba: solo se corrige la ubicación de la etiqueta (queda anotado en su historial)
-    await reubicarEtiqueta(b.folio, bodega, `${nota} (sin stock del lote en ${b.bodega || 'esa bodega'})`);
+    await reubicarEtiqueta(b.folio, bodega, `${nota} (sin stock del lote en ${bodOrig || 'esa bodega'})`);
     return { movido: 0, faltaba: q };
   }
   /** Solo la etiqueta (sin mover stock): cuando el stock ya está en `bodega` y la etiqueta decía otra. Queda en el historial de la caja (y de sus interiores). */
@@ -233,10 +237,10 @@
     await F.runTransaction(D, async (tx) => {
       const s = await tx.get(ref(folio)); if (!s.exists()) throw new Error(folio + ' ya no existe.');
       const x = s.data(), hijos = Array.isArray(x.hijos) ? x.hijos : [], sh = [];
-      for (const h of hijos) { const sx = await tx.get(ref(h)); if (sx.exists() && sx.data().bodega === x.bodega) sh.push(sx); }
-      const fila = (d) => (Array.isArray(d.historial) ? d.historial : []).concat([{ accion: 'UBICACION', por, en: ahora, de: d.bodega || '', a: bodega, nota: String(nota || 'Corrección de ubicación').slice(0, 200) }]).slice(-40);
-      tx.set(ref(folio), { bodega, historial: fila(x), actualizado: ahora }, { merge: true });
-      sh.forEach(sx => tx.set(ref(sx.data().folio), { bodega, historial: fila(sx.data()), actualizado: ahora }, { merge: true }));
+      for (const h of hijos) { const sx = await tx.get(ref(h)); if (sx.exists() && (sx.data().bodegaActual || sx.data().bodega) === (x.bodegaActual || x.bodega)) sh.push(sx); }
+      const fila = (d) => (Array.isArray(d.historial) ? d.historial : []).concat([{ accion: 'UBICACION', por, en: ahora, de: d.bodegaActual || d.bodega || '', a: bodega, nota: String(nota || 'Corrección de ubicación').slice(0, 200) }]).slice(-40);
+      tx.set(ref(folio), { bodega, bodegaActual: bodega, ubicacionActual: null, historial: fila(x), actualizado: ahora }, { merge: true });
+      sh.forEach(sx => tx.set(ref(sx.data().folio), { bodega, bodegaActual: bodega, ubicacionActual: null, historial: fila(sx.data()), actualizado: ahora }, { merge: true }));
     });
   }
 
@@ -256,18 +260,29 @@
       const mal = rechazo(b ? { ...b, folio: b.folio || folio } : null); if (mal) { sonar('error'); toast('No se puede usar', mal, 'warning'); return null; }
       sonar('leido');   // la etiqueta se reconoció (antes de cualquier pregunta)
       const leidos = (ctx && ctx.leidos) || new Map();
+      const bodB = (b && (b.bodegaActual || b.bodega)) || '';
+      const ubB = (b && b.ubicacionActual && b.ubicacionActual.codigo) ? { codigo: String(b.ubicacionActual.codigo).trim(), ruta: String(b.ubicacionActual.ruta || b.ubicacionActual.codigo).trim() } : null;
+      const ubTxt = ubB ? (ubB.ruta || ubB.codigo) : '';
+      const sarB = b && b.codigoSAR && b.codigoSAR !== '#N/A' ? String(b.codigoSAR).trim() : '';
       /* v21.291 (pedido del usuario): volver a leer una etiqueta ya leída = hay OTRA unidad física igual. Suma del mismo lote, sin volver a
          ligarla a la etiqueta (la etiqueta sale una vez; las demás unidades salen del stock del lote sin etiqueta propia). */
-      const mismoLote = { insumoId: b.insumoId || '', nombre: b.nombre || '', lote: b.lote || 'S/L', vence: b.vence || '', codigo: b.codigoMP || '' };
+      const mismoLote = { insumoId: b.insumoId || '', nombre: b.nombre || '', lote: b.lote || 'S/L', vence: b.vence || '', codigo: b.codigoMP || '', codigoSAR: sarB, bodegaActual: bodB, ubicacionActual: ubB };
       if (esUnidad(b) && leidos.has(b.folio)) { return { ...mismoLote, tipo: 'producto', modo: 'unidad', qty: 1, caja: null }; }
       if (otraBodega(b, bodega)) {
+        if (ctx && ctx.strictBodega) {
+          sonar('error');
+          toast('Bulto en otra bodega', `${b.folio} se encuentra realmente en ${bodB}${ubTxt ? ' (' + ubTxt + ')' : ''}. No puedes mezclarlo en un traspaso desde ${bodega}.`, 'warning');
+          return null;
+        }
         if (!(await preguntarOtraBodega(b, bodega))) return null;
-        try { const r = await corregirUbicacion(b, bodega); toast('Ubicación corregida', r.movido ? `${r.movido} u. pasaron a ${bodega}.${r.faltaba ? ` En ${b.bodega} faltaban ${r.faltaba} u. de ese lote: revisa el stock.` : ''}` : `${b.folio} ahora figura en ${bodega}. En ${b.bodega} no había stock de ese lote: revisa el stock.`, r.faltaba ? 'warning' : 'success'); }
+        try { const r = await corregirUbicacion(b, bodega); toast('Ubicación corregida', r.movido ? `${r.movido} u. pasaron a ${bodega}.${r.faltaba ? ` En ${bodB} faltaban ${r.faltaba} u. de ese lote: revisa el stock.` : ''}` : `${b.folio} ahora figura en ${bodega}. En ${bodB} no había stock de ese lote: revisa el stock.`, r.faltaba ? 'warning' : 'success'); }
         catch (e) { sonar('error'); toast('No se pudo corregir la ubicación', (e && e.message) || String(e), 'error'); return null; }
         b = (await B().leerLeido(b.folio)).b; if (!b) return null;
         if (ctx && ctx.alCorregir) await ctx.alCorregir(b);
       }
-      const base = { insumoId: b.insumoId || '', nombre: b.nombre || '', lote: b.lote || 'S/L', vence: b.vence || '', codigo: b.codigoMP || '' };
+      const bodFin = (b && (b.bodegaActual || b.bodega)) || '';
+      const ubFin = (b && b.ubicacionActual && b.ubicacionActual.codigo) ? { codigo: String(b.ubicacionActual.codigo).trim(), ruta: String(b.ubicacionActual.ruta || b.ubicacionActual.codigo).trim() } : null;
+      const base = { insumoId: b.insumoId || '', nombre: b.nombre || '', lote: b.lote || 'S/L', vence: b.vence || '', codigo: b.codigoMP || '', codigoSAR: (b.codigoSAR && b.codigoSAR !== '#N/A' ? String(b.codigoSAR).trim() : ''), bodegaActual: bodFin, ubicacionActual: ubFin };
       if (esUnidad(b)) { return { ...base, tipo: 'unidad', modo: 'unidad', qty: 1, caja: { folio: b.folio, qty: 1, entera: true, lote: base.lote } }; }
       const ya = num(leidos.get(b.folio));
       if (ya >= num(b.contenido)) {   // la caja ya va completa: lo que se lee de nuevo son unidades sueltas del mismo lote
@@ -306,7 +321,7 @@
       try {
         /* v21.306: una pantalla puede procesar la lectura a su modo (Ingresos sin OC: GTIN, GS1, folio o código del proveedor) */
         if (o.procesar) { await o.procesar(t, clasificarCodigo(t)); return; }
-        const r = await interpretar(t, { bodega: o.bodega, productos: o.productos, leidos: o.leidos ? o.leidos() : new Map(), alCorregir: o.alCorregir, alUbicacion: o.alUbicacion, sinCantidad: !!o.sinCantidad });
+        const r = await interpretar(t, { bodega: o.bodega, productos: o.productos, leidos: o.leidos ? o.leidos() : new Map(), alCorregir: o.alCorregir, alUbicacion: o.alUbicacion, sinCantidad: !!o.sinCantidad, strictBodega: !!o.strictBodega });
         if (r && o.alLeer) { const ok = await o.alLeer(r); if (ok !== false) agregado({ modo: r.modo, texto: `${r.nombre}${r.lote ? ' · lote ' + r.lote : ''} · +${r.qty} u.` }); }
       }
       catch (e) { sonar('error'); toast('Lector', (e && e.message) || String(e), 'error'); }

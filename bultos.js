@@ -34,6 +34,25 @@
   const esUnidad = (b) => !!b && b.nivel === 'unidad';
   /** v21.286: etiqueta anulada (p. ej. al anular una regularización REG): no es stock activo ni se lista. */
   const anulado = (b) => !!b && (b.anulado === true || b.estado === 'ANULADA');
+  const bodegaActualDe = (b) => String((b && (b.bodegaActual || b.bodega)) || '').trim();
+  const ubicacionActualDe = (b) => {
+    const u = b && b.ubicacionActual;
+    if (u && typeof u === 'object' && String(u.codigo || '').trim()) {
+      return { codigo: String(u.codigo).trim(), ruta: String(u.ruta || u.codigo).trim() };
+    }
+    return null;
+  };
+  const codigoSARValido = (v) => {
+    const s = String(v == null ? '' : v).trim().toUpperCase();
+    return s && s !== '#N/A' && s !== 'N/A' ? s : '';
+  };
+  const normUbic = (u) => {
+    if (u && typeof u === 'object' && String(u.codigo || '').trim()) {
+      return { codigo: String(u.codigo).trim(), ruta: String(u.ruta || u.codigo).trim() };
+    }
+    if (typeof u === 'string' && u.trim()) return { codigo: u.trim(), ruta: u.trim() };
+    return null;
+  };
   /** v21.238: unidades que aporta una etiqueta al total (las cajas interiores ya están dentro de su caja grande; las UNI ya se restaron de su caja) */
   const uds = (b) => b && (b.nivel === 'interior' || b.nivel === 'unidad') ? 0 : num(b && b.inicial != null ? b.inicial : b && b.contenido);
   const grandes = (l) => (l || []).filter(b => b.nivel !== 'interior' && b.nivel !== 'unidad');
@@ -112,6 +131,7 @@
     const PUNTO = 25.4 / 203, MOD = 5 * PUNTO;
     const barras = (b, y, h) => { if (!(P && P.barras)) return 0; const a = P.barras(digitos(b.folio)), tot = a.reduce((s2, w) => s2 + w, 0), mod = Math.min(MOD, Math.max(1, Math.floor(66 / tot / PUNTO)) * PUNTO), x0 = Math.round((3 + 10 * mod) / PUNTO) * PUNTO;   /* v21.242: cada borde de barra cae justo en un punto de la impresora */ let xx = x0; a.forEach((w, i) => { if (i % 2 === 0) d.rect(xx, y, w * mod, h, 'F'); xx += w * mod; }); return (x0 + xx) / 2; };
     const qr = (b, x0, y0, lado) => { const m = matrizQR(URL_APP + '#bulto=' + b.folio), cel = lado / m.length; m.forEach((fila, r) => fila.forEach((on, c) => { if (on) d.rect(x0 + c * cel, y0 + r * cel, cel + 0.02, cel + 0.02, 'F'); })); };
+    const incBod = Boolean(opc && opc.incluirBodega);
     lista.forEach((b, k) => {
       if (k) d.addPage([100, 60], 'landscape');
       d.setTextColor(0); d.setDrawColor(0);
@@ -123,9 +143,14 @@
         : (b.estado === 'ABIERTA' ? 'CAJA · ABIERTA' : 'CAJA');
       d.text(etqTipo, 97, 4.4, { align: 'right' });
       d.setFontSize(13); d.text(`${b.n} / ${b.de}`, 97, 9.4, { align: 'right' });
-      /* 4.343: fecha de recepción SIEMPRE visible, en el hueco libre del encabezado (entre el logo y «n / N»); sin fechaRecepcion
-         usa la fecha en que se creó la etiqueta. Antes iba al final de la línea de proveedor/OC y se cortaba con «…». */
-      d.setFontSize(9); d.text(`RECIBIDO ${fechaCL(fechaEtiqueta(b))}`, 50, 8.6, { align: 'center' });
+      /* Bloque 4 LPN: codigoSAR destacado en cabecera junto a fecha de recepción (siempre < y 11 y >= 7 pt en negrita) */
+      const sar = codigoSARValido(b.codigoSAR);
+      if (sar) {
+        d.setFontSize(9); d.text(sar, 50, 5.1, { align: 'center' });
+        d.setFontSize(7.5); d.text(`RECIBIDO ${fechaCL(fechaEtiqueta(b))}`, 50, 9.6, { align: 'center' });
+      } else {
+        d.setFontSize(9); d.text(`RECIBIDO ${fechaCL(fechaEtiqueta(b))}`, 50, 8.6, { align: 'center' });
+      }
       d.setLineWidth(0.35); d.line(3, 11, 97, 11);
       // descripción grande (como etiqueta de tienda)
       const nomT = String(b.nombre || '').toUpperCase(); let tam = 12; d.setFontSize(tam); let nom = d.splitTextToSize(nomT, 94);
@@ -138,11 +163,13 @@
       const cant = `${num(b.inicial != null ? b.inicial : b.contenido)} u.`; d.setFontSize(24); d.text(cant, 3, y + 9); const finCant = 3 + d.getTextWidth(cant) + 4;
       d.setFontSize(7.5);   /* 4.343: todo en negrita (el trazo normal sale cortado en la térmica de 203 dpi); nada bajo 7 pt */
       const ajusta = (t, ancho) => { const s0 = String(t); if (d.getTextWidth(s0) <= ancho) return s0; let x = s0; while (x.length > 4 && d.getTextWidth(x.replace(/\s*$/, '') + '…') > ancho) x = x.slice(0, -1); return x.replace(/\s*$/, '') + '…'; };
+      /* Bloque 4 LPN: bodega actual desactivada por defecto; solo se imprime si opc.incluirBodega (o b.incluirBodega) es true */
+      const bodImp = (incBod || b.incluirBodega === true) ? bodegaActualDe(b) : '';
       const det = unidad
-        ? [b.padre ? `de ${b.padre}${num(b.padreDe) ? ` · caja ${num(b.padreN)}/${num(b.padreDe)}` : ''}` : 'Unidad suelta (sin caja)', `Emitida ${fechaCL(String(b.creadoEn || b.en || '').slice(0, 10))}${b.bodega ? ' · ' + b.bodega : ''}`]
+        ? [b.padre ? `de ${b.padre}${num(b.padreDe) ? ` · caja ${num(b.padreN)}/${num(b.padreDe)}` : ''}` : 'Unidad suelta (sin caja)', `Emitida ${fechaCL(String(b.creadoEn || b.en || '').slice(0, 10))}${bodImp ? ' · ' + bodImp : ''}`]
         : interior
-        ? [`Va dentro de ${b.padre || 'la caja grande'}${b.estado === 'ABIERTA' ? ' (abierta)' : ''}`, b.bodega || '']
-        : [b.estructuraTexto ? `= ${b.estructuraTexto}` : (b.subcajas ? `= ${num(b.subcajas)} cajas interiores × ${num(b.porSubcaja)} u.` : `${num(b.porCaja)} u. por caja · ${num(b.de)} caja${num(b.de) === 1 ? '' : 's'}`), `Total en cajas: ${num(b.totalGrupo)} u.${b.bodega ? ' · ' + b.bodega : ''}`];
+        ? [`Va dentro de ${b.padre || 'la caja grande'}${b.estado === 'ABIERTA' ? ' (abierta)' : ''}`, bodImp || `Caja interior ${num(b.n)} de ${num(b.de)}`]
+        : [b.estructuraTexto ? `= ${b.estructuraTexto}` : (b.subcajas ? `= ${num(b.subcajas)} cajas interiores × ${num(b.porSubcaja)} u.` : `${num(b.porCaja)} u. por caja · ${num(b.de)} caja${num(b.de) === 1 ? '' : 's'}`), `Total en cajas: ${num(b.totalGrupo)} u.${bodImp ? ' · ' + bodImp : ''}`];
       det.filter(Boolean).forEach((t, i) => d.text(ajusta(t, 97 - finCant), 97, y + 4.2 + i * 3.4, { align: 'right' }));
       y += 12;
       { const inf = lineaOrigen(b); if (inf) { d.setFontSize(7); d.text(ajusta(inf, y > 39.5 ? 77.5 : 94), 3, y); } }   /* con nombre de 3 líneas la línea baja hasta el QR (y 41,5): se recorta antes de él */   /* 4.324: la caja interior también lleva proveedor y OC, en la misma posición que la caja grande; 4.343: OC y REC primero (el proveedor largo es lo que se recorta) */
@@ -222,13 +249,17 @@
     const folioPadre = String(g.folioPadre || '').trim();
     const foliosHijos = Array.isArray(g.foliosHijos) ? g.foliosHijos.slice(0, partesInt.length) : [];
     const estadoCaja = g.estadoCaja === 'ABIERTA' ? 'ABIERTA' : 'CERRADA';
+    const bodVal = g.bodega || '';
     const comun = {
       tipo: 'bulto',
       grupo: folioPadre,
       nombre: String(g.nombre || '').trim(),
       insumoId: g.insumoId || '',
+      codigoSAR: codigoSARValido(g.codigoSAR),
       codigoMP: g.codigoMP || '',
-      bodega: g.bodega || '',
+      bodega: bodVal,
+      bodegaActual: bodegaActualDe(g) || bodVal,
+      ubicacionActual: normUbic(g.ubicacionActual),
       lote: g.lote || 'S/L',
       vence: g.vence || '',
       proveedor: g.proveedor || '',
@@ -277,14 +308,21 @@
    *  UNI que se saca de una caja (nivel 'unidad', 1 u. cada una), pero sin `padre` y con `suelta: true`. */
   function armarUnidadesSueltas(g) {
     const ahora = g.ahora || new Date().toISOString(), por = g.usuario || usuario(), folios = Array.isArray(g.folios) ? g.folios : [];
+    const bodVal = g.bodega || '', bodAct = bodegaActualDe(g) || bodVal, sar = codigoSARValido(g.codigoSAR), ub = normUbic(g.ubicacionActual);
     return folios.map((folio, k) => ({
       tipo: 'bulto', nivel: 'unidad', suelta: true, folio, grupo: folios[0] || folio, n: k + 1, de: folios.length,
-      insumoId: g.insumoId || '', codigoMP: g.codigoMP || '', nombre: String(g.nombre || '').trim(), lote: g.lote || 'S/L', vence: g.vence || '',
-      oc: g.oc || '', rec: g.rec || '', proveedor: g.proveedor || '', fechaRecepcion: g.fechaRecepcion || hoyISO(), bodega: g.bodega || '',
+      insumoId: g.insumoId || '', codigoSAR: sar, codigoMP: g.codigoMP || '', nombre: String(g.nombre || '').trim(), lote: g.lote || 'S/L', vence: g.vence || '',
+      oc: g.oc || '', rec: g.rec || '', proveedor: g.proveedor || '', fechaRecepcion: g.fechaRecepcion || hoyISO(), bodega: bodVal, bodegaActual: bodAct, ubicacionActual: ub,
       estado: 'ETIQUETADA', contenido: 1, inicial: 1, impresiones: 0, impresa: false, creadoEn: ahora, creadoPor: por,
       historial: [{ accion: 'CREADO', por, en: ahora }],
       ...(g.origen ? { origen: g.origen } : {}), ...(g.regularizacionId ? { regularizacionId: g.regularizacionId } : {})
     }));
+  }
+  function buscarCodigoSAR(insumoId, nombre) {
+    const lista = (Array.isArray(insumos) && insumos.length ? insumos : (Array.isArray(window.insumosDataCache) ? window.insumosDataCache : []));
+    const hit = (insumoId && lista.find(x => x && x.id === insumoId && codigoSARValido(x.codigoSAR)))
+      || (nombre && lista.find(x => x && norm(x.name) === norm(nombre) && codigoSARValido(x.codigoSAR)));
+    return hit ? codigoSARValido(hit.codigoSAR) : '';
   }
   async function crear(g) {
     const plan = planCajas(g), cajas = plan.map(p => p.q); if (!cajas.length) throw new Error('Indica el total de unidades y cuántas cajas son (o cuántas vienen por caja).');
@@ -293,7 +331,8 @@
     if (nFol > 600) throw new Error(`Serían ${nFol} etiquetas (cajas grandes + interiores): revisa las unidades por caja interior.`);
     const f = fs(), { anio, ini, enLinea } = await reservarFolios(nFol);
     const ahora = new Date().toISOString(), fol = (k) => `BUL-${anio}-${String(ini + k).padStart(6, '0')}`, grupo = fol(0);
-    const comun = { tipo: 'bulto', grupo, estado: 'CERRADA', nombre: g.nombre, insumoId: g.insumoId || '', codigoMP: g.codigoMP || '', bodega: g.bodega || '', lote: g.lote || 'S/L', vence: g.vence || '', proveedor: g.proveedor || '', oc: g.oc || '', rec: g.rec || '', fechaRecepcion: g.fechaRecepcion || hoyISO(), creadoEn: ahora, creadoPor: usuario(), impresiones: 0, historial: [{ accion: 'CREADO', por: usuario(), en: ahora }], ...(g.origen ? { origen: g.origen } : {}) };
+    const bodVal = g.bodega || '', sar = codigoSARValido(g.codigoSAR) || buscarCodigoSAR(g.insumoId, g.nombre);
+    const comun = { tipo: 'bulto', grupo, estado: 'CERRADA', nombre: g.nombre, insumoId: g.insumoId || '', codigoSAR: sar, codigoMP: g.codigoMP || '', bodega: bodVal, bodegaActual: bodegaActualDe(g) || bodVal, ubicacionActual: normUbic(g.ubicacionActual), lote: g.lote || 'S/L', vence: g.vence || '', proveedor: g.proveedor || '', oc: g.oc || '', rec: g.rec || '', fechaRecepcion: g.fechaRecepcion || hoyISO(), creadoEn: ahora, creadoPor: usuario(), impresiones: 0, historial: [{ accion: 'CREADO', por: usuario(), en: ahora }], ...(g.origen ? { origen: g.origen } : {}) };
     const lista = []; let k = 0;
     const porCaja = num(g.cajas) > 0 ? Math.max(...cajas) : num(g.porCaja), totalGrupo = cajas.reduce((s, x) => s + x, 0);
     plan.forEach((p, i) => {
@@ -350,6 +389,7 @@
       const item = {
         id: m.id || '',
         nombre,
+        codigoSAR: codigoSARValido(m.codigoSAR),
         codigoMP: String(m.codigoMP || '').trim(),
         insumoId: String(m.idInsumoDestino || m.insumoId || '').trim(),
         lote: String(m.batch || m.lote || 'S/L').trim() || 'S/L',
@@ -374,6 +414,7 @@
     const normIng = {
       id: ing.id || '',
       nombre: String(ing.nombre).trim(),
+      codigoSAR: codigoSARValido(ing.codigoSAR),
       codigoMP: String(ing.codigoMP || '').trim(),
       insumoId: String(ing.insumoId || '').trim(),
       lote: String(ing.lote || 'S/L').trim() || 'S/L',
@@ -508,16 +549,19 @@
     return { refrescar: pintar, recargar: cargar };
   }
 
-  /** Vista previa rápida de etiqueta + código de barras Code 128 dentro del modal de creación. */
-  function htmlVistaPreviaEtiqueta(sel) {
+  /** Vista previa rápida de etiqueta LPN + código de barras Code 128 dentro del modal de creación. */
+  function htmlVistaPreviaEtiqueta(sel, opc) {
     if (!sel || !sel.nombre) return '';
     const P = window.SAR_Precintos;
-    const code = String(sel.codigoMP || sel.lote || 'BUL-PREVIEW').trim().toUpperCase().slice(0, 18);
+    const incBod = Boolean((opc && opc.incluirBodega) || (sel && sel.incluirBodega));
+    const sar = codigoSARValido(sel.codigoSAR);
+    const bod = bodegaActualDe(sel);
+    const code = String(sel.folio || sar || sel.codigoMP || sel.lote || 'BUL-PREVIEW').trim().toUpperCase().slice(0, 18);
     const svg = P && P.barrasSVG ? P.barrasSVG(code, 26, true) : '';
     return `<div class="bu-lp-wrap">
-      <div class="bu-lp-head"><span>Vista previa de etiqueta (100 × 60 mm · 203 dpi)</span>${sel.recienIngresado ? '<span class="bu-tag bu-tag--new">RECIÉN INGRESADO</span>' : ''}</div>
+      <div class="bu-lp-head"><span>Vista previa etiqueta LPN (100 × 60 mm · 203 dpi)</span>${sel.recienIngresado ? '<span class="bu-tag bu-tag--new">RECIÉN INGRESADO</span>' : ''}</div>
       <div class="bu-lp-card">
-        <div class="bu-lp-top"><b>VISOR LOGÍSTICO SAR</b><span class="bu-lp-rec">RECIBIDO ${esc(fechaCL(fechaEtiqueta(sel)))}</span><span>${num(sel.total) ? num(sel.total) + ' u.' : '—'} · ${esc(sel.bodega || 'Bodega Central')}</span></div>
+        <div class="bu-lp-top"><b>${esc(sar || 'VISOR LOGÍSTICO SAR')}</b><span class="bu-lp-rec">RECIBIDO ${esc(fechaCL(fechaEtiqueta(sel)))}</span><span>${num(sel.total) ? num(sel.total) + ' u.' : '—'}${incBod && bod ? ' · ' + esc(bod) : ''}</span></div>
         <div class="bu-lp-nom">${esc(String(sel.nombre).toUpperCase())}</div>
         <div class="bu-lp-meta"><span>LOTE ${esc(sel.lote || 'S/L')}</span><span>VENCE ${sel.vence ? esc(fechaCL(sel.vence)) : '—'}</span></div>
         ${lineaOrigen(sel) ? `<div class="bu-lp-org">${esc(lineaOrigen(sel))}</div>` : ''}
@@ -592,6 +636,7 @@
           <div class="bu-l"><span>Diferencia</span><b id="bu-dif" class="bu-cifra ${dif > 0 ? 'bu-mas' : dif < 0 ? 'bu-menos' : ''}">${dif == null ? '—' : (dif > 0 ? '+' : '') + dif}</b><small id="bu-difm">${textoDif(dif, esSuper)}</small></div></div>` : ''}
         ${conteo ? '<details class="bu-opc"><summary>Datos opcionales para la etiqueta (proveedor, OC, fecha)</summary>' : ''}<div class="bu-g3"><label class="bu-l">Proveedor<input id="bu-prov" class="si-in" value="${esc(sel.proveedor || '')}"></label><label class="bu-l">Orden de compra<input id="bu-oc" class="si-in" value="${esc(sel.oc || '')}"${p.ocFija ? ' readonly title="Las etiquetas nuevas quedan en esta orden"' : ''}></label><label class="bu-l">Fecha de recepción<input id="bu-fr" type="date" class="si-in" value="${esc(sel.fechaRecepcion || hoyISO())}"></label></div>${conteo ? '</details>' : ''}
         ${sel.rec ? `<p class="si-v">${p.entrega ? 'Documento' : 'Recepción'} ${esc(sel.rec)}</p>` : ''}
+        <label class="bu-chk"><input type="checkbox" id="bu-inc-bod"${sel.incluirBodega ? ' checked' : ''}> Incluir bodega actual en etiqueta (solo informativo)</label>
         <div id="bu-lp-live">${/* guardian-ok: htmlVistaPreviaEtiqueta escapa todos los textos con esc() */ htmlVistaPreviaEtiqueta(sel)}</div>
         <div class="bu-prev" id="bu-prevt">${nG ? `<b>${nG + nI} etiqueta${nG + nI === 1 ? '' : 's'}</b>: ${nG} caja${nG === 1 ? '' : 's'} grande${nG === 1 ? '' : 's'}${nG > 1 && plan[nG - 1].q !== plan[0].q ? ` (${nG - 1} de ${plan[0].q} u. y la última de ${plan[nG - 1].q} u.)` : ` de ${plan[0].q} u.`}${nI ? ` + ${nI} cajas interiores de ${num(sel.subPor)} u.` : ''} · ${enCajas} u. en cajas${conteo && num(sel.sueltas) ? ` + ${num(sel.sueltas)} sueltas` : ''}` : (conteo ? 'Indica las cajas y las unidades por caja (o el total contado).' : 'Indica el total y las unidades por caja.')}</div>
         <div class="fp-facc"><button type="button" class="btn btn-primary" id="bu-gen"${(nG || (conteo && num(sel.total) > 0)) ? '' : ' disabled'}><i class="ph-bold ph-${conteo ? 'check-circle' : 'tag'}"></i> ${conteo ? (nG ? 'Registrar conteo y crear etiquetas' : 'Registrar conteo') : 'Crear etiquetas'}</button></div>`;
@@ -616,13 +661,14 @@
       const rc = formHost.querySelector('#bu-recalc'); if (rc) rc.onclick = () => { totalManual = false; leer2(); pintar(); };
       if (conteo) { const el = formHost.querySelector('#bu-lote'); if (el) el.onchange = () => { leer2(); const i = (insumos || []).find(x => x.id === sel.insumoId); if (i) { sel.sistema = enLote(i, sel.lote || 'S/L'); } pintar(); }; }
       const ts = formHost.querySelector('#bu-tsub'); if (ts) ts.onchange = () => { leer2(); sel.tieneSub = ts.checked; pintar(); };
+      const ib = formHost.querySelector('#bu-inc-bod'); if (ib) ib.onchange = () => { leer2(); sel.incluirBodega = ib.checked; actPrev(); };
       const ls = formHost.querySelector('#bu-lin'); if (ls) ls.onchange = () => { const i = num(ls.value); sel = { ...lineas[i], idx: i }; pintar(); };
       const q = formHost.querySelector('#bu-q'); if (q) q.oninput = async () => {
         const t = norm(q.value), box = formHost.querySelector('#bu-sug'); if (t.length < 2) { box.innerHTML = ''; return; }
         const l = (await cargarInsumos()).filter(i => i.status !== 'CUARENTENA' && t.split(' ').every(w => norm(i.name).includes(w))).slice(0, 8);
         box.innerHTML = l.map(i => (conteo ? lotesTodos(i).concat([{ batch: '', quantity: 0, expirationDate: '', nuevo: true }]) : lotesDe(i)).map(b => b.nuevo ? `<button type="button" class="bu-op bu-op-n" data-id="${esc(i.id)}" data-lote="" data-v="" data-q="0"><b>${esc(i.name)}</b><small>${esc(i.location || '')} · <u>otro lote</u> (lo escribes tú: no está en el sistema)</small></button>` : `<button type="button" class="bu-op" data-id="${esc(i.id)}" data-lote="${esc(b.batch || 'S/L')}" data-v="${esc(b.expirationDate || '')}" data-q="${num(b.quantity)}"><b>${esc(i.name)}</b><small>${esc(i.location || '')} · lote ${esc(b.batch || 'S/L')}${b.expirationDate ? ' · vence ' + esc(fechaCL(b.expirationDate)) : ''} · ${num(b.quantity)} u.</small></button>`).join('')).join('') || '<p class="si-v">Sin coincidencias.</p>';
         box.querySelectorAll('.bu-op').forEach(b => b.onclick = () => { const i = insumos.find(x => x.id === b.dataset.id);
-          sel = { ...sel, nombre: i.name, insumoId: i.id, codigoMP: i.codigoMP || '', bodega: i.location || '', lote: b.dataset.lote, vence: b.dataset.v, porCaja: num(i.unidadesPorCaja) || 0, proveedor: sel.proveedor || i.provider || '', _ingresoKey: '', recienIngresado: false };
+          sel = { ...sel, nombre: i.name, insumoId: i.id, codigoSAR: codigoSARValido(i.codigoSAR), codigoMP: i.codigoMP || '', bodega: i.location || '', lote: b.dataset.lote, vence: b.dataset.v, porCaja: num(i.unidadesPorCaja) || 0, proveedor: sel.proveedor || i.provider || '', _ingresoKey: '', recienIngresado: false };
           if (conteo) { sel.sistema = num(b.dataset.q); sel.reservado = num(i.reservado); sel.deuda = num(i.sobregiro); sel.cajas = 0; sel.sueltas = 0; totalManual = false; sel.etiquetadas = null;
             listar(5000).then(bs => { const m = bs.filter(x => x.nivel !== 'interior' && x.estado !== 'VACIA' && (x.insumoId === i.id || norm(x.nombre) === norm(i.name)) && (x.lote || 'S/L') === (sel.lote || 'S/L')); sel.etiquetadas = { n: m.length, u: m.reduce((t2, x) => t2 + num(x.contenido), 0) }; pintar(); }).catch(() => {}); }
           else sel.total = num(b.dataset.q);
@@ -663,7 +709,7 @@
           if (l.length) {
             const P = window.SAR_Progreso, nI = l.filter(b => b.nivel === 'interior').length;
             const ok = P && P.confirmar ? await P.confirmar({ titulo: `${l.length} etiqueta${l.length === 1 ? '' : 's'} creada${l.length === 1 ? '' : 's'}`, texto: `${esc(l[0].folio)}${l.length > 1 ? ' a ' + esc(l[l.length - 1].folio) : ''}${msgConteo ? '<br>' + msgConteo : ''}`, lineas: [`${l.length - nI} caja(s) grande(s)${nI ? ` + ${nI} interior(es)` : ''}`, 'Puedes corregir los datos después en «Impresión de etiquetas» (quedan para reimprimir).'], si: 'Imprimir ahora', no: 'Después' }) : true;
-            if (ok) { await imprimir(l); if (sel._ingresoKey) marcarIngresoImpreso(sel._ingresoKey); if (ultCtrl) ultCtrl.refrescar(); }
+            if (ok) { await imprimir(l, undefined, { incluirBodega: !!sel.incluirBodega }); if (sel._ingresoKey) marcarIngresoImpreso(sel._ingresoKey); if (ultCtrl) ultCtrl.refrescar(); }
             else toast('Etiquetas guardadas', 'Quedan «sin imprimir» en Impresión de etiquetas.', 'info');
           } else if (msgConteo && window.SAR_Progreso && window.SAR_Progreso.exito) window.SAR_Progreso.exito({ titulo: 'Conteo registrado', texto: msgConteo });
           insumos = null; if (conteo) { sel = { fechaRecepcion: hoyISO() }; totalManual = false; }
@@ -747,13 +793,14 @@
   async function pintarReimprimir(el) {
     el.innerHTML = '<p class="si-v">Cargando bultos…</p>';
     let todos = []; try { todos = await listar(); } catch (e) { el.innerHTML = '<p class="si-v">No pude leer los bultos.</p>'; return; }
-    let q = ''; const marcados = new Set();
+    let q = '', incBod = false; const marcados = new Set();
     const pinta = () => {
-      const t = norm(q), l = todos.filter(b => !t || norm(b.folio + ' ' + b.nombre + ' ' + b.lote + ' ' + b.oc).includes(t)).slice(0, 150);
-      el.innerHTML = `<input class="si-in" id="bu-rq" placeholder="Folio, producto, lote u OC…" value="${esc(q)}"><div class="bu-lista">${l.map(b => `<label class="bu-fila"><input type="checkbox" data-f="${esc(b.folio)}"${marcados.has(b.folio) ? ' checked' : ''}><span><b>${esc(b.folio)}</b> · bulto ${b.n}/${b.de} · ${esc(b.nombre)}<small>lote ${esc(b.lote)} · ${b.contenido} u. · ${esc(b.estado)}${b.bodega ? ' · ' + esc(b.bodega) : ''}</small></span></label>`).join('') || '<p class="si-v">Sin bultos.</p>'}</div><div class="fp-facc"><button type="button" class="btn btn-primary" id="bu-rp"${marcados.size ? '' : ' disabled'}>Reimprimir ${marcados.size || ''}</button></div>`;
+      const t = norm(q), l = todos.filter(b => !t || norm(b.folio + ' ' + b.nombre + ' ' + b.lote + ' ' + b.oc + ' ' + (b.codigoSAR || '')).includes(t)).slice(0, 150);
+      el.innerHTML = `<input class="si-in" id="bu-rq" placeholder="Folio, producto, código SAR, lote u OC…" value="${esc(q)}"><div class="bu-lista">${l.map(b => { const bod = bodegaActualDe(b), ub = ubicacionActualDe(b); return `<label class="bu-fila"><input type="checkbox" data-f="${esc(b.folio)}"${marcados.has(b.folio) ? ' checked' : ''}><span><b>${esc(b.folio)}</b>${codigoSARValido(b.codigoSAR) ? ' · <b>' + esc(codigoSARValido(b.codigoSAR)) + '</b>' : ''} · bulto ${num(b.n)}/${num(b.de)} · ${esc(b.nombre)}<small>lote ${esc(b.lote)} · ${num(b.contenido)} u. · ${esc(b.estado)}${bod ? ' · ' + esc(bod) : ''}${ub ? ' (' + esc(ub.codigo) + ')' : ''}</small></span></label>`; }).join('') || '<p class="si-v">Sin bultos.</p>'}</div><label class="bu-chk"><input type="checkbox" id="bu-r-inc-bod"${incBod ? ' checked' : ''}> Incluir bodega actual en etiqueta (solo informativo)</label><div class="fp-facc"><button type="button" class="btn btn-primary" id="bu-rp"${marcados.size ? '' : ' disabled'}>Reimprimir ${marcados.size ? num(marcados.size) : ''}</button></div>`;
       const i = el.querySelector('#bu-rq'); i.oninput = () => { q = i.value; const p0 = i.selectionStart; pinta(); const j = el.querySelector('#bu-rq'); j.focus(); j.setSelectionRange(p0, p0); };
+      const cib = el.querySelector('#bu-r-inc-bod'); if (cib) cib.onchange = () => { incBod = cib.checked; };
       el.querySelectorAll('[data-f]').forEach(c => c.onchange = () => { if (c.checked) marcados.add(c.dataset.f); else marcados.delete(c.dataset.f); el.querySelector('#bu-rp').disabled = !marcados.size; el.querySelector('#bu-rp').textContent = 'Reimprimir ' + (marcados.size || ''); });
-      el.querySelector('#bu-rp').onclick = async () => { try { await imprimir(todos.filter(b => marcados.has(b.folio)).sort((a, b) => a.folio.localeCompare(b.folio))); } catch (e) { toast('No se pudo', e.message, 'error'); } };
+      el.querySelector('#bu-rp').onclick = async () => { try { await imprimir(todos.filter(b => marcados.has(b.folio)).sort((a, b) => a.folio.localeCompare(b.folio)), undefined, { incluirBodega: incBod }); } catch (e) { toast('No se pudo', e.message, 'error'); } };
     };
     pinta();
   }
@@ -788,18 +835,20 @@
   const ESTADOS = { CERRADA: 'Cerrada', ABIERTA: 'Abierta', VACIA: 'Vacía', ETIQUETADA: 'Etiquetada', ENTREGADA: 'Entregada' };
   function fichaBulto(b) {
     const ab = abiertaInfo(b), em = num(b.unidadesEmitidas);
-    /* v21.281: muestra lo que QUEDA (contenido), cuándo y quién la abrió, y cuántas unidades ya salieron con etiqueta */
-    return `<div class="bu-card"><div class="bu-card-h"><b>${esc(b.folio)}</b><span class="bu-est bu-est-${esc(b.estado)}">${esc(ESTADOS[b.estado] || b.estado || '')}</span></div>
+    const sar = codigoSARValido(b.codigoSAR), bod = bodegaActualDe(b), ub = ubicacionActualDe(b);
+    /* v21.281 / Bloque 4: muestra codigoSAR, bodegaActual, ubicacionActual, lo que queda y cuántas salieron con UNI */
+    return `<div class="bu-card"><div class="bu-card-h"><b>${esc(b.folio)}</b>${sar ? `<span class="bu-tag">${esc(sar)}</span>` : ''}<span class="bu-est bu-est-${esc(b.estado)}">${esc(ESTADOS[b.estado] || b.estado || '')}</span></div>
       <p class="bu-n">${esc(b.nombre)}</p><p class="si-v">${b.nivel === 'interior' ? `Caja interior ${num(b.n)} de ${num(b.de)} · dentro de la caja ${num(b.padreN)}/${num(b.padreDe)} (${esc(b.padre || '')})` : `Caja ${num(b.n)} de ${num(b.de)}${b.subcajas ? ` · ${num(b.subcajas)} cajas interiores de ${num(b.porSubcaja)} u.` : ''}`} · lote ${esc(b.lote)}${b.vence ? ' · vence ' + esc(fechaCL(b.vence)) : ''}</p>
       <p class="bu-q">${b.estado === 'CERRADA' ? '' : 'quedan '}<b>${num(b.contenido)}</b> u. <small>(${b.nivel === 'interior' ? 'caja interior' : num(b.porCaja) + ' por caja'} · llena traía ${num(b.inicial != null ? b.inicial : b.porCaja)} u.${em ? ` · ${em} sacada${em === 1 ? '' : 's'} con etiqueta` : ''})</small></p>
       ${ab ? `<p class="bu-abierta"><i class="ph-bold ph-box-arrow-up" aria-hidden="true"></i> Abierta el ${esc(fechaCL(String(ab.en || '').slice(0, 10)))}${ab.por ? ' por ' + esc(ab.por) : ''}</p>` : ''}
-      <p class="si-v">${esc(b.bodega || '')}${b.proveedor ? ' · ' + esc(b.proveedor) : ''}${b.oc ? ' · OC ' + esc(b.oc) : ''}${b.rec ? ' · ' + esc(b.rec) : ''}</p></div>`;
+      <p class="si-v">Bodega actual: <b>${esc(bod || 'Sin bodega')}</b>${ub ? ` · Ubicación: <b>${esc(ub.ruta)}</b> (${esc(ub.codigo)})` : ''}${b.proveedor ? ' · ' + esc(b.proveedor) : ''}${b.oc ? ' · OC ' + esc(b.oc) : ''}${b.rec ? ' · ' + esc(b.rec) : ''}</p></div>`;
   }
   /** v21.281: ficha chica de una etiqueta de unidad (sin acciones de stock). */
   function fichaUnidad(u) {
-    return `<div class="bu-card bu-card--uni"><div class="bu-card-h"><b>${esc(u.folio)}</b><span class="bu-est bu-est-${esc(u.estado)}">${esc(ESTADOS[u.estado] || u.estado || '')}</span></div>
+    const sar = codigoSARValido(u.codigoSAR), bod = bodegaActualDe(u), ub = ubicacionActualDe(u);
+    return `<div class="bu-card bu-card--uni"><div class="bu-card-h"><b>${esc(u.folio)}</b>${sar ? `<span class="bu-tag">${esc(sar)}</span>` : ''}<span class="bu-est bu-est-${esc(u.estado)}">${esc(ESTADOS[u.estado] || u.estado || '')}</span></div>
       <p class="bu-n">${esc(u.nombre)}</p><p class="si-v">Unidad ${num(u.n)} de ${num(u.de)} · de <b>${esc(u.padre || '')}</b>${num(u.padreDe) ? ` (caja ${num(u.padreN)}/${num(u.padreDe)})` : ''}</p>
-      <p class="si-v">lote ${esc(u.lote || 'S/L')}${u.vence ? ' · vence ' + esc(fechaCL(u.vence)) : ''}${u.bodega ? ' · ' + esc(u.bodega) : ''}</p>
+      <p class="si-v">lote ${esc(u.lote || 'S/L')}${u.vence ? ' · vence ' + esc(fechaCL(u.vence)) : ''}${bod ? ' · ' + esc(bod) : ''}${ub ? ' (' + esc(ub.codigo) + ')' : ''}</p>
       <p class="si-v">Etiquetada el ${esc(fechaCL(String(u.creadoEn || u.en || '').slice(0, 10)))}${u.creadaPor ? ' por ' + esc(u.creadaPor) : ''} · ${esc(textoImp(u))}</p></div>`;
   }
   /** v21.238: tocar una caja interior (abrirla, vaciarla o pistolearla) significa que su caja grande está abierta. */
@@ -820,19 +869,49 @@
       plan.push({ b, q, entera }); }
     /* una caja pequeña y su caja grande en el mismo movimiento contarían dos veces la misma mercadería */
     if (!o.soloTraslado) { const fs2 = new Set(plan.map(x => x.b.folio)); if (plan.some(x => !x.unidad && x.b.padre && fs2.has(x.b.padre))) throw new Error('Se eligió una caja grande y también una de sus cajas pequeñas: quita una de las dos.'); }
-    return () => {
+    return (extra) => {
+      const ex = extra || {}, refFinal = ex.ref || o.ref || '', destInsumoId = ex.destinoInsumoId || o.destinoInsumoId || '';
+      const ubicDestFinal = ex.ubicacionDestino !== undefined ? normUbic(ex.ubicacionDestino) : (o.ubicacionDestino !== undefined ? normUbic(o.ubicacionDestino) : null);
       const ahora = new Date().toISOString(), por = usuario(), cambios = new Map();
       const mod = (b, campos, accion, det) => { const prev = cambios.get(b.folio) || { ...b }; Object.assign(prev, campos); prev.historial = (prev.historial || b.historial || []).concat([{ accion, por, en: ahora, ...det }]).slice(-40); prev.actualizado = ahora; cambios.set(b.folio, prev); return prev; };
       const actual = (fo) => cambios.get(fo) || mapa.get(fo);
-      if (o.soloTraslado) { plan.forEach(({ b: b0 }) => { const b = actual(b0.folio); if (b.bodega === 'En tránsito' && esUnidad(b)) { mod(b, { bodega: o.destino }, 'TRASLADO', { ref: o.ref || '', a: o.destino, recibido: true }); return; } if (b.bodega === 'En tránsito') { mod(b, { bodega: o.destino }, 'TRASLADO', { ref: o.ref || '', a: o.destino, recibido: true }); (b.hijos || []).forEach(h => { const hb = actual(h); if (hb && hb.bodega === 'En tránsito') mod(hb, { bodega: o.destino }, 'TRASLADO', { ref: o.ref || '', a: o.destino, recibido: true }); }); } }); cambios.forEach((x, fo) => tx.set(rf(fo), x, { merge: true })); return; }   /* recepción de una reposición: la caja llega a su bodega */
-      /* v21.289 (lector): directo = transferencia inmediata entre bodegas: lo que viaja entero queda YA en la bodega de destino (sin «En tránsito») */
+      if (o.soloTraslado) {
+        plan.forEach(({ b: b0 }) => {
+          const b = actual(b0.folio), ubDe = ubicacionActualDe(b);
+          if (b.bodega === 'En tránsito' && esUnidad(b)) { mod(b, { bodega: o.destino, bodegaActual: o.destino, ubicacionActual: ubicDestFinal, ...(destInsumoId ? { insumoId: destInsumoId } : {}) }, 'TRASLADO', { ref: refFinal, de: 'En tránsito', a: o.destino, ubicacionDe: ubDe, ubicacionA: ubicDestFinal, recibido: true }); return; }
+          if (b.bodega === 'En tránsito') {
+            mod(b, { bodega: o.destino, bodegaActual: o.destino, ubicacionActual: ubicDestFinal, ...(destInsumoId ? { insumoId: destInsumoId } : {}) }, 'TRASLADO', { ref: refFinal, de: 'En tránsito', a: o.destino, ubicacionDe: ubDe, ubicacionA: ubicDestFinal, recibido: true });
+            (b.hijos || []).forEach(h => { const hb = actual(h); if (hb && hb.bodega === 'En tránsito') mod(hb, { bodega: o.destino, bodegaActual: o.destino, ubicacionActual: ubicDestFinal, ...(destInsumoId ? { insumoId: destInsumoId } : {}) }, 'TRASLADO', { ref: refFinal, de: 'En tránsito', a: o.destino, ubicacionDe: ubicacionActualDe(hb), ubicacionA: ubicDestFinal, recibido: true }); });
+          }
+        });
+        cambios.forEach((x, fo) => tx.set(rf(fo), x, { merge: true })); return;
+      }   /* recepción de una reposición: la caja llega a su bodega */
+      /* v21.289 + Bloque 4 LPN: directo = transferencia/ubicación inmediata (actualiza bodegaActual, ubicacionActual e insumoId destino solo en traspaso completo) */
       const enViaje = o.directo ? o.destino : 'En tránsito', camino = o.directo ? { recibido: true } : { enCamino: true };
-      plan.forEach(({ b: b0, q, entera, unidad }) => { if (unidad) { const u = actual(b0.folio); if (o.destino) mod(u, { bodega: enViaje }, 'TRASLADO', { qty: 1, ref: o.ref || '', a: o.destino, ...camino }); else mod(u, { contenido: 0, estado: 'ENTREGADA' }, 'SALIDA', { qty: 1, ref: o.ref || '' }); return; }
-        const b = actual(b0.folio), tiene = num(b.contenido), sale = Math.min(q, tiene), det = { qty: sale, ref: o.ref || '', ...(q > tiene ? { pedido: q, nota: 'la caja tenía menos según el sistema' } : {}) };
-        if (o.destino && entera) mod(b, { bodega: enViaje, ...(b.padre ? { padre: null, padreAntes: b.padre } : {}) }, 'TRASLADO', { ...det, a: o.destino, ...camino });   /* reposición: la caja completa viaja («En tránsito» hasta que se reciba); una caja pequeña que viaja sola deja de colgar de su caja grande */
-        else mod(b, { contenido: tiene - sale, estado: tiene - sale > 0 ? 'ABIERTA' : 'VACIA' }, 'SALIDA', det);
-        if (b.nivel === 'interior' && b.padre && actual(b.padre)) { const pa = actual(b.padre), r = Math.max(0, num(pa.contenido) - sale); mod(pa, o.destino && entera ? { contenido: r, estado: r > 0 ? 'ABIERTA' : 'VACIA' } : { contenido: r, estado: r > 0 ? 'ABIERTA' : 'VACIA' }, 'SALIDA', { qty: sale, ref: o.ref || '', porInterior: b.folio }); }
-        if (Array.isArray(b.hijos) && entera) b.hijos.forEach(h => { const hb = actual(h); if (hb && hb.estado !== 'VACIA') mod(hb, o.destino ? { bodega: enViaje } : { contenido: 0, estado: 'VACIA' }, o.destino ? 'TRASLADO' : 'SALIDA', { ref: o.ref || '', enCajaGrande: b.folio }); });
+      const ubDestAplicada = o.directo ? ubicDestFinal : null;
+      plan.forEach(({ b: b0, q, entera, unidad }) => {
+        if (unidad) {
+          const u = actual(b0.folio), bodDeU = bodegaActualDe(u), ubDeU = ubicacionActualDe(u);
+          if (o.destino) mod(u, { bodega: enViaje, bodegaActual: enViaje, ubicacionActual: ubDestAplicada, ...(o.directo && destInsumoId ? { insumoId: destInsumoId } : {}) }, 'TRASLADO', { qty: 1, ref: refFinal, de: bodDeU, a: o.destino, ubicacionDe: ubDeU, ubicacionA: ubDestAplicada, ...camino });
+          else mod(u, { contenido: 0, estado: 'ENTREGADA' }, 'SALIDA', { qty: 1, ref: refFinal });
+          return;
+        }
+        const b = actual(b0.folio), tiene = num(b.contenido), sale = Math.min(q, tiene), bodDe = bodegaActualDe(b), ubDe = ubicacionActualDe(b);
+        const det = { qty: sale, ref: refFinal, ...(q > tiene ? { pedido: q, nota: 'la caja tenía menos según el sistema' } : {}) };
+        if (o.destino && entera) {
+          mod(b, { bodega: enViaje, bodegaActual: enViaje, ubicacionActual: ubDestAplicada, ...(o.directo && destInsumoId ? { insumoId: destInsumoId } : {}), ...(b.padre ? { padre: null, padreAntes: b.padre } : {}) }, 'TRASLADO', { ...det, de: bodDe, a: o.destino, ubicacionDe: ubDe, ubicacionA: ubDestAplicada, ...camino });
+        } else {
+          /* Traspaso o salida parcial: mantiene bodegaActual, ubicacionActual e insumoId en origen */
+          mod(b, { contenido: tiene - sale, estado: tiene - sale > 0 ? 'ABIERTA' : 'VACIA', ...(bodDe ? { bodegaActual: bodDe } : {}) }, 'SALIDA', { ...det, parcial: true, ...(o.destino ? { de: bodDe, destino: o.destino } : {}) });
+        }
+        if (b.nivel === 'interior' && b.padre && actual(b.padre)) { const pa = actual(b.padre), r = Math.max(0, num(pa.contenido) - sale); mod(pa, { contenido: r, estado: r > 0 ? 'ABIERTA' : 'VACIA' }, 'SALIDA', { qty: sale, ref: refFinal, porInterior: b.folio }); }
+        if (Array.isArray(b.hijos) && entera) b.hijos.forEach(h => {
+          const hb = actual(h);
+          if (hb && hb.estado !== 'VACIA') {
+            if (o.destino) mod(hb, { bodega: enViaje, bodegaActual: enViaje, ubicacionActual: ubDestAplicada, ...(o.directo && destInsumoId ? { insumoId: destInsumoId } : {}) }, 'TRASLADO', { ref: refFinal, de: bodegaActualDe(hb) || bodDe, a: o.destino, ubicacionDe: ubicacionActualDe(hb) || ubDe, ubicacionA: ubDestAplicada, enCajaGrande: b.folio, ...camino });
+            else mod(hb, { contenido: 0, estado: 'VACIA' }, 'SALIDA', { ref: refFinal, enCajaGrande: b.folio });
+          }
+        });
       });
       cambios.forEach((x, fo) => tx.set(rf(fo), x, { merge: true }));
     };
@@ -903,7 +982,8 @@
   }
   /** Documento de una etiqueta de unidad. k = correlativo de la unidad dentro de su caja. */
   function armarUnidad(b, folio, k, por, ahora) {
-    return { tipo: 'bulto', nivel: 'unidad', folio, padre: b.folio, padreN: num(b.n), padreDe: num(b.de), insumoId: b.insumoId || '', codigoMP: b.codigoMP || '', nombre: b.nombre || '', lote: b.lote || 'S/L', vence: b.vence || '', ...(b.elaboracion ? { elaboracion: b.elaboracion } : {}), oc: b.oc || '', rec: b.rec || '', proveedor: b.proveedor || '', fechaRecepcion: b.fechaRecepcion || '', bodega: b.bodega || '', contenido: 1, inicial: 1, porCaja: 1, estado: 'ETIQUETADA', impresa: false, impresiones: 0, n: k, de: num(b.inicial != null ? b.inicial : b.porCaja), creadaPor: por, creadoPor: por, en: ahora, creadoEn: ahora, historial: [{ accion: 'CREADO', por, en: ahora, desde: b.folio }] };
+    const bod = bodegaActualDe(b), ub = ubicacionActualDe(b), sar = codigoSARValido(b.codigoSAR);
+    return { tipo: 'bulto', nivel: 'unidad', folio, padre: b.folio, padreN: num(b.n), padreDe: num(b.de), insumoId: b.insumoId || '', codigoSAR: sar, codigoMP: b.codigoMP || '', nombre: b.nombre || '', lote: b.lote || 'S/L', vence: b.vence || '', ...(b.elaboracion ? { elaboracion: b.elaboracion } : {}), oc: b.oc || '', rec: b.rec || '', proveedor: b.proveedor || '', fechaRecepcion: b.fechaRecepcion || '', bodega: bod, bodegaActual: bod, ubicacionActual: ub, contenido: 1, inicial: 1, porCaja: 1, estado: 'ETIQUETADA', impresa: false, impresiones: 0, n: k, de: num(b.inicial != null ? b.inicial : b.porCaja), creadaPor: por, creadoPor: por, en: ahora, creadoEn: ahora, historial: [{ accion: 'CREADO', por, en: ahora, desde: b.folio }] };
   }
   async function leerInsumo(id) { if (!id) return null; const f = fs(), s = await f.getDoc(f.doc(f.collection(db(), 'Insumos'), id)); return s.exists() ? s.data() : null; }
   /** v21.281: lee lo pistoleado: con 10 dígitos prueba BUL y después UNI. → {folio, b} (b null si no existe). */
@@ -1220,7 +1300,7 @@
     try { sessionStorage.removeItem('etq-pend'); } catch (e) { /* sin almacenamiento */ }
     const mal = r.filter(x => !x).length; if (mal) toast('Impresión no registrada', `${mal} etiqueta(s) se imprimieron pero no se pudo anotar la impresión (revisa la conexión o tu sesión).`, 'warning');
   }
-  async function imprimir(lista, nombre) { if (!lista || !lista.length) return null; const mot = await motivoReimp(lista); if (mot === null) return null; const r = await pdf(lista, nombre); await marcarImpresas(lista, mot); return r; }
+  async function imprimir(lista, nombre, opc) { if (!lista || !lista.length) return null; const mot = await motivoReimp(lista); if (mot === null) return null; const r = await pdf(lista, nombre, opc); await marcarImpresas(lista, mot); return r; }
   /** Panel/modal compacto de selección de impresión tras guardar o desde Bultos y etiquetas (v21.282).
    *  NO pide cantidad de copias para la caja principal (siempre es 1). Marca etiqueta_impresa = true solo en las enviadas a imprimir. */
   function modalSeleccionImpresion(opc) {
@@ -1250,6 +1330,7 @@
             </label>
             ${intsPend.length > 0 && intsPend.length < intsActivos.length && !o.soloPendientes ? `<label class="reg-print-sub"><input type="checkbox" id="bu-sel-solopend" checked> Imprimir únicamente las interiores pendientes (${intsPend.length} de ${intsActivos.length} activas)</label>` : ''}
           </div>
+          <label class="bu-chk" style="margin-top:8px;"><input type="checkbox" id="bu-sel-inc-bod"> Incluir bodega actual en etiqueta (solo informativo)</label>
           <div class="fp-facc" style="display:flex;gap:8px;justify-content:flex-end;flex-wrap:wrap;margin-top:14px;">
             <button type="button" class="btn btn-secondary" id="bu-sel-guardar">${esc(o.textoGuardar || 'Solo guardar (imprimir después)')}</button>
             <button type="button" class="btn btn-primary" id="bu-sel-imp"><i class="ph-bold ph-printer"></i> Imprimir selección</button>
@@ -1258,7 +1339,7 @@
       let resuelto = false;
       const fin = (val) => { if (resuelto) return; resuelto = true; ov.cerrar(); if (typeof o.alCerrar === 'function') o.alCerrar(val); resolve(val); };
       ov._fin = () => { if (!resuelto) { resuelto = true; if (typeof o.alCerrar === 'function') o.alCerrar({ impreso: false, cantidad: 0 }); resolve({ impreso: false, cantidad: 0 }); } };
-      const cP = ov.querySelector('#bu-sel-padre'), cI = ov.querySelector('#bu-sel-ints'), cSP = ov.querySelector('#bu-sel-solopend'), bImp = ov.querySelector('#bu-sel-imp');
+      const cP = ov.querySelector('#bu-sel-padre'), cI = ov.querySelector('#bu-sel-ints'), cSP = ov.querySelector('#bu-sel-solopend'), cBod = ov.querySelector('#bu-sel-inc-bod'), bImp = ov.querySelector('#bu-sel-imp');
       const actualizarBtn = () => {
         const listaInt = (cSP && cSP.checked) ? intsPend : usarSoloPend;
         const tot = (cP && cP.checked ? 1 : 0) + (cI && cI.checked ? listaInt.length : 0);
@@ -1276,7 +1357,7 @@
         if (!aImprimir.length) return;
         bImp.disabled = true;
         try {
-          const r = await imprimir(aImprimir, `etiquetas-${(padre && padre.folio) || 'bulto'}.pdf`);
+          const r = await imprimir(aImprimir, `etiquetas-${(padre && padre.folio) || 'bulto'}.pdf`, { incluirBodega: !!(cBod && cBod.checked) });
           if (r === null) { actualizarBtn(); return; }
           fin({ impreso: true, cantidad: aImprimir.length, folios: aImprimir.map(x => x.folio) });
         } catch (e) {
@@ -1297,7 +1378,7 @@
    *  Lote y vencimiento quedan en blanco (son de las cajas nuevas) y la OC queda fija, para que las nuevas queden dentro de esa orden. Puro. */
   function prefAgregar(a) {
     const x = a || {};
-    return { nombre: x.nombre || '', insumoId: x.insumoId || '', codigoMP: x.codigoMP || '', bodega: x.bodega || '', proveedor: x.proveedor || '', oc: x.oc || '', rec: x.rec || '', fechaRecepcion: x.fechaRecepcion || hoyISO(), lote: '', vence: '', porCaja: num(x.porCaja) || 0, ocFija: true, agregar: true };
+    return { nombre: x.nombre || '', insumoId: x.insumoId || '', codigoSAR: codigoSARValido(x.codigoSAR), codigoMP: x.codigoMP || '', bodega: bodegaActualDe(x), proveedor: x.proveedor || '', oc: x.oc || '', rec: x.rec || '', fechaRecepcion: x.fechaRecepcion || hoyISO(), lote: '', vence: '', porCaja: num(x.porCaja) || 0, ocFija: true, agregar: true };
   }
   async function porOC(opc) {
     /* opc.en: se dibuja en una página (menú «Impresión de etiquetas») en vez de una ventana */
@@ -1312,7 +1393,7 @@
         onElegir: (it) => {
           const sug = sugerirPorCaja(it.nombre);
           etiquetar({
-            nombre: it.nombre, insumoId: it.insumoId, codigoMP: it.codigoMP,
+            nombre: it.nombre, insumoId: it.insumoId, codigoSAR: codigoSARValido(it.codigoSAR), codigoMP: it.codigoMP,
             bodega: it.bodega, lote: it.lote, vence: it.vence,
             total: it.cantidad, porCaja: sug || it.cantidad,
             proveedor: it.proveedor, oc: it.oc, rec: it.rec,
@@ -1393,15 +1474,15 @@
           </section>
           ${ft ? `<section class="bu-falta2"><header><div><h5><i class="ph-bold ph-tag"></i> Falta etiquetar ${ft} u.</h5><small>Productos recibidos que aún no tienen etiqueta de bulto.</small></div><button type="button" class="btn btn-primary btn-sm" id="bu-crea"><i class="ph-bold ph-plus"></i> Crear las que faltan</button></header>
             <ul>${x.faltan.map(f => `<li title="${esc(f.nombre)}">${foto(f.nombre, f.codigoMP)}<span class="bu-f-n">${esc(corto(f.nombre))}</span><span class="bu-f-m">${f.lote && f.lote !== 'S/L' ? 'lote ' + esc(f.lote) : 'sin lote'}${f.vence ? ' · vence ' + esc(fechaCL(f.vence)) : ''}</span><span class="bu-f-q">${f.total} u.</span></li>`).join('')}</ul></section>` : ''}
-          <div class="fp-facc bu-ocacc"${bs.length ? '' : ' style="display:none"'}><button type="button" class="btn btn-primary" id="bu-pend"${pend.length ? '' : ' disabled'}><i class="ph-bold ph-printer"></i> Imprimir pendientes${pend.length ? ' (' + pend.length + ')' : ''}</button><button type="button" class="btn btn-secondary" id="bu-sel"${marcados.size ? '' : ' disabled'}><i class="ph-bold ph-arrows-clockwise"></i> Reimprimir seleccionadas${marcados.size ? ' (' + marcados.size + ')' : ''}</button><button type="button" class="btn btn-secondary btn-sm" id="bu-todas">${marcados.size === bs.length && bs.length ? 'Quitar selección' : 'Seleccionar todas'}</button></div>
+          <div class="fp-facc bu-ocacc"${bs.length ? '' : ' style="display:none"'}><button type="button" class="btn btn-primary" id="bu-pend"${pend.length ? '' : ' disabled'}><i class="ph-bold ph-printer"></i> Imprimir pendientes${pend.length ? ' (' + num(pend.length) + ')' : ''}</button><button type="button" class="btn btn-secondary" id="bu-sel"${marcados.size ? '' : ' disabled'}><i class="ph-bold ph-arrows-clockwise"></i> Reimprimir seleccionadas${marcados.size ? ' (' + num(marcados.size) + ')' : ''}</button><button type="button" class="btn btn-secondary btn-sm" id="bu-todas">${marcados.size === bs.length && bs.length ? 'Quitar selección' : 'Seleccionar todas'}</button><label class="bu-chk" style="margin:0 0 0 8px;"><input type="checkbox" id="bu-oc-inc-bod"> Incluir bodega actual en etiqueta (solo informativo)</label></div>
           ${[...grupos.values()].map(g => { const a = g[0]; return `<div class="bu-grp${foco && (a.grupo || a.folio) === foco ? ' bu-grp--foco' : ''}" data-grp="${esc(a.grupo || a.folio)}"><div class="bu-grp-h">${foto(a.nombre, a.codigoMP)}<span class="bu-grp-t"><b>${esc(a.nombre)}</b><small>lote ${esc(a.lote || 'S/L')}${a.vence ? ' · vence ' + esc(fechaCL(a.vence)) : ''} · ${grandes(g).length} caja${grandes(g).length === 1 ? '' : 's'}${g.length > grandes(g).length ? ' + ' + (g.length - grandes(g).length) + ' interiores' : ''} · ${g.reduce((t, b) => t + uds(b), 0)} u.${a.rec ? ' · ' + esc(a.rec) : ''}</small></span><span class="bu-grp-acc"><button type="button" class="btn btn-secondary btn-sm" data-sg="${esc(a.grupo || a.folio)}" aria-pressed="${g.every(b => marcados.has(b.folio)) ? 'true' : 'false'}"><i class="ph-bold ph-check-square"></i> ${g.every(b => marcados.has(b.folio)) ? `Quitar las ${g.length}` : `Seleccionar las ${g.length} de este producto`}</button><button type="button" class="btn btn-secondary btn-sm" data-ag="${esc(a.grupo || a.folio)}"><i class="ph-bold ph-plus"></i> Agregar etiquetas</button><button type="button" class="btn btn-secondary btn-sm" data-eg="${esc(a.grupo || a.folio)}"><i class="ph-bold ph-pencil-simple"></i> Editar datos</button></span></div>
             ${g.map(b => `<label class="bu-fila bu-et"><input type="checkbox" data-f="${esc(b.folio)}"${marcados.has(b.folio) ? ' checked' : ''}><span><b>${esc(b.folio)}</b> · ${b.nivel === 'interior' ? `↳ interior ${num(b.n)}/${num(b.de)} de la caja ${num(b.padreN)}` : `bulto ${num(b.n)}/${num(b.de)}${b.subcajas ? ` (${num(b.subcajas)} interiores)` : ''}`} · ${num(b.contenido)} u.<small>${b.ultimaImpresion ? 'Última impresión ' + esc(fechaCL(b.ultimaImpresion.slice(0, 10))) + ' ' + esc(new Date(b.ultimaImpresion).toLocaleTimeString('es-CL', { hour: '2-digit', minute: '2-digit' })) : ''}</small></span><span class="bu-imp bu-imp-${estadoImp(b)}">${esc(textoImp(b))}</span><button type="button" class="bu-ed" data-eb="${esc(b.folio)}" aria-label="Editar etiqueta ${esc(b.folio)}"><i class="ph-bold ph-pencil-simple"></i></button></label>`).join('')}</div>`; }).join('') || `<div class="bu-vacio"><i class="ph-bold ph-tag-simple"></i><b>Esta orden aún no tiene etiquetas</b><small>${ft ? 'Usa «Crear las que faltan»: indicas cuántas cajas son y se imprimen.' : 'No hay productos recibidos por etiquetar.'}</small></div>`}`;
         caja.querySelector('#bu-vol').onclick = lista;
         rellenarFotos(caja);
         caja.querySelectorAll('[data-f]').forEach(c => c.onchange = () => { if (c.checked) marcados.add(c.dataset.f); else marcados.delete(c.dataset.f); pinta(); });
         caja.querySelector('#bu-todas').onclick = () => { if (marcados.size === bs.length) marcados.clear(); else bs.forEach(b => marcados.add(b.folio)); pinta(); };
-        const correr = async (btn, l, txt) => { const mot = await motivoReimp(l); if (mot === null) return; btn.disabled = true; const prog = window.SAR_Progreso ? window.SAR_Progreso.iniciar(txt, ['Armando el PDF de etiquetas…']) : null;
-          try { await pdf(l); if (prog) prog.paso('Registrando la impresión…'); await marcarImpresas(l, mot); if (prog) prog.listo(`${l.length} etiqueta${l.length === 1 ? '' : 's'} para imprimir`); marcados.clear(); pinta(); }
+        const correr = async (btn, l, txt) => { const mot = await motivoReimp(l); if (mot === null) return; const incBod = !!(caja.querySelector('#bu-oc-inc-bod') && caja.querySelector('#bu-oc-inc-bod').checked); btn.disabled = true; const prog = window.SAR_Progreso ? window.SAR_Progreso.iniciar(txt, ['Armando el PDF de etiquetas…']) : null;
+          try { await pdf(l, undefined, { incluirBodega: incBod }); if (prog) prog.paso('Registrando la impresión…'); await marcarImpresas(l, mot); if (prog) prog.listo(`${l.length} etiqueta${l.length === 1 ? '' : 's'} para imprimir`); marcados.clear(); pinta(); }
           catch (e) { if (prog) prog.error(); toast('No se pudo', e.message || String(e), 'error'); btn.disabled = false; } };
         caja.querySelector('#bu-pend').onclick = (e) => correr(e.currentTarget, pend, 'Imprimiendo etiquetas pendientes…');
         caja.querySelector('#bu-sel').onclick = (e) => correr(e.currentTarget, bs.filter(b => marcados.has(b.folio)), 'Reimprimiendo etiquetas…');
@@ -1600,7 +1681,7 @@
     const ov = ventana(unaSola ? `Editar etiqueta ${a.folio}` : `Editar ${grupo.length} etiqueta${grupo.length === 1 ? '' : 's'}`, `
       <p class="si-v">Cambia lo que dice la etiqueta, no la cantidad. Si cambias el lote o el vencimiento, también cambia en Existencias (se confirma antes). ${unaSola ? '' : 'Se aplica a todas las cajas de este producto y lote. '}Después queda marcada «Editada · reimprimir».</p>
       <label class="bu-l">Producto (como sale en la etiqueta)<input id="be-nom" class="si-in" value="${esc(a.nombre || '')}"></label>
-      <div class="bu-g3"><label class="bu-l">Lote<input id="be-lote" class="si-in" value="${esc(a.lote || '')}"></label><label class="bu-l">Vence<input id="be-vence" type="date" class="si-in" value="${esc(a.vence || '')}"></label><label class="bu-l">Bodega<input id="be-bod" class="si-in" value="${esc(a.bodega || '')}"></label></div>
+      <div class="bu-g3"><label class="bu-l">Lote<input id="be-lote" class="si-in" value="${esc(a.lote || '')}"></label><label class="bu-l">Vence<input id="be-vence" type="date" class="si-in" value="${esc(a.vence || '')}"></label><label class="bu-l">Bodega<input id="be-bod" class="si-in" value="${esc(bodegaActualDe(a))}"></label></div>
       <div class="bu-g3"><label class="bu-l">Proveedor<input id="be-prov" class="si-in" value="${esc(a.proveedor || '')}"></label><label class="bu-l">Fecha de recepción<input id="be-fr" type="date" class="si-in" value="${esc(a.fechaRecepcion || '')}"></label>${puedeCant ? `<label class="bu-l">Unidades en esta caja<input id="be-cant" type="number" min="1" class="si-in" inputmode="numeric" value="${num(a.contenido)}"></label>` : ''}</div>
       ${unaSola && !puedeCant ? `<p class="si-v">${a.estado !== 'CERRADA' ? 'La caja ya está abierta: su cantidad se cambia al escanearla.' : 'Esta caja tiene cajas interiores (o es una): su cantidad no se edita aquí.'}</p>` : ''}
       <div class="fp-facc"><button type="button" class="btn btn-secondary" id="be-x">Cancelar</button><button type="button" class="btn btn-primary" id="be-ok">Guardar cambios</button></div>`, { encima: true });
@@ -1612,7 +1693,7 @@
       if (!nuevo.nombre) { toast('Etiqueta', 'El producto no puede quedar vacío.', 'warning'); return; }
       const cant = puedeCant ? Math.floor(num(v('be-cant'))) : null; if (puedeCant && cant < 1) { toast('Etiqueta', 'Indica las unidades de la caja (1 o más).', 'warning'); return; }
       const igual = (k, x, y) => k === 'lote' ? loteN(x) === loteN(y) : k === 'vence' ? fechaN(x) === fechaN(y) : String(x || '') === String(y || '');
-      const objetivo = unaSola ? [a] : grupo, cambiosDe = (b) => { const c = {}; Object.keys(nuevo).forEach(k => { if (!igual(k, b[k], nuevo[k])) c[k] = nuevo[k]; }); if (cant != null && b === a && cant !== num(b.contenido)) { c.contenido = cant; c.inicial = cant; } return c; };
+      const objetivo = unaSola ? [a] : grupo, cambiosDe = (b) => { const c = {}; Object.keys(nuevo).forEach(k => { const prevV = k === 'bodega' ? bodegaActualDe(b) : b[k]; if (!igual(k, prevV, nuevo[k])) c[k] = nuevo[k]; }); if (c.bodega != null) c.bodegaActual = c.bodega; if (cant != null && b === a && cant !== num(b.contenido)) { c.contenido = cant; c.inicial = cant; } return c; };
       let conCambios = objetivo.map(b => [b, cambiosDe(b)]).filter(([, c]) => Object.keys(c).length);
       if (!conCambios.length) { ov.cerrar(); return; }
       /* 4.324 (C4): si cambia el lote o el vencimiento, también cambia en Existencias (una transacción, con REASIGNA_LOTE). Una caja grande arrastra sus interiores. */
@@ -1660,7 +1741,7 @@
     r.querySelectorAll('[data-x]').forEach(b => b.onclick = () => { const x = b.dataset.x; if (x === 'oc') porOC().then(ov => { if (ov) { const o = ov._fin; ov._fin = () => { if (o) o(); abrir(); }; } }); else if (x === 'nueva') etiquetar({}); else if (x === 'existente') etiquetar({ conteo: true }); else escanear(x === 'contar' ? 'conteo' : 'ver').then(ov => { if (ov) { const o = ov._fin; ov._fin = () => { o(); abrir(); }; } }); });
     try {
       const l = await listar(), t = r.querySelector('#bu-tab'), est = (e) => l.filter(b => b.estado === e).length;
-      t.innerHTML = l.length ? `<p class="si-v">${l.length} bulto(s): ${est('CERRADA')} cerrados · ${est('ABIERTA')} abiertos · ${est('VACIA')} vacíos.</p><div class="fp-tw"><table class="si-tb"><thead><tr><th>Folio</th><th>Producto</th><th>Lote</th><th>Bulto</th><th>Contenido</th><th>Estado</th><th>Etiqueta</th><th>Bodega</th></tr></thead><tbody>${l.slice(0, 300).map(b => `<tr><td>${esc(b.folio)}</td><td>${esc(b.nombre)}</td><td>${esc(b.lote)}</td><td>${b.n}/${b.de}</td><td>${b.contenido}/${b.inicial || b.porCaja}</td><td><span class="bu-est bu-est-${esc(b.estado)}">${esc(b.estado)}</span></td><td><span class="bu-imp bu-imp-${estadoImp(b)}">${esc(textoImp(b))}</span></td><td>${esc(b.bodega)}</td></tr>`).join('')}</tbody></table></div>` : '<p class="si-v">Aún no hay bultos etiquetados.</p>';
+      t.innerHTML = l.length ? `<p class="si-v">${num(l.length)} bulto(s): ${num(est('CERRADA'))} cerrados · ${num(est('ABIERTA'))} abiertos · ${num(est('VACIA'))} vacíos.</p><div class="fp-tw"><table class="si-tb"><thead><tr><th>Folio</th><th>Producto</th><th>Lote</th><th>Bulto</th><th>Contenido</th><th>Estado</th><th>Etiqueta</th><th>Bodega / Ubicación</th></tr></thead><tbody>${l.slice(0, 300).map(b => { const sar = codigoSARValido(b.codigoSAR), bod = bodegaActualDe(b), ub = ubicacionActualDe(b); return `<tr><td>${esc(b.folio)}</td><td>${esc(b.nombre)}${sar ? '<small>' + esc(sar) + '</small>' : ''}</td><td>${esc(b.lote)}</td><td>${num(b.n)}/${num(b.de)}</td><td>${num(b.contenido)}/${num(b.inicial || b.porCaja)}</td><td><span class="bu-est bu-est-${esc(b.estado)}">${esc(b.estado)}</span></td><td><span class="bu-imp bu-imp-${esc(estadoImp(b))}">${esc(textoImp(b))}</span></td><td>${esc(bod || '—')}${ub ? '<small>' + esc(ub.codigo) + '</small>' : ''}</td></tr>`; }).join('')}</tbody></table></div>` : '<p class="si-v">Aún no hay bultos etiquetados.</p>';
     } catch (e) { r.querySelector('#bu-tab').innerHTML = '<p class="si-v">No pude leer los bultos.</p>'; }
   }
 
@@ -1740,6 +1821,6 @@
     inp.addEventListener('input', () => { clearTimeout(tm); tm = setTimeout(() => registrar('nada'), 250); });
     pintar(''); setTimeout(() => inp.focus(), 50); return ov;
   }
-  window.SAR_Bultos = { actualizarFichaProducto, crearEntrega, cambiaLoteEntrega, armarGrupoBultosCaja, armarUnidadesSueltas, esImpresa, anulado, resumenImpresionCaja, modalSeleccionImpresion, prefAgregar, reasignarLote, moverLote, unidadesEtiquetas, esTag, avisoTag, esUnidad, uds, foliosPosibles, leerLeido, sacarUnidades, eventoCaja, corregirQueda, marcarVacia, volverACerrada, topeCaja, rechazoSacar, fefo, vencida, armarUnidad, filaEvento, docEvento, abiertaInfo, fechaEtiqueta, lineaOrigen, htmlVistaPreviaEtiqueta, reservarFolios, reservarTramo, quedanReservados, leerCajasTx, leerConCamara, leer, sacar, probarPistola, hojaPrueba, code39, i2de5, planCajas, registrarConteo, diferencias, enLote, porOC, abrirEtiquetas, editar, imprimir, marcarImpresas, estadoImp, estadoOC, faltantesOC, desdeRecepcion, repartirEnCajas, cargarQR, matrizQR, abrir, etiquetar, escanear, ofrecerRecepcion, pdf, crear, listar, sugerirPorCaja, repartirCajas, folioDe, digitos, resumirConteo, ultimosIngresosDe, cargarUltimosIngresos, registrarUltimoIngreso, marcarIngresoImpreso, renderBloqueUltimosIngresos };
+  window.SAR_Bultos = { bodegaActualDe, ubicacionActualDe, codigoSARValido, actualizarFichaProducto, crearEntrega, cambiaLoteEntrega, armarGrupoBultosCaja, armarUnidadesSueltas, esImpresa, anulado, resumenImpresionCaja, modalSeleccionImpresion, prefAgregar, reasignarLote, moverLote, unidadesEtiquetas, esTag, avisoTag, esUnidad, uds, foliosPosibles, leerLeido, sacarUnidades, eventoCaja, corregirQueda, marcarVacia, volverACerrada, topeCaja, rechazoSacar, fefo, vencida, armarUnidad, filaEvento, docEvento, abiertaInfo, fechaEtiqueta, lineaOrigen, htmlVistaPreviaEtiqueta, reservarFolios, reservarTramo, quedanReservados, leerCajasTx, leerConCamara, leer, sacar, probarPistola, hojaPrueba, code39, i2de5, planCajas, registrarConteo, diferencias, enLote, porOC, abrirEtiquetas, editar, imprimir, marcarImpresas, estadoImp, estadoOC, faltantesOC, desdeRecepcion, repartirEnCajas, cargarQR, matrizQR, abrir, etiquetar, escanear, ofrecerRecepcion, pdf, crear, listar, sugerirPorCaja, repartirCajas, folioDe, digitos, resumirConteo, ultimosIngresosDe, cargarUltimosIngresos, registrarUltimoIngreso, marcarIngresoImpreso, renderBloqueUltimosIngresos };
   if (typeof module !== 'undefined' && module.exports) module.exports = window.SAR_Bultos;
 })(typeof window !== 'undefined' ? window : globalThis, typeof document !== 'undefined' ? document : { body: null, addEventListener() {} });

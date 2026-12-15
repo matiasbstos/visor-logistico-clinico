@@ -206,7 +206,7 @@
       const so = await tx.get(refO); if (!so.exists()) throw new Error(`${l.nombre}: la ficha de origen ya no existe.`);
       const sd = misma ? so : await tx.get(refD), sa = await tx.get(refA);
       const ctr = !misma && !est.folio && window.SAR_Folio ? await window.SAR_Folio.leer(tx, 'TRA') : null;
-      const cajasW = l.caja && l.caja.folio && B() && B().leerCajasTx ? await B().leerCajasTx(tx, F, D, [{ folio: l.caja.folio, qty: q }], { ref: histId, destino: u.bodegaNombre, directo: true }) : null;
+      const cajasW = l.caja && l.caja.folio && B() && B().leerCajasTx ? await B().leerCajasTx(tx, F, D, [{ folio: l.caja.folio, qty: q }], { ref: histId, destino: u.bodegaNombre, directo: true, destinoInsumoId: refD.id, ubicacionDestino: { codigo: u.codigo, ruta } }) : null;
       const d = so.data();
       if (d.status === 'CUARENTENA') throw new Error(`${l.nombre} está en CUARENTENA: no se puede mover.`);
       if (/^en tr[aá]nsito$/i.test(String(d.location || '').trim())) throw new Error(`${l.nombre} está «En tránsito»: recíbelo primero en su bodega.`);
@@ -218,7 +218,8 @@
       { const dd0 = misma ? d : (sd.exists() ? sd.data() : null), enDest = dd0 ? lotesDe(dd0).filter(b => loteK(b.batch) === loteK(lb.batch)).reduce((t, b) => t + num(b.quantity), 0) : 0;
         const ya = await asignadoLote(F, D, refD.id, u.bodegaId, lb.batch), tope = enDest + (misma ? 0 : q);
         if (ya + q > tope) throw new Error(`${l.nombre}: del lote ${loteK(lb.batch)} ya hay ${ya} u. ubicadas en ${u.bodegaNombre} y el stock es ${enDest} u.; no se pueden ubicar ${q} más.`); }
-      const base = { insumoId: l.insumoId, insumoName: d.name || l.nombre, quantity: q, batch: String(lb.batch || 'S/L'), expirationDate: String(lb.expirationDate || ''), ubicacion: u.codigo, ubicacionDestino: u.codigo, ubicacionRuta: ruta, destinoId: u.bodegaId, opUbicar: est.opId, ...(l.caja && l.caja.folio ? { caja: l.caja.folio, bultos: [String(l.caja.folio).trim()] } : {}), ...(d.codigoSAR ? { codigoSAR: d.codigoSAR } : {}) };
+      const ubOriC = l.caja && l.caja.ubicacionOrigen ? String(l.caja.ubicacionOrigen).trim() : '';
+      const base = { insumoId: l.insumoId, insumoName: d.name || l.nombre, quantity: q, batch: String(lb.batch || 'S/L'), expirationDate: String(lb.expirationDate || ''), ubicacion: u.codigo, ...(ubOriC ? { ubicacionOrigen: ubOriC } : {}), ubicacionDestino: u.codigo, ubicacionRuta: ruta, destinoId: u.bodegaId, opUbicar: est.opId, ...(l.caja && l.caja.folio ? { caja: l.caja.folio, bultos: [String(l.caja.folio).trim()] } : {}), ...(d.codigoSAR ? { codigoSAR: d.codigoSAR } : {}) };
       let folio = '';
       if (misma) {
         tx.update(refO, { updatedAt: F.serverTimestamp() });   /* B.A.: dos «solo ubicar» del mismo lote a la vez chocan aquí y el segundo relee lo asignado */
@@ -245,7 +246,7 @@
       if (refMx) { const m0 = smx.exists() ? ent(smx.data().max) : 0, max = ent(l.max) > 0 ? ent(l.max) : Math.max(m0, otrosLotes + asg.cantidad);
         if (max !== m0) tx.set(refMx, { modelo: 'maximo', bodegaId: u.bodegaId, codigo: u.codigo, ruta, insumoId: refD.id, insumoName: d.name || l.nombre, max, actualizadoPor: usuario(), actualizadoEn: new Date().toISOString() }); }
       if (cierre) tx.update(refSol, cierre);
-      if (cajasW) cajasW();
+      if (cajasW) cajasW({ ref: folio || histId, destinoInsumoId: refD.id, ubicacionDestino: { codigo: u.codigo, ruta } });
       return { folio, tipo: misma ? 'ubicacion' : 'traspaso', destinoId: refD.id };
     });
   }
@@ -457,10 +458,16 @@
     if (!est.ubicacion) { toast('Primero la ubicación', 'Lee la etiqueta del mueble, repisa o bandeja antes que el producto.', 'warning'); return false; }
     await cargarInsumos();
     if (r.caja && r.caja.folio) {
-      const b = B() && B().leer ? await B().leer(r.caja.folio).catch(() => null) : null, bod = String((b && b.bodega) || '').trim();
-      let ficha = insumos.find(x => x.id === r.insumoId && normBod(x.location) === normBod(bod)) || insumos.find(x => norm(x.name) === norm(r.nombre) && normBod(x.location) === normBod(bod));
+      const b = B() && B().leer ? await B().leer(r.caja.folio).catch(() => null) : null;
+      const bod = String((b && (b.bodegaActual || b.bodega)) || r.bodegaActual || '').trim();
+      const vigentes = insumos.filter(x => !x.fusionadoEn && x.estado !== 'FUSIONADO');
+      const sarR = (r.codigoSAR && r.codigoSAR !== '#N/A') ? String(r.codigoSAR).trim().toUpperCase() : '';
+      let ficha = vigentes.find(x => x.id === r.insumoId && normBod(x.location) === normBod(bod))
+        || (sarR && vigentes.find(x => String(x.codigoSAR || '').trim().toUpperCase() === sarR && normBod(x.location) === normBod(bod)))
+        || vigentes.find(x => norm(x.name) === norm(r.nombre) && normBod(x.location) === normBod(bod));
       if (!ficha) { toast('Sin stock donde figura la caja', `${r.caja.folio} figura en ${bod || 'otra bodega'}, pero ahí no hay stock de ${r.nombre}. Elige el origen.`, 'warning'); const l = await elegirOrigen({ name: r.nombre }, r); if (!l) return false; sumar(l); return true; }
-      sumar({ tipo: 'bodega', insumoId: ficha.id, nombre: ficha.name, lote: r.lote, vence: r.vence, bodegaOrigen: ficha.location, qty: r.qty, controlado: !!ficha.controlado, caja: { folio: r.caja.folio } });
+      const ubOri = b && b.ubicacionActual && b.ubicacionActual.codigo ? String(b.ubicacionActual.codigo).trim() : '';
+      sumar({ tipo: 'bodega', insumoId: ficha.id, nombre: ficha.name, lote: r.lote, vence: r.vence, bodegaOrigen: ficha.location, qty: r.qty, controlado: !!ficha.controlado, caja: { folio: r.caja.folio, ...(ubOri ? { ubicacionOrigen: ubOri } : {}) } });
       return true;
     }
     const p = insumos.find(x => x.id === r.insumoId) || { name: r.nombre };

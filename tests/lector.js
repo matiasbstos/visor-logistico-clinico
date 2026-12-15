@@ -120,6 +120,69 @@ t('sin colisión global: oc-lector.js conserva window.SAR_Lector y lector-codigo
   assert.strictEqual(typeof window.SAR_LectorCodigos.montar, 'function', 'lector-codigos expone window.SAR_LectorCodigos.montar');
 });
 
+t('Bloque 4 LPN en Traspasos: pistoleo dinámico auto-origen, bloqueo de bodega distinta, prioridad codigoSAR y unificación SAR_Bultos', async () => {
+  await setDoc(doc(db, 'Insumos', 'ap-orig'), {
+    name: 'APOSITO 10X20', codigoSAR: 'SAR-000083', codigoMP: '998877', location: 'Bodega Transitoria',
+    quantity: 80, unidadesPorCaja: 20, batches: [{ batch: 'L1', quantity: 80, expirationDate: '2029-05-01', provider: 'CRANBERRY', oc: 'OC-777', rec: 'REC-77' }]
+  });
+  await setDoc(doc(db, 'Insumos', 'ap-cam-adoptado'), {
+    name: 'APOSITO 10X20', codigoSAR: 'SAR-000083', codigoMP: '998877', location: 'Bodega CAM',
+    quantity: 10, batches: [{ batch: 'L0', quantity: 10, expirationDate: '2028-01-01' }]
+  });
+  await setDoc(doc(db, 'Contadores', 'bulto-BUL-2026-008001'), caja({
+    folio: 'BUL-2026-008001', nombre: 'APOSITO 10X20', codigoSAR: 'SAR-000083', insumoId: 'ap-orig', lote: 'L1', vence: '2029-05-01',
+    bodega: 'Bodega Transitoria', bodegaActual: 'Bodega Transitoria', ubicacionActual: { codigo: 'BT-E2', ruta: 'Estante 2' }, contenido: 20, inicial: 20
+  }));
+  await setDoc(doc(db, 'Contadores', 'bulto-BUL-2026-008002'), caja({
+    folio: 'BUL-2026-008002', nombre: 'APOSITO 10X20', codigoSAR: 'SAR-000083', insumoId: 'ap-orig', lote: 'L1', vence: '2029-05-01',
+    bodega: 'Bodega Transitoria', bodegaActual: 'Bodega Transitoria', contenido: 20, inicial: 20
+  }));
+  await setDoc(doc(db, 'Contadores', 'bulto-BUL-2026-008003'), caja({
+    folio: 'BUL-2026-008003', nombre: 'OTRO', insumoId: 'x', bodega: 'Bodega CAM', bodegaActual: 'Bodega CAM', contenido: 10, inicial: 10
+  }));
+
+  // 1. Validación auto-origen y bloqueo estricto de bodega distinta
+  const vAuto = T.validarBodegaBultoTraspaso(await ver('Contadores', 'bulto-BUL-2026-008001'), '');
+  assert.strictEqual(vAuto.ok, true); assert.strictEqual(vAuto.autoOrigen, true); assert.strictEqual(vAuto.bodega, 'Bodega Transitoria'); assert.strictEqual(vAuto.ubicacion, 'Estante 2');
+  const vOk = T.validarBodegaBultoTraspaso(await ver('Contadores', 'bulto-BUL-2026-008002'), 'Bodega Transitoria');
+  assert.strictEqual(vOk.ok, true); assert.strictEqual(vOk.autoOrigen, false);
+  const vBloq = T.validarBodegaBultoTraspaso(await ver('Contadores', 'bulto-BUL-2026-008003'), 'Bodega Transitoria');
+  assert.strictEqual(vBloq.ok, false); assert.ok(/Bodega CAM/.test(vBloq.mensaje));
+
+  // 2. strictBodega en L.interpretar bloquea mezclar bodega distinta
+  const rBloq = await L.interpretar('BUL-2026-008003', { bodega: () => 'Bodega Transitoria', strictBodega: true, productos: () => [], leidos: new Map() });
+  assert.strictEqual(rBloq, null);
+
+  // 3. Traspaso completo + parcial con destino resuelto por codigoSAR + bodega (ap-cam-adoptado)
+  const rMov = await T.moverUno('ap-orig', 'Bodega Transitoria', 'Bodega CAM', [{ clave: 'L1|2029-05-01', qty: 25 }], 'traspaso lpn', {
+    cajas: [{ folio: 'BUL-2026-008001', qty: 20 }, { folio: 'BUL-2026-008002', qty: 5 }], destinoCaja: 'Bodega CAM', directo: true
+  });
+  assert.strictEqual(rMov.destinoId, 'ap-cam-adoptado');
+  const b1 = await ver('Contadores', 'bulto-BUL-2026-008001'), b2 = await ver('Contadores', 'bulto-BUL-2026-008002');
+  assert.strictEqual(b1.bodegaActual, 'Bodega CAM');
+  assert.strictEqual(b1.ubicacionActual, null);
+  assert.strictEqual(b1.insumoId, 'ap-cam-adoptado');
+  assert.strictEqual(b1.historial[b1.historial.length - 1].accion, 'TRASLADO');
+  assert.strictEqual(b2.bodegaActual, 'Bodega Transitoria');
+  assert.strictEqual(b2.contenido, 15);
+  assert.strictEqual(b2.insumoId, 'ap-orig');
+  const movTr = F.todos('Historial_Movimientos').filter(h => h.bodegaOrigen === 'Bodega Transitoria' && h.bodegaDestino === 'Bodega CAM').pop();
+  assert.deepStrictEqual(movTr.bultos, ['BUL-2026-008001', 'BUL-2026-008002']);
+
+  // 4. prepararLineasBultosTraspaso omite líneas que ya viajaron con BUL-... y conserva proveedor/OC/codigoSAR en las demás
+  const dOrig = await ver('Insumos', 'ap-orig');
+  const lineas = T.prepararLineasBultosTraspaso([
+    { id: 'ap-orig', destinoId: 'ap-cam-adoptado', name: 'APOSITO 10X20', d: dOrig, lotes: [{ clave: 'L1|2029-05-01', qty: 20 }], cajas: [{ folio: 'BUL-2026-008001', qty: 20 }] },
+    { id: 'ap-orig', destinoId: 'ap-cam-adoptado', name: 'APOSITO 10X20', d: dOrig, lotes: [{ clave: 'L1|2029-05-01', qty: 15 }], cajas: [] }
+  ], 'Bodega Transitoria', 'Bodega CAM', []);
+  assert.strictEqual(lineas.length, 1);
+  assert.strictEqual(lineas[0].total, 15);
+  assert.strictEqual(lineas[0].codigoSAR, 'SAR-000083');
+  assert.strictEqual(lineas[0].proveedor, 'CRANBERRY');
+  assert.strictEqual(lineas[0].oc, 'OC-777');
+  assert.strictEqual(lineas[0].rec, 'REC-77');
+});
+
 (async () => {
   for (const [nombre, f] of pruebas) { try { await f(); n++; console.log('OK    ' + nombre); } catch (e) { mal++; console.log('FALLA ' + nombre + ' → ' + (e && e.stack || e)); } }
   console.log(`\n${n} OK · ${mal} con falla`); process.exit(mal ? 1 : 0);

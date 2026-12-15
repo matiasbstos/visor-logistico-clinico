@@ -100,6 +100,11 @@
             { t: 'Abre el Kardex desde Existencias o Auditoría', x: 'En Existencias o en Auditoría → Disponible pulsa «Kardex» (o el nombre del producto para ir a Contable). También puedes revisar todos los movimientos en la pantalla Historial.', img: null },
             { t: 'Filtra por bodega y por lote', x: 'En vista global («Todas las bodegas») los traspasos internos muestran Origen → Destino con efecto neto 0 en el total. Al elegir una bodega, el traspaso suma (+) si entró o resta (-) si salió. Al filtrar por lote en movimientos con varios lotes, el Kardex toma solo las unidades de ese lote.', img: null },
             { t: 'Revisa el bulto y el efecto en saldos', x: 'Cada fila muestra fecha y hora exacta, bodega y ubicación origen → destino, bulto escaneado (BUL-…), referencia u orden de compra, efecto en Contable y Disponible, saldo resultante y responsable.', img: null }
+        ] },
+        { id: 'etiqueta-lpn-traspasos', titulo: 'Etiqueta única LPN (BUL) y traspasos con pistola', resumen: 'Etiqueta reutilizable entre bodegas y carga automática al escanear un bulto en Transferencias o Ubicar.', vistas: ['view-transferencias', 'view-bultos', 'view-ubicar'], pasos: [
+            { t: 'Etiqueta LPN válida en cualquier bodega', x: 'Cada etiqueta BUL muestra el código SAR, producto, lote, vencimiento, proveedor, código de barras y QR. La bodega no se imprime por defecto (solo si marcas «Incluir bodega actual en etiqueta»), para que la etiqueta siga sirviendo después de cualquier traspaso.', img: null },
+            { t: 'Pistolea en Transferencias sin elegir origen antes', x: 'Al abrir Transferencias puedes escanear de inmediato un BUL: el sistema detecta su bodega actual y ubicación, fija el origen y carga producto y lote. No se permite mezclar en el mismo traspaso un bulto que figura en otra bodega.', img: null },
+            { t: 'Traspaso completo vs parcial y reubicación', x: 'Si trasladas el saldo completo del bulto, el BUL pasa a la bodega destino y queda registrado en su historial y en el Kardex. Si trasladas solo algunas unidades, el bulto permanece en origen con el saldo descontado. Al ubicar un BUL en un estante desde Ubicar, su ubicación actual se actualiza de inmediato.', img: null }
         ] }
     ];
 })(window);

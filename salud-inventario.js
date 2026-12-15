@@ -324,7 +324,7 @@
     bultosTodos.forEach(({ id, data: b }) => {
       if (!b || b.anulado || esTag(b) || b.nivel === 'unidad') return;
       const est = String(b.estado || '').toUpperCase();
-      if (['VACIA', 'ENTREGADA', 'ANULADA'].includes(est)) return;
+      if (['VACIA', 'ENTREGADA', 'ANULADA', 'ANULADO'].includes(est)) return;
       const cont = num(b.contenido);
       if (!(cont > 0)) return;
       const folio = limpia(b.folio || id.replace(/^bulto-/, ''));

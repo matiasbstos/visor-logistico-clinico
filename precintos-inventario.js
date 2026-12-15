@@ -31,8 +31,55 @@
     cods.push(suma % 103, 106);
     return cods.map(c => C128[c]).join('').split('').map(Number);
   }
+  /** Code 128 automático (v21.340): alterna óptimamente entre Subset B y Subset C para pares numéricos. */
+  function barrasAuto(texto) {
+    const s = String(texto == null ? '' : texto).replace(/[^\x20-\x7E]/g, '');
+    if (!s) return barras('00');
+    const digSeguidos = (pos) => {
+      let n = 0;
+      while (pos + n < s.length && s.charCodeAt(pos + n) >= 48 && s.charCodeAt(pos + n) <= 57) n++;
+      return n;
+    };
+    const cods = [];
+    let i = 0;
+    const d0 = digSeguidos(0);
+    let modoC = (d0 >= 4) || (d0 === s.length && d0 >= 2 && d0 % 2 === 0);
+    cods.push(modoC ? 105 : 104);
+    while (i < s.length) {
+      if (modoC) {
+        const d = digSeguidos(i);
+        if (d >= 2) {
+          cods.push(Number(s.slice(i, i + 2)));
+          i += 2;
+        } else {
+          cods.push(100); // cambio C -> B
+          modoC = false;
+        }
+      } else {
+        const d = digSeguidos(i);
+        const convieneC = (d >= 6) || (d >= 4 && i + d === s.length && d % 2 === 0);
+        if (convieneC) {
+          cods.push(99); // cambio B -> C
+          modoC = true;
+        } else if (d >= 5 && i + d === s.length && d % 2 === 1) {
+          // 1 dígito en B y luego pares pares en C hasta el final (óptimo)
+          cods.push(s.charCodeAt(i) - 32);
+          i++;
+          cods.push(99);
+          modoC = true;
+        } else {
+          cods.push(s.charCodeAt(i) - 32);
+          i++;
+        }
+      }
+    }
+    let suma = cods[0];
+    for (let k = 1; k < cods.length; k++) suma += cods[k] * k;
+    cods.push(suma % 103, 106);
+    return cods.map(c => C128[c]).join('').split('').map(Number);
+  }
   function barrasSVG(texto, alto, juegoB) {
-    const a = juegoB ? barrasB(texto) : barras(digitos(texto)), total = a.reduce((x, y) => x + y, 0); let x = 0, r = '';
+    const a = juegoB === 'auto' ? barrasAuto(texto) : (juegoB ? barrasB(texto) : barras(digitos(texto))), total = a.reduce((x, y) => x + y, 0); let x = 0, r = '';
     a.forEach((w, i) => { if (i % 2 === 0) r += '<rect x="' + x + '" y="0" width="' + w + '" height="' + alto + '"/>'; x += w; });
     return '<svg class="pr-bar" viewBox="0 0 ' + total + ' ' + alto + '" preserveAspectRatio="none" aria-label="Código de barras ' + esc(texto) + '"><g fill="#000">' + r + '</g></svg>';
   }
@@ -246,7 +293,7 @@
     b.addEventListener('click', abrir); h.insertAdjacentElement('afterend', b);
   }
   if (typeof document !== 'undefined' && document.addEventListener) document.addEventListener('DOMContentLoaded', montarBoton);
-  const api = { barrasB, etiquetaOxiHTML, abrirOxigeno, barras, digitos, folio, etiquetaHTML, campos, abrir, imprimir, pdf, ESTADOS };
+  const api = { barrasB, barrasAuto, barrasSVG, etiquetaOxiHTML, abrirOxigeno, barras, digitos, folio, etiquetaHTML, campos, abrir, imprimir, pdf, ESTADOS };
   if (typeof window !== 'undefined') window.SAR_Precintos = api;
   if (typeof module !== 'undefined') module.exports = api;
 })(typeof window !== 'undefined' ? window : {}, typeof document !== 'undefined' ? document : {});

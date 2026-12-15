@@ -109,7 +109,7 @@
     const nBod = f.bodega ? normBod(f.bodega) : '';
     return (Array.isArray(bultos) ? bultos : []).filter(b => {
       if (!b || b.tipo !== 'bulto') return false;
-      if (b.anulado || b.estado === 'ANULADA' || b.estado === 'VACIA' || b.estado === 'ENTREGADA') return false;   // ENTREGADA: la unidad ya salió
+      if (b.anulado || ['ANULADA', 'ANULADO', 'VACIA', 'ENTREGADA'].includes(String(b.estado || '').toUpperCase())) return false;   // ENTREGADA: la unidad ya salió
       if (!(num(b.contenido) > 0)) return false;
       const matchProd = (f.insumoId && b.insumoId && b.insumoId === f.insumoId) || (nProd && norm(b.nombre) === nProd);
       if (!matchProd) return false;
@@ -290,7 +290,7 @@
       x.stock += ent(q); porNombre.set(k, x);
     };
     (insumos || []).forEach(i => lotesDeInsumoDoc(i).forEach(b => { if (coincide(b.batch, b.expirationDate)) sumar(i.name, i.id, i.location || i.bodegaNombre, b.batch, b.expirationDate, b.quantity); }));
-    (bultos || []).forEach(b => { if (b && !b.anulado && b.estado !== 'ANULADA' && coincide(b.lote, b.vence)) sumar(b.nombre, b.insumoId, b.bodega, b.lote, b.vence, 0); });
+    (bultos || []).forEach(b => { if (b && !b.anulado && !['ANULADA', 'ANULADO'].includes(String(b.estado || '').toUpperCase()) && coincide(b.lote, b.vence)) sumar(b.nombre, b.insumoId, b.bodega, b.lote, b.vence, 0); });
     let l = [...porNombre.values()];
     if (cl && cl !== 'SL' && mes && l.some(x => x.porVence)) l = l.filter(x => x.porVence);   // con vencimiento: solo los que también coinciden en el mes
     return l.sort((a, b) => (b.porVence - a.porVence) || (b.stock - a.stock)).slice(0, 6);

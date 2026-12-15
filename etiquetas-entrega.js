@@ -34,7 +34,7 @@
   }
   /** Puro: etiquetas ACTIVAS (caja grande no vacía ni anulada, no tag ni unidad) del mismo producto y lote. */
   function etiquetasActivas(bultos, l) {
-    return (bultos || []).filter(b => b && b.nivel !== 'interior' && b.nivel !== 'unidad' && b.anulado !== true && b.estado !== 'ANULADA' && b.estado !== 'VACIA' && b.tipo !== 'tag-conteo'
+    return (bultos || []).filter(b => b && b.nivel !== 'interior' && b.nivel !== 'unidad' && b.anulado !== true && !['ANULADA', 'ANULADO', 'VACIA'].includes(String(b.estado || '').toUpperCase()) && b.tipo !== 'tag-conteo'
       && ((l.insumoId && b.insumoId === l.insumoId) || norm(b.nombre) === norm(l.nombre)) && loteN(b.lote) === loteN(l.lote));
   }
   /** Puro: separa las líneas que ya tienen etiqueta activa (o cajas pistoleadas: ya venían etiquetadas) de las que no. */

@@ -403,6 +403,71 @@ async function caso(nombre, fn) {
     assert.ok(csv.includes('"\'=HYPERLINK(""http://evil"") INSUMO CON FORMULA"'), 'Formula peligrosa debe quedar neutralizada con apostrofo');
   });
 
+  await caso('8. v21.340: Monitor de Salud excluye estrictamente bultos con estado ANULADO (0 falsos hallazgos)', async () => {
+    const diag = Salud.diagnosticarSalud({
+      insumos: [
+        {
+          id: 'ins-sano-340',
+          data: {
+            codigoSAR: 'SAR-000340',
+            name: 'GUANTE ESTERIL 7.5',
+            location: 'Bodega Central',
+            quantity: 10,
+            reservado: 0,
+            sobregiro: 0,
+            batches: [{ batch: 'L-340', quantity: 10, expirationDate: '2029-01-01' }]
+          }
+        }
+      ],
+      bultos: [
+        {
+          id: 'bulto-BUL-2026-007030',
+          data: {
+            tipo: 'bulto',
+            folio: 'BUL-2026-007030',
+            estado: 'ANULADO',
+            anulado: true,
+            reemplazadoPor: 'BUL-2026-007031',
+            insumoId: 'ins-sano-340',
+            bodega: 'Bodega CAM', // bodega vieja distinta y contenido excesivo que NO deben generar alerta
+            bodegaActual: 'Bodega CAM',
+            lote: 'L-340',
+            contenido: 500
+          }
+        },
+        {
+          id: 'bulto-BUL-2026-007030-SIN-FLAG',
+          data: {
+            tipo: 'bulto',
+            folio: 'BUL-2026-007030-SIN-FLAG',
+            estado: 'ANULADO', // solo estado ANULADO sin boolean anulado también debe excluirse
+            insumoId: 'ins-inexistente',
+            bodega: 'Bodega Central',
+            lote: 'L-340',
+            contenido: 99
+          }
+        },
+        {
+          id: 'bulto-BUL-2026-007031',
+          data: {
+            tipo: 'bulto',
+            folio: 'BUL-2026-007031',
+            estado: 'CERRADA',
+            insumoId: 'ins-sano-340',
+            bodega: 'Bodega Central',
+            bodegaActual: 'Bodega Central',
+            lote: 'L-340',
+            contenido: 10
+          }
+        }
+      ],
+      actas: []
+    });
+
+    assert.strictEqual(diag.bultosLPN.length, 0, 'Bultos ANULADO no deben generar hallazgos');
+    assert.strictEqual(diag.resumen.totalHallazgos, 0);
+  });
+
   console.log(`\nResultado: ${ok} ok, ${mal} fallaron.`);
   if (mal > 0) process.exit(1);
 })();

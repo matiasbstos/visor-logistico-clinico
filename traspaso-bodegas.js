@@ -442,6 +442,10 @@
 
   /** Puro (Bloque 4 LPN): valida la bodega actual de un bulto contra la bodega de origen elegida en Traspasos. */
   function validarBodegaBultoTraspaso(bulto, bodegaOrigenActual) {
+    if (bulto && (bulto.anulado === true || ['ANULADO', 'ANULADA'].includes(String(bulto.estado || '').toUpperCase()))) {
+      const rep = bulto.reemplazadoPor ? ` · reemplazada por ${bulto.reemplazadoPor}` : '';
+      return { ok: false, autoOrigen: false, bodega: '', ubicacion: '', mensaje: `${bulto.folio || 'La etiqueta'} fue anulada y no se puede utilizar${rep}.` };
+    }
     const bodReal = String((bulto && (bulto.bodegaActual || bulto.bodega)) || '').trim();
     const ubObj = bulto && bulto.ubicacionActual;
     const ub = ubObj && (ubObj.ruta || ubObj.codigo) ? String(ubObj.ruta || ubObj.codigo).trim() : '';
@@ -460,7 +464,7 @@
   function prepararLineasBultosTraspaso(ok, desde, hasta, bultosExistentes) {
     const mapa = new Map(), bs = Array.isArray(bultosExistentes) ? bultosExistentes : [];
     const tieneBultoActivo = (insIds, nombre, lote) => bs.some(b => {
-      if (!b || b.nivel === 'interior' || b.nivel === 'unidad' || b.anulado === true || b.estado === 'ANULADA' || b.estado === 'VACIA' || b.tipo === 'tag-conteo') return false;
+      if (!b || b.nivel === 'interior' || b.nivel === 'unidad' || b.anulado === true || ['ANULADO', 'ANULADA', 'VACIA'].includes(String(b.estado || '').toUpperCase()) || b.tipo === 'tag-conteo') return false;
       const mismoProd = (b.insumoId && insIds.includes(b.insumoId)) || norm(b.nombre) === norm(nombre);
       return mismoProd && loteN(b.lote) === loteN(lote);
     });

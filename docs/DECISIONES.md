@@ -2486,3 +2486,18 @@ Pedido del usuario (12-12): descargar el contable y el disponible en Excel, mand
   5. `sobregirosCobertura`: sobregiros activos (`sobregiro > 0`) mostrando cobertura disponible del mismo `codigoSAR` (o `codigoMP`/nombre) en otras bodegas y acceso directo a Transferencias o Auditoría.
 - **Exportación y compatibilidad:** Incluye exportación CSV (con `celdaSegura` y BOM UTF-8) y Excel (`XLSX`), preservando intactas las funciones históricas `v21.228` (`analizar`, `corregirNombre`, `asignarBodega`, `resolverDeuda`).
 - **Pruebas:** `tests/salud-inventario.js` (7 casos cubriendo inventario sano, los 5 chequeos, 0 escrituras garantizado con espías en `fsmem.js` y neutralización de fórmulas CSV) + verificación E2E en Chromium (`#view-salud-inventario`). Guía agregada en `manual/guias.js`.
+
+### 4.370 Doble formato 100x60 / 50x30 mm (Code 128 Subset C), etiquetado en Actas EMITIDA y gestión/anulación de bultos (v21.340)
+
+- **Doble formato Zebra ZD230 (`precintos-inventario.js`, `bultos.js`):**
+  - Se incorporó `barrasAuto` / `code128Auto` con compresión automática Code 128 (alternancia óptima Subset B/C para pares numéricos), reduciendo el ancho modular de folios de 15 caracteres como `BUL-2026-007030`.
+  - Formato `50x30` (50 × 30 mm horizontal, 203 dpi): cabecera con `codigoSAR` + cantidad/índice, nombre en máx. 2 líneas con truncado limpio, línea compacta `Lote` / `Vto`, código de barras Code 128 a ancho completo con quiet zone >= 3,5 mm a cada lado y folio debajo; omite QR, logo, proveedor, OC y bodega por defecto para maximizar legibilidad.
+  - Selector de formato disponible en todos los puntos de entrada (creación, reimpresión, selección post-creación, Impresión por OC, Recepción por OC, Traspasos y Actas), con preselección inteligente (`100x60` para cajas maestras, `50x30` para internas/unidades, preferencia manual en `localStorage`) e impresión en tandas separadas para no mezclar rollos en la impresora.
+- **Actas de Entrega y Solicitudes (`actas-entrega.js`, `solicitudes-insumos.js`):**
+  - El botón «Etiquetar» queda habilitado inmediatamente en Actas en estado `EMITIDA` (listado, detalle y al emitir antes de confirmar) y en Solicitudes en preparación, abriendo directamente el modal unificado `SAR_Bultos.etiquetar(...)` con `codigoSAR`, lote, vencimiento, cantidad, proveedor/OC real y bodega.
+- **Gestión sin duplicación y blindaje `ANULADO` (`bultos.js`, `lector-codigos.js`, `traspaso-bodegas.js`, `ubicar.js`, `salud-inventario.js`):**
+  - `agregarInteriores(folioPadre, opc)` permite añadir etiquetas internas faltantes (`50x30 mm`) sobre un bulto maestro vigente sin crear un segundo folio maestro ni tocar `Insumos` ni `Historial_Movimientos`.
+  - `anularBultos(folios, opc)` y `reemplazarTanda(foliosAnteriores, datos, opc)` ejecutan en transacción sobre `Contadores/bulto-*` (permitido por `firestore.rules`) marcando `estado: 'ANULADO'`, `anulado: true`, `anuladoPor`, `anuladoEn`, `motivoAnulacion` y `reemplazadoPor` / `reemplazaA` sin alterar stock.
+  - El aviso de etiquetas activas existentes en `etiquetar()` ofrece directo «Modificar bulto / agregar etiquetas internas» o «Anular etiqueta anterior y reetiquetar».
+  - Todo folio `ANULADO` queda bloqueado al pistolear en Lector, Traspasos, Ubicar, Solicitudes y Bultos (informando el folio de reemplazo si existe) y excluido en conciliación LPN y en `salud-inventario.js`.
+- **Pruebas:** ampliadas `tests/etiquetas-mejoras.js`, `tests/bultos-sacar.js`, `tests/lector.js`, `tests/salud-inventario.js` y `tests/simulacion-wms-e2e.js`. Guía agregada en `manual/guias.js`.

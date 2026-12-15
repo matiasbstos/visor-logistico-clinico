@@ -50,7 +50,10 @@
   function rechazo(b) {
     if (!b) return 'Ese folio no existe en el sistema.';
     if (b.tipo === 'tag-conteo' || (B() && B().esTag && B().esTag(b))) return `${b.folio} es un tag de conteo, no la etiqueta de una caja.`;
-    if (b.anulado || b.estado === 'ANULADA') return `${b.folio} está anulada.`;
+    if (b.anulado === true || ['ANULADO', 'ANULADA'].includes(String(b.estado || '').toUpperCase())) {
+      const rep = b.reemplazadoPor ? ` · reemplazada por ${b.reemplazadoPor}` : '';
+      return `${b.folio} fue anulada y no se puede utilizar${rep}.`;
+    }
     if (b.estado === 'ENTREGADA') return `${b.folio} ya salió (entregada).`;
     if (b.estado === 'VACIA' || !(num(b.contenido) > 0)) return `${b.folio} está vacía según el sistema.`;
     if (b.bodega === 'En tránsito') return `${b.folio} está «En tránsito»: recíbela primero en su bodega.`;

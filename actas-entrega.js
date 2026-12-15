@@ -1183,7 +1183,7 @@
             const chip = a.estado === 'ANULADA' ? '<span class="act-chip act-c-anu">Anulada</span>' : pend ? `<span class="act-chip act-c-pen"${a.reservaStock ? ' title="El stock de esta acta está reservado: no se puede usar en otro movimiento hasta confirmar la entrega o eliminar el acta"' : ''}>${a.reservaStock ? 'Por confirmar · stock reservado' : 'Por confirmar'}</span>` : (a.respaldo ? '<span class="act-chip act-c-ok">Firmada</span>' : '<span class="act-chip act-c-sin">Sin acta firmada</span>');
             const q = norm2([a.numero, a.centro, a.fecha, a.creadoPor, a.bodegaOrigen, pend ? 'por confirmar' : '', a.respaldo ? 'firmada' : 'sin firmar', a.estado === 'ANULADA' ? 'anulada' : '', a.conSobregiro ? 'sobregiro' : '', esPrestamo(a) ? 'prestamo' : '', (a.items || []).map(i => i.nombre).join(' ')].join(' '));
             return `<div class="act-hrow${a.estado === 'ANULADA' ? ' act-anulada' : ''}" data-ver="${n}" data-q="${esc(q)}" data-est="${estadoFirma(a)}" data-pend="${!ox && a.estado !== 'ANULADA' && pendDeActa(a).length ? 1 : 0}" role="button" tabindex="0" aria-label="Ver el acta ${n}"><div class="act-hinfo"><div class="act-htit"><strong>${n}</strong><span>${esc(a.centro)}</span>${esPrestamo(a) ? '<span class="act-chip act-c-pres">Préstamo</span>' : ''}${chip}${a.conSobregiro ? '<span class="act-chip act-c-sin" title="Parte de lo entregado no tenía respaldo en el sistema">Con sobregiro</span>' : ''}</div><small>${esc(a.fecha)} · ${ox ? 'oxígeno · ' : ''}${(a.items || []).length} ${ox ? 'balones' : 'productos'} · ${esc(a.bodegaOrigen)} · ${esc(a.creadoPor || '')}</small></div>${'' /* guardian-ok: n = esc(a.numero); estadoFirma y chip son constantes */}
-            <div class="act-hbtns">${ox ? '' : `<button type="button" class="btn btn-outline act-pickrow" data-n="${n}" aria-label="Hoja de picking del acta ${n}"><i class="ph-bold ph-list-checks"></i> Picking</button>`}${ox || a.estado === 'ANULADA' ? '' : (pendDeActa(a).length ? `<button type="button" class="btn btn-outline act-pendrow" data-n="${n}" aria-label="Ver productos pendientes del acta ${n}"><i class="ph-bold ph-hourglass-medium"></i> Pendientes (${pendDeActa(a).length})</button>` : `<button type="button" class="btn btn-outline act-pendrow" disabled title="Este centro no tiene productos pendientes en esta acta"><i class="ph-bold ph-hourglass-medium"></i> Pendientes</button>`)}<span class="btn btn-primary act-verbtn"><i class="ph-bold ph-eye"></i> Ver acta</span></div></div>`; }).join('') : '<div class="act-hint">Todavía no hay actas emitidas. <button type="button" class="btn btn-primary act-ir-emitir">Emitir la primera acta</button></div>'}</div></div>
+            <div class="act-hbtns">${ox ? '' : `<button type="button" class="btn btn-outline act-pickrow" data-n="${n}" aria-label="Hoja de picking del acta ${n}"><i class="ph-bold ph-list-checks"></i> Picking</button>`}${ox || a.estado === 'ANULADA' ? '' : `<button type="button" class="btn btn-outline act-etqrow" data-n="${n}" aria-label="Etiquetar bultos del acta ${n}"><i class="ph-bold ph-tag"></i> Etiquetar</button>`}${ox || a.estado === 'ANULADA' ? '' : (pendDeActa(a).length ? `<button type="button" class="btn btn-outline act-pendrow" data-n="${n}" aria-label="Ver productos pendientes del acta ${n}"><i class="ph-bold ph-hourglass-medium"></i> Pendientes (${Number(pendDeActa(a).length)})</button>` : `<button type="button" class="btn btn-outline act-pendrow" disabled title="Este centro no tiene productos pendientes en esta acta"><i class="ph-bold ph-hourglass-medium"></i> Pendientes</button>`)}<span class="btn btn-primary act-verbtn"><i class="ph-bold ph-eye"></i> Ver acta</span></div></div>`; }).join('') : '<div class="act-hint">Todavía no hay actas emitidas. <button type="button" class="btn btn-primary act-ir-emitir">Emitir la primera acta</button></div>'}</div></div>${'' /* guardian-ok: n = esc(a.numero) */}
         <div data-act-tab="centros" id="act-centros-root"${tab === 'centros' ? '' : ' hidden'}></div>
         <div data-act-tab="prestamos" id="po-root"${tab === 'prestamos' ? '' : ' hidden'}></div>
         <div data-act-tab="seguimiento" id="seg-root"${tab === 'seguimiento' ? '' : ' hidden'}></div>`;
@@ -1200,6 +1200,7 @@
             bq.addEventListener('input', filtrar); bq.value = busquedaActas; filtrar(); bq.addEventListener('input', () => { busquedaActas = bq.value; }); }
         r.querySelectorAll('.act-pendrow').forEach(b => b.addEventListener('click', (e) => { e.stopPropagation(); const a = historial.find(x => x.numero === b.dataset.n); if (a && window.SAR_Pendientes && window.SAR_Pendientes.pendientesActa) window.SAR_Pendientes.pendientesActa(a); }));
         r.querySelectorAll('.act-pickrow').forEach(b => b.addEventListener('click', (e) => { e.stopPropagation(); const a = historial.find(x => x.numero === b.dataset.n); if (a && window.SAR_Pendientes && window.SAR_Pendientes.pickingActa) window.SAR_Pendientes.pickingActa(a); }));
+        r.querySelectorAll('.act-etqrow').forEach(b => b.addEventListener('click', (e) => { e.stopPropagation(); etiquetarActa(b.dataset.n); }));
         r.querySelectorAll('.act-hrow[data-ver]').forEach(f => { const ir = () => verActa(f.dataset.ver); f.addEventListener('click', ir); f.addEventListener('keydown', (k) => { if (k.target !== f) return; if (k.key === 'Enter' || k.key === ' ') { k.preventDefault(); ir(); } }); });
         r.querySelectorAll('.act-ir-emitir').forEach(b => b.addEventListener('click', () => irA('emitir')));
         { const br = r.querySelector('#act-reservar'); if (br) br.addEventListener('click', async () => {
@@ -1496,16 +1497,67 @@
     }
 
     /** Acciones de un acta (confirmar, subir firmada, ver firmada, descargar, editar, eliminar) sobre los botones que entregue el selector. */
-    /** v21.314 (4.348): tras confirmar, cómo va empacado y etiquetas de lo entregado (editor de Bultos prellenado; no toca el stock). */
-    function etiquetarActa(numero) {
-        const E = window.SAR_EtqEntrega, a = historial.find(x => x.numero === numero); if (!E || !a) return;
-        const items = [];
+    /** Puro (v21.340): construye líneas prellenadas para SAR_Bultos.etiquetar desde un acta (EMITIDA o confirmada). */
+    function prepararLineasBultosActa(a, stockLista) {
+        if (!a || !Array.isArray(a.items)) return [];
+        const listaStock = Array.isArray(stockLista) ? stockLista : stock;
+        const sarOk = (v) => { const s = String(v || '').trim().toUpperCase(); return s && s !== '#N/A' && s !== 'N/A' ? s : ''; };
+        const ocActa = (a.oc && (a.oc.numeroOC || a.oc.numero)) || '';
+        const out = [];
         (a.items || []).forEach(i => {
-            const ls = Array.isArray(i.lotes) && i.lotes.length ? i.lotes : [{ batch: (i.loteElegido || {}).batch || 'S/L', used: i.cantidad, expirationDate: (i.loteElegido || {}).expirationDate || '' }];
-            ls.forEach(b => items.push({ nombre: i.nombre, insumoId: i.id || '', codigoMP: i.codigo || i.codigoMP || '', lote: b.batch, vence: b.expirationDate || '', cantidad: num(b.used != null ? b.used : b.quantity), porCaja: num(b.porCaja) || num(i.porCaja),
-                bultos: (Array.isArray(i.cajas) ? i.cajas : []).filter(c => String(c.lote || '').toUpperCase() === String(b.batch || '').toUpperCase()).map(c => c.folio) }));
+            if (!i) return;
+            const ficha = (i.id && listaStock.find(x => x.id === i.id))
+                || listaStock.find(x => normN(x.name) === normN(i.nombre) && normN(x.location) === normN(i.bodega || a.bodegaOrigen))
+                || null;
+            const lotesRes = (i.reserva && Array.isArray(i.reserva.lotes) && i.reserva.lotes.length) ? i.reserva.lotes : null;
+            const ls = Array.isArray(i.lotes) && i.lotes.length
+                ? i.lotes
+                : (lotesRes || [{ batch: (i.loteElegido || {}).batch || 'S/L', used: i.cantidad, expirationDate: (i.loteElegido || {}).expirationDate || '' }]);
+            ls.forEach(b => {
+                const qty = num(b.used != null ? b.used : (b.qty != null ? b.qty : (b.quantity != null ? b.quantity : i.cantidad)));
+                if (!(qty > 0)) return;
+                const lt = String(b.batch || b.lote || 'S/L').trim() || 'S/L';
+                const batchFicha = ficha && Array.isArray(ficha.batches)
+                    ? ficha.batches.find(x => String(x.batch || 'S/L').trim().toUpperCase() === lt.toUpperCase())
+                    : null;
+                out.push({
+                    nombre: i.nombre || (ficha && ficha.name) || '',
+                    insumoId: i.id || (ficha && ficha.id) || '',
+                    codigoSAR: sarOk(i.codigoSAR) || sarOk(ficha && ficha.codigoSAR),
+                    codigoMP: String(i.codigoMP || i.codigo || (ficha && ficha.codigoMP) || '').trim(),
+                    bodega: String(i.bodega || a.bodegaOrigen || (ficha && ficha.location) || '').trim(),
+                    lote: lt,
+                    vence: String(b.expirationDate || b.vence || (batchFicha && batchFicha.expirationDate) || '').trim(),
+                    total: qty,
+                    porCaja: num(b.porCaja) || num(i.porCaja) || num(ficha && ficha.unidadesPorCaja) || 0,
+                    proveedor: String(b.provider || i.proveedor || (batchFicha && batchFicha.provider) || (ficha && ficha.provider) || '').trim(),
+                    oc: String(b.oc || i.oc || (batchFicha && batchFicha.oc) || ocActa || '').trim(),
+                    rec: String(a.numero || ''),
+                    bultos: (Array.isArray(i.cajas) ? i.cajas : []).filter(c => String(c.lote || '').toUpperCase() === lt.toUpperCase()).map(c => c.folio)
+                });
+            });
         });
-        setTimeout(() => E.ofrecer({ tipo: 'acta', doc: a.numero, origen: a.bodegaOrigen || '', destino: a.centro || '' }, items).catch(e => console.warn('[Actas] etiquetas', e)), 600);
+        return out;
+    }
+    /** v21.340: abre directamente el modal unificado SAR_Bultos.etiquetar (disponible al emitir EMITIDA y tras confirmar). */
+    function etiquetarActa(numero, actaDirecta) {
+        const a = actaDirecta || historial.find(x => x.numero === numero);
+        if (!a || a.tipo === 'OXIGENO' || a.estado === 'ANULADA') return null;
+        const lineas = prepararLineasBultosActa(a);
+        if (!lineas.length) { toast('Etiquetar acta', 'Esta acta no tiene líneas con cantidad para etiquetar.', 'warning'); return null; }
+        const B = window.SAR_Bultos;
+        if (B && typeof B.etiquetar === 'function') {
+            return B.etiquetar({
+                lineas,
+                encima: true,
+                entrega: { tipo: 'acta', doc: a.numero || '', origen: a.bodegaOrigen || '', destino: a.centro || '' }
+            });
+        }
+        const E = window.SAR_EtqEntrega;
+        if (E && typeof E.ofrecer === 'function') {
+            return E.ofrecer({ tipo: 'acta', doc: a.numero, origen: a.bodegaOrigen || '', destino: a.centro || '' }, lineas.map(l => ({ ...l, cantidad: l.total }))).catch(e => console.warn('[Actas] etiquetas', e));
+        }
+        return null;
     }
     function accionesActa($$) {
         $$('.act-conf').forEach(b => b.addEventListener('click', async () => {
@@ -1525,6 +1577,7 @@
         }));
         $$('.act-verr').forEach(b => b.addEventListener('click', async () => { const a = historial.find(x => x.numero === b.dataset.n); try { await verRespaldo(a); } catch (e) { toast('Acta firmada', e.message || String(e), 'error'); } }));
         $$('.act-dlr').forEach(b => b.addEventListener('click', async () => { const a = historial.find(x => x.numero === b.dataset.n); try { await verRespaldo(a, true); } catch (e) { toast('Acta firmada', e.message || String(e), 'error'); } }));
+        $$('.act-etq').forEach(b => b.addEventListener('click', () => etiquetarActa(b.dataset.n)));
         $$('.act-dl').forEach(b => b.addEventListener('click', async () => {
             const a = historial.find(x => x.numero === b.dataset.n); if (!a) return;
             b.disabled = true; try { await descargar(actaParaDoc(a), b.dataset.f); } catch (e) { toast('Descarga', e.message, 'error'); } finally { b.disabled = false; }
@@ -1598,7 +1651,7 @@
         const o = document.createElement('div'); o.className = 'bit-modal act-vmodal'; o.setAttribute('role', 'dialog'); o.setAttribute('aria-modal', 'true'); o.setAttribute('aria-labelledby', 'act-vt');
         o.innerHTML = `<div class="act-vc" tabindex="-1">
           <div class="act-vh"><div><h3 id="act-vt">${n} · ${esc(a.centro)}${esPrestamo(a) ? ' <span class="act-chip act-c-pres">Préstamo</span>' : ''}</h3><small>${esc(a.fecha)} · ${esc(a.bodegaOrigen)} · ${(a.items || []).length} ${ox ? 'balones' : 'productos'}</small> ${estado}</div>${'' /* guardian-ok: n = esc(a.numero); estado es HTML fijo */}
-            <div class="act-vb">${ox ? '' : `<button type="button" class="btn btn-outline act-pick" data-n="${n}"><i class="ph-bold ph-list-checks"></i> Hoja de picking</button>`}<details class="act-mas"><summary class="btn btn-outline" aria-haspopup="menu"><i class="ph-bold ph-download-simple"></i> Descargar ▾</summary><div class="act-mas-m"><button type="button" class="act-dl" data-n="${n}" data-f="pdf">PDF</button><button type="button" class="act-dl" data-n="${n}" data-f="docx">Word</button></div></details>${prim}${verf}${mas}<button type="button" class="btn btn-outline" id="act-vx" aria-label="Cerrar">✕</button></div></div>
+            <div class="act-vb">${ox ? '' : `<button type="button" class="btn btn-outline act-pick" data-n="${n}"><i class="ph-bold ph-list-checks"></i> Hoja de picking</button>`}${ox || a.estado === 'ANULADA' ? '' : `<button type="button" class="btn btn-outline act-etq" data-n="${n}"><i class="ph-bold ph-tag"></i> Etiquetar</button>`}<details class="act-mas"><summary class="btn btn-outline" aria-haspopup="menu"><i class="ph-bold ph-download-simple"></i> Descargar ▾</summary><div class="act-mas-m"><button type="button" class="act-dl" data-n="${n}" data-f="pdf">PDF</button><button type="button" class="act-dl" data-n="${n}" data-f="docx">Word</button></div></details>${prim}${verf}${mas}<button type="button" class="btn btn-outline" id="act-vx" aria-label="Cerrar">✕</button></div></div>${'' /* guardian-ok: n = esc(a.numero); prim, verf y mas usan n ya escapado */}
           <div class="act-vcuerpo"><div class="act-vdoc"><p class="act-hint" id="act-vcarga">Preparando el acta…</p></div>
             <aside class="act-vbit"><h4>Bitácora del acta</h4><ol class="act-vtl" id="act-vtl"><li class="act-hint">Cargando…</li></ol></aside></div></div>`;
         document.body.appendChild(o); document.body.style.overflow = 'hidden';
@@ -1735,6 +1788,14 @@
                 }
             } catch (e) { toast('Descarga', 'El acta se emitió, pero el PDF no se pudo generar: ' + e.message + ' Descárgalo desde "Actas emitidas".', 'warning'); }
             prog.listo(`Acta ${acta.numero} emitida · pendiente de confirmar la entrega`, { informe: true });
+            if (window.SAR_Bultos && typeof window.SAR_Bultos.etiquetar === 'function' && acta.tipo !== 'OXIGENO') {
+                setTimeout(async () => {
+                    try {
+                        const siEtq = await preg({ titulo: `¿Etiquetar bultos del acta ${acta.numero}?`, texto: `El acta para <b>${esc(acta.centro)}</b> ya está emitida. Puedes etiquetar sus cajas (100×60 o 50×30 mm) antes de despachar y confirmar la entrega.`, si: 'Etiquetar ahora', no: 'Más tarde' });
+                        if (siEtq) etiquetarActa(acta.numero, acta);
+                    } catch (e2) { /* cierre */ }
+                }, 450);
+            }
         } catch (e) { prog.error(); toast('No se emitió', e.message, 'error'); if (btn) btn.disabled = false; }
         finally { emitiendo = false; }
     }
@@ -1780,6 +1841,6 @@
     let precarga = null, manualImg = '', manualAbierto = false;
     const vistaMImg = () => manualImg ? `<img src="${esc(manualImg)}" alt="" class="act-mimg-v"><button type="button" class="btn btn-outline btn-sm" id="act-mimg-q">Quitar</button>` : '<small>WEBP, JPG, PNG… (queda en el catálogo)</small>';
     function precargar(centro, lista, dist) { precarga = { centro, lista: lista || [], dist: dist || null }; if (window.location.hash === '#view-actas-entrega') abrir(); else window.location.hash = 'view-actas-entrega'; }
-    window.SAR_ActasEntrega = { precargar, recargarStock: async () => { await cargarStock(); if (typeof pintar === 'function') pintar(); }, ver: verActa, verPorNumero: async (n) => { let a = historial.find(x => x.numero === n); if (!a) { await cargarHistorial(); a = historial.find(x => x.numero === n); } if (!a) { try { const sn = await fs().getDoc(fs().doc(fs().collection(db(), 'Actas_Entrega'), n)); if (sn.exists()) a = { id: sn.id, ...sn.data() }; } catch (e) { /* sin lectura */ } } return verActa(n, a); }, avisarFirmada: (a, file) => file.arrayBuffer().then(buf => window.SAR_Avisos && window.SAR_Avisos.avisarActa('firmada', a, { firmada: { bytes: new Uint8Array(buf), mime: file.type, nombre: file.name } })), listaCentros, abrir, bodegaDe, resumenBodegas, calcularCajas, ordenarLotesConPreferido, ordenarConPref, planReserva, planificar, cuadrar, restaurarConSobregiro, detalleDe, descargarActa: (a, f) => descargar(actaParaDoc(a), f), descontarFEFO, restaurarLotes, numeroActa, validarBorrador, emitir, emitirDiferido, anular, reservarEn, reservarAntiguas, confirmarEntrega, lotesDeDoc, subirFirmada, verRespaldo, descargarRespaldo: (a) => verRespaldo(a, true) };
+    window.SAR_ActasEntrega = { precargar, recargarStock: async () => { await cargarStock(); if (typeof pintar === 'function') pintar(); }, ver: verActa, verPorNumero: async (n) => { let a = historial.find(x => x.numero === n); if (!a) { await cargarHistorial(); a = historial.find(x => x.numero === n); } if (!a) { try { const sn = await fs().getDoc(fs().doc(fs().collection(db(), 'Actas_Entrega'), n)); if (sn.exists()) a = { id: sn.id, ...sn.data() }; } catch (e) { /* sin lectura */ } } return verActa(n, a); }, prepararLineasBultosActa, etiquetarActa, avisarFirmada: (a, file) => file.arrayBuffer().then(buf => window.SAR_Avisos && window.SAR_Avisos.avisarActa('firmada', a, { firmada: { bytes: new Uint8Array(buf), mime: file.type, nombre: file.name } })), listaCentros, abrir, bodegaDe, resumenBodegas, calcularCajas, ordenarLotesConPreferido, ordenarConPref, planReserva, planificar, cuadrar, restaurarConSobregiro, detalleDe, descargarActa: (a, f) => descargar(actaParaDoc(a), f), descontarFEFO, restaurarLotes, numeroActa, validarBorrador, emitir, emitirDiferido, anular, reservarEn, reservarAntiguas, confirmarEntrega, lotesDeDoc, subirFirmada, verRespaldo, descargarRespaldo: (a) => verRespaldo(a, true) };
     if (typeof module !== 'undefined') module.exports = window.SAR_ActasEntrega;
 })(typeof window !== 'undefined' ? window : globalThis, typeof document !== 'undefined' ? document : { body: { dataset: {} } });

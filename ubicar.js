@@ -467,6 +467,11 @@
     await cargarInsumos();
     if (r.caja && r.caja.folio) {
       const b = B() && B().leer ? await B().leer(r.caja.folio).catch(() => null) : null;
+      if (b && (b.anulado === true || ['ANULADO', 'ANULADA'].includes(String(b.estado || '').toUpperCase()))) {
+        const rep = b.reemplazadoPor ? ` · reemplazada por ${b.reemplazadoPor}` : '';
+        toast('Etiqueta anulada', `${b.folio || r.caja.folio} fue anulada y no se puede ubicar${rep}.`, 'warning');
+        return false;
+      }
       const bod = String((b && (b.bodegaActual || b.bodega)) || r.bodegaActual || '').trim();
       const vigentes = insumos.filter(x => !x.fusionadoEn && x.estado !== 'FUSIONADO');
       const sarR = (r.codigoSAR && r.codigoSAR !== '#N/A') ? String(r.codigoSAR).trim().toUpperCase() : '';

@@ -775,6 +775,7 @@
     if (!b) { pist.msg = `${folio} no existe en el sistema.`; return pintarBandeja(); }
     try { if (window.SAR_Sonidos) window.SAR_Sonidos.tocar('leido'); } catch (e) { /* sin sonido */ }   /* v21.291: la etiqueta se reconoció */
     if (B.esTag && B.esTag(b)) { pist.msg = B.avisoTag(folio); return pintarBandeja(); }   /* v21.249: un tag CONTADO aún no es una caja */
+    if ((B.esAnulado && B.esAnulado(b)) || b.anulado || ['ANULADO', 'ANULADA'].includes(String(b.estado || '').toUpperCase())) { pist.msg = B.mensajeAnulado ? B.mensajeAnulado(b) : `${folio} fue anulada y no se puede utilizar.`; return pintarBandeja(); }
     /* B.A.: la caja, su caja grande y sus cajas pequeñas son la misma mercadería: ninguna puede estar elegida en otra línea u otra solicitud sin procesar */
     const uni = !!(B.esUnidad && B.esUnidad(b));   /* v21.281: una unidad UNI ya se restó de su caja: no es «la misma mercadería» que su caja de origen */
     const familia = new Set(uni ? [folio] : [folio, b.padre, ...(Array.isArray(b.hijos) ? b.hijos : [])].filter(Boolean));
@@ -911,6 +912,7 @@
           } else if (!colaS && s.estado === 'LISTA' && todoMov && todoRec) {
             h += '<button class="btn btn-primary" data-e="ENTREGADA">Cerrar solicitud (entregada)</button>';
           }
+          if (s.estado !== 'ANULADA' && L.some(l => (l.seleccion || []).some(x => num(x.qty) > 0))) h += '<button class="btn btn-secondary" data-etq-sol="1">Etiquetar</button>';
           h += '<button class="btn btn-secondary" data-c="1">Copiar para WhatsApp</button>';
           if (ab(s) && !tocada && !colaS) h += '<button class="btn btn-secondary si-peligro" data-e="ANULADA">Anular</button>';
           return h;
@@ -1160,14 +1162,41 @@
     try { const f = fs(), sn = await f.getDoc(f.doc(f.collection(db(), s._col || COL), n)); if (sn.exists() && sn.data().estado === 'ENTREGADA') correoSolicitud(limpiarSol(sn.data(), n), 'cerrada'); } catch (e) { /* secundario */ }
     etiquetarEntrega(s, tareas, eleccion.destino);
   }
-  /** v21.314 (4.348): tras confirmar la entrega, cómo va empacado y etiquetas (editor de Bultos prellenado; no toca el stock).
-   *  Las etiquetas quedan ligadas a la ficha del destino (donde quedó el stock) si se encuentra. */
+  /** v21.340: abre directamente el modal unificado SAR_Bultos.etiquetar (sin ventana intermedia; 100×60 y 50×30 mm). */
   function etiquetarEntrega(s, tareas, destino) {
-    const E = window.SAR_EtqEntrega; if (!E || !tareas || !tareas.length) return;
-    const items = tareas.map(t => { const orig = insumos.find(i => i.id === t.x.insumoId) || {}, dest = insumos.find(i => i.location === destino && norm(i.name) === norm(orig.name || t.l.nombre)) || {};
-      return { nombre: orig.name || t.l.nombre, insumoId: dest.id || t.x.insumoId || '', codigoMP: dest.codigoMP || orig.codigoMP || '', lote: t.x.lote, vence: t.x.vence || ((Array.isArray(orig.batches) ? orig.batches : []).find(b => String(b.batch || 'S/L') === String(t.x.lote || 'S/L')) || {}).expirationDate || '', cantidad: t.x.qty, porCaja: num(dest.unidadesPorCaja) || num(orig.unidadesPorCaja) || num(t.l.porCaja), bultos: (t.x.bultos || []).map(c => c.folio) }; });
+    if (!s || !tareas || !tareas.length) return;
+    const B = window.SAR_Bultos;
+    const sarOk = (v) => { const x = String(v || '').trim().toUpperCase(); return x && x !== '#N/A' && x !== 'N/A' ? x : ''; };
+    const lineas = tareas.map(t => {
+      const orig = insumos.find(i => i.id === t.x.insumoId) || {};
+      const dest = insumos.find(i => i.location === destino && norm(i.name) === norm(orig.name || t.l.nombre)) || {};
+      const batchO = (Array.isArray(orig.batches) ? orig.batches : []).find(b => String(b.batch || 'S/L') === String(t.x.lote || 'S/L')) || {};
+      return {
+        nombre: orig.name || t.l.nombre,
+        insumoId: dest.id || t.x.insumoId || '',
+        codigoSAR: sarOk(dest.codigoSAR) || sarOk(orig.codigoSAR),
+        codigoMP: dest.codigoMP || orig.codigoMP || '',
+        bodega: destino || t.x.bodega || orig.location || '',
+        lote: t.x.lote || 'S/L',
+        vence: t.x.vence || batchO.expirationDate || '',
+        total: num(t.x.qty),
+        porCaja: num(dest.unidadesPorCaja) || num(orig.unidadesPorCaja) || num(t.l.porCaja) || 0,
+        proveedor: String(batchO.provider || orig.provider || '').trim(),
+        oc: String(batchO.oc || '').trim(),
+        rec: String(s.correlativo || s.numero || ''),
+        bultos: (t.x.bultos || []).map(c => c.folio)
+      };
+    }).filter(x => x.total > 0);
+    if (!lineas.length) return;
     const origen = [...new Set(tareas.map(t => t.x.bodega).filter(Boolean))].join(', ');
-    setTimeout(() => E.ofrecer({ tipo: 'solicitud', doc: s.correlativo || s.numero, origen, destino }, items).catch(e => console.warn('[Solicitudes] etiquetas', e)), 400);
+    if (B && typeof B.etiquetar === 'function') {
+      setTimeout(() => B.etiquetar({ lineas, encima: true, entrega: { tipo: 'solicitud', doc: s.correlativo || s.numero, origen, destino } }), 300);
+      return;
+    }
+    const E = window.SAR_EtqEntrega;
+    if (E && typeof E.ofrecer === 'function') {
+      setTimeout(() => E.ofrecer({ tipo: 'solicitud', doc: s.correlativo || s.numero, origen, destino }, lineas.map(x => ({ ...x, cantidad: x.total }))).catch(e => console.warn('[Solicitudes] etiquetas', e)), 400);
+    }
   }
   /** Vista previa (Dry-Run) y regularización idempotente de solicitudes de Aseo ya descontadas en origen sin ingreso a Bodega de Aseo (v21.280). */
   async function abrirModalRegularizarAseo() {
@@ -1342,6 +1371,14 @@
       if (b.dataset.asoc !== undefined) { asoc = { n, i: +b.dataset.asoc, q: '' }; pintarBandeja(); const x = r.querySelector('.si-asoc-in'); if (x) x.focus(); return; }
       if (b.dataset.asocsi !== undefined && b.dataset.nom) return asociar(n, +b.dataset.asocsi, b.dataset.nom);
       if (b.dataset.desasoc !== undefined) return asociar(n, +b.dataset.desasoc, '');
+      if (b.dataset.etqSol) {
+        const s = solicitudes.find(x => x.numero === n); if (!s) return;
+        const ts = [];
+        (s.lineas || []).forEach(l => (l.seleccion || []).forEach(x => { if (num(x.qty) > 0) ts.push({ l, x }); }));
+        if (!ts.length) { toast('Etiquetar solicitud', 'Primero confirma al menos una línea con lote.', 'warning'); return; }
+        etiquetarEntrega(s, ts, s.bodegaConfirmada || resolverBodegaSolicitada(s) || s.bodega || '');
+        return;
+      }
       if (b.dataset.e) return cambiarEstado(n, b.dataset.e);
       if (b.dataset.c) { const s = solicitudes.find(x => x.numero === n), t = textoPicking(s, (s.lineas || []).map(l => infoLinea(l, insumos, s.bodega))); try { await navigator.clipboard.writeText(t); toast('Copiado', 'Pégalo en WhatsApp.', 'success'); } catch (er) { window.prompt('Copia este texto:', t); } }
     });

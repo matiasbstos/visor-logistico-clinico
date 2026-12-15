@@ -221,6 +221,72 @@ t('Bloque 4 leerCajasTx: traspaso completo actualiza bodegaActual, ubicacionActu
   assert.strictEqual(hParc.parcial, true);
 });
 
+t('v21.340: agregarInteriores sin duplicar folio maestro, anularBultos y reemplazarTanda atomico sin tocar Insumos ni Historial', async () => {
+  const { fsm, B } = entorno();
+  const anio = new Date().getFullYear();
+  const foMaster = `BUL-${anio}-007030`;
+  fsm.poner('Insumos', 'ins-10', { name: 'SUERO 500 ML', codigoSAR: 'SAR-000777', location: 'Bodega Central', quantity: 10, batches: [{ batch: 'L10', quantity: 10 }] });
+  fsm.poner('Contadores', 'bulto-' + foMaster, caja({
+    folio: foMaster, grupo: foMaster, insumoId: 'ins-10', codigoSAR: 'SAR-000777',
+    nombre: 'SUERO 500 ML', lote: 'L10', bodega: 'Bodega Central', bodegaActual: 'Bodega Central',
+    contenido: 10, inicial: 10, porCaja: 10, estado: 'CERRADA'
+  }));
+  const insAntes = JSON.stringify(fsm.leer('Insumos', 'ins-10'));
+  fsm.limpiarEscrituras();
+
+  // 1. Agregar 10 interiores (de 1 u.) sobre el bulto maestro existente sin crear un segundo folio maestro
+  const rInt = await B.agregarInteriores(foMaster, { subPor: 1 });
+  assert.strictEqual(rInt.padre.folio, foMaster);
+  assert.strictEqual(rInt.nuevosInteriores.length, 10);
+  assert.strictEqual(rInt.padre.hijos.length, 10);
+  assert.ok(rInt.nuevosInteriores.every(h => h.nivel === 'interior' && h.padre === foMaster && h.contenido === 1));
+  assert.strictEqual(JSON.stringify(fsm.leer('Insumos', 'ins-10')), insAntes, 'agregarInteriores no toca Insumos');
+  assert.ok(!fsm.escrituras().some(k => k.startsWith('Insumos/') || k.startsWith('Historial_Movimientos/')), 'agregarInteriores no toca Insumos ni Historial_Movimientos');
+
+  // 2. Detección de tandas activas detecta solo el maestro vigente (no los interiores)
+  const todos1 = await B.listar(5000);
+  const tandas1 = B.buscarTandasActivas({ insumoId: 'ins-10', nombre: 'SUERO 500 ML', lote: 'L10', bodega: 'Bodega Central' }, todos1);
+  assert.strictEqual(tandas1.length, 1);
+  assert.strictEqual(tandas1[0].folio, foMaster);
+
+  // 3. Reemplazo atómico: marca maestro + 10 interiores como ANULADO con reemplazadoPor y crea tanda nueva con reemplazaA
+  const rReemp = await B.reemplazarTanda([foMaster], {
+    nombre: 'SUERO 500 ML', insumoId: 'ins-10', codigoSAR: 'SAR-000777', bodega: 'Bodega Central',
+    lote: 'L10', vence: '2029-12-01', total: 10, porCaja: 10, subPor: 2
+  }, { motivo: 'Cambio a 5 cajas internas de 2 u.' });
+  const viejo = fsm.leer('Contadores', 'bulto-' + foMaster);
+  assert.strictEqual(viejo.estado, 'ANULADO');
+  assert.strictEqual(viejo.anulado, true);
+  assert.strictEqual(viejo.reemplazadoPor, rReemp.nuevoGrupo);
+  assert.strictEqual(viejo.motivoAnulacion, 'Cambio a 5 cajas internas de 2 u.');
+  // Sus 10 interiores también quedaron ANULADO
+  rInt.nuevosInteriores.forEach(h => {
+    const hd = fsm.leer('Contadores', 'bulto-' + h.folio);
+    assert.strictEqual(hd.estado, 'ANULADO');
+    assert.strictEqual(hd.reemplazadoPor, rReemp.nuevoGrupo);
+  });
+  // La nueva tanda queda activa con reemplazaA y 1 maestro + 5 interiores
+  assert.strictEqual(rReemp.nuevos.length, 6);
+  assert.deepStrictEqual(rReemp.nuevos[0].reemplazaA, [foMaster]);
+  assert.strictEqual(JSON.stringify(fsm.leer('Insumos', 'ins-10')), insAntes, 'reemplazarTanda no toca Insumos');
+  assert.ok(!fsm.escrituras().some(k => k.startsWith('Insumos/') || k.startsWith('Historial_Movimientos/')), 'reemplazarTanda no escribe Insumos ni Historial_Movimientos');
+
+  // 4. Bloqueo estricto sobre folio ANULADO en rechazoSacar y leerCajasTx
+  const msgRech = B.rechazoSacar(viejo, 1, null);
+  assert.ok(/anulada/i.test(msgRech) && msgRech.includes(rReemp.nuevoGrupo), 'rechazoSacar debe bloquear ANULADO e indicar reemplazo');
+  await assert.rejects(
+    () => fsm.F.runTransaction({}, async (tx) => { await B.leerCajasTx(tx, fsm.F, {}, [{ folio: foMaster, qty: 1 }]); }),
+    /anulada/i
+  );
+
+  // 5. anularBultos directo deja estado ANULADO y lo excluye de listar() y buscarTandasActivas()
+  await B.anularBultos([rReemp.nuevoGrupo], { motivo: 'Error de prueba' });
+  const nAnul = fsm.leer('Contadores', 'bulto-' + rReemp.nuevoGrupo);
+  assert.strictEqual(nAnul.estado, 'ANULADO');
+  const activosFin = await B.listar(5000);
+  assert.strictEqual(B.buscarTandasActivas({ insumoId: 'ins-10', lote: 'L10', bodega: 'Bodega Central' }, activosFin).length, 0);
+});
+
 (async () => {
   for (const [nombre, f] of pruebas) { try { await f(); n++; console.log('OK   ' + nombre); } catch (e) { mal++; console.log('FALLA ' + nombre + ' → ' + (e && e.stack || e)); } }
   console.log(`\n${n} ok, ${mal} con falla`); process.exitCode = mal ? 1 : 0;

@@ -489,7 +489,7 @@ async function auditarPaso(paso, flujo, movDesc, opts = {}) {
   }
 
   // --- INVARIANTE 6: Integridad de Bultos LPN ---
-  const bultosActivos = bultosAll.filter(b => !b.anulado && b.estado !== 'VACIA' && b.estado !== 'ENTREGADA');
+  const bultosActivos = bultosAll.filter(b => !b.anulado && !['VACIA', 'ENTREGADA', 'ANULADO', 'ANULADA'].includes(String(b.estado || '').toUpperCase()));
   const sumaCajasPorBodLote = new Map();
   bultosActivos.forEach(b => {
     if (b.bodega !== B.bodegaActualDe(b)) {
@@ -1216,10 +1216,48 @@ const _watchdog = setTimeout(() => {
     aliasesProducto: maestroPost.aliases || []
   });
 
+  // 6.5 Gestión LPN v21.340: agregar interiores a bulto activo + reemplazo atómico ANULADO sin alterar stock ni historial
+  sim.setFlujo('6.5 GESTION LPN v21.340 (INTERIORES + ANULADO/REEMPLAZO)');
+  const movsAntesLPN = F.todos('Historial_Movimientos').length;
+  const cenAntesLPN = (await ver('Insumos', ID_OFICIAL_CEN)).quantity;
+  const bulsActCen = F.todos('Contadores').filter(x => x.tipo === 'bulto' && !B.esAnulado(x) && x.nivel !== 'interior' && x.insumoId === ID_OFICIAL_CEN && num(x.contenido) > 0);
+  if (bulsActCen.length) {
+    const bBase = bulsActCen[0];
+    const rAddI = await B.agregarInteriores(bBase.folio, { subPor: Math.max(1, Math.floor(num(bBase.contenido) / 2)) });
+    if (!rAddI.nuevosInteriores.length) {
+      addHallazgo({ paso: '6.5', severidad: 'ALTA', invariante: 6, titulo: 'agregarInteriores no generó etiquetas internas', detalle: bBase.folio, delta: 0 });
+    }
+    const rRep = await B.reemplazarTanda([bBase.folio], {
+      nombre: bBase.nombre, insumoId: bBase.insumoId, codigoSAR: bBase.codigoSAR || 'SAR-900001', bodega: bBase.bodegaActual || bBase.bodega,
+      lote: bBase.lote, vence: bBase.vence || '', total: num(bBase.contenido), porCaja: num(bBase.contenido), subPor: Math.max(1, Math.floor(num(bBase.contenido) / 2))
+    }, { motivo: 'Prueba E2E reemplazo v21.340' });
+    const bViejo = await ver('Contadores', 'bulto-' + bBase.folio);
+    if (!bViejo || bViejo.estado !== 'ANULADO' || bViejo.reemplazadoPor !== rRep.nuevoGrupo) {
+      addHallazgo({ paso: '6.5', severidad: 'CRITICA', invariante: 6, titulo: 'reemplazarTanda no marcó ANULADO con reemplazadoPor', detalle: JSON.stringify(bViejo), delta: 0 });
+    }
+    const rechAnul = (window.SAR_LectorCodigos && window.SAR_LectorCodigos.rechazo) ? window.SAR_LectorCodigos.rechazo(bViejo) : B.rechazoSacar(bViejo, 1, null);
+    if (!rechAnul || !rechAnul.includes(rRep.nuevoGrupo)) {
+      addHallazgo({ paso: '6.5', severidad: 'ALTA', invariante: 6, titulo: 'Lector/Bultos no bloqueó folio ANULADO con referencia de reemplazo', detalle: String(rechAnul), delta: 0 });
+    }
+  }
+  const movsDespLPN = F.todos('Historial_Movimientos').length;
+  const cenDespLPN = (await ver('Insumos', ID_OFICIAL_CEN)).quantity;
+  if (movsDespLPN !== movsAntesLPN || cenDespLPN !== cenAntesLPN) {
+    addHallazgo({ paso: '6.5', severidad: 'CRITICA', invariante: 7, titulo: 'Gestión LPN alteró Insumos o Historial_Movimientos', detalle: `movs=${movsAntesLPN}->${movsDespLPN}, qty=${cenAntesLPN}->${cenDespLPN}`, delta: cenDespLPN - cenAntesLPN });
+  }
+  await auditarPaso('6.5', 'Gestión LPN v21.340 (interiores + anular/reemplazar)', 'agregarInteriores + reemplazarTanda (ANULADO, 0 impacto stock)', {
+    kardexViaFirestore: true,
+    excludeMovIds: excludeIds,
+    maestroId: ID_OFICIAL_CEN,
+    idsProducto: [...new Set([ID_OFICIAL_CEN, ID_OFICIAL_CAM, ID_NA_FARM, ID_NA_CEN, fichaTrans.id, movPostFus.destinoId])],
+    nombresProducto: aliasesKdx,
+    aliasesProducto: maestroPost.aliases || []
+  });
+
   // --------------------------------------------------------------------------
   // 5. Reporte estructurado por consola + resumen JSON diagnóstico
   // --------------------------------------------------------------------------
-  console.log('=== BITACORA DE SIMULACION WMS (v21.338) ===');
+  console.log('=== BITACORA DE SIMULACION WMS (v21.340) ===');
   for (const r of logBitacora) {
     console.log([r.paso, r.flujo, r.movimiento, r.contableGlobal, r.disponibleGlobal, r.cuadreLotes, r.cuadreKardex, r.estado].join(' | '));
   }

@@ -267,6 +267,106 @@ t('Bloque 4 LPN: codigoSAR destacado en cabecera, bodega opcional desactivada po
   assert.strictEqual(fsm.leer('Contadores', 'bulto-' + creados[0].folio).codigoSAR, 'SAR-000083');
 });
 
+t('v21.340: formato 50x30 mm con Code 128 Auto Subset C, quiet zone >= 3.5 mm, sin QR, separacion de tandas y etiquetado en Acta EMITIDA', async () => {
+  const { B } = entorno();
+  const P = require('../precintos-inventario.js');
+  window.SAR_Precintos = P;
+
+  // 1. Code 128 Auto comprime pares numéricos con Subset C (menos módulos que Subset B puro)
+  const modAuto = B.code128Auto('BUL-2026-007030').reduce((s, w) => s + w, 0);
+  const modB = P.barrasB('BUL-2026-007030').reduce((s, w) => s + w, 0);
+  assert.ok(modAuto < modB, `Code 128 Auto (${modAuto}) debe ser más compacto que Subset B (${modB})`);
+  const modInt = B.code128Auto('INT-2026-007031').reduce((s, w) => s + w, 0);
+  assert.ok(modInt < P.barrasB('INT-2026-007031').reduce((s, w) => s + w, 0));
+
+  // 2. Generación PDF 50x30 mm: dimensiones [50, 30], sin QR, sin proveedor/OC, quiet zone >= 3.5 mm
+  let fmtUsado = null, qrLlamado = 0, logoLlamado = 0;
+  const textos50 = [], rects50 = [];
+  function J50(cfg) {
+    fmtUsado = cfg && cfg.format;
+    let pt = 7;
+    return {
+      setTextColor() {}, setDrawColor() {},
+      addImage() { logoLlamado++; },
+      setFont() {}, setFontSize: (v) => { pt = v; }, setLineWidth() {}, line() {}, addPage() {},
+      rect: (x, y, w, h) => rects50.push({ x, y, w, h }),
+      text: (txt, x, y) => {
+        const arr = Array.isArray(txt) ? txt : [String(txt)];
+        arr.forEach((line, idx) => textos50.push({ txt: line, x, y: y + idx * 3 }));
+      },
+      splitTextToSize: (s, maxW) => {
+        const maxCh = Math.max(8, Math.floor(maxW / (pt * 0.22)));
+        const out = [];
+        for (let i = 0; i < s.length; i += maxCh) out.push(s.slice(i, i + maxCh));
+        return out;
+      },
+      getTextWidth: (s) => String(s).length * pt * 0.22,
+      output: () => ({ size: 512 })
+    };
+  }
+  window.jspdf = { jsPDF: J50 };
+  window.qrcode = () => { qrLlamado++; return { addData() {}, make() {}, getModuleCount: () => 21, isDark: () => false }; };
+
+  const bInt = caja({
+    folio: 'BUL-2026-007030', nivel: 'interior', n: 3, de: 10, contenido: 10, inicial: 10,
+    codigoSAR: 'SAR-000083', nombre: 'APOSITO ABSORBENTE GASA TELA NO TEJIDA CON INTERIOR DE CELULOSA 10 X 20 CM',
+    lote: 'LOTE-A', vence: '2029-05-01', proveedor: 'PROVEEDOR LARGO SPA', oc: '1298355-900-SE26', bodega: 'Bodega Central'
+  });
+  const res50 = await B.pdf([bInt], 'compacta.pdf', { formato: '50x30', soloMeta: true });
+  assert.deepStrictEqual(fmtUsado, [50, 30], 'PDF 50x30 debe medir exactamente 50x30 mm');
+  assert.strictEqual(res50.formato, '50x30');
+  assert.strictEqual(res50.sinQR, true);
+  assert.strictEqual(qrLlamado, 0, '50x30 no debe dibujar QR');
+  assert.strictEqual(logoLlamado, 0, '50x30 no debe dibujar logo');
+  assert.ok(res50.quietZoneMm >= 3.5, `quiet zone (${res50.quietZoneMm} mm) debe ser >= 3.5 mm`);
+  const minXBar = Math.min(...rects50.map(r => r.x));
+  const maxXBar = Math.max(...rects50.map(r => r.x + r.w));
+  assert.ok(minXBar >= 3.49 && (50 - maxXBar) >= 3.49, `quiet zones izq=${minXBar.toFixed(2)} der=${(50 - maxXBar).toFixed(2)} deben ser >= 3.5 mm`);
+  assert.ok(textos50.some(t => t.txt === 'SAR-000083'), 'codigoSAR en cabecera 50x30');
+  assert.ok(textos50.some(t => t.txt === 'BUL-2026-007030'), 'folio debajo del Code 128');
+  assert.ok(!textos50.some(t => /PROVEEDOR LARGO|1298355-900-SE26|Bodega Central/.test(t.txt)), '50x30 omite proveedor, OC y bodega por defecto');
+
+  // 3. Preselección inteligente y división de tandas (maestras 100x60 vs interiores 50x30)
+  const bMaestra = caja({ folio: 'BUL-2026-007029', nivel: undefined, contenido: 100 });
+  assert.strictEqual(B.formatoSugeridoPara([bMaestra]), '100x60');
+  assert.strictEqual(B.formatoSugeridoPara([bInt]), '50x30');
+  const div = B.dividirPorFormato([bMaestra, bInt]);
+  assert.strictEqual(div.maestras.length, 1);
+  assert.strictEqual(div.interiores.length, 1);
+
+  // 4. Vista previa 50x30 sin QR ni proveedor
+  const prev50 = B.htmlVistaPreviaEtiqueta({ nombre: 'APOSITO 10X20', codigoSAR: 'SAR-000083', lote: 'L1', total: 10, proveedor: 'PROV X', oc: 'OC-1' }, { formato: '50x30' });
+  assert.ok(/bu-lp-card--50x30/.test(prev50) && /SAR-000083/.test(prev50) && !/PROV X/.test(prev50));
+
+  // 5. Actas de Entrega: etiquetado habilitado en Acta EMITIDA (antes de confirmar) invocando SAR_Bultos.etiquetar
+  delete require.cache[require.resolve('../actas-entrega.js')];
+  const AE = require('../actas-entrega.js');
+  let llamadoEtq = null;
+  window.SAR_Bultos = { ...B, etiquetar: (arg) => { llamadoEtq = arg; return arg; } };
+  const actaEmitida = {
+    numero: 'AE-2026-0340',
+    estado: 'EMITIDA',
+    confirmacion: { estado: 'PENDIENTE' },
+    bodegaOrigen: 'Bodega Central',
+    centro: 'CESFAM SUR',
+    oc: { numeroOC: '1298355-900-SE26' },
+    items: [{
+      id: 'ins-1', nombre: 'APOSITO 10X20', codigoSAR: 'SAR-000083', codigo: '4623883',
+      bodega: 'Bodega Central', cantidad: 30, proveedor: 'CRANBERRY',
+      reserva: { qty: 30, lotes: [{ batch: 'LOTE-A', used: 30, expirationDate: '2029-05-01' }] }
+    }]
+  };
+  const lineasActa = AE.prepararLineasBultosActa(actaEmitida, []);
+  assert.strictEqual(lineasActa.length, 1);
+  assert.strictEqual(lineasActa[0].codigoSAR, 'SAR-000083');
+  assert.strictEqual(lineasActa[0].lote, 'LOTE-A');
+  assert.strictEqual(lineasActa[0].total, 30);
+  assert.strictEqual(lineasActa[0].oc, '1298355-900-SE26');
+  AE.etiquetarActa('AE-2026-0340', actaEmitida);
+  assert.ok(llamadoEtq && llamadoEtq.entrega && llamadoEtq.entrega.doc === 'AE-2026-0340', 'Acta EMITIDA debe invocar SAR_Bultos.etiquetar');
+  assert.strictEqual(llamadoEtq.lineas[0].codigoSAR, 'SAR-000083');
+});
+
 (async () => {
   for (const [nombre, f] of pruebas) { try { await f(); n++; console.log('OK   ' + nombre); } catch (e) { mal++; console.log('FALLA ' + nombre + ' → ' + (e && e.stack || e)); } }
   console.log(`\n${n} ok, ${mal} con falla`); process.exitCode = mal ? 1 : 0;

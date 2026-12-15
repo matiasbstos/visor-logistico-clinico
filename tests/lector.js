@@ -183,6 +183,22 @@ t('Bloque 4 LPN en Traspasos: pistoleo dinámico auto-origen, bloqueo de bodega 
   assert.strictEqual(lineas[0].rec, 'REC-77');
 });
 
+t('v21.340: pistoleo de etiqueta ANULADO se bloquea en Lector y Traspasos mostrando folio de reemplazo', async () => {
+  await setDoc(doc(db, 'Contadores', 'bulto-BUL-2026-009100'), caja({
+    folio: 'BUL-2026-009100', nombre: 'APOSITO 10X20', insumoId: 'ap-orig', lote: 'L1',
+    bodega: 'Bodega Central', bodegaActual: 'Bodega Central', contenido: 20, inicial: 20,
+    estado: 'ANULADO', anulado: true, reemplazadoPor: 'BUL-2026-009101', motivoAnulacion: 'Reetiquetado'
+  }));
+  const docAnul = await ver('Contadores', 'bulto-BUL-2026-009100');
+  const msg = L.rechazo(docAnul);
+  assert.ok(/anulada/i.test(msg) && msg.includes('BUL-2026-009101'), 'L.rechazo debe bloquear ANULADO e indicar reemplazo');
+  const resInt = await L.interpretar('BUL-2026-009100', { bodega: () => 'Bodega Central', productos: () => [], leidos: new Map() });
+  assert.strictEqual(resInt, null, 'L.interpretar debe rechazar folio ANULADO');
+  const vTr = T.validarBodegaBultoTraspaso(docAnul, '');
+  assert.strictEqual(vTr.ok, false);
+  assert.ok(/anulada/i.test(vTr.mensaje) && vTr.mensaje.includes('BUL-2026-009101'), 'Traspasos debe bloquear folio ANULADO con reemplazo');
+});
+
 (async () => {
   for (const [nombre, f] of pruebas) { try { await f(); n++; console.log('OK    ' + nombre); } catch (e) { mal++; console.log('FALLA ' + nombre + ' → ' + (e && e.stack || e)); } }
   console.log(`\n${n} OK · ${mal} con falla`); process.exit(mal ? 1 : 0);

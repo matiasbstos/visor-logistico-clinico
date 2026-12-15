@@ -115,6 +115,11 @@
             { t: 'Ejecutar diagnóstico bajo demanda', x: 'Abre Administración → Salud del inventario. La pantalla permanece en espera y no realiza escrituras ni análisis automáticos hasta que presiones «Ejecutar diagnóstico de salud».', img: null },
             { t: 'Revisar las 5 secciones y actuar directo', x: 'Explora las 5 secciones (Cuadre ficha vs lotes, Reservas huérfanas, Bultos LPN, Catálogo #N/A y Sobregiros con cobertura). Cada hallazgo enlaza al módulo correspondiente (Ver Kardex, Ver reservas, Abrir Bultos, Unificar duplicados o Transferencias).', img: null },
             { t: 'Exportar hallazgos para auditoría', x: 'Usa los botones Exportar CSV o Exportar Excel en la cabecera de resultados para descargar el detalle completo sin modificar ningún registro de Firestore.', img: null }
+        ] },
+        { id: 'etiqueta-50x30-gestion', titulo: 'Etiquetas 100×60 y 50×30 mm, Actas y gestión de bultos', resumen: 'Elegir formato 100×60 o 50×30 mm (Code 128), etiquetar al emitir actas, agregar internas y anular tandas sin duplicar.', vistas: ['view-bultos', 'view-etiquetas', 'view-actas-entrega', 'view-transferencias'], pasos: [
+            { t: 'Elegir formato 100×60 mm o 50×30 mm', x: 'En Bultos y etiquetas, Impresión por OC, Traspasos y Actas puedes elegir «Caja 100 × 60 mm» (con QR, proveedor y OC) o «Compacta / Interna 50 × 30 mm» (Code 128 optimizado sin QR). Cuando creas cajas maestras con internas, el sistema ofrece imprimir maestras (100×60) e internas (50×30) en tandas separadas para no mezclar rollos en la Zebra.', img: null },
+            { t: 'Etiquetar al emitir un Acta de Entrega', x: 'Apenas emites un acta (estado EMITIDA, antes de confirmar entrega), presiona «Etiquetar» desde el aviso, la fila del acta o su detalle. Se abre la misma ventana de Bultos y etiquetas precargada con producto, código SAR, lote, vencimiento y proveedor.', img: null },
+            { t: 'Agregar internas o anular y reetiquetar sin duplicados', x: 'Si el producto y lote ya tienen etiqueta activa, el aviso permite «Modificar bulto / agregar etiquetas internas» (conserva el folio maestro) o «Anular etiqueta anterior y reetiquetar» (marca la tanda previa como ANULADO con referencia al reemplazo). Las etiquetas anuladas quedan bloqueadas al pistolear y no alteran el stock.', img: null }
         ] }
     ];
 })(window);

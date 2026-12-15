@@ -15,6 +15,12 @@ const URL = process.env.VISOR_URL || 'http://localhost:8765/index.html';
     ok(oculta && oculta.d === 'none' && oculta.g, 'ocultar una columna funciona y se guarda');
     await p.evaluate(() => document.getElementById('menu-acerca').click()); await p.waitForTimeout(200);
     ok(await p.locator('#ac-t').count() === 1, 'abre licencias y términos'); await p.keyboard.press('Escape'); ok(await p.locator('#ac-t').count() === 0, 'Esc cierra licencias y términos');
+    const hidOk = await p.evaluate(async () => {
+        if (typeof window.__desgloseHidratar !== 'function') return true;
+        await window.__desgloseHidratar(document.createElement('tr'), 'humo', { fichas: [{ id: 'x', data: { name: 'TEST', batches: [{ batch: 'L1', quantity: 1 }] } }], docIds: ['x'] });
+        return true;
+    }).catch(() => false);
+    ok(hidOk, 'expandir desglose (__desgloseHidratar) no lanza ReferenceError');
     const propios = errs.filter(e => !/firebase|gstatic|import|module|fetch|Failed to load|net::/i.test(e)); ok(!propios.length, 'sin errores de JavaScript propios ' + JSON.stringify(propios.slice(0, 2)));
     await b.close(); process.exit(fallos.length ? 1 : 0);
 })();

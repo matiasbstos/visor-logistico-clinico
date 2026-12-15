@@ -3718,6 +3718,7 @@ document.addEventListener('DOMContentLoaded', () => {
 
         window.__desgloseHidratar = async function (tr, key, maestro) {
             if (!maestro) return;
+            const userRole = String((document.body && document.body.getAttribute('data-user-role')) || '').toLowerCase();
             let cambio = false;
             try {
                 if (window.SAR_Ubicar && window.SAR_Ubicar.mapaAsignaciones && !window.__exmAsigMap) {

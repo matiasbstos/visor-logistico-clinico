@@ -16,7 +16,7 @@
     const usuario = () => { const a = window.firebaseAuth; return (a && a.currentUser && a.currentUser.email) || 'Usuario'; };
     const clp = (n) => '$' + Math.round(num(n)).toLocaleString('es-CL');
 
-    let filas = [], soloPend = false, bodega = '', cargando = false, tab = 'disp', busq = '', cont = null, contCargando = false, contQ = '', libBodega = '', libLote = '', libTipo = '';
+    let filas = [], soloPend = false, bodega = '', cargando = false, tab = 'disp', busq = '', cont = null, contCargando = false, contQ = '', libBodega = '', libLote = '', libTipo = '', asigMap = null;
     const desgAbiertos = new Set(), desgCeros = new Set();
 
     const esVigenteDoc = (d) => !!(d && !d.fusionadoEn && String(d.estado || '').toUpperCase() !== 'FUSIONADO' && String(d.status || '').toUpperCase() !== 'FUSIONADO');
@@ -37,6 +37,11 @@
             const snap = await f.getDocs(f.query(col, f.limit(3000)));
             filas = []; snap.forEach(d => { const data = d.data(); if (esVigenteDoc(data)) filas.push(fila(d.id, data)); });
             filas.sort((a, b) => (b.sg - a.sg) || a.nombre.localeCompare(b.nombre, 'es'));
+            if (window.__exmAsigMap) asigMap = window.__exmAsigMap;
+            else if (window.SAR_Ubicar && typeof window.SAR_Ubicar.mapaAsignaciones === 'function') {
+                asigMap = await window.SAR_Ubicar.mapaAsignaciones().catch(() => null);
+                if (asigMap) window.__exmAsigMap = asigMap;
+            }
         } catch (e) { toast('Saldos', 'No se pudieron cargar los saldos: ' + e.message, 'error'); filas = []; }
         cargando = false; pintar();
     }
@@ -52,7 +57,21 @@
             const limite = num(d.criticalLimit || d.stock_minimo || 50);
             tx.update(insRef, { quantity: c.quantity, batches: c.batches, sobregiro: c.sobregiro, sobregiroDetalle: c.sobregiroDetalle, isCritical: c.quantity <= limite, updatedAt: f.serverTimestamp() });
             /* 4.325: registro único. Bodega real → CONSUMO (lo adeudado ya había salido con el acta). */
-            c.cubiertas.forEach((cu, k) => window.SAR_Mov.registrar(tx, { ...(k === 0 ? { ref: hist } : {}), efecto: 'STOCK', insumoId: id, bodegaOrigen: String(d.location || '').trim() || 'Bodega Central', bodegaDestino: 'CONSUMO', documento: ref || '', insumoName: d.name || d.code || 'S/N', quantity: num(cu.qty), type: 'CUADRE_SOBREGIRO', delta: -num(cu.qty), user: usuario(), document: ref || '', batch: 'MULTI-LOTE', idInsumoOrigen: id, observacion: `Cuadre del acta ${cu.acta}${ref ? ' con ' + ref : ''}: ${cu.qty} u. ya entregadas se descuentan del stock ingresado`, actaId: cu.acta }));
+            const colaL = (c.usados || []).map(u => ({ lote: String(u.batch || 'S/L'), vence: u.expirationDate || '', rem: num(u.used) })).filter(u => u.rem > 0);
+            let idxL = 0;
+            const lotesPara = (qObj) => {
+                let falta = num(qObj); const resL = [];
+                while (falta > 0 && idxL < colaL.length) {
+                    const u = colaL[idxL], toma = Math.min(falta, u.rem);
+                    if (toma > 0) { resL.push({ lote: u.lote, vence: u.vence, q: toma }); u.rem -= toma; falta -= toma; }
+                    if (u.rem <= 0) idxL++;
+                }
+                return resL;
+            };
+            c.cubiertas.forEach((cu, k) => {
+                const lotesCu = lotesPara(cu.qty);
+                window.SAR_Mov.registrar(tx, { ...(k === 0 ? { ref: hist } : {}), efecto: 'STOCK', insumoId: id, bodegaOrigen: String(d.location || '').trim() || 'Bodega Central', bodegaDestino: 'CONSUMO', documento: ref || '', insumoName: d.name || d.code || 'S/N', quantity: num(cu.qty), type: 'CUADRE_SOBREGIRO', delta: -num(cu.qty), user: usuario(), document: ref || '', batch: lotesCu.length === 1 ? lotesCu[0].lote : 'MULTI-LOTE', ...(lotesCu.length ? { lotes: lotesCu } : {}), idInsumoOrigen: id, observacion: `Cuadre del acta ${cu.acta}${ref ? ' con ' + ref : ''}: ${cu.qty} u. ya entregadas se descuentan del stock ingresado`, actaId: cu.acta });
+            });
             return c;
         });
     }
@@ -322,7 +341,7 @@
         const renderDesgloseSaldos = (g) => {
             if (!EM || !desgAbiertos.has(g.clave)) return '';
             const incluirCeros = desgCeros.has(g.clave);
-            const desg = EM.construirDesglose(g, { incluirCeros });
+            const desg = EM.construirDesglose(g, { incluirCeros, asignacionesMap: asigMap || window.__exmAsigMap || null, llegadasMap: window.__exmLlegadasMap || null });
             const filasD = desg.visibles.length ? desg.visibles.map(d => {
                 const fr = visPorId.get(d.docId);
                 const acc = fr && fr.estado === 'LISTO'

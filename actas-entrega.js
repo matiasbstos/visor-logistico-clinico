@@ -553,6 +553,9 @@
         const refs = items.map(i => ({ i, clave: claveIt(i), ref: refPorClave.get(claveIt(i)) || (refPorClave.set(claveIt(i), i.nuevo ? f.doc(f.collection(db(), 'Insumos')) : f.doc(f.collection(db(), 'Insumos'), i.id)), refPorClave.get(claveIt(i))), hist: f.doc(f.collection(db(), 'Historial_Movimientos')), histC: f.doc(f.collection(db(), 'Historial_Movimientos')) }));
         /* 4.355: asignaciones (ubicaciones) de las fichas que salen; la tx relee cada una y las baja junto con el stock */
         const UA = window.SAR_Ubicar, idsA = UA && UA.idsAsignaciones ? await UA.idsAsignaciones(refs.filter(r => !r.i.nuevo).map(r => r.ref.id)) : {};
+        const concIds = refs.filter(r => !r.i.nuevo && !(Array.isArray(r.i.cajas) && r.i.cajas.length)).map(r => r.ref.id);
+        const mapaFoliosConc = concIds.length && window.SAR_Bultos && window.SAR_Bultos.buscarFoliosActivosParaConciliar ? await window.SAR_Bultos.buscarFoliosActivosParaConciliar(f, db(), concIds) : {};
+        const foliosConc = [...new Set(Object.values(mapaFoliosConc).flat())];
         const resultado = await f.runTransaction(db(), async (tx) => {
             let n = 0, numero = opc.numero || numHist, prest = !opc.numero && b.motivo === 'PRESTAMO';
             if (!numero) { const cs = await tx.get(ctrRef); n = (cs.exists() ? num(cs.data().ultimo) : 0) + 1; numero = numeroActa(anio, n); }
@@ -587,6 +590,7 @@
             /* v21.289: cajas y unidades pistoleadas: se leen ANTES de escribir y bajan en esta misma transacción (cuando el stock sale) */
             const cajasActa = []; refs.forEach(r => (Array.isArray(r.i.cajas) ? r.i.cajas : []).forEach(c => { if (c && c.folio && num(c.qty) > 0) cajasActa.push({ folio: c.folio, qty: num(c.qty) }); }));
             const cajasW = cajasActa.length && window.SAR_Bultos && window.SAR_Bultos.leerCajasTx ? await window.SAR_Bultos.leerCajasTx(tx, f, db(), cajasActa, { ref: numero }) : null;
+            const concW = foliosConc.length && window.SAR_Bultos && window.SAR_Bultos.leerCajasConciliacionTx ? await window.SAR_Bultos.leerCajasConciliacionTx(tx, f, db(), foliosConc) : null;
             const asgA = {}; for (const id of Object.keys(idsA)) if (idsA[id].length) asgA[id] = await UA.leerAsignacionesTx(tx, idsA[id]);
             const base = (r) => ({ ...(r.i.codigo ? { codigoMP: String(r.i.codigo) } : {}), name: r.i.nombre, name_lowercase: String(r.i.nombre).toLowerCase(), location: bodegaDe(r.i, b.origen), quantity: 0, batches: [], sobregiro: 0, provisional: true, category: 'Provisional', criticalLimit: 50, isCritical: true, unitPrice: 0, status: 'ACTIVO', createdAt: f.serverTimestamp(), createdBy: usuario });
             const datos = refs.map((r, k) => {
@@ -648,7 +652,21 @@
                 const bodMov = String(bod || b.origen || '').trim() || 'Bodega Central';
                 const ubicA = asgA[r.ref.id] ? UA.bajarAsignacionesTx(tx, asgA[r.ref.id], c.usadosTot.map(u => ({ lote: u.batch, vence: u.expirationDate, q: num(u.used != null ? u.used : u.qty) })), { op: r.hist.id, ubicacion: r.i.ubicacion }) : [];
                 /* 4.325: registro único. Si el adeudado es de esta misma acta va a su centro; si es de otra, a CONSUMO. */
-                c.cubiertas.forEach(cu => window.SAR_Mov.registrar(tx, { efecto: 'STOCK', insumoId: r.ref.id, bodegaOrigen: bodMov, bodegaDestino: cu.acta === numero ? window.SAR_Mov.centro(b.centro) : 'CONSUMO', documento: numero, insumoName: d.name || r.i.nombre || 'S/N', quantity: num(cu.qty), type: 'CUADRE_SOBREGIRO', delta: -num(cu.qty), user: usuario, document: numero, batch: 'MULTI-LOTE', idInsumoOrigen: r.ref.id, observacion: `Cuadre automático al ${opc.numero ? 'confirmar' : 'emitir'} ${numero}: ${cu.qty} u. del acta ${cu.acta} ya estaban entregadas sin respaldo`, actaId: cu.acta, cuadradoPor: numero }));
+                const colaCu = (c.cuadreUsados || []).map(u => ({ lote: String(u.batch || 'S/L'), vence: u.expirationDate || '', rem: num(u.used) })).filter(u => u.rem > 0);
+                let idxCu = 0;
+                const lotesCu = (qObj) => {
+                    let falta = num(qObj); const resL = [];
+                    while (falta > 0 && idxCu < colaCu.length) {
+                        const u = colaCu[idxCu], toma = Math.min(falta, u.rem);
+                        if (toma > 0) { resL.push({ lote: u.lote, vence: u.vence, q: toma }); u.rem -= toma; falta -= toma; }
+                        if (u.rem <= 0) idxCu++;
+                    }
+                    return resL;
+                };
+                c.cubiertas.forEach(cu => {
+                    const ls = lotesCu(cu.qty);
+                    window.SAR_Mov.registrar(tx, { efecto: 'STOCK', insumoId: r.ref.id, bodegaOrigen: bodMov, bodegaDestino: cu.acta === numero ? window.SAR_Mov.centro(b.centro) : 'CONSUMO', documento: numero, insumoName: d.name || r.i.nombre || 'S/N', quantity: num(cu.qty), type: 'CUADRE_SOBREGIRO', delta: -num(cu.qty), user: usuario, document: numero, batch: ls.length === 1 ? ls[0].lote : 'MULTI-LOTE', ...(ls.length ? { lotes: ls } : {}), idInsumoOrigen: r.ref.id, observacion: `Cuadre automático al ${opc.numero ? 'confirmar' : 'emitir'} ${numero}: ${cu.qty} u. del acta ${cu.acta} ya estaban entregadas sin respaldo`, actaId: cu.acta, cuadradoPor: numero });
+                });
                 /* 4.338: préstamo a otro centro: cada línea deja su pendiente de devolución en esta misma transacción */
                 const prId = prest ? PO().crear(tx, { acta: numero, k, centro: b.centro, fecha, bodegaOrigen: bodMov, insumoId: r.ref.id, insumoName: d.name || r.i.nombre, codigoMP: d.codigoMP || r.i.codigo || '', lotes: c.usadosTot, cantidad: num(r.i.cantidad), user: usuario }) : '';
                 /* 4.325: registro único. Bodega → CENTRO:<centro>; delta = lo que baja ahora (lo reservado ya bajó; lo sin respaldo baja con el cuadre). */
@@ -660,6 +678,22 @@
                     observacion: `${prest ? `Préstamo a ${b.centro.trim()} (por devolver) · ` : ''}${opc.historica ? 'Acta histórica (anterior al sistema, del ' + fecha + ') ' : (prest ? 'Acta de préstamo ' : 'Acta de entrega ')}${numero}${c.rv > 0 ? ` · ${c.rv} u. ya estaban reservadas desde la emisión` : ''}${c.faltante > 0 ? ` · ${c.faltante} u. sin respaldo en sistema (sobregiro)` : ''}${r.i.nuevo ? ' · insumo provisional' : ''}`, actaId: numero
                 });
             });
+            if (concW) {
+                const demConc = [], vistoDem = new Set();
+                refs.forEach((r, k) => {
+                    if (r.i.nuevo || (Array.isArray(r.i.cajas) && r.i.cajas.length)) return;
+                    const c = calc[k], finD = vivo.get(r.clave) || c;
+                    (c.usadosTot || []).forEach(u => {
+                        const lt = String((u && u.batch) || 'S/L').trim().toUpperCase() || 'S/L';
+                        const dk = `${r.ref.id}|${lt}`;
+                        if (vistoDem.has(dk)) return;
+                        vistoDem.add(dk);
+                        const stockLote = (finD.batches || []).filter(bt => (String(bt.batch || 'S/L').trim().toUpperCase() || 'S/L') === lt).reduce((s, bt) => s + num(bt.quantity), 0);
+                        demConc.push({ insumoId: r.ref.id, bodega: bodegaDe(r.i, b.origen), lote: lt, stockFisicoFinal: stockLote + num(finD.reservado) });
+                    });
+                });
+                if (demConc.length) concW(demConc, { ref: numero, motivo: prest ? 'Préstamo por acta' : 'Entrega por acta sin escaneo de bulto' });
+            }
             if (!opc.numero && !opc.historica) tx.set(ctrRef, { ultimo: n, anio, updatedAt: f.serverTimestamp() });
             const resBod = resumenBodegas(itemsActa, b.origen);
             const acta = {

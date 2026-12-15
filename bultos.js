@@ -916,6 +916,90 @@
       cambios.forEach((x, fo) => tx.set(rf(fo), x, { merge: true }));
     };
   }
+  /** Busca folios de bultos LPN activos asociados a los insumoIds dados (para leerlos dentro de la transacción de salida/ajuste). */
+  async function buscarFoliosActivosParaConciliar(F, D, insumoIds) {
+    const f = F || fs(), dbx = D || db(), col = f && dbx ? f.collection(dbx, 'Contadores') : null;
+    const ids = [...new Set((insumoIds || []).map(x => String(x || '').trim()).filter(Boolean))];
+    const porId = {};
+    if (!col || !ids.length) return porId;
+    const vistos = new Set();
+    for (let i = 0; i < ids.length; i += 10) {
+      const ch = ids.slice(i, i + 10);
+      const sn = await f.getDocs(f.query(col, f.where('insumoId', 'in', ch)));
+      sn.forEach(d => {
+        const b = d.data();
+        if (!b || b.tipo !== 'bulto' || esUnidad(b) || esTag(b) || anulado(b) || ['VACIA', 'ENTREGADA'].includes(b.estado) || !(num(b.contenido) > 0)) return;
+        const fo = b.folio || String(d.id || '').replace(/^bulto-/, '');
+        if (!fo || vistos.has(fo)) return;
+        vistos.add(fo);
+        const iid = String(b.insumoId || '');
+        if (!porId[iid]) porId[iid] = [];
+        if (!porId[iid].includes(fo)) porId[iid].push(fo);
+        if (Array.isArray(b.hijos)) b.hijos.forEach(h => { if (h && !porId[iid].includes(h)) porId[iid].push(h); });
+      });
+    }
+    return porId;
+  }
+  /** Lee dentro de una transacción los bultos candidatos y devuelve un aplicador atómico que rebaja el excedente sobre `stockFisicoFinal`
+   *  cuando una entrega por acta o un ajuste/merma sin escaneo de cajas reduce un lote por debajo del saldo de sus bultos activos. */
+  async function leerCajasConciliacionTx(tx, F, D, folios) {
+    const lista = [...new Set((folios || []).map(x => String(x || '').trim()).filter(Boolean))];
+    if (!lista.length) return () => [];
+    const rf = (fo) => F.doc(F.collection(D, 'Contadores'), 'bulto-' + fo), mapa = new Map();
+    const snaps = await Promise.all(lista.map(fo => tx.get(rf(fo))));
+    snaps.forEach((sn, k) => { if (sn.exists()) mapa.set(lista[k], { ...sn.data(), folio: sn.data().folio || lista[k] }); });
+    return (demandas, opc) => {
+      const o = opc || {}, ahora = new Date().toISOString(), por = usuario(), cambios = new Map(), tocados = [];
+      const actual = (fo) => cambios.get(fo) || mapa.get(fo);
+      const mod = (b, campos, det) => {
+        const prev = cambios.get(b.folio) || { ...b };
+        Object.assign(prev, campos);
+        prev.historial = (prev.historial || b.historial || []).concat([{ accion: 'SALIDA', por, en: ahora, automatico: true, ...det }]).slice(-40);
+        prev.actualizado = ahora;
+        cambios.set(b.folio, prev);
+        return prev;
+      };
+      (demandas || []).forEach(dem => {
+        if (!dem || !dem.insumoId) return;
+        const ltK = loteN(dem.lote), tope = Math.max(0, Math.floor(num(dem.stockFisicoFinal)));
+        const prefs = new Set((dem.preferidos || []).map(x => String(x || '').trim()));
+        const cands = [...mapa.keys()].map(actual).filter(b => b && b.nivel !== 'interior' && !esUnidad(b) && !esTag(b) && !anulado(b) && !['VACIA', 'ENTREGADA'].includes(b.estado) && num(b.contenido) > 0 && String(b.insumoId || '') === String(dem.insumoId) && loteN(b.lote) === ltK);
+        const totalB = cands.reduce((s, b) => s + num(b.contenido), 0);
+        let exc = totalB - tope;
+        if (!(exc > 0)) return;
+        cands.sort((a, b) => ((prefs.has(a.folio) ? 0 : 1) - (prefs.has(b.folio) ? 0 : 1))
+          || ((a.estado === 'ABIERTA' ? 0 : 1) - (b.estado === 'ABIERTA' ? 0 : 1))
+          || (num(a.contenido) - num(b.contenido))
+          || String(a.folio).localeCompare(String(b.folio)));
+        for (const b0 of cands) {
+          if (exc <= 0) break;
+          const b = actual(b0.folio), tiene = num(b.contenido), baja = Math.min(exc, tiene);
+          if (!(baja > 0)) continue;
+          const quedan = tiene - baja;
+          mod(b, { contenido: quedan, estado: quedan > 0 ? 'ABIERTA' : 'VACIA' }, { qty: baja, quedan, contenido: quedan, ref: o.ref || '', ...(o.motivo ? { motivo: String(o.motivo).slice(0, 140) } : {}) });
+          tocados.push({ folio: b.folio, baja, quedan });
+          exc -= baja;
+          if (Array.isArray(b.hijos) && b.hijos.length) {
+            const hijosAct = b.hijos.map(actual).filter(h => h && !anulado(h) && !['VACIA', 'ENTREGADA'].includes(h.estado) && num(h.contenido) > 0);
+            let excH = hijosAct.reduce((s, h) => s + num(h.contenido), 0) - quedan;
+            if (excH > 0) {
+              hijosAct.sort((a, c) => ((a.estado === 'ABIERTA' ? 0 : 1) - (c.estado === 'ABIERTA' ? 0 : 1)) || (num(a.contenido) - num(c.contenido)) || String(a.folio).localeCompare(String(c.folio)));
+              for (const h0 of hijosAct) {
+                if (excH <= 0) break;
+                const h = actual(h0.folio), th = num(h.contenido), bh = Math.min(excH, th);
+                if (!(bh > 0)) continue;
+                const qh = th - bh;
+                mod(h, { contenido: qh, estado: qh > 0 ? 'ABIERTA' : 'VACIA' }, { qty: bh, quedan: qh, contenido: qh, ref: o.ref || '', enCajaGrande: b.folio });
+                excH -= bh;
+              }
+            }
+          }
+        }
+      });
+      cambios.forEach((x, fo) => tx.set(rf(fo), x, { merge: true }));
+      return tocados;
+    };
+  }
   /** v21.243: salida desde una caja pistoleada (p. ej. al despachar una solicitud): baja su contenido y lo deja en el historial.
    *  Caja interior → baja también la caja grande (y la marca abierta). Caja grande con `cajasChicas` → esas interiores salen enteras (VACIA en la caja). */
   async function sacar(folio, qty, ref, cajasChicas) {
@@ -1821,6 +1905,6 @@
     inp.addEventListener('input', () => { clearTimeout(tm); tm = setTimeout(() => registrar('nada'), 250); });
     pintar(''); setTimeout(() => inp.focus(), 50); return ov;
   }
-  window.SAR_Bultos = { bodegaActualDe, ubicacionActualDe, codigoSARValido, actualizarFichaProducto, crearEntrega, cambiaLoteEntrega, armarGrupoBultosCaja, armarUnidadesSueltas, esImpresa, anulado, resumenImpresionCaja, modalSeleccionImpresion, prefAgregar, reasignarLote, moverLote, unidadesEtiquetas, esTag, avisoTag, esUnidad, uds, foliosPosibles, leerLeido, sacarUnidades, eventoCaja, corregirQueda, marcarVacia, volverACerrada, topeCaja, rechazoSacar, fefo, vencida, armarUnidad, filaEvento, docEvento, abiertaInfo, fechaEtiqueta, lineaOrigen, htmlVistaPreviaEtiqueta, reservarFolios, reservarTramo, quedanReservados, leerCajasTx, leerConCamara, leer, sacar, probarPistola, hojaPrueba, code39, i2de5, planCajas, registrarConteo, diferencias, enLote, porOC, abrirEtiquetas, editar, imprimir, marcarImpresas, estadoImp, estadoOC, faltantesOC, desdeRecepcion, repartirEnCajas, cargarQR, matrizQR, abrir, etiquetar, escanear, ofrecerRecepcion, pdf, crear, listar, sugerirPorCaja, repartirCajas, folioDe, digitos, resumirConteo, ultimosIngresosDe, cargarUltimosIngresos, registrarUltimoIngreso, marcarIngresoImpreso, renderBloqueUltimosIngresos };
+  window.SAR_Bultos = { bodegaActualDe, ubicacionActualDe, codigoSARValido, actualizarFichaProducto, crearEntrega, cambiaLoteEntrega, armarGrupoBultosCaja, armarUnidadesSueltas, esImpresa, anulado, resumenImpresionCaja, modalSeleccionImpresion, prefAgregar, reasignarLote, moverLote, unidadesEtiquetas, esTag, avisoTag, esUnidad, uds, foliosPosibles, leerLeido, sacarUnidades, eventoCaja, corregirQueda, marcarVacia, volverACerrada, topeCaja, rechazoSacar, fefo, vencida, armarUnidad, filaEvento, docEvento, abiertaInfo, fechaEtiqueta, lineaOrigen, htmlVistaPreviaEtiqueta, reservarFolios, reservarTramo, quedanReservados, leerCajasTx, buscarFoliosActivosParaConciliar, leerCajasConciliacionTx, leerConCamara, leer, sacar, probarPistola, hojaPrueba, code39, i2de5, planCajas, registrarConteo, diferencias, enLote, porOC, abrirEtiquetas, editar, imprimir, marcarImpresas, estadoImp, estadoOC, faltantesOC, desdeRecepcion, repartirEnCajas, cargarQR, matrizQR, abrir, etiquetar, escanear, ofrecerRecepcion, pdf, crear, listar, sugerirPorCaja, repartirCajas, folioDe, digitos, resumirConteo, ultimosIngresosDe, cargarUltimosIngresos, registrarUltimoIngreso, marcarIngresoImpreso, renderBloqueUltimosIngresos };
   if (typeof module !== 'undefined' && module.exports) module.exports = window.SAR_Bultos;
 })(typeof window !== 'undefined' ? window : globalThis, typeof document !== 'undefined' ? document : { body: null, addEventListener() {} });

@@ -1756,6 +1756,23 @@
                     const conocido = num(g.unidadesPorCaja) || (window.SAR_Bultos && window.SAR_Bultos.sugerirPorCaja ? num(window.SAR_Bultos.sugerirPorCaja(g.nombre || d.insumoName || '')) : 0);
                     return !conocido || conocido === pc ? pc : 0; })() });   /* v21.236: unidades por caja al lote (se ven en Editar insumo) */ g.lineas.push(d); d._ref = ref.id; grupos.set(ref.path, g);
             }
+            const sarValOC = (d) => { const s = String((d && d.codigoSAR) || '').trim().toUpperCase(); return s && !['#N/A', 'N/A', 'S/I', 'SIN CODIGO'].includes(s) && !d.fusionadoEn && d.status !== 'CUARENTENA' && String(d.estado || '').toUpperCase() !== 'FUSIONADO' ? s : ''; };
+            const normOC = (t) => String(t || '').normalize('NFD').replace(/[\u0300-\u036f]/g, '').toLowerCase().replace(/\s+/g, ' ').trim();
+            await Promise.all([...grupos.values()].map(async g => {
+                const cache = Array.isArray(window.insumosDataCache) ? window.insumosDataCache : [];
+                let hit = cache.find(x => sarValOC(x) && ((g.codigo && String(x.codigoMP || '') === g.codigo) || normOC(x.name) === normOC(g.nombre)));
+                if (hit) { g.codigoSAR = sarValOC(hit); return; }
+                try {
+                    if (g.codigo) {
+                        const s1 = await f.getDocs(f.query(f.collection(db(), 'Insumos'), f.where('codigoMP', '==', g.codigo), f.limit(10)));
+                        s1.forEach(x => { if (!g.codigoSAR) { const s = sarValOC(x.data()); if (s) g.codigoSAR = s; } });
+                    }
+                    if (!g.codigoSAR && g.nombre) {
+                        const s2 = await f.getDocs(f.query(f.collection(db(), 'Insumos'), f.where('name', '==', g.nombre), f.limit(10)));
+                        s2.forEach(x => { if (!g.codigoSAR) { const s = sarValOC(x.data()); if (s) g.codigoSAR = s; } });
+                    }
+                } catch (e) { /* herencia opcional */ }
+            }));
         }
         paso(`Guardando la recepción ${recId} y subiendo ${det.reduce((t, d) => t + d.cantidad, 0)} unidades al stock…`);
         let yaRegistrada = false, intentoPropio = false;
@@ -1794,7 +1811,9 @@
                 const cq = window.SAR_CuadreIngreso ? window.SAR_CuadreIngreso.aplicar(f, db(), tx, { ref: g.ref, antes: actual, quantity: m.quantity, batches: m.batches, documento: `${recId} · OC ${oc.numeroOC}`, bodega: central, nombre: g.nombre, usuario: usuario() }) : null;
                 if (cq) { m.quantity = cq.quantity; m.batches = cq.batches; cuadresEv.push({ idInsumo: g.ref.id, nombre: g.nombre, cuadrado: cq.cuadrado, cubiertas: cq.cubiertas, usados: cq.usados }); }
                 const prox2 = m.batches[0];
-                const base = { origenOC: true, ...(m.porCaja && !(num(actual && actual.unidadesPorCaja) > 0) ? { unidadesPorCaja: m.porCaja } : {}), ...(g.codigo ? { codigoMP: g.codigo } : {}), quantity: m.quantity, batches: m.batches, isCritical: m.quantity <= limite, batch: prox2 ? prox2.batch : '', expirationDate: prox2 ? prox2.expirationDate : 'N/A', provider: oc.proveedor || provDoc || (actual && actual.provider) || 'S/I', ...(cq ? { sobregiro: cq.sobregiro, sobregiroDetalle: cq.sobregiroDetalle } : {}), ...(actual && !actual.location && !actual.bodegaNombre ? { location: central, bodegaNombre: central } : {}), updatedAt: f.serverTimestamp() };
+                const sarAct = actual && actual.codigoSAR && !['#N/A', 'N/A', 'S/I', 'SIN CODIGO'].includes(String(actual.codigoSAR).trim().toUpperCase()) ? String(actual.codigoSAR).trim().toUpperCase() : '';
+                const sarFinal = sarAct || g.codigoSAR || '';
+                const base = { origenOC: true, ...(sarFinal && !sarAct ? { codigoSAR: sarFinal } : {}), ...(m.porCaja && !(num(actual && actual.unidadesPorCaja) > 0) ? { unidadesPorCaja: m.porCaja } : {}), ...(g.codigo ? { codigoMP: g.codigo } : {}), quantity: m.quantity, batches: m.batches, isCritical: m.quantity <= limite, batch: prox2 ? prox2.batch : '', expirationDate: prox2 ? prox2.expirationDate : 'N/A', provider: oc.proveedor || provDoc || (actual && actual.provider) || 'S/I', ...(cq ? { sobregiro: cq.sobregiro, sobregiroDetalle: cq.sobregiroDetalle } : {}), ...(actual && !actual.location && !actual.bodegaNombre ? { location: central, bodegaNombre: central } : {}), updatedAt: f.serverTimestamp() };
                 if (actual) tx.update(g.ref, base); else tx.set(g.ref, { name: g.nombre, name_lowercase: String(g.nombre).toLowerCase(), location: central, criticalLimit: 50, creadoPor: usuario(), creadoEnISO: new Date().toISOString(), ...(g.motivo ? { creadoConMotivo: g.motivo } : {}), ...base });
                 /* 4.325: registro único. PROVEEDOR → bodega de recepción, con delta, OC, REC y lotes; saldo corrido de la ficha. */
                 let saldoOC = num(actual && actual.quantity), cuadPend = cq ? num(cq.cuadrado) : 0;   /* 4.325: el saldo descuenta lo adeudado cuadrado */
@@ -1803,7 +1822,7 @@
                         type: 'INGRESO_OC', efecto: 'STOCK', insumoId: g.ref.id, insumoName: g.nombre, delta: q, quantity: q, bodegaOrigen: 'PROVEEDOR', bodegaDestino: String(central || '').trim() || 'Bodega Central',
                         batch: ing.lote, expirationDate: ing.vence, lotes: [{ lote: String(ing.lote || 'S/L'), vence: ing.vence && ing.vence !== 'N/A' ? ing.vence : '', q }], destination: central,
                         provider: oc.proveedor || provDoc || 'S/I', proveedor: oc.proveedor || provDoc || 'S/I', user: usuario(), document: docOC, documento: docOC, oc: String(oc.numeroOC || ''), recId, observacion: obs || '', ocId: oc.id, idInsumoDestino: g.ref.id,
-                        saldoAntes: saldoOC, saldoDespues: despOC, ...(actual && actual.codigoSAR ? { codigoSAR: actual.codigoSAR } : {}), ...(guia ? { guia: String(guia) } : {}) });
+                        saldoAntes: saldoOC, saldoDespues: despOC, ...(sarFinal ? { codigoSAR: sarFinal } : {}), ...(guia ? { guia: String(guia) } : {}) });
                     saldoOC = despOC; });
             });
             tx.set(evRef, { tipo: 'RECEPCION', ...(cuadresEv.length ? { cuadres: cuadresEv } : {}), texto, autor: usuario(), fecha: f.serverTimestamp(), ...(correo ? { correo } : {}), columna: key, ...(colsList ? { columnas: colsList } : {}), guia, recId, horaLlegada: hora, bodegaDestino: central, fechaRecepcion: fecha, ingresoAStock: !!ingresaStock, detalle: det.map(d => ({ i: d.i, ...(d._ref ? { idInsumo: d._ref } : {}), ...(d.columna ? { columna: d.columna } : {}), bodega: central, insumoName: d.insumoName || '', descripcion: oc.lineas[d.i].descripcion, cantidad: d.cantidad, lote: d.lote || '', vence: d.vence || '' })), incidencias: incidencias.map(n => ({ producto: n.producto, tipo: n.tipo, detalle: n.detalle })) });

@@ -181,8 +181,10 @@
         docs.push({ c: 'Asignaciones_Ubicacion', id: idN, antes: sD && sD.exists() ? sD.data() : null, modo: 'set', huella: estable(tomar(d, ['insumoId', 'cantidad'])), campos: ['insumoId', 'cantidad'] }); });
       const movida = grupo.filter(x => x.id !== queda).reduce((t, x) => t + num(x.data.quantity), 0);
       const stockAntes = {}; grupo.forEach(x => { stockAntes[x.id] = num(x.data.quantity); });
+      const efUnir = grupo.filter(x => x.id !== queda && num(x.data.quantity) !== 0).map(x => ({ insumoId: x.id, delta: -num(x.data.quantity) }));
+      if (movida) efUnir.push({ insumoId: queda, delta: movida });
       const resumen = `Se unieron ${grupo.length} fichas de «${sobre.data.name}» en ${bodega}: stock ${grupo.map(x => num(x.data.quantity)).join(' + ')} = ${r.patch.quantity}. Quedan marcadas como unidas (no se borran): ${quitar.join(', ')}.`;
-      const mov = { ref: movRef, type: 'UNIFICACION_STOCK', efecto: 'STOCK', insumoId: queda, insumoName: String(sobre.data.name), delta: 0, quantity: movida, batch: 'MULTI-LOTE', document: 'UNIFICACION', bodegaOrigen: bodega || 'AJUSTE', bodegaDestino: bodega || 'AJUSTE', user, observacion: resumen, observations: resumen, quitados: quitar, fusionId };
+      const mov = { ref: movRef, type: 'UNIFICACION_STOCK', efecto: 'STOCK', insumoId: queda, insumoName: String(sobre.data.name), delta: 0, quantity: movida, batch: 'MULTI-LOTE', document: 'UNIFICACION', bodegaOrigen: bodega || 'AJUSTE', bodegaDestino: bodega || 'AJUSTE', user, observacion: resumen, observations: resumen, quitados: quitar, fusionId, ...(efUnir.length ? { efectos: efUnir } : {}) };
       if (window.SAR_Mov && window.SAR_Mov.registrar) window.SAR_Mov.registrar(tx, mov, { f, db: D });
       else { const m = { ...mov }; delete m.ref; tx.set(movRef, { ...m, origin: m.bodegaOrigen, dest: m.bodegaDestino, item: m.insumoName, date: ts }); }
       const fus = { id: fusionId, estado: 'ACTIVA', bodega, nombre: String(sobre.data.name), quedaId: queda, quitados: quitar, ids, usuario: user, fecha: ts, fechaISO: iso, movId: movRef.id,
@@ -221,8 +223,16 @@
         else if (d.modo === 'campos') tx.update(r, tomar(d.antes, (d.campos || []).filter(c => d.antes[c] !== undefined)));
         else tx.set(r, d.antes); });
       const quedo = docs.find(d => d.c === 'Insumos' && d.id === sf.data().quedaId), bodega = sf.data().bodega || 'AJUSTE';
+      const efDesh = [];
+      docs.forEach((d, k) => {
+        if (d.c !== 'Insumos') return;
+        const antesQ = d.antes ? num(d.antes.quantity) : 0;
+        const curQ = snaps[k] && snaps[k].exists() ? num(snaps[k].data().quantity) : 0;
+        const dq = antesQ - curQ;
+        if (dq !== 0) efDesh.push({ insumoId: d.id, delta: dq });
+      });
       const obs = `Se deshizo la unión de «${sf.data().nombre}» en ${bodega}: cada ficha vuelve a su stock (${Object.values(sf.data().stockAntes || {}).join(' + ')}).`;
-      const mov = { ref: ref('Historial_Movimientos', sf.data().movId + '-deshacer'), type: 'UNIFICACION_STOCK', efecto: 'STOCK', insumoId: sf.data().quedaId, insumoName: String((quedo && quedo.antes && quedo.antes.name) || sf.data().nombre), delta: 0, quantity: 0, batch: 'MULTI-LOTE', document: 'UNIFICACION', bodegaOrigen: bodega, bodegaDestino: bodega, user, observacion: obs, observations: obs, revierteA: sf.data().movId, fusionId };
+      const mov = { ref: ref('Historial_Movimientos', sf.data().movId + '-deshacer'), type: 'UNIFICACION_STOCK', efecto: 'STOCK', insumoId: sf.data().quedaId, insumoName: String((quedo && quedo.antes && quedo.antes.name) || sf.data().nombre), delta: 0, quantity: 0, batch: 'MULTI-LOTE', document: 'UNIFICACION', bodegaOrigen: bodega, bodegaDestino: bodega, user, observacion: obs, observations: obs, revierteA: sf.data().movId, fusionId, ...(efDesh.length ? { efectos: efDesh } : {}) };
       if (window.SAR_Mov && window.SAR_Mov.registrar) window.SAR_Mov.registrar(tx, mov, { f, db: D });
       else { const m = { ...mov }; delete m.ref; tx.set(mov.ref, { ...m, origin: bodega, dest: bodega, item: m.insumoName, date: f.serverTimestamp() }); }
       tx.update(fusRef, { estado: 'DESHECHA', deshechaPor: user, deshechaEnISO: new Date().toISOString(), deshechaFecha: f.serverTimestamp() });
@@ -638,6 +648,9 @@
         const mId = 'fus-' + fusionId + '-' + k, mRef = ref('Historial_Movimientos', mId);
         movIds.push(mId);
         const movida = op.quitar.reduce((t, x) => t + num(x.data.quantity), 0);
+        const efOp = op.tipo === 'FUSIONAR_MISMA_BODEGA'
+          ? [...op.quitar.filter(x => num(x.data.quantity) !== 0).map(x => ({ insumoId: x.id, delta: -num(x.data.quantity) })), ...(movida ? [{ insumoId: op.destinoId, delta: movida }] : [])]
+          : [];
         const texto = op.tipo === 'ADOPTAR_EN_BODEGA'
           ? `Adopción de identidad oficial ${planFresh.codigoSAR} «${planFresh.nombreOficial}» en ${op.bodega} (stock preservado: ${op.stockDespues} u., sin traslado entre bodegas).`
           : `Unificación en ${op.bodega} hacia ${planFresh.codigoSAR} «${planFresh.nombreOficial}»: ${op.stockAntes} u. consolidadas en ${op.destinoId}.`;
@@ -645,7 +658,7 @@
           ref: mRef, type: 'UNIFICACION_STOCK', efecto: 'STOCK', insumoId: op.destinoId, insumoName: planFresh.nombreOficial,
           codigoSAR: planFresh.codigoSAR, delta: 0, quantity: movida, batch: 'MULTI-LOTE', document: 'UNIFICACION',
           bodegaOrigen: op.bodega, bodegaDestino: op.bodega, user, observacion: texto, observations: texto,
-          quitados: op.quitar.map(x => x.id), fusionId
+          quitados: op.quitar.map(x => x.id), fusionId, ...(efOp.length ? { efectos: efOp } : {})
         };
         if (window.SAR_Mov && window.SAR_Mov.registrar) window.SAR_Mov.registrar(tx, mov, { f, db: D });
         else { const m = { ...mov }; delete m.ref; tx.set(mRef, { ...m, origin: op.bodega, dest: op.bodega, item: planFresh.nombreOficial, date: ts }); }

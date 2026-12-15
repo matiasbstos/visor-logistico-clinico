@@ -137,26 +137,39 @@ function t(nombre, fn) {
 
   await t('efecto Contable vs Disponible (reserva, libera, entrega con sinRespaldo, cuadre, ubicacion)', () => {
     const mix = [
-      { id: 'e1', type: 'INGRESO_OC', efecto: 'STOCK', delta: 20, quantity: 20, bodegaOrigen: 'PROVEEDOR', bodegaDestino: 'Central', date: '2026-06-01T09:00:00Z' },
-      { id: 'e2', type: 'RESERVA_ACTA', efecto: 'RESERVA', delta: -8, quantity: 8, bodegaOrigen: 'Central', bodegaDestino: 'CONSUMO', date: '2026-06-01T10:00:00Z' },
-      { id: 'e3', type: 'LIBERA_RESERVA', efecto: 'RESERVA', delta: 8, quantity: 8, bodegaOrigen: 'CONSUMO', bodegaDestino: 'Central', date: '2026-06-01T11:00:00Z' },
-      { id: 'e4', type: 'ENTREGA_ACTA', efecto: 'STOCK', delta: -20, quantity: 25, sinRespaldo: 5, bodegaOrigen: 'Central', bodegaDestino: 'CENTRO:A', date: '2026-06-01T12:00:00Z' },
-      { id: 'e5', type: 'CUADRE_SOBREGIRO', efecto: 'STOCK', delta: -5, quantity: 5, bodegaOrigen: 'Central', bodegaDestino: 'CONSUMO', date: '2026-06-01T13:00:00Z' },
-      { id: 'e6', type: 'UBICACION', efecto: 'INFO', delta: 0, quantity: 4, bodegaOrigen: 'Central', bodegaDestino: 'Central', ubicacion: 'E1-R1', caja: 'BUL-2026-0099', date: '2026-06-01T14:00:00Z' }
+      { id: 'e1', type: 'INGRESO_OC', efecto: 'STOCK', delta: 20, quantity: 20, batch: 'L1', lotes: [{ lote: 'L1', vence: '2027-06-01', q: 20 }], bodegaOrigen: 'PROVEEDOR', bodegaDestino: 'Central', date: '2026-06-01T09:00:00Z' },
+      { id: 'e2', type: 'RESERVA_ACTA', efecto: 'RESERVA', delta: -8, quantity: 8, batch: 'L1', lotes: [{ lote: 'L1', vence: '2027-06-01', q: 8 }], bodegaOrigen: 'Central', bodegaDestino: 'CONSUMO', date: '2026-06-01T10:00:00Z' },
+      { id: 'e3', type: 'LIBERA_RESERVA', efecto: 'RESERVA', delta: 8, quantity: 8, batch: 'L1', lotes: [{ lote: 'L1', vence: '2027-06-01', q: 8 }], bodegaOrigen: 'CONSUMO', bodegaDestino: 'Central', date: '2026-06-01T11:00:00Z' },
+      { id: 'e3b', type: 'RESERVA_ACTA', efecto: 'RESERVA', delta: -6, quantity: 6, batch: 'L1', lotes: [{ lote: 'L1', vence: '2027-06-01', q: 6 }], bodegaOrigen: 'Central', bodegaDestino: 'CENTRO:A', date: '2026-06-01T11:30:00Z' },
+      { id: 'e3c', type: 'ENTREGA_ACTA', efecto: 'STOCK', delta: 0, reservaPrevia: 6, quantity: 6, batch: 'L1', lotes: [{ lote: 'L1', vence: '2027-06-01', q: 6 }], bodegaOrigen: 'Central', bodegaDestino: 'CENTRO:A', date: '2026-06-01T11:45:00Z' },
+      { id: 'e4', type: 'ENTREGA_ACTA', efecto: 'STOCK', delta: -14, quantity: 19, sinRespaldo: 5, batch: 'L1', lotes: [{ lote: 'L1', vence: '2027-06-01', q: 14 }], bodegaOrigen: 'Central', bodegaDestino: 'CENTRO:B', date: '2026-06-01T12:00:00Z' },
+      { id: 'e4b', type: 'INGRESO_PROVEEDOR', efecto: 'STOCK', delta: 10, quantity: 10, batch: 'L2', lotes: [{ lote: 'L2', vence: '2028-01-01', q: 10 }], bodegaOrigen: 'PROVEEDOR', bodegaDestino: 'Central', date: '2026-06-01T12:30:00Z' },
+      { id: 'e5', type: 'CUADRE_SOBREGIRO', efecto: 'STOCK', delta: -5, quantity: 5, batch: 'L2', lotes: [{ lote: 'L2', vence: '2028-01-01', q: 5 }], bodegaOrigen: 'Central', bodegaDestino: 'CONSUMO', date: '2026-06-01T13:00:00Z' },
+      { id: 'e6', type: 'UBICACION', efecto: 'INFO', delta: 0, quantity: 4, batch: 'L2', bodegaOrigen: 'Central', bodegaDestino: 'Central', ubicacion: 'E1-R1', caja: 'BUL-2026-0099', date: '2026-06-01T14:00:00Z' }
     ];
     const r = K.construirKardex(mix, { bodega: 'Central', orden: 'asc' });
-    assert.strictEqual(r.filas[1].deltaContable, 0);
+    assert.strictEqual(r.filas[1].deltaContable, -8);
     assert.strictEqual(r.filas[1].deltaDisponible, -8);
+    assert.strictEqual(r.filas[2].deltaContable, 8);
     assert.strictEqual(r.filas[2].deltaDisponible, 8);
-    assert.strictEqual(r.filas[3].deltaContable, -25);
-    assert.strictEqual(r.filas[3].deltaDisponible, -20);
+    assert.strictEqual(r.filas[3].deltaContable, -6);
     assert.strictEqual(r.filas[4].deltaContable, 0);
     assert.strictEqual(r.filas[4].deltaDisponible, 0);
-    assert.strictEqual(r.filas[5].deltaContable, 0);
-    assert.strictEqual(r.filas[5].ubicacionDestino, 'E1-R1');
-    assert.deepStrictEqual(r.filas[5].bultos, ['BUL-2026-0099']);
-    assert.strictEqual(r.resumen.saldoContableFinal, -5);
-    assert.strictEqual(r.resumen.saldoDisponibleFinal, 0);
+    assert.strictEqual(r.filas[5].deltaContable, -19);
+    assert.strictEqual(r.filas[5].deltaDisponible, -14);
+    assert.strictEqual(r.filas[7].deltaContable, 0);
+    assert.strictEqual(r.filas[7].deltaDisponible, -5);
+    assert.strictEqual(r.filas[8].deltaContable, 0);
+    assert.strictEqual(r.filas[8].ubicacionDestino, 'E1-R1');
+    assert.deepStrictEqual(r.filas[8].bultos, ['BUL-2026-0099']);
+    assert.strictEqual(r.resumen.saldoContableFinal, 5);
+    assert.strictEqual(r.resumen.saldoDisponibleFinal, 5);
+
+    const kL1 = K.construirKardex(mix, { bodega: 'Central', lote: 'L1', orden: 'asc' });
+    assert.strictEqual(kL1.resumen.saldoContableFinal, 0);
+    const kL2 = K.construirKardex(mix, { bodega: 'Central', lote: 'L2', orden: 'asc' });
+    assert.strictEqual(kL2.resumen.saldoContableFinal, 5);
+    assert.strictEqual(kL2.resumen.saldoDisponibleFinal, 5);
   });
 
   await t('lectura post-fusion (ADOPTAR_EN_BODEGA + >10 IDs): chunks de <=10 y deduplicacion por ID', async () => {

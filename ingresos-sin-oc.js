@@ -175,11 +175,18 @@
     if (!lista) lista = await leerTodo();
     /* Leslie (fase A): con SAR_BuscarFicha, «¿Es este producto?» (ID MP → código de barras → nombre → alias → parecido) en la bodega destino */
     const BF = ctx && ctx.buscarFicha !== undefined ? ctx.buscarFicha : window.SAR_BuscarFicha, decididas = new Map();
+    const sarValido = (d) => { if (!d || d.fusionadoEn || d.status === 'CUARENTENA' || String(d.estado || '').toUpperCase() === 'FUSIONADO') return ''; const s = limpio(d.codigoSAR).toUpperCase(); return (s && !['#N/A', 'N/A', 'S/I', 'SIN CODIGO'].includes(s)) ? s : ''; };
+    const heredarSAR = (l) => {
+      const cod = String(l.codigoMP || '').replace(/\D/g, ''), kNom = norm(l.nombre);
+      const hit = (lista || []).find(i => sarValido(i) && ((cod && String(i.codigoMP || '').replace(/\D/g, '') === cod) || norm(i.name) === kNom));
+      return hit ? sarValido(hit) : '';
+    };
     for (const [k, l] of rec.lineas.entries()) {
-      if (txt(l.insumoId)) { out.set(k, { id: l.insumoId, nueva: false, fija: true }); continue; }
+      const sarH = heredarSAR(l);
+      if (txt(l.insumoId)) { out.set(k, { id: l.insumoId, nueva: false, fija: true, ...(sarH ? { codigoSAR: sarH } : {}) }); continue; }
       let motivo = '';
       /* decidido antes de encolar sin conexión (prepararFichas): al reenviar no se vuelve a preguntar */
-      if (txt(l.fichaElegida)) { out.set(k, { id: l.fichaElegida, nueva: false }); continue; }
+      if (txt(l.fichaElegida)) { out.set(k, { id: l.fichaElegida, nueva: false, ...(sarH ? { codigoSAR: sarH } : {}) }); continue; }
       if (txt(l.motivoNueva)) motivo = limpio(l.motivoNueva).slice(0, 300);
       else if (BF && BF.resolver) {
         const q = { nombre: l.nombre, codigoMP: l.codigoMP, gtin: l.gtin && l.gtin.gtin14, bodega: destino, interactivo: !(ctx && ctx.interactivo === false) };
@@ -188,19 +195,19 @@
         if (!decididas.has(kd)) decididas.set(kd, await BF.resolver({ ...q, lista }, ctx));
         const r = decididas.get(kd);
         if (r.cancelado) throw error(`«${l.nombre}»: elige el producto que ya existe o explica por qué es distinto.`, 'sar/ficha-sin-decidir');
-        if (r.ficha) { out.set(k, { id: r.ficha.id, nueva: false }); continue; }
+        if (r.ficha) { out.set(k, { id: r.ficha.id, nueva: false, ...(sarValido(r.ficha) || sarH ? { codigoSAR: sarValido(r.ficha) || sarH } : {}) }); continue; }
         motivo = r.motivo || '';
       } else {
         let x = buscar(lista, l.nombre);
         if (!x && !fresca) { try { lista = await leerTodo(); x = buscar(lista, l.nombre); } catch (e) { /* sin red: ficha por nombre */ } }
-        if (x) { out.set(k, { id: x.id, nueva: false }); continue; }
+        if (x) { out.set(k, { id: x.id, nueva: false, ...(sarValido(x) || sarH ? { codigoSAR: sarValido(x) || sarH } : {}) }); continue; }
       }
       /* ficha nueva: si su id fijo ya existe (p. ej. quedó en CUARENTENA), se usa el siguiente libre: <id>__2, __3… (determinista) */
       const base = idFichaNueva(l.nombre, destino); let id = base;
       /* con «Es un producto distinto» (motivo) nunca se reutiliza un id existente: sería sumar a la ficha rechazada */
       for (let n = 2; (lista || []).some(i => i && i.id === id && (!!motivo || esCuarentena(i) || i.status === 'FUSIONADO' || !!i.fusionadoEn || norm(i.name) !== norm(l.nombre))); n++) id = `${base}__${n}`;
       const pc = controladoParecido(lista, l.nombre);
-      out.set(k, { id, nueva: true, ...(pc ? { pareceControlado: pc.name || '' } : {}), ...(motivo ? { motivo } : {}) });
+      out.set(k, { id, nueva: true, ...(sarH ? { codigoSAR: sarH } : {}), ...(pc ? { pareceControlado: pc.name || '' } : {}), ...(motivo ? { motivo } : {}) });
     }
     return out;
   }
@@ -239,6 +246,10 @@
     const CS = window.SAR_CodigoSAR, codSAR = new Map(), codLote = new Map();
     if (CS && CS.asignar) for (const l of lineas) {
       try { if (!codSAR.has(l.nombre)) codSAR.set(l.nombre, await CS.asignar(l.nombre)); if (CS.asignarLote) codLote.set(l.k, await CS.asignarLote(l.nombre, l.lote, l.vence === 'N/A' ? '' : l.vence)); } catch (e) { /* sin código: se asigna después */ }
+    }
+    for (const l of lineas) {
+      const fi = fichas.get(l.k);
+      if (!codSAR.get(l.nombre) && fi && fi.codigoSAR) codSAR.set(l.nombre, fi.codigoSAR);
     }
     let folio = limpio(rec.folio);
     if (!folio && window.SAR_Gobernanza && window.SAR_Gobernanza.codigo) { try { folio = await window.SAR_Gobernanza.codigo('ING'); if (folio && ctx.alFolio) ctx.alFolio(folio); } catch (e) { folio = ''; } }
@@ -303,12 +314,13 @@
         const ingresos = g.lineas.map(l => ({ q: l.q, lote: l.lote, vence: l.vence, fechaIngreso: ahora.slice(0, 10), porCaja: l.modo === 'cajas' ? Math.floor(num(l.porCaja)) : 0, codigoLote: codLote.get(l.k) || '', proveedor: origen }));
         const m = mezclar(antes, ingresos);
         const cq = antes && cuadra && cuadra.aplicar ? cuadra.aplicar({ doc: f.doc, collection: f.collection, serverTimestamp: f.serverTimestamp }, db, tx, { ref: g.ref, antes, quantity: m.quantity, batches: m.batches, documento: folio || 'Ingreso sin OC', bodega: antes.location || destino, nombre: antes.name, usuario: user }) : null;
-        const pc = (ingresos.find(x => x.porCaja > 0) || {}).porCaja || 0, cs = (antes && antes.codigoSAR) || codSAR.get(l0.nombre) || '';
+        const sarAnt = antes && antes.codigoSAR && !['#N/A', 'N/A', 'S/I', 'SIN CODIGO'].includes(limpio(antes.codigoSAR).toUpperCase()) ? limpio(antes.codigoSAR).toUpperCase() : '';
+        const pc = (ingresos.find(x => x.porCaja > 0) || {}).porCaja || 0, cs = sarAnt || codSAR.get(l0.nombre) || '';
         const prox = (cq ? cq.batches : m.batches)[0];
         const comun = { quantity: cq ? cq.quantity : m.quantity, batches: cq ? cq.batches : m.batches, ...(cq ? { sobregiro: cq.sobregiro, sobregiroDetalle: cq.sobregiroDetalle } : {}),
           batch: prox ? prox.batch : 'S/L', expirationDate: prox ? prox.expirationDate : 'N/A', ...(pc && !(antes && num(antes.unidadesPorCaja) > 0) ? { unidadesPorCaja: pc } : {}), updatedAt: f.serverTimestamp() };
         if (antes) {
-          tx.update(g.ref, { ...comun, provider: origen || antes.provider || 'S/I', ...(!antes.codigoSAR && cs ? { codigoSAR: cs } : {}), ...(!antes.codigoMP && l0.codigoMP ? { codigoMP: String(l0.codigoMP).replace(/\D/g, '') } : {}),
+          tx.update(g.ref, { ...comun, provider: origen || antes.provider || 'S/I', ...(!sarAnt && cs ? { codigoSAR: cs } : {}), ...(!antes.codigoMP && l0.codigoMP ? { codigoMP: String(l0.codigoMP).replace(/\D/g, '') } : {}),
             ...((!antes.category || antes.category === 'General') && txt(l0.categoria) && l0.categoria !== 'General' ? { category: limpio(l0.categoria) } : {}), tipoInsumo: antes.tipoInsumo || (['medico', 'aseo', 'oficina'].includes(l0.tipoInsumo) ? l0.tipoInsumo : 'medico') });
         } else {
           tx.set(g.ref, { ...comun, name: l0.nombre, name_lowercase: l0.nombre.toLowerCase(), provider: origen || 'S/I', purchaseType: limpio(l0.purchaseType) || M.nombre, tipoInsumo: ['medico', 'aseo', 'oficina'].includes(l0.tipoInsumo) ? l0.tipoInsumo : 'medico',

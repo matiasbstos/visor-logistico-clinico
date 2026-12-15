@@ -402,30 +402,37 @@
         (canonLote(m.batch || m.lote || m.loteDespues) === canonLote(loteFiltro) || (m.loteAntes != null && canonLote(m.loteAntes) === canonLote(loteFiltro)));
       if (!(qLote > 0) && !esInfoMismoLote) return { incluido: false };
       cantidadMostrada = qLote;
-      if (deltaStock !== 0) deltaStock = Math.sign(deltaStock) * qLote;
+      if (deltaStock !== 0) {
+        const resPrev = num(m.reservaPrevia);
+        const factorRes = (tipoU === 'ENTREGA_ACTA' && resPrev > 0 && (Math.abs(deltaStock) + resPrev) > 0)
+          ? (Math.abs(deltaStock) / (Math.abs(deltaStock) + resPrev))
+          : 1;
+        deltaStock = Math.sign(deltaStock) * (Math.round(qLote * factorRes * 1000) / 1000);
+      }
     }
 
     let deltaContable = deltaStock;
     let deltaDisponible = deltaStock;
 
     if (tipoU === 'RESERVA_ACTA' || (efectoDoc === 'RESERVA' && tipoU !== 'LIBERA_RESERVA')) {
-      deltaContable = 0;
-      deltaDisponible = -Math.abs(cantidadMostrada);
+      const qRes = Math.abs(cantidadMostrada);
+      deltaContable = -qRes;
+      deltaDisponible = -qRes;
     } else if (tipoU === 'LIBERA_RESERVA') {
-      deltaContable = 0;
-      deltaDisponible = Math.abs(cantidadMostrada);
-    } else if (tipoU === 'CUADRE_SOBREGIRO' || tipoU === 'REVERSA_CUADRE' || tipoU === 'UNIFICACION_STOCK' || efectoDoc === 'INFO' || normMov.categoria === 'REUBICACION') {
+      const qLib = Math.abs(cantidadMostrada);
+      deltaContable = qLib;
+      deltaDisponible = qLib;
+    } else if (tipoU === 'CUADRE_SOBREGIRO') {
+      const bajaReal = deltaBase(m) < 0 || num(m.delta) < 0;
+      const qCuadre = Math.abs(cantidadMostrada);
+      deltaContable = (loteFiltro && bajaReal) ? -qCuadre : 0;
+      deltaDisponible = bajaReal ? -qCuadre : 0;
+    } else if (tipoU === 'REVERSA_CUADRE' || tipoU === 'UNIFICACION_STOCK' || efectoDoc === 'INFO' || normMov.categoria === 'REUBICACION') {
       deltaContable = 0;
       deltaDisponible = 0;
     } else if (tipoU === 'ENTREGA_ACTA' && num(m.sinRespaldo) > 0) {
       deltaDisponible = deltaStock;
-      if (loteFiltro) {
-        const tot = Math.abs(num(m.quantity) || cantidadMostrada);
-        const factor = tot > 0 ? Math.min(1, cantidadMostrada / tot) : 1;
-        deltaContable = -Math.round((Math.abs(num(m.quantity) || cantidadMostrada)) * factor * 1000) / 1000;
-      } else {
-        deltaContable = -Math.abs(num(m.quantity) || Math.abs(deltaStock));
-      }
+      deltaContable = loteFiltro ? deltaStock : (deltaStock - num(m.sinRespaldo));
     }
 
     return {

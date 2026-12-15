@@ -1310,9 +1310,14 @@
       const folioPadre = sueltas ? '' : folBul(0);
       const foliosHijos = Array.from({ length: ctxFresco.nInteriores }, (_, idx) => folBul(idx + (sueltas ? 0 : 1)));
 
-      const codigoSAR = window.SAR_CodigoSAR ? await window.SAR_CodigoSAR.asignar(ctxFresco.nom).catch(() => '') : '';
+      let codigoSAR = window.SAR_CodigoSAR ? await window.SAR_CodigoSAR.asignar(ctxFresco.nom).catch(() => '') : '';
       const codigoLote = window.SAR_CodigoSAR ? await window.SAR_CodigoSAR.asignarLote(ctxFresco.nom, ctxFresco.lote, ctxFresco.vence).catch(() => '') : '';
       const codigoMP = String(($('reg-codigoMP') && $('reg-codigoMP').value) || '').replace(/\D/g, '');
+      const sarValReg = (d) => { if (!d || d.fusionadoEn || d.status === 'CUARENTENA' || String(d.estado || '').toUpperCase() === 'FUSIONADO') return ''; const s = String(d.codigoSAR || '').trim().toUpperCase(); return s && !['#N/A', 'N/A', 'S/I', 'SIN CODIGO'].includes(s) ? s : ''; };
+      if (!sarValReg({ codigoSAR })) {
+        const hitSar = insumosCache.find(i => sarValReg(i) && ((codigoMP && String(i.codigoMP || '').replace(/\D/g, '') === codigoMP) || norm(i.name) === norm(ctxFresco.nom)));
+        if (hitSar) codigoSAR = sarValReg(hitSar);
+      }
       const tipoInsumo = ($('reg-tipoInsumo') && $('reg-tipoInsumo').value) || 'medico';
       const purchaseType = String(($('reg-tipoCompra') && $('reg-tipoCompra').value) || 'S/I').trim() || 'S/I';
       const observaciones = String(($('reg-obs') && $('reg-obs').value) || '').trim();
@@ -1425,7 +1430,7 @@
             ...(proxD ? { batch: proxD.batch, expirationDate: proxD.expirationDate } : {}),
             category: ctxFresco.categoria || dDest.category || 'General',
             ...(ctxFresco.proveedor ? { provider: ctxFresco.proveedor } : {}),
-            ...(!dDest.codigoSAR && codigoSAR ? { codigoSAR } : {}),
+            ...(!sarValReg(dDest) && codigoSAR ? { codigoSAR } : {}),
             ...(!dDest.codigoMP && codigoMP ? { codigoMP } : {}),
             tipoInsumo: tipoInsumo || dDest.tipoInsumo || 'medico',
             updatedAt: F.serverTimestamp()

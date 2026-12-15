@@ -5055,7 +5055,8 @@ button.erp-card:hover, .soc-card:hover { transform: translateY(-2px); box-shadow
 .sal-res > div { background: #fff; border: 1px solid var(--id-borde); border-radius: 10px; padding: 10px 14px; display: grid; }
 .sal-res b { font-size: 1.25rem; color: var(--sar-blue); } .sal-res span { font-size: .78rem; color: var(--text-muted); }
 .sal-tabla { background: #fff; border: 1px solid var(--id-borde); border-radius: 10px; overflow-x: auto; }
-.sal-fila { display: grid; grid-template-columns: minmax(180px, 2.4fr) repeat(4, minmax(70px, 1fr)) minmax(130px, 1.3fr) 90px; gap: 8px; align-items: center; padding: 9px 14px; border-top: 1px solid #f1f5f9; font-size: .88rem; min-width: 700px; }
+.sal-fila { display: grid; grid-template-columns: minmax(180px, 2.4fr) repeat(4, minmax(70px, 1fr)) minmax(120px, 1.2fr) minmax(135px, auto); gap: 8px; align-items: center; padding: 9px 14px; border-top: 1px solid #f1f5f9; font-size: .88rem; min-width: 720px; }
+.sal-acciones { display: flex; flex-wrap: wrap; gap: 4px; justify-content: flex-end; }
 .sal-cab { font-size: .74rem; font-weight: 700; text-transform: uppercase; color: var(--text-muted); border-top: 0; background: #f8fafc; }
 .sal-n small { display: block; color: var(--text-muted); font-size: .74rem; }
 .sal-e { font-style: normal; font-size: .72rem; font-weight: 700; padding: 2px 8px; border-radius: 999px; background: var(--id-borde); color: #475569; }
@@ -8508,3 +8509,17 @@ body[data-user-role="enfermero"] .menu-item[data-target="view-tendencias"] { dis
 .sal-desg-tabla { width: 100%; font-size: 12px; border-collapse: collapse; background: #fff; border: 1px solid #e2e8f0; border-radius: 8px; }
 .sal-desg-tabla th, .sal-desg-tabla td { padding: 6px 8px; border-bottom: 1px solid #f1f5f9; text-align: left; }
 .sal-desg-tabla th.n, .sal-desg-tabla td.n { text-align: right; }
+
+/* ---------------- Kardex trazable e Historial multi-bodega (Bloque 3 WMS) ---------------- */
+.kdx-head-bar { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 8px; margin-bottom: 8px; }
+.kdx-summary { font-size: 12px; color: #475569; font-weight: 500; }
+.kdx-filtros { display: flex; flex-wrap: wrap; gap: 8px; align-items: center; margin-bottom: 12px; }
+.kdx-filtros .form-control { width: auto; min-width: 170px; flex: 1 1 170px; max-width: 280px; }
+.kdx-ruta { font-size: 12.5px; color: #0f172a; line-height: 1.35; }
+.kdx-bultos-row { display: flex; flex-wrap: wrap; gap: 4px; margin-top: 4px; margin-bottom: 2px; }
+.kdx-bulto-chip { display: inline-block; padding: 1px 6px; border-radius: 5px; background: #e0f2fe; color: #0369a1; font-size: 10.5px; font-weight: 700; letter-spacing: .01em; }
+.hist-filter-select { width: auto; min-width: 155px; max-width: 210px; }
+.hist-filter-lote { width: auto; min-width: 125px; max-width: 165px; }
+@media (max-width: 600px) {
+  .kdx-filtros .form-control, .hist-filter-select, .hist-filter-lote { max-width: none; width: 100%; }
+}

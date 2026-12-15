@@ -211,6 +211,7 @@
       if (Math.abs(m.deltaOrigen + m.deltaDestino - m.delta) > 1e-9) throw error('deltaOrigen + deltaDestino debe ser igual a delta', m);
     }
     if (m.lotes != null && (!Array.isArray(m.lotes) || m.lotes.length > 200)) throw error('lotes debe ser una lista de hasta 200', m);
+    if (m.bultos != null && (!Array.isArray(m.bultos) || m.bultos.length > 50)) throw error('bultos debe ser una lista de hasta 50', m);
     const user = txt(m.user) ? m.user : sesion();
     if (!txt(user)) throw error('falta user (sin sesión)', m);
     const d = {};
@@ -220,6 +221,13 @@
     if (!txt(d.item)) d.item = m.insumoName;
     if (d.batch != null && typeof d.batch !== 'string') d.batch = String(d.batch);
     if (d.motivo != null) d.motivo = String(d.motivo).slice(0, 1000);   /* la regla acepta hasta 1000 (Decker, B.A.) */
+    if (Array.isArray(d.bultos)) {
+      const bs = [...new Set(d.bultos.map(x => limpio(x && typeof x === 'object' ? (x.folio || x.codigo || '') : x)).filter(Boolean))].slice(0, 50);
+      if (bs.length) d.bultos = bs; else delete d.bultos;
+    }
+    ['ubicacionOrigen', 'ubicacionDestino', 'oc'].forEach(k => {
+      if (d[k] != null) { const v = limpio(d[k]); if (v) d[k] = v; else delete d[k]; }
+    });
     d.user = user;
     if (Object.keys(d).length + 1 > MAX_CAMPOS) throw error('más de ' + MAX_CAMPOS + ' campos', m);
     return d;

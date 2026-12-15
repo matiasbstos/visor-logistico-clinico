@@ -218,7 +218,7 @@
       { const dd0 = misma ? d : (sd.exists() ? sd.data() : null), enDest = dd0 ? lotesDe(dd0).filter(b => loteK(b.batch) === loteK(lb.batch)).reduce((t, b) => t + num(b.quantity), 0) : 0;
         const ya = await asignadoLote(F, D, refD.id, u.bodegaId, lb.batch), tope = enDest + (misma ? 0 : q);
         if (ya + q > tope) throw new Error(`${l.nombre}: del lote ${loteK(lb.batch)} ya hay ${ya} u. ubicadas en ${u.bodegaNombre} y el stock es ${enDest} u.; no se pueden ubicar ${q} más.`); }
-      const base = { insumoId: l.insumoId, insumoName: d.name || l.nombre, quantity: q, batch: String(lb.batch || 'S/L'), expirationDate: String(lb.expirationDate || ''), ubicacion: u.codigo, ubicacionRuta: ruta, destinoId: u.bodegaId, opUbicar: est.opId, ...(l.caja && l.caja.folio ? { caja: l.caja.folio } : {}), ...(d.codigoSAR ? { codigoSAR: d.codigoSAR } : {}) };
+      const base = { insumoId: l.insumoId, insumoName: d.name || l.nombre, quantity: q, batch: String(lb.batch || 'S/L'), expirationDate: String(lb.expirationDate || ''), ubicacion: u.codigo, ubicacionDestino: u.codigo, ubicacionRuta: ruta, destinoId: u.bodegaId, opUbicar: est.opId, ...(l.caja && l.caja.folio ? { caja: l.caja.folio, bultos: [String(l.caja.folio).trim()] } : {}), ...(d.codigoSAR ? { codigoSAR: d.codigoSAR } : {}) };
       let folio = '';
       if (misma) {
         tx.update(refO, { updatedAt: F.serverTimestamp() });   /* B.A.: dos «solo ubicar» del mismo lote a la vez chocan aquí y el segundo relee lo asignado */
@@ -278,7 +278,7 @@
       window.SAR_Mov.registrar(tx, { ref: refH, type: 'REGULARIZACION', efecto: 'STOCK', insumoId: refD.id, insumoName: d0.name, delta: exc, quantity: q, bodegaOrigen: 'AJUSTE', bodegaDestino: u.bodegaNombre,
         document: folio, regularizacionId: folio, idInsumoOrigen: refD.id, idInsumoDestino: refD.id, batch: loteK(l.lote), expirationDate: vence || 'N/A',
         cantidad_contada: q, cantidad_ratificada: ent(re.cantidad_ratificada), cantidad_excedente: exc, pendiente_previo: Math.max(0, enLote - ubicado), modoBodega: 'misma', estadoCaja: 'SUELTA',
-        ubicacion: u.codigo, ubicacionRuta: ruta, destinoId: u.bodegaId, opUbicar: est.opId, saldoAntes: antes, saldoDespues: despues,
+        ubicacion: u.codigo, ubicacionDestino: u.codigo, ubicacionRuta: ruta, destinoId: u.bodegaId, opUbicar: est.opId, saldoAntes: antes, saldoDespues: despues,
         observacion: `Regularización ${folio} desde Ubicar (no estaba en el stock): contado ${q} u. en ${ruta} (ratificado ${ent(re.cantidad_ratificada)} u., excedente +${exc} u.)` }, { f: F, db: D });
       tx.set(F.doc(F.collection(D, 'Contadores'), 'reg-' + folio), { tipo: 'regularizacion', folio, estado: 'ACTIVA', origen: 'ubicar', creadoEnISO: new Date().toISOString(), creadoPor: usuario(), insumoId: refD.id, nombre: d0.name, lote: loteK(l.lote), vence, bodega: u.bodegaNombre,
         categoria: d0.category || 'General', estadoCaja: 'SUELTA', cantidad_contada: q, cantidad_ratificada: ent(re.cantidad_ratificada), cantidad_excedente: exc, modoBodega: 'misma', ubicacion: u.codigo, bodegaId: u.bodegaId || '', movId: refH.id, bultoPadre: '', bultosInteriores: [] });

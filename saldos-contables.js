@@ -16,7 +16,7 @@
     const usuario = () => { const a = window.firebaseAuth; return (a && a.currentUser && a.currentUser.email) || 'Usuario'; };
     const clp = (n) => '$' + Math.round(num(n)).toLocaleString('es-CL');
 
-    let filas = [], soloPend = false, bodega = '', cargando = false, tab = 'disp', busq = '', cont = null, contCargando = false, contQ = '';
+    let filas = [], soloPend = false, bodega = '', cargando = false, tab = 'disp', busq = '', cont = null, contCargando = false, contQ = '', libBodega = '', libLote = '', libTipo = '';
     const desgAbiertos = new Set(), desgCeros = new Set();
 
     const esVigenteDoc = (d) => !!(d && !d.fusionadoEn && String(d.estado || '').toUpperCase() !== 'FUSIONADO' && String(d.status || '').toUpperCase() !== 'FUSIONADO');
@@ -199,50 +199,103 @@
     const fCL = (v) => { if (!v) return '—'; const d = new Date(v); return isNaN(d) ? '—' : d.toLocaleDateString('es-CL', { timeZone: 'America/Santiago' }) + (String(v).length > 10 ? ' ' + d.toLocaleTimeString('es-CL', { hour: '2-digit', minute: '2-digit', timeZone: 'America/Santiago' }) : ''); };
     async function abrirLibro(sel) {
         const V = window.SAR_VidaProducto; if (!V) return;
-        contCargando = true; cont = null; pintar();
+        contCargando = true; cont = null; libBodega = ''; libLote = ''; libTipo = ''; pintar();
         try {
             const { p, datos } = await V.reunir(sel);
-            const mios = filas.filter(x => p.nombres.has(V.norm(x.nombre)) || (x.codigo && p.codigos.has(String(x.codigo))));
+            const mios = filas.filter(x => (sel.ids && sel.ids.includes(x.id)) || p.nombres.has(V.norm(x.nombre)) || (x.codigo && p.codigos.has(String(x.codigo))) || (sel.codigoSAR && sel.codigoSAR !== '#N/A' && x.codigoSAR === sel.codigoSAR));
             datos.insumos = datos.insumos && datos.insumos.length ? datos.insumos : [];
             const r = V.construir(datos, p), lib = V.libro(r.eventos);
             const stock = mios.reduce((t, x) => t + x.q, 0), sg = mios.reduce((t, x) => t + x.sg, 0), porMov = lib.length ? lib[lib.length - 1].saldo : 0;
-            cont = { sel, lib, mios, stock, sg, porMov, reservado: r.resumen.reservado };
+            cont = { sel, lib, libHistorial: datos.historial || [], kdx: null, mios, stock, sg, porMov, reservado: r.resumen.reservado };
         } catch (e) { toast('Contable', 'No se pudo armar el libro: ' + (e.message || e), 'error'); }
         contCargando = false; pintar();
     }
+    function kardexContActual() {
+        if (!cont || !window.SAR_Kardex) return null;
+        return window.SAR_Kardex.construirKardex(cont.libHistorial || [], { bodega: libBodega, lote: libLote, tipo: libTipo, orden: 'asc' });
+    }
     function csvLibro() {
         if (!cont) return; const celda = (v) => { let t = String(v == null ? '' : v); if (typeof v !== 'number' && /^[=+\-@\t\r]/.test(t)) t = "'" + t; return /[;"\n]/.test(t) ? '"' + t.replace(/"/g, '""') + '"' : t; };   /* v21.281: neutraliza fórmulas */
-        const V = window.SAR_VidaProducto, tipo = (e) => (e.tipoTxt || (V.TIPOS[e.tipo] ? V.TIPOS[e.tipo][0] : e.titulo));
-        const l = [[`Informe contable · ${cont.sel.nombre}`, cont.sel.codigo ? 'ID ' + cont.sel.codigo : ''], [], ['Fecha', 'Evento', 'Detalle', 'Motivo', 'Bodega', 'Lote', 'Entra', 'Sale', 'Saldo', 'Código', 'Responsable'], ...cont.lib.map(e => [fCL(e.f), tipo(e), e.detalle, e.motivo || '', e.bodega || '', e.lote || '', e.entra || '', e.sale || '', e.mueve ? e.saldo : '', e.codigo || '', e.user || '']), [], ['Stock actual', cont.stock], ['Saldo según movimientos', cont.porMov], ['Sobregiro', cont.sg]];
+        const kdx = kardexContActual();
+        let l;
+        if (kdx) {
+            l = [[`Kardex Contable · ${cont.sel.nombre}`, cont.sel.codigo ? 'ID ' + cont.sel.codigo : '', libBodega ? 'Bodega: ' + libBodega : 'Todas las bodegas', libLote ? 'Lote: ' + libLote : 'Todos los lotes'], [], ['Fecha y hora', 'Tipo', 'Bodega Origen', 'Ubicacion Origen', 'Bodega Destino', 'Ubicacion Destino', 'Lote', 'Vencimiento', 'Efecto Contable', 'Efecto Disponible', 'Saldo Contable', 'Saldo Disponible', 'Bultos (LPN)', 'Referencia / OC', 'Responsable', 'Motivo'], ...kdx.filas.map(f => [`${f.fechaFmt} ${f.horaFmt}`, f.tipoEtiqueta, f.bodegaOrigen, f.ubicacionOrigen || '', f.bodegaDestino, f.ubicacionDestino || '', f.loteTexto, f.vencimientoTexto || '', f.deltaContable, f.deltaDisponible, f.saldoContable, f.saldoDisponible, f.bultos.join(', '), f.referencia || '', f.usuario || '', f.motivo || '']), [], ['Stock actual (sistema)', cont.stock], ['Saldo Contable final (movimientos)', kdx.resumen.saldoContableFinal], ['Saldo Disponible final (movimientos)', kdx.resumen.saldoDisponibleFinal], ['Sobregiro actual', cont.sg]];
+        } else {
+            const V = window.SAR_VidaProducto, tipo = (e) => (e.tipoTxt || (V.TIPOS[e.tipo] ? V.TIPOS[e.tipo][0] : e.titulo));
+            l = [[`Informe contable · ${cont.sel.nombre}`, cont.sel.codigo ? 'ID ' + cont.sel.codigo : ''], [], ['Fecha', 'Evento', 'Detalle', 'Motivo', 'Bodega', 'Lote', 'Entra', 'Sale', 'Saldo', 'Código', 'Responsable'], ...cont.lib.map(e => [fCL(e.f), tipo(e), e.detalle, e.motivo || '', e.bodega || '', e.lote || '', e.entra || '', e.sale || '', e.mueve ? e.saldo : '', e.codigo || '', e.user || '']), [], ['Stock actual', cont.stock], ['Saldo según movimientos', cont.porMov], ['Sobregiro', cont.sg]];
+        }
         const a = document.createElement('a'); a.href = URL.createObjectURL(new Blob(['﻿' + l.map(x => x.map(celda).join(';')).join('\r\n')], { type: 'text/csv;charset=utf-8' }));
         a.download = `Contable_${(cont.sel.nombre || 'producto').replace(/[^a-z0-9]+/gi, '_').slice(0, 40)}_${new Date().toISOString().slice(0, 10)}.csv`; document.body.appendChild(a); a.click(); setTimeout(() => { URL.revokeObjectURL(a.href); a.remove(); }, 500);
     }
     /** v21.239: ventana con todo lo que se sabe de un movimiento del libro (cuándo, quién, lote, código, documento, motivo…). */
-    const ETQ = { type: 'Tipo', tipo: 'Tipo', date: 'Fecha', fecha: 'Fecha', fechaDocumento: 'Fecha del documento', insumoName: 'Producto', producto: 'Producto', item: 'Producto', quantity: 'Cantidad', cantidad: 'Cantidad', delta: 'Efecto en el stock', batch: 'Lote', lote: 'Lote', vence: 'Vence', expirationDate: 'Vence', lotes: 'Lotes', origin: 'Desde', dest: 'Hacia', bodega: 'Bodega', bodegaOrigen: 'Bodega de origen', centro: 'Centro', document: 'Documento', codigoSeguimiento: 'Código', codigoIngreso: 'Código de ingreso', actaId: 'Acta', numero: 'N°', recepcion: 'Recepción', orden: 'Orden de compra', oc: 'Orden de compra', proveedor: 'Proveedor', documentos: 'Documentos', user: 'Responsable', usuario: 'Responsable', recibidoPor: 'Recibido por', emitidaPor: 'Emitida por', motivo: 'Motivo', observacion: 'Observación', estado: 'Estado', confirmacion: 'Confirmación', solicitado: 'Pedido', reservado: 'Reservado', reservaPrevia: 'Ya reservado', sinRespaldo: 'Sin respaldo (deuda)', cajas: 'Cajas', ingresoAStock: 'Ingresó a stock', loteAntes: 'Lote antes', loteDespues: 'Lote después', venceAntes: 'Vence antes', venceDespues: 'Vence después', etiquetas: 'Etiquetas', unidadesLoteAntes: 'Unidades del lote antes', parcial: 'Parte del lote' };
-    const valTxt = (k, v) => { if (v == null || v === '') return ''; if (typeof v === 'object' && typeof v.toDate === 'function') return v.toDate().toLocaleString('es-CL'); if (typeof v === 'object' && v.seconds != null) return new Date(v.seconds * 1000).toLocaleString('es-CL'); if (Array.isArray(v)) return v.map(x => x && typeof x === 'object' ? [x.batch || x.lote, x.used != null ? x.used + ' u.' : x.quantity != null ? x.quantity + ' u.' : '', x.expirationDate ? 'vence ' + x.expirationDate : ''].filter(Boolean).join(' · ') : String(x)).join(' | '); if (typeof v === 'object') return JSON.stringify(v).slice(0, 300); if (typeof v === 'boolean') return v ? 'Sí' : 'No'; if (k === 'delta') return (Number(v) > 0 ? '+' : '') + v + ' u.'; return String(v); };
+    const ETQ = { type: 'Tipo', tipo: 'Tipo', date: 'Fecha', fecha: 'Fecha', fechaDocumento: 'Fecha del documento', insumoName: 'Producto', producto: 'Producto', item: 'Producto', quantity: 'Cantidad', cantidad: 'Cantidad', delta: 'Efecto en el stock', deltaOrigen: 'Efecto origen', deltaDestino: 'Efecto destino', batch: 'Lote', lote: 'Lote', vence: 'Vence', expirationDate: 'Vence', lotes: 'Lotes', origin: 'Desde', dest: 'Hacia', bodega: 'Bodega', bodegaOrigen: 'Bodega origen', bodegaDestino: 'Bodega destino', ubicacionOrigen: 'Ubicación origen', ubicacionDestino: 'Ubicación destino', bultos: 'Bultos (LPN)', centro: 'Centro', document: 'Documento', codigoSeguimiento: 'Código', codigoIngreso: 'Código de ingreso', actaId: 'Acta', numero: 'N°', recepcion: 'Recepción', orden: 'Orden de compra', oc: 'Orden de compra', proveedor: 'Proveedor', documentos: 'Documentos', user: 'Responsable', usuario: 'Responsable', recibidoPor: 'Recibido por', emitidaPor: 'Emitida por', motivo: 'Motivo', observacion: 'Observación', estado: 'Estado', confirmacion: 'Confirmación', solicitado: 'Pedido', reservado: 'Reservado', reservaPrevia: 'Ya reservado', sinRespaldo: 'Sin respaldo (deuda)', saldoAntes: 'Saldo antes', saldoDespues: 'Saldo después', cajas: 'Cajas', ingresoAStock: 'Ingresó a stock', loteAntes: 'Lote antes', loteDespues: 'Lote después', venceAntes: 'Vence antes', venceDespues: 'Vence después', etiquetas: 'Etiquetas', unidadesLoteAntes: 'Unidades del lote antes', parcial: 'Parte del lote' };
+    const valTxt = (k, v) => { if (v == null || v === '') return ''; if (typeof v === 'object' && typeof v.toDate === 'function') return v.toDate().toLocaleString('es-CL'); if (typeof v === 'object' && v.seconds != null) return new Date(v.seconds * 1000).toLocaleString('es-CL'); if (Array.isArray(v)) return v.map(x => x && typeof x === 'object' ? [x.batch || x.lote, x.used != null ? x.used + ' u.' : x.quantity != null ? x.quantity + ' u.' : '', x.expirationDate ? 'vence ' + x.expirationDate : ''].filter(Boolean).join(' · ') : String(x)).join(' | '); if (typeof v === 'object') return JSON.stringify(v).slice(0, 300); if (typeof v === 'boolean') return v ? 'Sí' : 'No'; if (k === 'delta' || k === 'deltaOrigen' || k === 'deltaDestino') return (Number(v) > 0 ? '+' : '') + v + ' u.'; return String(v); };
     function detalleMov(e) {
         if (!e) return; const raw = e.raw || {}, V = window.SAR_VidaProducto;
-        const tit = e.tipoTxt || (V && V.TIPOS[e.tipo] ? V.TIPOS[e.tipo][0] : e.titulo) || 'Movimiento';
+        const esKdx = e.fechaFmt !== undefined;
+        const tit = esKdx ? (e.tipoEtiqueta || 'Movimiento') : ((e.tipoTxt || (V && V.TIPOS[e.tipo] ? V.TIPOS[e.tipo][0] : e.titulo) || 'Movimiento'));
+        const subTxt = esKdx
+            ? `${e.fechaFmt} ${e.horaFmt} · ${e.bodegaOrigen} -> ${e.bodegaDestino}${e.loteTexto ? ' · lote ' + e.loteTexto : ''}`
+            : `${fCL(e.f)}${e.bodega ? ' · ' + e.bodega : ''}${e.lote ? ' · lote ' + e.lote : ''}`;
+        const efNum = esKdx ? Number(e.deltaContable) : (e.entra ? Number(e.entra) : e.sale ? -Number(e.sale) : 0);
+        const efStr = (efNum > 0 ? '+' : '') + efNum;
+        const salNum = esKdx ? Number(e.saldoContable) : Number(e.saldo || 0);
+        const codStr = esKdx ? (e.referencia || '') : (e.codigo || '');
         const prim = Object.keys(ETQ).filter(k => raw[k] != null && raw[k] !== '' && valTxt(k, raw[k]) !== '');
-        const vistos = new Set(prim.map(k => ETQ[k])), filas = []; prim.forEach(k => { const l = ETQ[k]; if (filas.some(f => f[0] === l)) return; filas.push([l, (k === 'type' && V && V.TIPOS[raw[k]]) ? V.TIPOS[raw[k]][0] : valTxt(k, raw[k])]); });
+        const vistos = new Set(prim.map(k => ETQ[k])), filasDet = []; prim.forEach(k => { const l = ETQ[k]; if (filasDet.some(f => f[0] === l)) return; filasDet.push([l, (k === 'type' && V && V.TIPOS[raw[k]]) ? V.TIPOS[raw[k]][0] : valTxt(k, raw[k])]); });
         const resto = Object.keys(raw).filter(k => !ETQ[k] && !/^(raw|historial|b64|imagen)$/i.test(k) && valTxt(k, raw[k]) !== '');
-        const html = `<p class="act-hint">${esc(fCL(e.f))}${e.bodega ? ' · ' + esc(e.bodega) : ''}${e.lote ? ' · lote ' + esc(e.lote) : ''}</p>
-          <div class="aud-det-res"><div><b>${e.entra ? '+' + e.entra : e.sale ? '−' + e.sale : '0'}</b><span>efecto en el stock</span></div><div><b>${e.saldo}</b><span>saldo después</span></div>${e.codigo ? `<div><b>${esc(e.codigo)}</b><span>código</span></div>` : ''}</div>
-          ${filas.length ? `<dl class="aud-det">${filas.map(([l, v]) => `<dt>${esc(l)}</dt><dd>${esc(v)}</dd>`).join('')}</dl>` : `<p>${esc(e.detalle || '')}</p>`}
+        const html = `<p class="act-hint">${esc(subTxt)}</p>
+          <div class="aud-det-res"><div><b>${esc(efStr)}</b><span>efecto contable</span></div>${esKdx ? `<div><b>${esc((e.deltaDisponible > 0 ? '+' : '') + e.deltaDisponible)}</b><span>efecto disponible</span></div>` : ''}<div><b>${num(salNum)}</b><span>saldo contable</span></div>${codStr ? `<div><b>${esc(codStr)}</b><span>referencia</span></div>` : ''}</div>
+          ${esKdx && e.bultos && e.bultos.length ? `<p class="act-hint"><b>Bultos (LPN):</b> ${esc(e.bultos.join(', '))}</p>` : ''}
+          ${filasDet.length ? `<dl class="aud-det">${filasDet.map(([l, v]) => `<dt>${esc(l)}</dt><dd>${esc(v)}</dd>`).join('')}</dl>` : `<p>${esc(e.detalle || '')}</p>`}
           ${e.motivo && !raw.motivo ? `<p><b>Motivo:</b> ${esc(e.motivo)}</p>` : ''}
-          ${resto.length ? `<details class="aud-det-mas"><summary>Todos los datos registrados (${resto.length})</summary><dl class="aud-det">${resto.map(k => `<dt>${esc(k)}</dt><dd>${esc(valTxt(k, raw[k]))}</dd>`).join('')}</dl></details>` : ''}`;
+          ${resto.length ? `<details class="aud-det-mas"><summary>Todos los datos registrados (${num(resto.length)})</summary><dl class="aud-det">${resto.map(k => `<dt>${esc(k)}</dt><dd>${esc(valTxt(k, raw[k]))}</dd>`).join('')}</dl></details>` : ''}`;
         if (window.SAR_Progreso && window.SAR_Progreso.confirmar) window.SAR_Progreso.confirmar({ titulo: tit, bloque: html, si: 'Cerrar', soloSi: true })   /* bloque: un <div>, no un <p>, porque trae <dl> y <details> */; void vistos;
     }
     function libroHtml() {
         if (contCargando) return window.SAR_Progreso ? window.SAR_Progreso.cargando('Armando el libro del producto…') : '<p class="act-hint">Armando el libro…</p>';
         if (!cont) return '<p class="act-hint">Busca un producto por nombre o ID para ver toda su historia: cuándo llegó, a qué bodega, cuándo se movió, cuándo salió, ajustes y ediciones.</p>';
-        const V = window.SAR_VidaProducto, dif = cont.stock - cont.porMov, k = (n, t, c) => `<div class="sal-k" style="--c:${c}"><b>${n}</b><span>${t}</span></div>`;
-        const tipo = (e) => (e.tipoTxt || (V.TIPOS[e.tipo] ? V.TIPOS[e.tipo][0] : e.titulo));
-        return `<div class="aud-cab"><h3>${esc(cont.sel.nombre)}</h3><small>${cont.sel.codigo ? 'ID ' + esc(cont.sel.codigo) + ' · ' : ''}${cont.mios.map(x => esc(x.bodega) + ': ' + x.q).join(' · ')}</small><button type="button" class="btn btn-outline" id="aud-lib-csv"><i class="ph ph-download-simple"></i> Descargar libro (Excel)</button></div>
-        <div class="sal-res">${k(cont.stock, 'Stock actual (todas las bodegas)', 'var(--sar-blue)')}${k(cont.porMov, 'Saldo según movimientos', 'var(--sar-green)')}${k(cont.sg, 'Sobregiro', 'var(--sar-orange)')}${k(cont.reservado, 'Reservado por actas', 'var(--sar-yellow)')}</div>
-        ${dif ? `<p class="aud-dif">El stock actual difiere en <b>${dif > 0 ? '+' : ''}${dif}</b> u. de lo que suman los movimientos registrados (ingresos anteriores al sistema, tomas de inventario o cargas sin movimiento). Cualquier cambio desde hoy queda con su código.</p>` : '<p class="aud-ok">El stock actual coincide con la suma de los movimientos.</p>'}
-        <div class="sal-tabla"><table class="aud-lib"><thead><tr><th>Fecha</th><th>Evento</th><th>Bodega · lote</th><th class="n">Entra</th><th class="n">Sale</th><th class="n">Saldo</th><th>Código · responsable</th></tr></thead><tbody>
-        ${cont.lib.map((e, i) => `<tr class="aud-${esc(e.clase)} aud-click" data-ev="${i}" tabindex="0" title="Ver todo el detalle"><td>${esc(fCL(e.f))}</td><td><b>${esc(tipo(e))}</b><small>${esc(e.motivo ? e.motivo + ' · ' : '')}${esc(e.detalle || '')}</small></td><td>${esc(e.bodega || '—')}${e.lote ? '<small>' + esc(e.lote) + '</small>' : ''}</td><td class="n">${e.entra || ''}</td><td class="n">${e.sale || ''}</td><td class="n">${e.mueve ? '<b>' + e.saldo + '</b>' : ''}</td><td>${esc(e.codigo || '')}${e.user ? '<small>' + esc(e.user) + '</small>' : ''}</td></tr>`).join('')}</tbody></table></div>`;
+        const kdx = kardexContActual();
+        cont.kdx = kdx;
+        const dif = cont.stock - cont.porMov, k = (n, t, c) => `<div class="sal-k" style="--c:${c}"><b>${num(n)}</b><span>${esc(t)}</span></div>`;
+        const bdsOpts = kdx ? kdx.bodegasDisponibles.map(b => `<option value="${esc(b)}"${b === libBodega ? ' selected' : ''}>${esc(b)}</option>`).join('') : '';
+        const lotOpts = kdx ? kdx.lotesDisponibles.map(l => `<option value="${esc(l)}"${l === libLote ? ' selected' : ''}>${esc(l)}</option>`).join('') : '';
+        const tiposOpts = [['INGRESO', 'Ingreso'], ['REGULARIZACION', 'Regularización'], ['TRASPASO', 'Traspaso'], ['DESPACHO', 'Entrega / Despacho'], ['AJUSTE', 'Ajuste'], ['MERMA', 'Merma'], ['REUBICACION', 'Reubicación / Info']].map(([v, t]) => `<option value="${esc(v)}"${v === libTipo ? ' selected' : ''}>${esc(t)}</option>`).join('');
+        const filtrosHtml = kdx ? `<div class="kdx-filtros">
+          <select id="aud-lib-bod" class="form-control" aria-label="Filtrar Kardex contable por bodega"><option value="">Todas las bodegas (traspasos neto 0)</option>${bdsOpts}</select>
+          <select id="aud-lib-lote" class="form-control" aria-label="Filtrar Kardex contable por lote"><option value="">Todos los lotes</option>${lotOpts}</select>
+          <select id="aud-lib-tipo" class="form-control" aria-label="Filtrar Kardex contable por tipo"><option value="">Todos los tipos</option>${tiposOpts}</select>
+          <span class="kdx-summary">${libBodega ? 'Bodega: ' + esc(libBodega) : 'Vista global (traspasos neto 0)'}${libLote ? ' · Lote: ' + esc(libLote) : ''} · ${num(kdx.filas.length)} movs</span>
+        </div>` : '';
+        let tablaHtml = '';
+        if (kdx) {
+            const filasKdx = kdx.filas.length ? kdx.filas.map((f, i) => {
+                const efC = f.esTraspasoGlobalNetoCero ? `0 (${num(f.cantidadMostrada)} mov.)` : ((f.deltaContable > 0 ? '+' : '') + num(f.deltaContable));
+                const efD = f.esTraspasoGlobalNetoCero ? '0' : ((f.deltaDisponible > 0 ? '+' : '') + num(f.deltaDisponible));
+                const ubTxt = (f.ubicacionOrigen || f.ubicacionDestino) ? `${f.ubicacionOrigen || '—'} -> ${f.ubicacionDestino || '—'}` : '';
+                const bultosTxt = f.bultos.length ? f.bultos.join(', ') : '';
+                return `<tr class="aud-click" data-ev="${num(i)}" tabindex="0" title="Ver todo el detalle">
+                  <td>${esc(f.fechaFmt)}<small>${esc(f.horaFmt)}</small></td>
+                  <td><b>${esc(f.tipoEtiqueta)}</b><small>${esc(f.motivo || '')}</small></td>
+                  <td><b>${esc(f.bodegaOrigen)}</b> → <b>${esc(f.bodegaDestino)}</b>${ubTxt ? '<small>Ubic: ' + esc(ubTxt) + '</small>' : ''}</td>
+                  <td>${esc(f.loteTexto || 'S/L')}${f.vencimientoTexto ? '<small>Vto: ' + esc(f.vencimientoTexto) + '</small>' : ''}</td>
+                  <td class="n">${esc(efC)}</td>
+                  <td class="n">${esc(efD)}</td>
+                  <td class="n"><b>${num(f.saldoContable)}</b>${f.saldoDisponible !== f.saldoContable ? '<small>Disp: ' + num(f.saldoDisponible) + '</small>' : ''}</td>
+                  <td>${bultosTxt ? '<small><b>' + esc(bultosTxt) + '</b></small>' : ''}${esc(f.referencia || '')}${f.usuario ? '<small>' + esc(f.usuario) + '</small>' : ''}</td>
+                </tr>`;
+            }).join('') : '<tr><td colspan="8" class="act-hint">Sin movimientos para los filtros seleccionados.</td></tr>';
+            tablaHtml = `<div class="sal-tabla"><table class="aud-lib"><thead><tr><th>Fecha / Hora</th><th>Tipo</th><th>Origen → Destino</th><th>Lote / Vto.</th><th class="n">Contable</th><th class="n">Disponible</th><th class="n">Saldo</th><th>Bulto / Doc. / Resp.</th></tr></thead><tbody>${filasKdx}<!-- guardian-ok: filasKdx escapado con esc() y num() --></tbody></table></div>`;
+        } else {
+            const V = window.SAR_VidaProducto;
+            const tipo = (e) => (e.tipoTxt || (V.TIPOS[e.tipo] ? V.TIPOS[e.tipo][0] : e.titulo));
+            tablaHtml = `<div class="sal-tabla"><table class="aud-lib"><thead><tr><th>Fecha</th><th>Evento</th><th>Bodega · lote</th><th class="n">Entra</th><th class="n">Sale</th><th class="n">Saldo</th><th>Código · responsable</th></tr></thead><tbody>
+            ${cont.lib.map((e, i) => `<tr class="aud-${esc(e.clase)} aud-click" data-ev="${i}" tabindex="0" title="Ver todo el detalle"><td>${esc(fCL(e.f))}</td><td><b>${esc(tipo(e))}</b><small>${esc(e.motivo ? e.motivo + ' · ' : '')}${esc(e.detalle || '')}</small></td><td>${esc(e.bodega || '—')}${e.lote ? '<small>' + esc(e.lote) + '</small>' : ''}</td><td class="n">${e.entra || ''}</td><td class="n">${e.sale || ''}</td><td class="n">${e.mueve ? '<b>' + e.saldo + '</b>' : ''}</td><td>${esc(e.codigo || '')}${e.user ? '<small>' + esc(e.user) + '</small>' : ''}</td></tr>`).join('')}</tbody></table></div>`;
+        }
+        return `<div class="aud-cab"><h3>${esc(cont.sel.nombre)}</h3><small>${cont.sel.codigo ? 'ID ' + esc(cont.sel.codigo) + ' · ' : ''}${cont.mios.map(x => esc(x.bodega) + ': ' + num(x.q)).join(' · ')}</small><button type="button" class="btn btn-outline" id="aud-lib-csv"><i class="ph ph-download-simple"></i> Descargar libro (Excel)</button></div>
+        <div class="sal-res">${k(cont.stock, 'Stock actual (todas las bodegas)', 'var(--sar-blue)')}${k(kdx ? kdx.resumen.saldoContableFinal : cont.porMov, 'Saldo según movimientos', 'var(--sar-green)')}${k(cont.sg, 'Sobregiro', 'var(--sar-orange)')}${k(cont.reservado, 'Reservado por actas', 'var(--sar-yellow)')}</div>
+        ${dif ? `<p class="aud-dif">El stock actual difiere en <b>${dif > 0 ? '+' : ''}${num(dif)}</b> u. de lo que suman los movimientos registrados (ingresos anteriores al sistema, tomas de inventario o cargas sin movimiento). Cualquier cambio desde hoy queda con su código.</p>` : '<p class="aud-ok">El stock actual coincide con la suma de los movimientos.</p>'}
+        ${filtrosHtml /* guardian-ok: filtrosHtml escapado con esc() y num() */}${tablaHtml /* guardian-ok: tablaHtml escapado con esc() y num() */}`;
     }
 
     function pintar() {
@@ -288,9 +341,9 @@
                 const nBod = g.bodegasActivas.length || g.bodegasTotales.length;
                 const pres = nBod === 1 ? esc(g.bodegasActivas[0] || g.bodegasTotales[0] || '') : `${num(nBod)} bodegas · ${num(g.lotesActivos)} lote${g.lotesActivos === 1 ? '' : 's'}`;
                 const f0 = g.fichas.length === 1 ? visPorId.get(g.fichas[0].id) : null;
-                const acc = `${f0 && f0.estado === 'LISTO' ? `<button type="button" class="btn btn-outline sal-q" data-id="${esc(f0.id)}">Cuadrar</button>` : ''}${f0 && f0.provisional && !f0.codigo ? `<button type="button" class="btn btn-outline sal-id" data-id="${esc(f0.id)}" data-n="${esc(f0.nombre)}">Asignar ID</button>` : ''}<button type="button" class="btn btn-outline btn-sm sal-desg-btn" data-key="${esc(g.clave)}">${desgAbiertos.has(g.clave) ? 'Ocultar' : 'Desglose'}</button>`;
+                const acc = `${f0 && f0.estado === 'LISTO' ? `<button type="button" class="btn btn-outline btn-sm sal-q" data-id="${esc(f0.id)}">Cuadrar</button>` : ''}${f0 && f0.provisional && !f0.codigo ? `<button type="button" class="btn btn-outline btn-sm sal-id" data-id="${esc(f0.id)}" data-n="${esc(f0.nombre)}">Asignar ID</button>` : ''}<button type="button" class="btn btn-outline btn-sm sal-kdx" data-key="${esc(g.clave)}">Kardex</button><button type="button" class="btn btn-outline btn-sm sal-desg-btn" data-key="${esc(g.clave)}">${desgAbiertos.has(g.clave) ? 'Ocultar' : 'Desglose'}</button>`;
                 const subFis = g.mostrarFisico ? `<small>Físico ${num(g.fisicoTotal)}</small>` : '';
-                return `<div class="sal-fila"><span class="sal-n"><button type="button" class="sal-ver" data-n="${esc(g.name)}" data-c="${esc(g.codigoMP || '')}">${esc(g.name)}</button><small>${esc(g.codigoSAR && g.codigoSAR !== '#N/A' ? g.codigoSAR + ' · ' : '')}${g.codigoMP ? 'ID ' + esc(g.codigoMP) + ' · ' : (g.provisional ? 'sin ID · ' : '')}${actasG ? esc(actasG) : ''}</small></span><span><b>${num(g.disponibleTotal)}</b>${subFis}<!-- guardian-ok: subFis usa num() --></span><span>${num(g.contableTotal)}</span><span class="${g.sobregiroTotal > 0 ? 'act-sin' : ''}">${num(g.sobregiroTotal)}</span><span>${pres}<!-- guardian-ok: pres escapado con esc() y num() --></span><span><i class="sal-e sal-e--${esc(estG)}">${esc(ETIQ[estG])}</i></span><span>${acc}<!-- guardian-ok: acc escapado con esc() --></span></div>${renderDesgloseSaldos(g)}`;
+                return `<div class="sal-fila"><span class="sal-n"><button type="button" class="sal-ver" data-n="${esc(g.name)}" data-c="${esc(g.codigoMP || '')}" data-sar="${esc(g.codigoSAR || '')}" data-ids="${esc((g.docIds || []).join(','))}">${esc(g.name)}</button><small>${esc(g.codigoSAR && g.codigoSAR !== '#N/A' ? g.codigoSAR + ' · ' : '')}${g.codigoMP ? 'ID ' + esc(g.codigoMP) + ' · ' : (g.provisional ? 'sin ID · ' : '')}${actasG ? esc(actasG) : ''}</small></span><span><b>${num(g.disponibleTotal)}</b>${subFis}<!-- guardian-ok: subFis usa num() --></span><span>${num(g.contableTotal)}</span><span class="${g.sobregiroTotal > 0 ? 'act-sin' : ''}">${num(g.sobregiroTotal)}</span><span>${pres}<!-- guardian-ok: pres escapado con esc() y num() --></span><span><i class="sal-e sal-e--${esc(estG)}">${esc(ETIQ[estG])}</i></span><span class="sal-acciones">${acc}<!-- guardian-ok: acc escapado con esc() --></span></div>${renderDesgloseSaldos(g)}`;
             }).join('')
             : vis.slice(0, 400).map(x => `<div class="sal-fila"><span class="sal-n"><button type="button" class="sal-ver" data-n="${esc(x.nombre)}" data-c="${esc(x.codigo || '')}">${esc(x.nombre)}</button><small>${x.codigo ? 'ID ' + esc(x.codigo) + ' · ' : (x.provisional ? 'sin ID · ' : '')}${x.actas.length ? esc(actasTxt(x)) : ''}</small></span><span><b>${num(x.disp)}</b></span><span>${num(x.contable)}</span><span class="${x.sg > 0 ? 'act-sin' : ''}">${num(x.sg)}</span><span>${esc(x.bodega)}</span><span><i class="sal-e sal-e--${esc(x.estado)}">${esc(ETIQ[x.estado])}</i></span><span>${x.estado === 'LISTO' ? `<button type="button" class="btn btn-outline sal-q" data-id="${esc(x.id)}">Cuadrar</button>` : ''}${x.provisional && !x.codigo ? `<button type="button" class="btn btn-outline sal-id" data-id="${esc(x.id)}" data-n="${esc(x.nombre)}">Asignar ID</button>` : ''}</span></div>`).join('');
         const totalDispVis = grupos ? grupos.reduce((s, g) => s + g.disponibleTotal, 0) : vis.reduce((s, x) => s + x.disp, 0);
@@ -331,10 +384,17 @@
             q.addEventListener('input', () => { contQ = q.value; clearTimeout(tmr); tmr = setTimeout(async () => { lista = window.SAR_VidaProducto ? await window.SAR_VidaProducto.sugerencias(q.value) : []; sug.innerHTML = lista.map((x, i) => `<button type="button" class="vp-op" data-i="${i}"><b>${esc(x.nombre)}</b>${x.codigo ? ' <small>ID ' + esc(x.codigo) + '</small>' : ''}</button>`).join(''); }, 250); });
             sug.addEventListener('click', (e) => { const b = e.target.closest('.vp-op'); if (!b) return; const x = lista[Number(b.dataset.i)]; if (x) { contQ = x.nombre; abrirLibro(x); } });
             const c = r.querySelector('#aud-lib-csv'); if (c) c.addEventListener('click', csvLibro);
-            /* v21.239: clic en una línea del libro → todo el detalle del movimiento */
-            const lib = r.querySelector('#aud-lib'); if (lib && !lib.dataset.det) { lib.dataset.det = '1'; const abre = (e) => { const tr = e.target.closest('tr[data-ev]'); if (tr && cont) detalleMov(cont.lib[Number(tr.dataset.ev)]); }; lib.addEventListener('click', abre); lib.addEventListener('keydown', (e) => { if (e.key === 'Enter') abre(e); }); }
+            const fb = r.querySelector('#aud-lib-bod'); if (fb) fb.addEventListener('change', (e) => { libBodega = e.target.value; pintar(); });
+            const fl = r.querySelector('#aud-lib-lote'); if (fl) fl.addEventListener('change', (e) => { libLote = e.target.value; pintar(); });
+            const ft = r.querySelector('#aud-lib-tipo'); if (ft) ft.addEventListener('change', (e) => { libTipo = e.target.value; pintar(); });
+            /* v21.239 / Bloque 3: clic en una línea del libro → todo el detalle del movimiento */
+            const lib = r.querySelector('#aud-lib'); if (lib && !lib.dataset.det) { lib.dataset.det = '1'; const abre = (e) => { const tr = e.target.closest('tr[data-ev]'); if (!tr || !cont) return; const idx = Number(tr.dataset.ev); const ev = cont.kdx ? cont.kdx.filas[idx] : cont.lib[idx]; detalleMov(ev); }; lib.addEventListener('click', abre); lib.addEventListener('keydown', (e) => { if (e.key === 'Enter') abre(e); }); }
             return;
         }
+        r.querySelectorAll('.sal-kdx').forEach(b => b.addEventListener('click', () => {
+            const g = grupos ? grupos.find(x => x.clave === b.dataset.key) : null;
+            if (g && typeof window.openKardexModal === 'function') window.openKardexModal(g.id, g.name, g);
+        }));
         r.querySelectorAll('.sal-desg-btn').forEach(b => b.addEventListener('click', () => {
             const k = b.dataset.key; if (desgAbiertos.has(k)) desgAbiertos.delete(k); else desgAbiertos.add(k); pintar();
         }));
@@ -345,7 +405,7 @@
         r.querySelector('#sal-sp').addEventListener('change', (e) => { soloPend = e.target.checked; pintar(); });
         const sq = r.querySelector('#sal-q'); sq.addEventListener('input', () => { busq = sq.value; const pos = sq.selectionStart; pintar(); const n = document.getElementById('sal-q'); if (n) { n.focus(); n.setSelectionRange(pos, pos); } });
         r.querySelector('#sal-act').addEventListener('click', cargar);
-        r.querySelectorAll('.sal-ver').forEach(b => b.addEventListener('click', () => { tab = 'cont'; contQ = b.dataset.n; abrirLibro({ nombre: b.dataset.n, codigo: b.dataset.c }); }));
+        r.querySelectorAll('.sal-ver').forEach(b => b.addEventListener('click', () => { tab = 'cont'; contQ = b.dataset.n; abrirLibro({ nombre: b.dataset.n, codigo: b.dataset.c, codigoSAR: b.dataset.sar || '', ids: (b.dataset.ids || '').split(',').filter(Boolean) }); }));
         r.querySelector('#sal-cd').addEventListener('click', () => descargar('disponible', 'csv'));
         r.querySelector('#sal-cc').addEventListener('click', () => descargar('contable', 'csv'));
         r.querySelector('#sal-cx').addEventListener('click', () => descargar('', 'xlsx'));

@@ -95,6 +95,11 @@
         { id: 'etiqueta-recepcion', titulo: 'Etiqueta con fecha de recepción', resumen: 'Qué trae la etiqueta de caja y cómo imprimirla.', vistas: ['view-bultos'], pasos: [
             { t: 'Abre Bultos y etiquetas', x: 'Menú Bodegas → Bultos y etiquetas. Elige la caja.', img: 'etiqueta-recepcion-1.webp' },
             { t: 'Mira la vista previa', x: 'Arriba dice «RECIBIDO dd-mm-aaaa»; abajo, la línea «OC · REC · proveedor». Todo va en negrita para que la Zebra lo imprima bien.', img: 'etiqueta-recepcion-2.webp' }
+        ] },
+        { id: 'kardex-trazable', titulo: 'Kardex trazable e Historial por bodega y lote', resumen: 'Seguir cada movimiento de un producto con origen, destino, lote, efecto Contable/Disponible y bulto BUL.', vistas: ['view-historial', 'view-auditoria', 'view-inventario'], pasos: [
+            { t: 'Abre el Kardex desde Existencias o Auditoría', x: 'En Existencias o en Auditoría → Disponible pulsa «Kardex» (o el nombre del producto para ir a Contable). También puedes revisar todos los movimientos en la pantalla Historial.', img: null },
+            { t: 'Filtra por bodega y por lote', x: 'En vista global («Todas las bodegas») los traspasos internos muestran Origen → Destino con efecto neto 0 en el total. Al elegir una bodega, el traspaso suma (+) si entró o resta (-) si salió. Al filtrar por lote en movimientos con varios lotes, el Kardex toma solo las unidades de ese lote.', img: null },
+            { t: 'Revisa el bulto y el efecto en saldos', x: 'Cada fila muestra fecha y hora exacta, bodega y ubicación origen → destino, bulto escaneado (BUL-…), referencia u orden de compra, efecto en Contable y Disponible, saldo resultante y responsable.', img: null }
         ] }
     ];
 })(window);

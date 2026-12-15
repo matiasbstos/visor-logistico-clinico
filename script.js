@@ -5576,11 +5576,95 @@ document.addEventListener('DOMContentLoaded', () => {
            ---------------------------------------------------- */
         let globalHistoryData = []; // Caché local para filtrado instantáneo
 
+        function poblarBodegasHistorial() {
+            const sel = document.getElementById('historial-bodega-filter');
+            if (!sel) return;
+            const prev = sel.value || '';
+            const K = window.SAR_Kardex;
+            const set = new Set();
+            globalHistoryData.forEach(m => {
+                if (K) {
+                    const nm = K.normalizarMovimiento(m);
+                    if (nm.bodegaOrigenRaw && !K.esFicticia(nm.bodegaOrigenRaw)) set.add(nm.bodegaOrigenRaw);
+                    if (nm.bodegaDestinoRaw && !K.esFicticia(nm.bodegaDestinoRaw)) set.add(nm.bodegaDestinoRaw);
+                    if (m.bodega && !K.esFicticia(m.bodega)) set.add(String(m.bodega).trim());
+                    if (m.location && !K.esFicticia(m.location)) set.add(String(m.location).trim());
+                } else {
+                    [m.bodegaOrigen, m.bodegaDestino, m.origin, m.dest, m.location].forEach(b => {
+                        const v = String(b || '').trim();
+                        if (v && !/^(PROVEEDOR|AJUSTE|MERMA|CONSUMO|PRESTAMO|LEVANTAMIENTO|SERVICIO:|CENTRO:|BANDEJA:)/.test(v)) set.add(v);
+                    });
+                }
+            });
+            const lista = [...set].sort((a, b) => a.localeCompare(b, 'es'));
+            sel.innerHTML = '<option value="">Todas las bodegas</option>' +
+                lista.map(b => `<option value="${window.escapeHTML(b)}">${window.escapeHTML(b)}</option>`).join('');
+            if (prev && lista.includes(prev)) sel.value = prev;
+        }
+
+        function aplicarFiltrosHistorial() {
+            const searchInput = document.getElementById('historial-search-input');
+            const bodInput = document.getElementById('historial-bodega-filter');
+            const loteInput = document.getElementById('historial-lote-filter');
+            const tipoInput = document.getElementById('historial-tipo-filter');
+            const statusLabel = document.getElementById('historial-loading-status');
+
+            const term = searchInput ? searchInput.value.trim() : '';
+            const bod = bodInput ? bodInput.value.trim() : '';
+            const loteQ = loteInput ? loteInput.value.trim() : '';
+            const tipoQ = tipoInput ? tipoInput.value.trim().toUpperCase() : '';
+            const K = window.SAR_Kardex;
+            const loteCanon = K ? K.canonLote(loteQ) : loteQ.toUpperCase();
+
+            const filtered = globalHistoryData.filter(m => {
+                const nm = K ? K.normalizarMovimiento(m) : null;
+                if (bod && K) {
+                    const ef = K.efectoSegunFiltro(nm, { bodega: bod });
+                    if (!ef.incluido) return false;
+                } else if (bod) {
+                    const bo = String(m.bodegaOrigen || m.origin || '').toLowerCase();
+                    const bd = String(m.bodegaDestino || m.dest || m.location || '').toLowerCase();
+                    if (bo !== bod.toLowerCase() && bd !== bod.toLowerCase()) return false;
+                }
+                if (tipoQ && K && nm.categoria !== tipoQ) return false;
+                if (loteQ) {
+                    const enLotes = K
+                        ? nm.lotes.some(l => l.lote.includes(loteCanon)) || String(m.loteAntes || '').toUpperCase().includes(loteQ.toUpperCase())
+                        : String(m.batch || m.lote || '').toUpperCase().includes(loteQ.toUpperCase());
+                    if (!enLotes) return false;
+                }
+                if (term) {
+                    const bultosStr = nm ? nm.bultos.join(' ') : (Array.isArray(m.bultos) ? m.bultos.join(' ') : String(m.caja || ''));
+                    const rutaStr = nm ? `${nm.bodegaOrigen} ${nm.bodegaDestino} ${nm.ubicacionOrigen} ${nm.ubicacionDestino}` : '';
+                    const hit = SAR_Utils.matches(m.insumoName, term) ||
+                        SAR_Utils.matches(m.user, term) ||
+                        SAR_Utils.matches(m.batch, term) ||
+                        SAR_Utils.matches(m.type || m.tipo, term) ||
+                        SAR_Utils.matches(m.document || m.supportDocument || m.oc, term) ||
+                        SAR_Utils.matches(bultosStr, term) ||
+                        SAR_Utils.matches(rutaStr, term) ||
+                        SAR_IdMatch(m.insumoName, term);
+                    if (!hit) return false;
+                }
+                return true;
+            });
+
+            renderHistorial(filtered);
+            const hayFiltro = Boolean(term || bod || loteQ || tipoQ);
+            if (statusLabel) {
+                statusLabel.textContent = hayFiltro
+                    ? `Mostrando ${filtered.length} coincidencias (de ${globalHistoryData.length} cargados)`
+                    : `Mostrando ${globalHistoryData.length} movimientos`;
+            }
+        }
+
         window.startRealTimeHistorial = async function (specificDateStr = null) {
             if (!auth.currentUser) return;
             const tbody = document.getElementById('historial-table-body');
             const searchInput = document.getElementById('historial-search-input');
-            const countHoyEl = document.querySelector('.rh-value');
+            const bodInput = document.getElementById('historial-bodega-filter');
+            const loteInput = document.getElementById('historial-lote-filter');
+            const tipoInput = document.getElementById('historial-tipo-filter');
             const statusLabel = document.getElementById('historial-loading-status');
             const dateInput = document.getElementById('historial-date-filter');
             const btnClearDate = document.getElementById('btn-clear-historial-date');
@@ -5613,23 +5697,8 @@ document.addEventListener('DOMContentLoaded', () => {
                     lastVisibleHistorial = docs[docs.length - 1];
                 }
                 docs.forEach(doc => globalHistoryData.push({ id: doc.id, ...doc.data() }));
-                
-                const term = searchInput ? searchInput.value.trim() : '';
-                if (term) {
-                    const filtered = globalHistoryData.filter(m =>
-                        SAR_Utils.matches(m.insumoName, term) ||
-                        SAR_Utils.matches(m.user, term) ||
-                        SAR_Utils.matches(m.batch, term) ||
-                        SAR_Utils.matches(m.type || m.tipo, term) ||
-                        SAR_Utils.matches(m.document || m.supportDocument, term) ||
- SAR_IdMatch(m.insumoName, term)
-                    );
-                    renderHistorial(filtered);
-                    if (statusLabel) statusLabel.textContent = `Mostrando ${filtered.length} coincidencias (de ${globalHistoryData.length} cargados)`;
-                } else {
-                    renderHistorial(globalHistoryData);
-                    if (statusLabel) statusLabel.textContent = `Mostrando ${globalHistoryData.length} movimientos`;
-                }
+                poblarBodegasHistorial();
+                aplicarFiltrosHistorial();
             };
 
             if (isRealTime) {
@@ -5675,7 +5744,6 @@ document.addEventListener('DOMContentLoaded', () => {
             const btnLoadMore = document.getElementById('btn-load-more-history');
 
             if (btnLoadMore) {
-                // Prevenir múltiples listeners si la función se llama varias veces
                 const newBtn = btnLoadMore.cloneNode(true);
                 btnLoadMore.parentNode.replaceChild(newBtn, btnLoadMore);
 
@@ -5704,24 +5772,8 @@ document.addEventListener('DOMContentLoaded', () => {
 
                         lastVisibleHistorial = snapshotMore.docs[snapshotMore.docs.length - 1];
                         snapshotMore.forEach(doc => globalHistoryData.push({ id: doc.id, ...doc.data() }));
-
-                        // Renderizar lista combinada y reaplicar filtro si hay texto
-                        const term = (searchInput ? searchInput.value.trim() : '');
-                        if (term) {
-                            const filtered = globalHistoryData.filter(m =>
-                                SAR_Utils.matches(m.insumoName, term) ||
-                                SAR_Utils.matches(m.user, term) ||
-                                SAR_Utils.matches(m.batch, term) ||
-                                SAR_Utils.matches(m.type || m.tipo, term) ||
-                                SAR_Utils.matches(m.document || m.supportDocument, term) ||
- SAR_IdMatch(m.insumoName, term)
-                            );
-                            renderHistorial(filtered);
-                            if (statusLabel) statusLabel.textContent = `Mostrando ${filtered.length} coincidencias (de ${globalHistoryData.length} cargados)`;
-                        } else {
-                            renderHistorial(globalHistoryData);
-                            if (statusLabel) statusLabel.textContent = `Mostrando ${globalHistoryData.length} movimientos`;
-                        }
+                        poblarBodegasHistorial();
+                        aplicarFiltrosHistorial();
 
                         newBtn.innerHTML = 'Cargar Más Resultados <i class="ph ph-caret-down"></i>';
                         newBtn.disabled = false;
@@ -5735,92 +5787,139 @@ document.addEventListener('DOMContentLoaded', () => {
                 });
             }
 
-            // Filtrado Unificado SAR_Utils
-            if (searchInput) {
-                searchInput.addEventListener('input', (e) => {
-                    const term = e.target.value.trim();
-                    if (term) {
-                        const filtered = globalHistoryData.filter(m =>
-                            SAR_Utils.matches(m.insumoName, term) ||
-                            SAR_Utils.matches(m.user, term) ||
-                            SAR_Utils.matches(m.batch, term) ||
-                            SAR_Utils.matches(m.type || m.tipo, term) ||
-                            SAR_Utils.matches(m.document || m.supportDocument, term) ||
- SAR_IdMatch(m.insumoName, term)
-                        );
-                        renderHistorial(filtered);
-                        if (statusLabel) statusLabel.textContent = `Mostrando ${filtered.length} coincidencias (de ${globalHistoryData.length} cargados)`;
-                    } else {
-                        renderHistorial(globalHistoryData);
-                        if (statusLabel) statusLabel.textContent = `Mostrando ${globalHistoryData.length} movimientos`;
-                    }
-                });
+            // Bind filtros una sola vez
+            if (searchInput && !searchInput.dataset.listenerBound) {
+                searchInput.dataset.listenerBound = 'true';
+                searchInput.addEventListener('input', aplicarFiltrosHistorial);
+            }
+            if (bodInput && !bodInput.dataset.listenerBound) {
+                bodInput.dataset.listenerBound = 'true';
+                bodInput.addEventListener('change', aplicarFiltrosHistorial);
+            }
+            if (loteInput && !loteInput.dataset.listenerBound) {
+                loteInput.dataset.listenerBound = 'true';
+                loteInput.addEventListener('input', aplicarFiltrosHistorial);
+            }
+            if (tipoInput && !tipoInput.dataset.listenerBound) {
+                tipoInput.dataset.listenerBound = 'true';
+                tipoInput.addEventListener('change', aplicarFiltrosHistorial);
             }
         }
 
         function renderHistorial(data) {
             const tbody = document.getElementById('historial-table-body');
             const countHoyEl = document.querySelector('.rh-value');
+            const bodEl = document.getElementById('historial-bodega-filter');
+            const bodActiva = bodEl ? bodEl.value.trim() : '';
+            const K = window.SAR_Kardex;
             if (!tbody) return;
 
             const hoy = new Date().toLocaleDateString('es-CL');
             const countHoy = data.filter(m => {
                 const rawDate = m.date || m.timestamp || m.fecha;
-                const date = rawDate?.toDate ? rawDate.toDate() : new Date();
-                return date.toLocaleDateString('es-CL') === hoy;
+                const date = rawDate?.toDate ? rawDate.toDate() : (rawDate ? new Date(rawDate) : new Date());
+                return !isNaN(date.getTime()) && date.toLocaleDateString('es-CL') === hoy;
             }).length;
 
             if (countHoyEl) countHoyEl.textContent = countHoy;
 
             tbody.innerHTML = '';
+            if (!data.length) {
+                tbody.innerHTML = '<tr><td colspan="7" style="text-align:center;">Sin movimientos que coincidan con los filtros activos.</td></tr>';
+                return;
+            }
+
             data.forEach(m => {
                 const tr = document.createElement('tr');
+                const nm = K ? K.normalizarMovimiento(m) : null;
+                const ef = K ? K.efectoSegunFiltro(nm, { bodega: bodActiva }) : null;
+
                 const rawDate = m.date || m.timestamp || m.fecha;
-                const date = rawDate?.toDate ? rawDate.toDate() : new Date();
-                const dateFmt = date.toLocaleDateString('es-CL');
-                const timeFmt = date.toLocaleTimeString('es-CL', { hour: '2-digit', minute: '2-digit' });
+                const date = rawDate?.toDate ? rawDate.toDate() : (rawDate ? new Date(rawDate) : new Date());
+                const dateFmt = nm ? nm.fechaFmt : date.toLocaleDateString('es-CL');
+                const timeFmt = nm ? nm.horaFmt : date.toLocaleTimeString('es-CL', { hour: '2-digit', minute: '2-digit', second: '2-digit' });
 
                 let baseType = String(m.type || m.tipo || 'S/T').toLowerCase();
                 if (baseType === 'carga_masiva_excel') baseType = 'carga masiva';
 
-                const typeClass = baseType === 'entrada' ? 'green-badge' :
-                    baseType === 'traspaso' ? 'blue-badge' :
-                        baseType === 'ajuste' || baseType === 'carga masiva' ? 'yellow-badge' : 'purple-badge';
-                const typeText = baseType.toUpperCase();
-                const qtyClass = baseType === 'entrada' ? 'text-green' :
-                    baseType === 'salida' ? 'text-red' :
-                        baseType === 'ajuste' || baseType === 'traspaso' || baseType === 'carga masiva' ? 'text-blue' : 'text-red';
-                /* 4.325: el signo sale del efecto real (delta o tipo); los ajustes guardan la cantidad sin signo */
-                const dlH = window.SAR_Mov ? window.SAR_Mov.deltaDe(m) : 0;
-                const qtySign = dlH > 0 ? '+' : dlH < 0 ? '-' : baseType === 'entrada' ? '+' : baseType === 'salida' ? '-' : '';
+                const typeClass = nm ? nm.clase : (baseType === 'entrada' ? 'green-badge' : baseType === 'traspaso' ? 'blue-badge' : baseType === 'ajuste' || baseType === 'carga masiva' ? 'yellow-badge' : 'purple-badge');
+                const typeText = nm ? nm.tipoEtiqueta : baseType.toUpperCase();
 
-                const patientInfo = ''; // sin datos de pacientes (docs/DECISIONES.md §2)
+                const dCont = ef ? ef.deltaContable : (window.SAR_Mov ? window.SAR_Mov.deltaDe(m) : 0);
+                const dDisp = ef ? ef.deltaDisponible : dCont;
+                const qtyVal = ef ? ef.cantidadMostrada : (Number(m.quantity) || 0);
+                const qtyClass = dCont > 0 ? 'text-green' : dCont < 0 ? 'text-red' : 'text-blue';
+                const qtyTxt = ef && ef.esTraspasoGlobalNetoCero
+                    ? `${Number(qtyVal)} uds (neto 0)`
+                    : `${dCont > 0 ? '+' : dCont < 0 ? '-' : ''}${Number(Math.abs(dCont || qtyVal))} uds`;
+                const efectoExtra = dDisp !== dCont
+                    ? `Cont: ${dCont > 0 ? '+' : ''}${Number(dCont)} / Disp: ${dDisp > 0 ? '+' : ''}${Number(dDisp)}`
+                    : (ef && ef.esTraspasoGlobalNetoCero ? 'Traspaso interno entre bodegas' : (m.saldoDespues != null ? `Saldo doc: ${Number(m.saldoDespues)}` : ''));
+
+                const loteTxt = nm ? nm.loteTexto : String(m.batch || m.lote || 'S/L');
+                const vtoTxt = nm && nm.vencimientoTexto ? ` · Vto: ${nm.vencimientoTexto}` : '';
+
+                const oriTxt = nm ? nm.bodegaOrigen : String(m.bodegaOrigen || m.origin || '—');
+                const destTxt = nm ? nm.bodegaDestino : String(m.bodegaDestino || m.dest || m.location || '—');
+                const ubOri = nm ? nm.ubicacionOrigen : '';
+                const ubDest = nm ? nm.ubicacionDestino : '';
+
+                const docTxt = (nm && nm.referencia) || m.document || m.supportDocument || 'S/D';
+                const bultos = nm ? nm.bultos : [];
+                const bultosHtml = bultos.length
+                    ? `<div class="kdx-bultos-row">${bultos.slice(0, 3).map(b => `<span class="kdx-bulto-chip">${window.escapeHTML(b)}</span>`).join('')}${bultos.length > 3 ? `<span class="kdx-bulto-chip">+${Number(bultos.length - 3)}</span>` : ''}</div>`
+                    : '';
 
                 const esMermaMov = Boolean(m.actaMermaFolio) || baseType === 'merma_inventario' || (baseType === 'ajuste_critico' && (Number(m.delta) < 0 || Number(m.quantity) < 0) && /merma|da[ñn]|vencid/i.test(String(m.motivo || '')));
                 const btnsMerma = esMermaMov ? `<button type="button" class="btn btn-icon btn-reimp-acta-merma" data-mid="${window.escapeHTML(m.id || '')}" data-am="${window.escapeHTML(m.actaMermaFolio || '')}" title="Reimprimir Acta de Merma (PDF)" aria-label="Reimprimir Acta de Merma"><i class="ph-bold ph-file-pdf"></i></button><button type="button" class="btn btn-icon btn-reimp-etq-merma" data-mid="${window.escapeHTML(m.id || '')}" data-am="${window.escapeHTML(m.actaMermaFolio || '')}" title="Reimprimir etiqueta MERMADO / VENCIDO" aria-label="Reimprimir etiqueta de baja"><i class="ph-bold ph-barcode"></i></button>` : '';
+                const ubRutaTxt = (ubOri || ubDest) ? `${ubOri || '—'} → ${ubDest || '—'}` : '';
 
                 tr.innerHTML = `
-                <td><div class="item-name">${dateFmt}</div><div class="item-category">${timeFmt}</div></td>
-                <td><span class="action-badge ${typeClass}">${window.escapeHTML(typeText)}</span></td>
+                <td><div class="item-name">${window.escapeHTML(dateFmt)}</div><div class="item-category">${window.escapeHTML(timeFmt)}</div></td>
+                <td><span class="action-badge ${window.escapeHTML(typeClass)}">${window.escapeHTML(typeText)}</span></td>
                 <td>
                     <div class="flex-item-icon">
                         <i class="ph ph-package"></i>
                         <div>
                             <div class="item-name">${window.escapeHTML(m.insumoName || m.articleName || 'Insumo Modificado')}</div>
-                            <div class="item-category">Operador: ${window.escapeHTML(m.user || m.operatorUid || m.usuario || 'S/I')}</div>
-                            ${patientInfo}
+                            <div class="item-category">Operador: ${window.escapeHTML((nm && nm.usuario) || m.user || m.operatorUid || m.usuario || 'S/I')}</div>
                         </div>
                     </div>
                 </td>
-                <td><div class="item-name">L: ${window.escapeHTML(m.batch || m.lote || 'S/L')}</div><div class="${qtyClass} font-bold">${qtySign} ${Number(m.quantity) || 0} uds</div></td>
-                <td><div class="item-category">Doc: ${window.escapeHTML(m.document || m.supportDocument || 'S/N')}</div>${m.codigoIngreso ? `<div class="item-category"><b>${window.escapeHTML(m.codigoIngreso)}</b></div>` : ''}${m.actaMermaFolio ? `<div class="item-category"><span class="am-badge am-badge--folio">${window.escapeHTML(m.actaMermaFolio)}</span></div>` : ''}</td>
-                <td><span class="doc-badge">${window.escapeHTML(m.document || m.supportDocument || 'FACT-000')}</span></td>
-                <td><button type="button" class="btn btn-icon btn-ver-mov" data-id="${window.escapeHTML(m.id || '')}" title="Ver detalle" aria-label="Ver detalle"><i class="ph ph-eye"></i></button>${btnsMerma /* guardian-ok: escapado con window.escapeHTML */}${m.type === 'INGRESO_PROVEEDOR' ? `<button type="button" class="btn btn-icon btn-edit-mov admin-only" data-id="${window.escapeHTML(m.id || '')}" title="Editar ingreso" aria-label="Editar ingreso"><i class="ph ph-pencil-simple"></i></button>` : ''}${m.editado ? '<div class="item-category" title="Este ingreso fue corregido">editado</div>' : ''}</td>
+                <td>
+                    <div class="item-name">L: ${window.escapeHTML(loteTxt)}${window.escapeHTML(vtoTxt)}</div>
+                    <div class="${window.escapeHTML(qtyClass)} font-bold">${window.escapeHTML(qtyTxt)}</div>
+                    ${efectoExtra ? `<div class="item-category">${window.escapeHTML(efectoExtra)}</div>` : ''}
+                </td>
+                <td>
+                    <div class="kdx-ruta"><b>${window.escapeHTML(oriTxt)}</b> → <b>${window.escapeHTML(destTxt)}</b></div>
+                    ${ubRutaTxt ? `<div class="item-category">Ubic: ${window.escapeHTML(ubRutaTxt)}</div>` : ''}
+                </td>
+                <td>
+                    <span class="doc-badge">${window.escapeHTML(docTxt)}</span>
+                    ${m.codigoIngreso ? `<div class="item-category"><b>${window.escapeHTML(m.codigoIngreso)}</b></div>` : ''}
+                    ${m.actaMermaFolio ? `<div class="item-category"><span class="am-badge am-badge--folio">${window.escapeHTML(m.actaMermaFolio)}</span></div>` : ''}
+                    ${bultosHtml /* guardian-ok: bultosHtml usa window.escapeHTML y Number */}
+                </td>
+                <td><button type="button" class="btn btn-icon btn-ver-mov" data-id="${window.escapeHTML(m.id || '')}" title="Ver detalle completo" aria-label="Ver detalle completo"><i class="ph ph-eye"></i></button>${btnsMerma /* guardian-ok: btnsMerma escapado con window.escapeHTML */}${m.type === 'INGRESO_PROVEEDOR' ? `<button type="button" class="btn btn-icon btn-edit-mov admin-only" data-id="${window.escapeHTML(m.id || '')}" title="Editar ingreso" aria-label="Editar ingreso"><i class="ph ph-pencil-simple"></i></button>` : ''}${m.editado ? '<div class="item-category" title="Este ingreso fue corregido">editado</div>' : ''}</td>
             `;
-                // v21.281: el detalle se arma como texto (showAlertCenter usa textContent); nada del movimiento entra a un atributo onclick.
                 const btnVer = tr.querySelector('.btn-ver-mov');
-                if (btnVer) btnVer.addEventListener('click', () => window.showAlertCenter('Mensaje del Sistema',
-                    'Detalle:\nProducto: ' + String(m.insumoName || m.articleName || 'Insumo') + '\nFecha: ' + dateFmt + ' ' + timeFmt + '\nUsuario: ' + String(m.user || m.operatorUid || m.usuario || 'S/I')));
+                if (btnVer) btnVer.addEventListener('click', () => {
+                    const lineas = [
+                        'Producto: ' + String(m.insumoName || m.articleName || 'Insumo'),
+                        'Fecha y hora: ' + dateFmt + ' ' + timeFmt,
+                        'Tipo: ' + typeText + (m.type ? ' (' + m.type + ')' : ''),
+                        'Origen -> Destino: ' + oriTxt + ' -> ' + destTxt,
+                        ubRutaTxt ? 'Ubicación: ' + ubRutaTxt : '',
+                        'Lote: ' + loteTxt + vtoTxt,
+                        'Cantidad: ' + qtyTxt + (efectoExtra ? ' · ' + efectoExtra : ''),
+                        bultos.length ? 'Bultos: ' + bultos.join(', ') : '',
+                        'Referencia / OC: ' + docTxt,
+                        'Responsable: ' + String((nm && nm.usuario) || m.user || m.operatorUid || m.usuario || 'S/I'),
+                        (nm && nm.motivo) ? 'Motivo / Nota: ' + nm.motivo : ''
+                    ].filter(Boolean);
+                    window.showAlertCenter('Detalle de Movimiento', lineas.join('\n'));
+                });
                 tbody.appendChild(tr);
             });
             if (!tbody.dataset.mermaBound) {
@@ -5845,15 +5944,28 @@ document.addEventListener('DOMContentLoaded', () => {
                 if (globalHistoryData.length === 0) return showToast('Error', 'No hay datos para exportar.', 'warning');
 
                 const cs = window.SAR_celdaSegura;
-                const rows = globalHistoryData.map(m => ({
-                    "Fecha": (m.date && typeof m.date.toDate === 'function') ? m.date.toDate().toLocaleString('es-CL') : (m.date ? new Date(m.date).toLocaleString('es-CL') : "N/A"),
-                    "Tipo": cs(String(m.type || 'S/T').toUpperCase()),
-                    "Insumo": cs(m.insumoName),
-                    "Cantidad": Number(m.quantity) || 0,
-                    "Lote": cs(m.batch),
-                    "Operador": cs(m.user),
-                    "Referencia": cs(m.document)
-                }));
+                const K = window.SAR_Kardex;
+                const rows = globalHistoryData.map(m => {
+                    const nm = K ? K.normalizarMovimiento(m) : null;
+                    const ef = K ? K.efectoSegunFiltro(nm, {}) : null;
+                    return {
+                        "Fecha / Hora": nm ? `${nm.fechaFmt} ${nm.horaFmt}` : ((m.date && typeof m.date.toDate === 'function') ? m.date.toDate().toLocaleString('es-CL') : (m.date ? new Date(m.date).toLocaleString('es-CL') : "N/A")),
+                        "Tipo": cs(nm ? nm.tipoEtiqueta : String(m.type || 'S/T').toUpperCase()),
+                        "Insumo": cs(m.insumoName),
+                        "Bodega Origen": cs(nm ? nm.bodegaOrigen : (m.bodegaOrigen || m.origin || '')),
+                        "Ubicacion Origen": cs(nm ? nm.ubicacionOrigen : ''),
+                        "Bodega Destino": cs(nm ? nm.bodegaDestino : (m.bodegaDestino || m.dest || '')),
+                        "Ubicacion Destino": cs(nm ? nm.ubicacionDestino : ''),
+                        "Lote": cs(nm ? nm.loteTexto : m.batch),
+                        "Vencimiento": cs(nm ? nm.vencimientoTexto : (m.expirationDate || '')),
+                        "Cantidad": Number(m.quantity) || 0,
+                        "Efecto Contable": ef ? ef.deltaContable : 0,
+                        "Efecto Disponible": ef ? ef.deltaDisponible : 0,
+                        "Bultos": cs(nm ? nm.bultos.join(', ') : ''),
+                        "Operador": cs(m.user),
+                        "Referencia / OC": cs(nm ? nm.referencia : m.document)
+                    };
+                });
 
                 const ws = XLSX.utils.json_to_sheet(rows);
                 const wb = XLSX.utils.book_new();
@@ -9734,130 +9846,105 @@ document.addEventListener('DOMContentLoaded', () => {
     // KARDEX CLÍNICO INTERACTIVO (TRAZABILIDAD)
     // ==========================================
     let kardexChartInstance = null;
+    let kardexEstado = null;
 
-    window.openKardexModal = async function (docId, itemName, maestro) {
-        if (typeof window.openModal !== 'function') {
-            console.error('openModal no disponible');
-            return;
+    function stockActualKardex(bodFiltro) {
+        if (!kardexEstado) return 0;
+        const m = kardexEstado.maestro;
+        if (m && Array.isArray(m.fichas) && m.fichas.length) {
+            if (!bodFiltro) return Number(m.disponibleTotal) || 0;
+            const normB = (s) => String(s || '').normalize('NFD').replace(/[\u0300-\u036f]/g, '').trim().toUpperCase();
+            return m.fichas
+                .filter(f => normB(f.location || f.bodegaNombre) === normB(bodFiltro))
+                .reduce((s, f) => s + Math.max(0, (Number(f.quantity) || 0) - (Number(f.sobregiro) || 0)), 0);
         }
+        return Number(kardexEstado.fallbackStock) || 0;
+    }
 
-        window.openModal('modal-kardex');
-        document.getElementById('kardex-subtitle').textContent = itemName;
-
-        // PWA Cache Bypass: Corregir clase CSS dinámicamente si el index.html está en caché
-        const kardexOverlay = document.getElementById('modal-kardex');
-        if (kardexOverlay) {
-            const innerDiv = kardexOverlay.querySelector('.modal');
-            if (innerDiv) innerDiv.className = 'modal-content';
-        }
-
+    function renderKardexModalActual() {
+        if (!kardexEstado || !window.SAR_Kardex) return;
+        const K = window.SAR_Kardex;
+        const selBod = document.getElementById('kardex-filter-bodega');
+        const selLot = document.getElementById('kardex-filter-lote');
+        const selTip = document.getElementById('kardex-filter-tipo');
+        const summaryEl = document.getElementById('kardex-filter-summary');
         const stockActualEl = document.getElementById('kardex-stock-actual') || document.getElementById('kardex-stock');
         const consumoPromedioEl = document.getElementById('kardex-consumo-promedio') || document.getElementById('kardex-burn');
         const runwayEl = document.getElementById('kardex-runway');
         const tbody = document.getElementById('kardex-table-body');
+        if (!tbody) return;
 
-        if (!stockActualEl || !consumoPromedioEl) {
-            console.error("DOM Kardex Error: No se encontraron los elementos del DOM. Revisa la caché.");
-            return;
+        const bodega = selBod ? selBod.value : '';
+        const lote = selLot ? selLot.value : '';
+        const tipo = selTip ? selTip.value : '';
+
+        const kdx = K.construirKardex(kardexEstado.movimientos, { bodega, lote, tipo, orden: 'desc' });
+        const currentStock = stockActualKardex(bodega);
+        if (stockActualEl) stockActualEl.textContent = currentStock;
+
+        if (summaryEl) {
+            summaryEl.textContent = bodega
+                ? `Bodega: ${bodega}${lote ? ' · Lote: ' + lote : ''} · Saldo movs Contable ${kdx.resumen.saldoContableFinal} / Disp ${kdx.resumen.saldoDisponibleFinal} (${kdx.filas.length} movs)`
+                : `Vista global (traspasos neto 0)${lote ? ' · Lote: ' + lote : ''} · Saldo movs Contable ${kdx.resumen.saldoContableFinal} / Disp ${kdx.resumen.saldoDisponibleFinal} (${kdx.filas.length} movs)`;
         }
 
-        stockActualEl.textContent = '...';
-        consumoPromedioEl.textContent = '...';
-        runwayEl.textContent = '...';
-        tbody.innerHTML = '<tr><td colspan="6" style="text-align:center;"><i class="ph-spinner ph-spin"></i> Cargando historial analítico...</td></tr>';
+        tbody.innerHTML = '';
+        if (!kdx.filas.length) {
+            tbody.innerHTML = '<tr><td colspan="7" style="text-align:center;">Sin movimientos registrados para los filtros seleccionados.</td></tr>';
+        } else {
+            kdx.filas.forEach(fl => {
+                const tr = document.createElement('tr');
+                const dCont = Number(fl.deltaContable) || 0;
+                const dDisp = Number(fl.deltaDisponible) || 0;
+                const qtyClass = dCont > 0 ? 'text-green' : dCont < 0 ? 'text-red' : 'text-blue';
+                const qtyTxt = fl.esTraspasoGlobalNetoCero
+                    ? `${Number(fl.cantidadMostrada)} uds (neto 0)`
+                    : `${dCont > 0 ? '+' : dCont < 0 ? '-' : ''}${Number(Math.abs(dCont || fl.cantidadMostrada))} uds`;
+                const efTxt = fl.esTraspasoGlobalNetoCero
+                    ? 'Cont: 0 / Disp: 0'
+                    : (dDisp !== dCont ? `Cont: ${dCont > 0 ? '+' : ''}${dCont} / Disp: ${dDisp > 0 ? '+' : ''}${dDisp}` : `Cont/Disp: ${dCont > 0 ? '+' : ''}${dCont}`);
+                const ubTxt = (fl.ubicacionOrigen || fl.ubicacionDestino) ? `${fl.ubicacionOrigen || '—'} -> ${fl.ubicacionDestino || '—'}` : '';
+                const bultosHtml = fl.bultos.length
+                    ? `<div class="kdx-bultos-row">${fl.bultos.slice(0, 3).map(b => `<span class="kdx-bulto-chip">${window.escapeHTML(b)}</span>`).join('')}${fl.bultos.length > 3 ? `<span class="kdx-bulto-chip">+${Number(fl.bultos.length - 3)}</span>` : ''}</div>`
+                    : '';
+                const saldoDispDiff = fl.saldoDisponible !== fl.saldoContable ? `Disp: ${Number(fl.saldoDisponible)}` : '';
 
-        try {
-            // 1. Obtener Stock Actual del Insumo (consolidado si viene de fila maestra)
-            let currentStock = 0;
-            if (maestro && typeof maestro.disponibleTotal === 'number') {
-                currentStock = maestro.disponibleTotal;
-                stockActualEl.textContent = currentStock;
-            } else {
-                const insumoDoc = await getDoc(doc(db, 'Insumos', docId));
-                if (insumoDoc.exists()) {
-                    currentStock = Number(insumoDoc.data().quantity) || 0;
-                    stockActualEl.textContent = currentStock;
-                }
-            }
-
-            // 2. Obtener Historial de Movimientos Globales y filtrar localmente (evita errores de composite index en producción en vivo)
-            const limite30d = new Date();
-            limite30d.setDate(limite30d.getDate() - 30);
-
-            const q = query(collection(db, 'Historial_Movimientos'), orderBy('date', 'desc'), limit(1500));
-            const snapshot = await getDocs(q);
-
-            const allMovs = snapshot.docs.map(d => {
-                const data = d.data();
-                const rawDate = data.date || data.timestamp || data.fecha;
-                const parsedDate = rawDate?.toDate ? rawDate.toDate() : new Date();
-                return { ...data, id: d.id, parsedDate };
+                tr.innerHTML = `
+                    <td><div class="font-bold">${window.escapeHTML(fl.fechaFmt)}</div><div class="item-category">${window.escapeHTML(fl.horaFmt)}</div></td>
+                    <td><span class="action-badge ${window.escapeHTML(fl.clase)}">${window.escapeHTML(fl.tipoEtiqueta)}</span></td>
+                    <td>
+                        <div class="kdx-ruta"><b>${window.escapeHTML(fl.bodegaOrigen)}</b> → <b>${window.escapeHTML(fl.bodegaDestino)}</b></div>
+                        ${ubTxt ? `<div class="item-category">Ubic: ${window.escapeHTML(ubTxt)}</div>` : ''}
+                    </td>
+                    <td>
+                        <div class="font-bold">${window.escapeHTML(fl.loteTexto || 'S/L')}</div>
+                        ${fl.vencimientoTexto ? `<div class="item-category">Vto: ${window.escapeHTML(fl.vencimientoTexto)}</div>` : ''}
+                        ${fl.referencia ? `<span class="doc-badge">${window.escapeHTML(fl.referencia)}</span>` : ''}
+                    </td>
+                    <td>
+                        <div class="${window.escapeHTML(qtyClass)} font-bold">${window.escapeHTML(qtyTxt)}</div>
+                        <div class="item-category">${window.escapeHTML(efTxt)}</div>
+                    </td>
+                    <td>
+                        <div class="font-bold">${Number(fl.saldoContable)}</div>
+                        ${saldoDispDiff ? `<div class="item-category">${window.escapeHTML(saldoDispDiff)}</div>` : ''}
+                        ${fl.saldoSistemaDoc != null ? `<div class="item-category">Sis: ${Number(fl.saldoSistemaDoc)}</div>` : ''}
+                    </td>
+                    <td>
+                        ${bultosHtml /* guardian-ok: bultosHtml escapado con window.escapeHTML y Number */}
+                        <div class="item-name" style="font-size:12px">${window.escapeHTML(fl.usuario)}</div>
+                    </td>
+                `;
+                tbody.appendChild(tr);
             });
+        }
 
-            // Filtrar localmente por nombre de insumo (Búsqueda robusta case-insensitive)
-            const movs = allMovs.filter(m => {
-                const name = m.insumoName || m.articleName || '';
-                return name.toLowerCase().includes(itemName.toLowerCase().trim());
-            });
-
-            // Llenar tabla
-            tbody.innerHTML = '';
-            let totalConsumo30d = 0;
-
-            // Agrupación para gráfico por día
-            const consumptionByDate = {};
-            // Llenar últimos 30 días con 0 para que el gráfico no salte
-            for (let i = 29; i >= 0; i--) {
-                const d = new Date();
-                d.setDate(d.getDate() - i);
-                consumptionByDate[d.toLocaleDateString('es-CL')] = 0;
-            }
-
-            if (movs.length === 0) {
-                tbody.innerHTML = '<tr><td colspan="6" style="text-align:center;">No hay movimientos recientes registrados para este insumo.</td></tr>';
-            } else {
-                movs.forEach(m => {
-                    const dateFmt = m.parsedDate.toLocaleDateString('es-CL');
-                    const timeFmt = m.parsedDate.toLocaleTimeString('es-CL', { hour: '2-digit', minute: '2-digit' });
-
-                    let baseType = String(m.type || m.tipo || 'S/T').toLowerCase();
-                    if (baseType === 'carga_masiva_excel') baseType = 'carga masiva';
-
-                    const isSalida = baseType === 'salida';
-                    const qty = Number(m.quantity) || 0;
-
-                    if (isSalida && m.parsedDate >= limite30d) {
-                        totalConsumo30d += qty;
-                        if (consumptionByDate[dateFmt] !== undefined) {
-                            consumptionByDate[dateFmt] += qty;
-                        }
-                    }
-
-                    const typeClass = baseType === 'entrada' ? 'green-badge' :
-                        baseType === 'traspaso' ? 'blue-badge' :
-                            baseType === 'ajuste' || baseType === 'carga masiva' ? 'yellow-badge' : 'purple-badge';
-
-                    const qtyClass = baseType === 'entrada' ? 'text-green' :
-                        baseType === 'salida' ? 'text-red' : 'text-blue';
-                    const qtySign = baseType === 'entrada' ? '+' : baseType === 'salida' ? '-' : '';
-
-                    const tr = document.createElement('tr');
-                    tr.innerHTML = `
-                        <td><div class="font-bold">${dateFmt}</div><div class="item-category">${timeFmt}</div></td>
-                        <td><span class="action-badge ${typeClass}">${window.escapeHTML(baseType.toUpperCase())}</span></td>
-                        <td><div class="${qtyClass} font-bold">${qtySign} ${qty}</div></td>
-                        <td><div class="item-category" style="max-width:120px;overflow:hidden;text-overflow:ellipsis;" title="${window.escapeHTML(m.batch || m.lote || 'S/L')}">L: ${window.escapeHTML(m.batch || m.lote || 'S/L')}</div></td>
-                        <td><div class="item-name" style="font-size:12px">${window.escapeHTML(m.user || m.operatorUid || m.usuario || 'S/I')}</div></td>
-                        <td><span class="doc-badge">${window.escapeHTML(m.document || m.supportDocument || 'S/D')}</span></td>
-                    `;
-                    tbody.appendChild(tr);
-                });
-            }
-
-            // Cálculos Predictivos
-            const consumoDiarioPromedio = totalConsumo30d / 30;
+        const totalConsumo30d = Number(kdx.resumen.consumo30d) || 0;
+        const consumoDiarioPromedio = totalConsumo30d / 30;
+        if (consumoPromedioEl) {
             consumoPromedioEl.textContent = consumoDiarioPromedio > 0 ? consumoDiarioPromedio.toFixed(1) + ' / día' : 'Sin consumo';
-
+        }
+        if (runwayEl) {
             if (consumoDiarioPromedio > 0) {
                 const runwayDias = Math.floor(currentStock / consumoDiarioPromedio);
                 runwayEl.textContent = runwayDias + ' días';
@@ -9866,13 +9953,25 @@ document.addEventListener('DOMContentLoaded', () => {
                 runwayEl.textContent = 'Estable (Sin Salidas)';
                 runwayEl.style.color = 'var(--text-muted)';
             }
+        }
 
-            // Renderizar Gráfico Analítico
-            const ctx = document.getElementById('kardexChart').getContext('2d');
-            if (kardexChartInstance) {
-                kardexChartInstance.destroy();
+        const consumptionByDate = {};
+        for (let i = 29; i >= 0; i--) {
+            const d = new Date();
+            d.setDate(d.getDate() - i);
+            consumptionByDate[d.toLocaleDateString('es-CL')] = 0;
+        }
+        const hace30d = Date.now() - (30 * 86400000);
+        kdx.filas.forEach(fl => {
+            if (fl.categoria === 'DESPACHO' && fl.fechaMs >= hace30d && fl.deltaContable < 0) {
+                if (consumptionByDate[fl.fechaFmt] !== undefined) consumptionByDate[fl.fechaFmt] += Number(fl.cantidadMostrada) || 0;
             }
+        });
 
+        const canvas = document.getElementById('kardexChart');
+        if (canvas && typeof window.Chart === 'function') {
+            const ctx = canvas.getContext('2d');
+            if (kardexChartInstance) kardexChartInstance.destroy();
             kardexChartInstance = new window.Chart(ctx, {
                 type: 'bar',
                 data: {
@@ -9895,14 +9994,96 @@ document.addEventListener('DOMContentLoaded', () => {
                     },
                     scales: {
                         y: { beginAtZero: true, ticks: { precision: 0 } },
-                        x: { display: false } // Ocultar eje X para que sea un mini-sparkline limpio
+                        x: { display: false }
                     }
                 }
             });
+        }
+    }
 
+    window.openKardexModal = async function (docId, itemName, maestro) {
+        if (typeof window.openModal !== 'function') {
+            console.error('openModal no disponible');
+            return;
+        }
+
+        window.openModal('modal-kardex');
+        const subEl = document.getElementById('kardex-subtitle');
+        if (subEl) subEl.textContent = (maestro && maestro.codigoSAR && maestro.codigoSAR !== '#N/A' ? maestro.codigoSAR + ' · ' : '') + String(itemName || '');
+
+        const kardexOverlay = document.getElementById('modal-kardex');
+        if (kardexOverlay) {
+            const innerDiv = kardexOverlay.querySelector('.modal');
+            if (innerDiv) innerDiv.className = 'modal-content';
+        }
+
+        const stockActualEl = document.getElementById('kardex-stock-actual') || document.getElementById('kardex-stock');
+        const consumoPromedioEl = document.getElementById('kardex-consumo-promedio') || document.getElementById('kardex-burn');
+        const runwayEl = document.getElementById('kardex-runway');
+        const tbody = document.getElementById('kardex-table-body');
+        const selBod = document.getElementById('kardex-filter-bodega');
+        const selLot = document.getElementById('kardex-filter-lote');
+        const selTip = document.getElementById('kardex-filter-tipo');
+
+        if (!stockActualEl || !consumoPromedioEl || !tbody) {
+            console.error("DOM Kardex Error: No se encontraron los elementos del DOM. Revisa la caché.");
+            return;
+        }
+
+        [selBod, selLot, selTip].forEach(el => {
+            if (el && !el.dataset.bound) {
+                el.dataset.bound = '1';
+                el.addEventListener('change', renderKardexModalActual);
+            }
+        });
+
+        stockActualEl.textContent = '...';
+        consumoPromedioEl.textContent = '...';
+        runwayEl.textContent = '...';
+        tbody.innerHTML = '<tr><td colspan="7" style="text-align:center;"><i class="ph-spinner ph-spin"></i> Cargando Kardex trazable...</td></tr>';
+
+        try {
+            let fallbackStock = 0;
+            if (maestro && typeof maestro.disponibleTotal === 'number') {
+                fallbackStock = maestro.disponibleTotal;
+            } else if (docId) {
+                const insumoDoc = await getDoc(doc(db, 'Insumos', docId));
+                if (insumoDoc.exists()) fallbackStock = Number(insumoDoc.data().quantity) || 0;
+            }
+
+            let movimientos = [];
+            if (window.SAR_Kardex) {
+                const carga = await window.SAR_Kardex.cargarMovimientosProducto({
+                    id: docId,
+                    ids: maestro && maestro.docIds ? maestro.docIds : [],
+                    name: itemName,
+                    codigoSAR: maestro && maestro.codigoSAR,
+                    codigoMP: maestro && maestro.codigoMP
+                }, { f: window.firebaseFirestore || { query, collection, where, limit, getDocs }, db });
+                movimientos = carga.movimientos;
+            }
+
+            kardexEstado = { docId, itemName, maestro, fallbackStock, movimientos };
+
+            if (window.SAR_Kardex) {
+                const base = window.SAR_Kardex.construirKardex(movimientos, {});
+                if (selBod) {
+                    selBod.innerHTML = '<option value="">Todas las bodegas (traspasos neto 0)</option>' +
+                        base.bodegasDisponibles.map(b => `<option value="${window.escapeHTML(b)}">${window.escapeHTML(b)}</option>`).join('');
+                    selBod.value = '';
+                }
+                if (selLot) {
+                    selLot.innerHTML = '<option value="">Todos los lotes</option>' +
+                        base.lotesDisponibles.map(l => `<option value="${window.escapeHTML(l)}">${window.escapeHTML(l)}</option>`).join('');
+                    selLot.value = '';
+                }
+                if (selTip) selTip.value = '';
+            }
+
+            renderKardexModalActual();
         } catch (err) {
             console.error('Error en Kardex:', err);
-            tbody.innerHTML = '<tr><td colspan="6" style="text-align:center;color:red;">Error al cargar el historial analítico.</td></tr>';
+            tbody.innerHTML = '<tr><td colspan="7" style="text-align:center;color:red;">Error al cargar el Kardex trazable.</td></tr>';
         }
     };
 

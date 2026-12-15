@@ -269,6 +269,9 @@
               escribiendo = true;   /* desde aquí un error deja el lote completo sin aplicar (la tx no se confirma) */
               poner(l.refO, { quantity: num(d.quantity) - qty, batches: lotes, updatedAt: F.serverTimestamp() });
               const ubicA = asgA.length ? UA.bajarAsignacionesTx(tx, asgA, movidos.map(x => ({ lote: x.batch, vence: x.expirationDate, q: x.used })), { op: l.refH.id, ubicacion: marca && marca.ubicacion }) : [];
+              const bultosH = [...new Set((marca && Array.isArray(marca.cajas) ? marca.cajas : []).map(c => String((c && c.folio) || '').trim()).filter(Boolean))].slice(0, 50);
+              const ubicOri = (ubicA.length ? [...new Set(ubicA.map(u => u.codigo).filter(Boolean))].join(', ') : String(d.ubicacionEstante || '').trim());
+              const ubicDest = String((marca && (marca.ubicacionDestino || marca.ubicacion)) || '').trim();
               const lotesH = movidos.map(x => ({ ...x, lote: String(x.batch ?? 'S/L'), vence: x.expirationDate || '', q: x.used }));
               if (l.mover) {
                 const { desde, hasta } = l, k = claveMP(l);
@@ -290,7 +293,8 @@
                 const docTra = (marca && marca.folio) || folioOp || (ctr ? (folioTx = folioTx || window.SAR_Folio.escribir(tx, ctr)) : `TRASP-${String(desde).substring(0, 3)}-${String(hasta).substring(0, 3)}`);
                 window.SAR_Mov.registrar(tx, { ref: l.refH, type: 'traspaso', efecto: 'STOCK', insumoId: l.id, insumoName: d.name || d.code || 'S/N', delta: 0, deltaOrigen: -qty, deltaDestino: qty, quantity: qty, bodegaOrigen: bodO, bodegaDestino: hasta,
                   document: docTra, documento: docTra, batch: movidos.length === 1 ? String(movidos[0].batch ?? 'S/L') : 'MULTI-LOTE', lotes: lotesH, idInsumoOrigen: l.id, idInsumoDestino: refD.id,
-                  ...(ubicA.length ? { ubicaciones: ubicA } : {}), saldoAntes: num(d.quantity), saldoDespues: num(d.quantity) - qty, ...(d.codigoSAR ? { codigoSAR: d.codigoSAR } : {}), ...(meta.nota ? { nota: meta.nota } : {}), ...(meta.destinoId ? { destinoId: meta.destinoId } : {}), ...(meta.reasignadaBodega ? { reasignadaBodega: true, bodegaSolicitada: meta.bodegaSolicitada, bodegaConfirmada: meta.bodegaConfirmada } : {}), ...(marca && marca.numero ? { solicitud: marca.numero } : {}), ...(marca && marca.idMov ? { idMov: marca.idMov } : {}) });
+                  ...(ubicA.length ? { ubicaciones: ubicA } : {}), ...(ubicOri ? { ubicacionOrigen: ubicOri } : {}), ...(ubicDest ? { ubicacionDestino: ubicDest } : {}), ...(bultosH.length ? { bultos: bultosH } : {}),
+                  saldoAntes: num(d.quantity), saldoDespues: num(d.quantity) - qty, ...(d.codigoSAR ? { codigoSAR: d.codigoSAR } : {}), ...(meta.nota ? { nota: meta.nota } : {}), ...(meta.destinoId ? { destinoId: meta.destinoId } : {}), ...(meta.reasignadaBodega ? { reasignadaBodega: true, bodegaSolicitada: meta.bodegaSolicitada, bodegaConfirmada: meta.bodegaConfirmada } : {}), ...(marca && marca.numero ? { solicitud: marca.numero } : {}), ...(marca && marca.idMov ? { idMov: marca.idMov } : {}) });
                 marcar(m, marca, marca && marca.transito ? refD.id : '');
                 res.set(l.k, { ok: true, destinoId: refD.id, folio: docTra });
               } else {
@@ -298,7 +302,8 @@
                 const sol = (m && m.sol) || {}, docSal = marca ? marca.numero : 'SALIDA', nota = l.nota;
                 window.SAR_Mov.registrar(tx, { ref: l.refH, type: 'SALIDA_SOLICITUD', efecto: 'STOCK', insumoId: l.id, insumoName: d.name || d.code || 'S/N', delta: -qty, quantity: qty, bodegaOrigen: String(d.location || l.desde || '').trim() || 'Bodega Central', bodegaDestino: window.SAR_Mov.servicio(sol.servicio || sol.solicitante || sol.requester || ''),
                   document: docSal, documento: docSal, batch: movidos.length === 1 ? String(movidos[0].batch ?? 'S/L') : 'MULTI-LOTE', lotes: lotesH, idInsumoOrigen: l.id,
-                  ...(ubicA.length ? { ubicaciones: ubicA } : {}), saldoAntes: num(d.quantity), saldoDespues: num(d.quantity) - qty, ...(d.codigoSAR ? { codigoSAR: d.codigoSAR } : {}), ...(nota ? { nota, observacion: nota } : {}), ...(marca ? { solicitud: marca.numero } : {}) });
+                  ...(ubicA.length ? { ubicaciones: ubicA } : {}), ...(ubicOri ? { ubicacionOrigen: ubicOri } : {}), ...(bultosH.length ? { bultos: bultosH } : {}),
+                  saldoAntes: num(d.quantity), saldoDespues: num(d.quantity) - qty, ...(d.codigoSAR ? { codigoSAR: d.codigoSAR } : {}), ...(nota ? { nota, observacion: nota } : {}), ...(marca ? { solicitud: marca.numero } : {}) });
                 marcar(m, marca);
                 res.set(l.k, { ok: true });
               }

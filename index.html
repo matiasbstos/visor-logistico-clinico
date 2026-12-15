@@ -5,8 +5,8 @@
     <script type="importmap">
         {
             "imports": {
-                "./script.js": "./script.js?v=21.334",
-                "./excelUtils.js": "./excelUtils.js?v=21.334"
+                "./script.js": "./script.js?v=21.335",
+                "./excelUtils.js": "./excelUtils.js?v=21.335"
             }
         }
     </script>
@@ -35,7 +35,7 @@
         })();
     </script>
     <script>
-        const APP_VERSION = '21.334';
+        const APP_VERSION = '21.335';
         if (localStorage.getItem('APP_VERSION') !== APP_VERSION) {
             localStorage.setItem('APP_VERSION', APP_VERSION);
             const cleanupPromises = [];
@@ -87,8 +87,8 @@
     <link rel="icon" type="image/png" sizes="32x32" href="assets/favicon-32.png">
     <link rel="apple-touch-icon" href="assets/apple-touch-icon.png">
     <meta name="theme-color" content="#1A3668">
-    <link rel="stylesheet" href="style.css?v=21.334">
-    <link rel="stylesheet" href="manual/manual.css?v=21.334">
+    <link rel="stylesheet" href="style.css?v=21.335">
+    <link rel="stylesheet" href="manual/manual.css?v=21.335">
     <link href="https://fonts.googleapis.com/css2?family=Outfit:wght@300;400;500;600;700&display=swap" rel="stylesheet">
     <link rel="manifest" href="manifest.json">
     <script>window.addEventListener('load', function () { setTimeout(function () { window.SAR_SplashFin && window.SAR_SplashFin(); }, 600); });</script>
@@ -2387,8 +2387,22 @@
                         <div class="search-input-wrapper">
                             <i class="ph ph-magnifying-glass"></i>
                             <input type="text" id="historial-search-input" class="form-control"
-                                placeholder="Buscar por producto u operador..." aria-label="Buscar por producto u operador..." title="Buscar por producto u operador...">
+                                placeholder="Buscar por producto, operador, lote o bulto..." aria-label="Buscar por producto, operador, lote o bulto..." title="Buscar por producto, operador, lote o bulto...">
                         </div>
+                        <select id="historial-bodega-filter" class="form-control hist-filter-select" aria-label="Filtrar por bodega" title="Filtrar por bodega">
+                            <option value="">Todas las bodegas</option>
+                        </select>
+                        <input type="text" id="historial-lote-filter" class="form-control hist-filter-lote" placeholder="Filtrar lote..." aria-label="Filtrar por lote" title="Filtrar por lote">
+                        <select id="historial-tipo-filter" class="form-control hist-filter-select" aria-label="Filtrar por tipo" title="Filtrar por tipo">
+                            <option value="">Todos los tipos</option>
+                            <option value="INGRESO">Ingreso</option>
+                            <option value="REGULARIZACION">Regularización</option>
+                            <option value="TRASPASO">Traspaso</option>
+                            <option value="DESPACHO">Entrega / Despacho</option>
+                            <option value="AJUSTE">Ajuste</option>
+                            <option value="MERMA">Merma</option>
+                            <option value="REUBICACION">Reubicación / Info</option>
+                        </select>
                         <div class="search-input-wrapper date-picker" style="display:flex; align-items:center; padding-left:0; overflow:hidden;">
                             <input type="date" id="historial-date-filter" class="form-control" title="Filtrar por fecha" style="padding-left:12px; border:none; background:transparent;">
                             <button id="btn-clear-historial-date" class="btn text-danger" style="display:none; padding:0 12px; font-weight:bold; font-size:12px; border-left:1px solid var(--border-color); border-radius:0;" title="Borrar filtro y volver a Tiempo Real"><i class="ph ph-x"></i> LIMPIAR</button>
@@ -2420,9 +2434,9 @@
                                     <th>FECHA/HORA</th>
                                     <th>TIPO</th>
                                     <th>PRODUCTO</th>
-                                    <th>LOTE / CANT.</th>
-                                    <th>ORIGEN / DESTINO</th>
-                                    <th>DOC. RESPALDO</th>
+                                    <th>LOTE / CANT. / EFECTO</th>
+                                    <th>ORIGEN → DESTINO</th>
+                                    <th>DOC. / BULTO</th>
                                     <th>ACCIÓN</th>
                                 </tr>
                             </thead>
@@ -5244,17 +5258,17 @@
 
     <!-- MODAL: KARDEX CLINICO (Ficha de Insumo) -->
     <div id="modal-kardex" class="modal-overlay">
-        <div class="modal-content" style="max-width: 900px; width: 95%;">
+        <div class="modal-content" style="max-width: 1120px; width: 96%;">
             <div class="modal-header">
                 <div>
-                    <h2 class="modal-title" id="kardex-title">Historial Clínico de Insumo</h2>
-                    <p class="text-muted" id="kardex-subtitle">Análisis predictivo y consumos</p>
+                    <h2 class="modal-title" id="kardex-title">Kardex Trazable de Insumo</h2>
+                    <p class="text-muted" id="kardex-subtitle">Análisis predictivo y trazabilidad por bodega y lote</p>
                 </div>
                 <button class="btn btn-icon close-modal-btn" aria-label="Cerrar"><i class="ph ph-x"></i></button>
             </div>
-            <div class="modal-body" style="max-height: 80vh; overflow-y: auto;">
+            <div class="modal-body" style="max-height: 82vh; overflow-y: auto;">
                 <!-- Resumen Superior -->
-                <div class="cards-grid" style="grid-template-columns: repeat(3, 1fr); margin-bottom: 24px;">
+                <div class="cards-grid" style="grid-template-columns: repeat(3, 1fr); margin-bottom: 18px;">
                     <div class="card stat-card bc-purple">
                         <p class="card-title">Stock Actual</p>
                         <h2 class="card-value text-purple" id="kardex-stock-actual">0</h2>
@@ -5270,29 +5284,51 @@
                 </div>
 
                 <!-- Gráfico Sparkline -->
-                <div class="card" style="margin-bottom: 24px; height: 180px; padding: 16px;">
+                <div class="card" style="margin-bottom: 18px; height: 170px; padding: 14px;">
                     <h4 style="font-size: 12px; color: var(--text-muted); text-transform: uppercase; margin-bottom: 8px;">Dinámica de Salidas (Últimos 90 días)</h4>
-                    <div style="position: relative; height: 130px; width: 100%;">
+                    <div style="position: relative; height: 120px; width: 100%;">
                         <canvas id="kardexChart"></canvas>
                     </div>
                 </div>
 
-                <!-- Tabla de Movimientos Filtrada -->
-                <h4 style="margin-bottom: 12px; font-weight: 600;">Registro de Actividad</h4>
+                <!-- Filtros y Tabla de Movimientos -->
+                <div class="kdx-head-bar">
+                    <h4 style="margin: 0; font-weight: 600;">Kardex de Movimientos</h4>
+                    <span id="kardex-filter-summary" class="kdx-summary"></span>
+                </div>
+                <div id="kardex-filtros" class="kdx-filtros">
+                    <select id="kardex-filter-bodega" class="form-control" aria-label="Filtrar Kardex por bodega">
+                        <option value="">Todas las bodegas (traspasos neto 0)</option>
+                    </select>
+                    <select id="kardex-filter-lote" class="form-control" aria-label="Filtrar Kardex por lote">
+                        <option value="">Todos los lotes</option>
+                    </select>
+                    <select id="kardex-filter-tipo" class="form-control" aria-label="Filtrar Kardex por tipo">
+                        <option value="">Todos los tipos</option>
+                        <option value="INGRESO">Ingreso</option>
+                        <option value="REGULARIZACION">Regularización</option>
+                        <option value="TRASPASO">Traspaso</option>
+                        <option value="DESPACHO">Entrega / Despacho</option>
+                        <option value="AJUSTE">Ajuste</option>
+                        <option value="MERMA">Merma</option>
+                        <option value="REUBICACION">Reubicación / Info</option>
+                    </select>
+                </div>
                 <div class="table-wrapper">
                     <table>
                         <thead>
                             <tr>
-                                <th>FECHA</th>
+                                <th>FECHA / HORA</th>
                                 <th>TIPO</th>
-                                <th>CANTIDAD</th>
-                                <th>ORIGEN / DESTINO</th>
-                                <th>RESPONSABLE</th>
-                                <th>LOTE</th>
+                                <th>ORIGEN → DESTINO</th>
+                                <th>LOTE / VTO. / REF.</th>
+                                <th>CANT. / EFECTO</th>
+                                <th>SALDO</th>
+                                <th>BULTO / RESPONSABLE</th>
                             </tr>
                         </thead>
                         <tbody id="kardex-table-body">
-                            <tr><td colspan="6" style="text-align:center;">Cargando historial...</td></tr>
+                            <tr><td colspan="7" style="text-align:center;">Cargando historial...</td></tr>
                         </tbody>
                     </table>
                 </div>
@@ -5866,109 +5902,110 @@
             to { transform: scale(1); opacity: 1; }
         }
     </style>
-    <script src="movimientos.js?v=21.334"></script>
-    <script src="alias-insumos.js?v=21.334"></script>
-    <script type="module" src="script.js?v=21.334"></script>
-    <script type="module" src="patch-plantillas.js?v=21.334"></script>
-    <script src="bodega-explorador.js?v=21.334"></script>
-    <script src="precintos-inventario.js?v=21.334"></script>
-    <script src="prestamos-otros-centros.js?v=21.334"></script>
-    <script src="prestamos-otorgados.js?v=21.334"></script>
-    <script src="precinto-escaneo.js?v=21.334"></script>
-    <script src="sonidos.js?v=21.334"></script>
-    <script src="avisos-campana.js?v=21.334"></script>
-    <script src="bodegas-estantes.js?v=21.334"></script>
-    <script src="ubicaciones.js?v=21.334"></script>
-    <script src="bodegas-cierre.js?v=21.334"></script>
-    <script src="progreso.js?v=21.334"></script>
-    <script src="cola-offline.js?v=21.334"></script>
-    <script src="oc-lector.js?v=21.334"></script>
-    <script src="acta-edicion.js?v=21.334"></script>
-    <script src="anonimizar-pacientes.js?v=21.334"></script>
-    <script src="cdp-presupuesto.js?v=21.334"></script>
-    <script src="imagenes-producto.js?v=21.334"></script>
-    <script src="catalogo-vista.js?v=21.334"></script>
-    <script src="correo-html.js?v=21.334"></script>
-    <script src="avisos-correo.js?v=21.334"></script>
-    <script src="monitor-errores.js?v=21.334"></script>
-    <script src="lotes-alertas.js?v=21.334"></script>
-    <script src="correlativos.js?v=21.334"></script>
-    <script src="cuadre-ingreso.js?v=21.334"></script>
-    <script src="salud-inventario.js?v=21.334"></script>
-    <script src="codigo-sar.js?v=21.334"></script>
-    <script src="categorias.js?v=21.334"></script>
-    <script src="gobernanza.js?v=21.334"></script>
-    <script src="resumen-stock.js?v=21.334"></script>
-    <script src="vista-previa-agenda.js?v=21.334"></script>
-    <script src="menu-lateral.js?v=21.334"></script>
-    <script src="buscador-global.js?v=21.334"></script>
-    <script src="buscador-secciones.js?v=21.334"></script>
-    <script src="ajuste-ui.js?v=21.334"></script>
-    <script src="toma-conciliacion.js?v=21.334"></script>
-    <script src="toma-pantalla.js?v=21.334"></script>
-    <script src="fotos-telefono.js?v=21.334"></script>
-    <script src="cargando-global.js?v=21.334"></script>
-    <script src="respaldo-diario.js?v=21.334"></script>
-    <script src="cierre-mensual.js?v=21.334"></script>
-    <script src="tabla-columnas.js?v=21.334"></script>
-    <script src="acerca.js?v=21.334"></script>
-    <script src="memo-flujo.js?v=21.334"></script>
-    <script src="manual/guias.js?v=21.334"></script>
-    <script src="manual/manual.js?v=21.334"></script>
-    <script src="equipo-agentes.js?v=21.334"></script>
-    <script src="lector-codigos.js?v=21.334"></script>
-    <script src="traspaso-bodegas.js?v=21.334"></script>
-    <script src="ubicar.js?v=21.334"></script>
-    <script src="punto-de-uso.js?v=21.334"></script>
-    <script src="distribucion-centros.js?v=21.334"></script>
-    <script src="primeros-pasos.js?v=21.334"></script>
-    <script src="guia-lector.js?v=21.334"></script>
-    <script src="seguimiento-oc.js?v=21.334"></script>
-    <script src="respaldo-semanal.js?v=21.334"></script>
-    <script src="compras-agiles.js?v=21.334"></script>
-    <script src="ingreso-rapido.js?v=21.334"></script>
-    <script src="pendientes-entrega.js?v=21.334"></script>
-    <script src="sugerencias-producto.js?v=21.334"></script>
-    <script src="duplicados.js?v=21.334"></script>
-    <script src="recepciones-conformes.js?v=21.334"></script>
-    <script src="sustituciones.js?v=21.334"></script>
-    <script src="solicitudes-insumos.js?v=21.334"></script>
-    <script src="existencias-maestro.js?v=21.334"></script>
-    <script src="existencias-busqueda.js?v=21.334"></script>
-    <script src="ficha-producto.js?v=21.334"></script>
-    <script src="fotos-auto.js?v=21.334"></script>
-    <script src="sync-local.js?v=21.334"></script>
-    <script src="bultos.js?v=21.334"></script>
-    <script src="etiquetas-entrega.js?v=21.334"></script>
-    <script src="regularizacion-ingresos.js?v=21.334"></script>
-    <script src="buscar-ficha.js?v=21.334"></script>
-    <script src="ingresos-sin-oc.js?v=21.334"></script>
-    <script src="ingresos-sin-oc-ui.js?v=21.334"></script>
-    <script src="tags-conteo.js?v=21.334"></script>
-    <script src="bitacora-oc.js?v=21.334"></script>
-    <script src="id-producto.js?v=21.334"></script>
-    <script src="home-compras.js?v=21.334"></script>
-    <script src="home-ingresos.js?v=21.334"></script>
-    <script src="login-animado.js?v=21.334"></script>
-    <script src="nomenclaturas.js?v=21.334"></script>
-    <script src="errores.js?v=21.334"></script>
-    <script src="saldos-contables.js?v=21.334"></script>
-    <script src="informes-excel.js?v=21.334"></script>
-    <script src="tendencias-consumo.js?v=21.334"></script>
-    <script src="recepcion-conforme.js?v=21.334"></script>
-    <script src="acta-documentos.js?v=21.334"></script>
-    <script src="unificar-duplicados.js?v=21.334"></script>
-    <script src="fusion-segura.js?v=21.334"></script>
-    <script src="actas-entrega.js?v=21.334"></script>
-    <script src="actas-historico-centro.js?v=21.334"></script>
-    <script src="actas-merma.js?v=21.334"></script>
-    <script src="oxigeno.js?v=21.334"></script>
-    <script src="oxigeno-prestamos.js?v=21.334"></script>
-    <script src="oxigeno-ciclos.js?v=21.334"></script>
-    <script src="oxigeno-facturacion.js?v=21.334"></script>
-    <script src="vida-producto.js?v=21.334"></script>
-    <script src="editar-ingreso.js?v=21.334"></script>
-    <script src="bodega-transitoria.js?v=21.334"></script>
-    <script src="visor-adquisiciones.js?v=21.334"></script>
+    <script src="movimientos.js?v=21.335"></script>
+    <script src="kardex-producto.js?v=21.335"></script>
+    <script src="alias-insumos.js?v=21.335"></script>
+    <script type="module" src="script.js?v=21.335"></script>
+    <script type="module" src="patch-plantillas.js?v=21.335"></script>
+    <script src="bodega-explorador.js?v=21.335"></script>
+    <script src="precintos-inventario.js?v=21.335"></script>
+    <script src="prestamos-otros-centros.js?v=21.335"></script>
+    <script src="prestamos-otorgados.js?v=21.335"></script>
+    <script src="precinto-escaneo.js?v=21.335"></script>
+    <script src="sonidos.js?v=21.335"></script>
+    <script src="avisos-campana.js?v=21.335"></script>
+    <script src="bodegas-estantes.js?v=21.335"></script>
+    <script src="ubicaciones.js?v=21.335"></script>
+    <script src="bodegas-cierre.js?v=21.335"></script>
+    <script src="progreso.js?v=21.335"></script>
+    <script src="cola-offline.js?v=21.335"></script>
+    <script src="oc-lector.js?v=21.335"></script>
+    <script src="acta-edicion.js?v=21.335"></script>
+    <script src="anonimizar-pacientes.js?v=21.335"></script>
+    <script src="cdp-presupuesto.js?v=21.335"></script>
+    <script src="imagenes-producto.js?v=21.335"></script>
+    <script src="catalogo-vista.js?v=21.335"></script>
+    <script src="correo-html.js?v=21.335"></script>
+    <script src="avisos-correo.js?v=21.335"></script>
+    <script src="monitor-errores.js?v=21.335"></script>
+    <script src="lotes-alertas.js?v=21.335"></script>
+    <script src="correlativos.js?v=21.335"></script>
+    <script src="cuadre-ingreso.js?v=21.335"></script>
+    <script src="salud-inventario.js?v=21.335"></script>
+    <script src="codigo-sar.js?v=21.335"></script>
+    <script src="categorias.js?v=21.335"></script>
+    <script src="gobernanza.js?v=21.335"></script>
+    <script src="resumen-stock.js?v=21.335"></script>
+    <script src="vista-previa-agenda.js?v=21.335"></script>
+    <script src="menu-lateral.js?v=21.335"></script>
+    <script src="buscador-global.js?v=21.335"></script>
+    <script src="buscador-secciones.js?v=21.335"></script>
+    <script src="ajuste-ui.js?v=21.335"></script>
+    <script src="toma-conciliacion.js?v=21.335"></script>
+    <script src="toma-pantalla.js?v=21.335"></script>
+    <script src="fotos-telefono.js?v=21.335"></script>
+    <script src="cargando-global.js?v=21.335"></script>
+    <script src="respaldo-diario.js?v=21.335"></script>
+    <script src="cierre-mensual.js?v=21.335"></script>
+    <script src="tabla-columnas.js?v=21.335"></script>
+    <script src="acerca.js?v=21.335"></script>
+    <script src="memo-flujo.js?v=21.335"></script>
+    <script src="manual/guias.js?v=21.335"></script>
+    <script src="manual/manual.js?v=21.335"></script>
+    <script src="equipo-agentes.js?v=21.335"></script>
+    <script src="lector-codigos.js?v=21.335"></script>
+    <script src="traspaso-bodegas.js?v=21.335"></script>
+    <script src="ubicar.js?v=21.335"></script>
+    <script src="punto-de-uso.js?v=21.335"></script>
+    <script src="distribucion-centros.js?v=21.335"></script>
+    <script src="primeros-pasos.js?v=21.335"></script>
+    <script src="guia-lector.js?v=21.335"></script>
+    <script src="seguimiento-oc.js?v=21.335"></script>
+    <script src="respaldo-semanal.js?v=21.335"></script>
+    <script src="compras-agiles.js?v=21.335"></script>
+    <script src="ingreso-rapido.js?v=21.335"></script>
+    <script src="pendientes-entrega.js?v=21.335"></script>
+    <script src="sugerencias-producto.js?v=21.335"></script>
+    <script src="duplicados.js?v=21.335"></script>
+    <script src="recepciones-conformes.js?v=21.335"></script>
+    <script src="sustituciones.js?v=21.335"></script>
+    <script src="solicitudes-insumos.js?v=21.335"></script>
+    <script src="existencias-maestro.js?v=21.335"></script>
+    <script src="existencias-busqueda.js?v=21.335"></script>
+    <script src="ficha-producto.js?v=21.335"></script>
+    <script src="fotos-auto.js?v=21.335"></script>
+    <script src="sync-local.js?v=21.335"></script>
+    <script src="bultos.js?v=21.335"></script>
+    <script src="etiquetas-entrega.js?v=21.335"></script>
+    <script src="regularizacion-ingresos.js?v=21.335"></script>
+    <script src="buscar-ficha.js?v=21.335"></script>
+    <script src="ingresos-sin-oc.js?v=21.335"></script>
+    <script src="ingresos-sin-oc-ui.js?v=21.335"></script>
+    <script src="tags-conteo.js?v=21.335"></script>
+    <script src="bitacora-oc.js?v=21.335"></script>
+    <script src="id-producto.js?v=21.335"></script>
+    <script src="home-compras.js?v=21.335"></script>
+    <script src="home-ingresos.js?v=21.335"></script>
+    <script src="login-animado.js?v=21.335"></script>
+    <script src="nomenclaturas.js?v=21.335"></script>
+    <script src="errores.js?v=21.335"></script>
+    <script src="saldos-contables.js?v=21.335"></script>
+    <script src="informes-excel.js?v=21.335"></script>
+    <script src="tendencias-consumo.js?v=21.335"></script>
+    <script src="recepcion-conforme.js?v=21.335"></script>
+    <script src="acta-documentos.js?v=21.335"></script>
+    <script src="unificar-duplicados.js?v=21.335"></script>
+    <script src="fusion-segura.js?v=21.335"></script>
+    <script src="actas-entrega.js?v=21.335"></script>
+    <script src="actas-historico-centro.js?v=21.335"></script>
+    <script src="actas-merma.js?v=21.335"></script>
+    <script src="oxigeno.js?v=21.335"></script>
+    <script src="oxigeno-prestamos.js?v=21.335"></script>
+    <script src="oxigeno-ciclos.js?v=21.335"></script>
+    <script src="oxigeno-facturacion.js?v=21.335"></script>
+    <script src="vida-producto.js?v=21.335"></script>
+    <script src="editar-ingreso.js?v=21.335"></script>
+    <script src="bodega-transitoria.js?v=21.335"></script>
+    <script src="visor-adquisiciones.js?v=21.335"></script>
 </body>
 </html>

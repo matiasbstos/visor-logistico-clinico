@@ -95,6 +95,30 @@ t('firestore.rules: movOk acepta lo que escribe registrar (60 campos, bodegas, e
   assert.ok(r.includes("!request.resource.data.keys().hasAny(['deltaOrigen', 'deltaDestino', 'revierteA'])")); ['bodegaOrigen', 'bodegaDestino', 'deltaOrigen', 'deltaDestino', 'saldoAntes', 'saldoDespues', 'revierteA', "d.efecto in ['STOCK', 'RESERVA', 'INFO']"].forEach(k => assert.ok(b.includes(k), k));
   assert.ok(/allow delete: if false;/.test(r.slice(r.indexOf('match /Historial_Movimientos/'))));
 });
+t('Bloque 3: bultos, ubicacionOrigen/Destino y oc cumplen MAX_CAMPOS = 45 y movOk', () => {
+  const x = tx();
+  M.registrar(x, {
+    type: 'traspaso', efecto: 'STOCK', insumoId: 'i1', insumoName: 'APOSITO', delta: 0,
+    deltaOrigen: -10, deltaDestino: 10, quantity: 10, bodegaOrigen: 'Bodega Central', bodegaDestino: 'Bodega CAM',
+    document: 'TRA-2026-00001', documento: 'TRA-2026-00001', batch: 'L1',
+    lotes: [{ lote: 'L1', vence: '2027-01-01', q: 10 }],
+    idInsumoOrigen: 'i1', idInsumoDestino: 'i2',
+    ubicacionOrigen: '  BOD-E1  ', ubicacionDestino: ' CAM-R1 ',
+    bultos: ['BUL-2026-0001', 'BUL-2026-0001', { folio: 'BUL-2026-0002' }, '  '],
+    oc: '  1234-5-SE26 ',
+    saldoAntes: 20, saldoDespues: 10, codigoSAR: 'SAR-000083',
+    nota: 'Traspaso por LPN', destinoId: 'bod-cam', reasignadaBodega: true,
+    bodegaSolicitada: 'Central', bodegaConfirmada: 'CAM', solicitud: 'SOL-1', idMov: 'm-1'
+  });
+  assert.strictEqual(x.ops.length, 1);
+  const d = x.ops[0][1];
+  assert.strictEqual(d.ubicacionOrigen, 'BOD-E1');
+  assert.strictEqual(d.ubicacionDestino, 'CAM-R1');
+  assert.strictEqual(d.oc, '1234-5-SE26');
+  assert.deepStrictEqual(d.bultos, ['BUL-2026-0001', 'BUL-2026-0002']);
+  assert.ok(Object.keys(d).length <= M.MAX_CAMPOS, 'campos: ' + Object.keys(d).length);
+  assert.throws(() => M.registrar(tx(), { ...base(), bultos: 'BUL-1' }), /bultos/);
+});
 
 console.log(`\n${n} ok, ${mal} con falla`);
 process.exit(mal ? 1 : 0);

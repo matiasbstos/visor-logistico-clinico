@@ -5,8 +5,8 @@
     <script type="importmap">
         {
             "imports": {
-                "./script.js": "./script.js?v=21.342",
-                "./excelUtils.js": "./excelUtils.js?v=21.342"
+                "./script.js": "./script.js?v=21.343",
+                "./excelUtils.js": "./excelUtils.js?v=21.343"
             }
         }
     </script>
@@ -35,7 +35,7 @@
         })();
     </script>
     <script>
-        const APP_VERSION = '21.342';
+        const APP_VERSION = '21.343';
         if (localStorage.getItem('APP_VERSION') !== APP_VERSION) {
             localStorage.setItem('APP_VERSION', APP_VERSION);
             const cleanupPromises = [];
@@ -87,8 +87,8 @@
     <link rel="icon" type="image/png" sizes="32x32" href="assets/favicon-32.png">
     <link rel="apple-touch-icon" href="assets/apple-touch-icon.png">
     <meta name="theme-color" content="#1A3668">
-    <link rel="stylesheet" href="style.css?v=21.342">
-    <link rel="stylesheet" href="manual/manual.css?v=21.342">
+    <link rel="stylesheet" href="style.css?v=21.343">
+    <link rel="stylesheet" href="manual/manual.css?v=21.343">
     <link href="https://fonts.googleapis.com/css2?family=Outfit:wght@300;400;500;600;700&display=swap" rel="stylesheet">
     <link rel="manifest" href="manifest.json">
     <script>window.addEventListener('load', function () { setTimeout(function () { window.SAR_SplashFin && window.SAR_SplashFin(); }, 600); });</script>
@@ -1636,27 +1636,35 @@
                                     <button type="button" role="radio" aria-checked="false" class="ing-chip" data-motivo="encontrado">Producto encontrado (no se contó)</button>
                                 </div>
                                 <p class="ing-nota" id="ing-motivo-aviso" hidden></p>
-                                <div class="ing-campos" id="ing-motivo-campos" hidden>
-                                    <label class="ing-f" id="ing-f-origen"><span id="lbl-ingreso-proveedor">Proveedor</span>
-                                        <input type="text" class="form-control" id="movimiento-proveedor" name="providerId" list="list-proveedores" autocomplete="off" maxlength="120" placeholder="Escribe o elige…">
+                                <div class="ing-campos" id="ing-motivo-campos">
+                                    <label class="ing-f" id="ing-f-destino"><span>Bodega destino</span>
+                                        <select class="form-control" id="movimiento-destino" name="destinationId"><option value="" disabled selected>Cargando destinos…</option></select>
+                                        <div id="ing-recep-aviso" hidden></div>
+                                    </label>
+                                    <label class="ing-f" id="ing-f-origen"><span id="lbl-ingreso-proveedor">Proveedor / Origen <small>(opcional)</small></span>
+                                        <input type="text" class="form-control" id="movimiento-proveedor" name="providerId" list="list-proveedores" autocomplete="off" maxlength="120" placeholder="Escribe o elige (opcional)…">
                                         <datalist id="list-proveedores"></datalist>
                                     </label>
-                                    <label class="ing-f" id="ing-f-doc"><span id="ing-lbl-doc">N° de guía</span>
-                                        <input type="text" class="form-control" id="ing-doc-motivo" autocomplete="off" maxlength="60">
+                                    <label class="ing-f" id="ing-f-tipocompra"><span>Tipo de compra <small>(opcional)</small></span>
+                                        <input type="text" list="list-compras" class="form-control" name="purchaseType" id="movimiento-tipoCompra" placeholder="Ej.: Compra Directa, Convenio Marco, Traslado CORP" maxlength="80" autocomplete="off">
+                                        <datalist id="list-compras"><option value="Compra Directa"><option value="Convenio Marco"><option value="Traslado CORP"><option value="Licitación Pública"><option value="Trato Directo Urgencia"><option value="Cenabast"></datalist>
                                     </label>
-                                    <label class="ing-f" id="ing-f-oc"><span>N° de OC <small>(opcional)</small></span>
+                                    <label class="ing-f" id="ing-f-doc"><span id="ing-lbl-doc">Orden de compra o documento <small>(opcional)</small></span>
+                                        <input type="text" class="form-control" id="ing-doc-motivo" autocomplete="off" maxlength="60" placeholder="Ej.: Guía 4512 o 1298355-936-CM26">
+                                    </label>
+                                    <label class="ing-f" id="ing-f-oc" hidden><span>N° de OC <small>(opcional)</small></span>
                                         <input type="text" class="form-control" id="ingreso-n-oc" name="ordenDocumento" autocomplete="off" maxlength="60" placeholder="Ej.: 1298355-936-CM26">
                                     </label>
-                                    <label class="ing-f" id="ing-f-acta"><span>Archivo del acta</span>
+                                    <label class="ing-f" id="ing-f-acta" hidden><span>Archivo del acta</span>
                                         <input type="file" class="form-control" id="ing-acta-archivo" accept="application/pdf,image/*">
                                     </label>
-                                    <label class="ing-f" id="ing-f-centro-dev"><span>Centro que devuelve</span>
+                                    <label class="ing-f" id="ing-f-centro-dev" hidden><span>Centro que devuelve</span>
                                         <select class="form-control" id="ing-centro-dev"><option value="">Cargando préstamos…</option></select>
                                     </label>
-                                    <label class="ing-f" id="ing-f-destino"><span>Destino en bodega</span>
-                                        <select class="form-control" id="movimiento-destino" name="destinationId"><option value="" disabled selected>Cargando destinos…</option></select>
+                                    <label class="ing-f ing-full" id="ing-f-obs"><span>Observaciones generales de la recepción <small>(opcional)</small></span>
+                                        <input type="text" class="form-control" name="observations" id="movimiento-observaciones" maxlength="500" placeholder="Notas generales del despacho, guía o traslado…">
                                     </label>
-                                    <p class="ing-nota ing-full" id="ing-motivo-nota"></p>
+                                    <p class="ing-nota ing-full" id="ing-motivo-nota" hidden></p>
                                 </div>
                                 <details class="ing-que">
                                     <summary>Qué pide cada motivo</summary>
@@ -1664,7 +1672,7 @@
                                         <dt>Préstamo de otro centro</dt><dd>Centro que presta. Memo o guía opcional. Queda pendiente de devolver.</dd>
                                         <dt>Nos devuelven lo que prestamos</dt><dd>Eliges el préstamo pendiente; su acta ya está en Actas de entrega. No pide otro documento.</dd>
                                         <dt>Donación</dt><dd>Donante y acta de donación obligatoria (N° y archivo).</dd>
-                                        <dt>Cenabast o guía sin OC</dt><dd>Proveedor y N° de guía. Si el N° es una OC cargada en el Visor, se bloquea y te lleva a esa OC.</dd>
+                                        <dt>Cenabast o guía sin OC</dt><dd>Bodega destino; proveedor, tipo de compra, documento y observaciones opcionales. Si el N° es una OC cargada en el Visor, se bloquea y te lleva a esa OC.</dd>
                                         <dt>Producto encontrado (no se contó)</dt><dd>Se registra en Regularización, con su motivo: es una diferencia de inventario, no una compra.</dd>
                                     </dl>
                                 </details>
@@ -1685,53 +1693,85 @@
                                                 <option value="oficina">Insumos de oficina</option>
                                             </select>
                                         </label>
-                                        <label class="ing-f"><span>Insumo seleccionado</span>
+                                        <label class="ing-f"><span>Producto / Insumo</span>
                                             <input type="text" class="form-control" id="ingreso-insumo" name="articleName" list="lista-insumos" autocomplete="off" maxlength="200" placeholder="Escribe o elige un insumo…">
                                             <datalist id="lista-insumos"></datalist>
                                         </label>
                                     </div>
-                                    <div class="ing-g ing-g--talla">
+                                    <div class="ing-g ing-g--meta3">
                                         <label class="ing-f"><span>Talla <small>(opcional)</small></span>
                                             <select class="form-control" name="talla" id="movimiento-talla">
                                                 <option value="">Sin talla</option>
                                                 <option value="XS">XS</option><option value="S">S</option><option value="M">M</option><option value="L">L</option><option value="XL">XL</option><option value="XXL">XXL</option>
                                                 <option value="__otra">Otra…</option>
                                             </select>
+                                            <input type="text" class="form-control" id="movimiento-talla-otra" placeholder="Ej.: 7, 7.5, 10 FR" maxlength="12" autocomplete="off" hidden style="margin-top:6px;">
                                         </label>
-                                        <label class="ing-f"><span>Si es «Otra», escríbela</span>
-                                            <input type="text" class="form-control" id="movimiento-talla-otra" placeholder="Ej.: 7, 7.5, 38, 10 FR" maxlength="12" autocomplete="off" hidden>
+                                        <label class="ing-f"><span>Categoría de insumo</span>
+                                            <select class="form-control" name="categoria" id="movimiento-categoria"></select>
+                                        </label>
+                                        <label class="ing-f"><span>ID Mercado Público <small>(opcional)</small></span>
+                                            <input type="text" inputmode="numeric" class="form-control" name="codigoMP" id="movimiento-codigoMP" placeholder="Ej.: 4538969" autocomplete="off" maxlength="12">
                                         </label>
                                     </div>
                                     <div class="ing-g ing-g--lote">
-                                        <label class="ing-f"><span>Lote <small id="ing-lote-op" hidden>(opcional)</small></span>
-                                            <input type="text" class="form-control" name="batch" id="movimiento-lote" placeholder="Ej.: L-2451-B" autocomplete="off" maxlength="80">
-                                        </label>
-                                        <label class="ing-f"><span>Vencimiento (mes/año) <small id="ing-venc-op" hidden>(opcional)</small></span>
-                                            <input type="text" class="form-control" name="expirationDate" id="movimiento-fechaVto" placeholder="08/2027" inputmode="numeric" autocomplete="off" maxlength="10">
-                                        </label>
+                                        <div class="ing-f">
+                                            <label class="ing-f" for="movimiento-lote"><span>Lote <small id="ing-lote-op" hidden>(opcional)</small></span>
+                                                <input type="text" class="form-control" name="batch" id="movimiento-lote" placeholder="Ej.: L-2451-B" autocomplete="off" maxlength="80">
+                                            </label>
+                                            <label class="ing-check" id="ing-sin-lote-w" style="margin-top:6px;"><input type="checkbox" id="ing-sin-lote"> Producto sin lote (S/L)</label>
+                                        </div>
+                                        <div class="ing-f">
+                                            <label class="ing-f" for="movimiento-fechaVto"><span>Fecha de vencimiento <small id="ing-venc-op" hidden>(opcional)</small></span>
+                                                <input type="date" class="form-control" name="expirationDate" id="movimiento-fechaVto" autocomplete="off">
+                                            </label>
+                                            <label class="ing-check" id="ing-sin-venc-w" style="margin-top:6px;"><input type="checkbox" id="ing-sin-vencimiento"> Sin vencimiento</label>
+                                        </div>
                                     </div>
-                                    <label class="ing-check" id="ing-sin-lote-w"><input type="checkbox" id="ing-sin-lote"> Este producto no trae lote ni vencimiento</label>
                                     <p class="ing-nota ing-nota--aviso" id="ing-venc-aviso" role="status" hidden></p>
                                     <label class="ing-f" id="ing-f-venc-motivo" hidden><span>¿Por qué se recibe igual?</span>
                                         <input type="text" class="form-control" id="ing-venc-motivo" maxlength="200" placeholder="Ej.: se usa esta semana en Urgencia">
                                     </label>
-                                    <div class="ing-f"><span id="ing-modo-t">Cómo viene</span>
-                                        <div class="ing-seg" role="group" aria-labelledby="ing-modo-t">
-                                            <button type="button" id="ing-modo-un" aria-pressed="true">Unidades</button>
-                                            <button type="button" id="ing-modo-caja" aria-pressed="false">Cajas</button>
+
+                                    <div class="reg-cajas-panel">
+                                        <div class="reg-cajas-head">
+                                            <strong>EMPAQUE FÍSICO Y DESGLOSE DE ETIQUETAS</strong>
+                                            <div class="reg-estado-toggle" role="group" aria-label="Tipo de empaque físico">
+                                                <button type="button" class="btn btn-primary btn-sm" id="ing-emp-cerrada" aria-pressed="true">Caja cerrada</button>
+                                                <button type="button" class="btn btn-outline btn-sm" id="ing-emp-abierta" aria-pressed="false">Caja abierta</button>
+                                                <button type="button" class="btn btn-outline btn-sm" id="ing-emp-sueltas" aria-pressed="false">Unidades sueltas (sin caja)</button>
+                                            </div>
+                                        </div>
+                                        <div class="ing-g ing-g--emp">
+                                            <div class="ing-g ing-g--cajas2" id="ing-g-cerrada">
+                                                <label class="ing-f"><span>Cantidad de cajas iguales</span>
+                                                    <input type="number" class="form-control" id="ing-n-cajas" min="1" step="1" value="1" inputmode="numeric">
+                                                </label>
+                                                <label class="ing-f"><span>Unidades por caja</span>
+                                                    <input type="number" class="form-control" id="ing-u-caja" min="1" step="1" placeholder="Ej.: 200" inputmode="numeric">
+                                                </label>
+                                            </div>
+                                            <label class="ing-f" id="ing-f-cantidad" hidden>
+                                                <span id="ing-lbl-cantidad">Cantidad contada en la caja (u.)</span>
+                                                <input type="number" class="form-control" name="quantity" id="movimiento-cantidad" min="1" step="1" placeholder="Ej.: 63" inputmode="numeric">
+                                            </label>
+                                            <label class="ing-f" id="ing-g-uint">
+                                                <span>Unidades por etiqueta interior</span>
+                                                <input type="number" class="form-control" id="ing-u-interior" min="0" step="1" value="0" inputmode="numeric">
+                                                <small class="reg-field-hint">0 = solo etiqueta de Caja Principal (editable si contiene paquetes/subcajas).</small>
+                                            </label>
+                                            <div class="ing-f" id="ing-g-sueltas-opt" hidden>
+                                                <label class="ing-check" style="margin-top:22px;"><input type="checkbox" id="ing-sueltas-etq"> Generar etiquetas de unidad (1 por unidad)</label>
+                                                <small class="reg-field-hint">Si no la marcas, las unidades sueltas ingresan al stock sin generar etiquetas.</small>
+                                            </div>
+                                            <div class="ing-f">
+                                                <span>Etiquetas a generar en sistema</span>
+                                                <div id="ing-etq-preview" class="reg-etq-preview">Indica las unidades para ver el desglose</div>
+                                                <small class="reg-field-hint">Al confirmar podrás elegir cuáles imprimir ahora (100×60 o 50×30 mm) y cuáles después.</small>
+                                            </div>
                                         </div>
                                     </div>
-                                    <div class="ing-g ing-g--cant">
-                                        <label class="ing-f" id="ing-f-cantidad"><span>Cantidad (unidades)</span>
-                                            <input type="number" class="form-control" name="quantity" id="movimiento-cantidad" min="1" step="1" inputmode="numeric">
-                                        </label>
-                                        <div class="ing-g ing-g--cajas" id="ing-cajas" hidden>
-                                            <label class="ing-f"><span>N° de cajas</span><input type="number" class="form-control" id="ing-n-cajas" min="1" step="1" inputmode="numeric"></label>
-                                            <label class="ing-f"><span>Unidades por caja</span><input type="number" class="form-control" id="ing-u-caja" min="1" step="1" inputmode="numeric"></label>
-                                            <label class="ing-f"><span>Unidades sueltas</span><input type="number" class="form-control" id="ing-sueltas" min="0" step="1" value="0" inputmode="numeric"></label>
-                                        </div>
-                                        <div class="ing-total" id="ing-total-cajas" aria-live="polite"></div>
-                                    </div>
+
                                     <div class="ing-sim" id="lbl-simulacion-stock" aria-live="polite"></div>
                                     <fieldset class="ing-set">
                                         <legend>Control al recibir</legend>
@@ -1743,29 +1783,11 @@
                                         </label>
                                         <small class="ing-nota ing-full">Si algo no está conforme, describe el problema: queda registrado con el ingreso.</small>
                                     </fieldset>
-                                    <fieldset class="ing-set ing-set--com">
-                                        <legend>Información comercial y destino</legend>
-                                        <label class="ing-f"><span>Categoría <small>(o crea una nueva)</small></span>
-                                            <select class="form-control" name="categoria" id="movimiento-categoria"></select>
-                                        </label>
-                                        <div class="ing-dato"><span>Proveedor</span><b id="ing-dato-origen">—</b><button type="button" class="ing-link" data-cambiar="movimiento-proveedor">cambiar</button></div>
-                                        <div class="ing-dato"><span>Destino</span><b id="ing-dato-destino">—</b><button type="button" class="ing-link" data-cambiar="movimiento-destino">cambiar</button></div>
-                                    </fieldset>
                                     <details class="ing-mas" id="ing-mas">
-                                        <summary>Más datos (ID Mercado Público, tipo de compra, respaldo, observaciones)</summary>
+                                        <summary>Adjuntar documento de respaldo (opcional)</summary>
                                         <div class="ing-g ing-g--mas">
-                                            <label class="ing-f"><span>ID Mercado Público <small>(sirve para la foto)</small></span>
-                                                <input type="text" inputmode="numeric" class="form-control" name="codigoMP" id="movimiento-codigoMP" placeholder="Ej.: 4538969" autocomplete="off" maxlength="12">
-                                            </label>
-                                            <label class="ing-f"><span>Tipo de compra</span>
-                                                <input type="text" list="list-compras" class="form-control" name="purchaseType" id="movimiento-tipoCompra" placeholder="Ej.: Compra directa" maxlength="80">
-                                                <datalist id="list-compras"><option value="Compra Directa"><option value="Licitación Pública"><option value="Trato Directo Urgencia"><option value="Cenabast"></datalist>
-                                            </label>
                                             <label class="ing-f"><span>Doc. respaldo (factura o guía)</span>
                                                 <input type="file" name="supportDocument" id="ingreso-archivo-respaldo" class="form-control" accept=".pdf, image/png, image/jpeg">
-                                            </label>
-                                            <label class="ing-f"><span>Observaciones</span>
-                                                <input type="text" class="form-control" name="observations" id="movimiento-observaciones" maxlength="500" placeholder="Notas sobre este producto…">
                                             </label>
                                         </div>
                                     </details>
@@ -5919,112 +5941,112 @@
             to { transform: scale(1); opacity: 1; }
         }
     </style>
-    <script src="movimientos.js?v=21.342"></script>
-    <script src="reservas-inventario.js?v=21.342"></script>
-    <script src="kardex-producto.js?v=21.342"></script>
-    <script src="alias-insumos.js?v=21.342"></script>
-    <script type="module" src="script.js?v=21.342"></script>
-    <script type="module" src="patch-plantillas.js?v=21.342"></script>
-    <script src="bodega-explorador.js?v=21.342"></script>
-    <script src="precintos-inventario.js?v=21.342"></script>
-    <script src="prestamos-otros-centros.js?v=21.342"></script>
-    <script src="prestamos-otorgados.js?v=21.342"></script>
-    <script src="precinto-escaneo.js?v=21.342"></script>
-    <script src="sonidos.js?v=21.342"></script>
-    <script src="avisos-campana.js?v=21.342"></script>
-    <script src="bodegas-estantes.js?v=21.342"></script>
-    <script src="ubicaciones.js?v=21.342"></script>
-    <script src="bodegas-cierre.js?v=21.342"></script>
-    <script src="bodega-recepcion.js?v=21.342"></script>
-    <script src="progreso.js?v=21.342"></script>
-    <script src="cola-offline.js?v=21.342"></script>
-    <script src="oc-lector.js?v=21.342"></script>
-    <script src="acta-edicion.js?v=21.342"></script>
-    <script src="anonimizar-pacientes.js?v=21.342"></script>
-    <script src="cdp-presupuesto.js?v=21.342"></script>
-    <script src="imagenes-producto.js?v=21.342"></script>
-    <script src="catalogo-vista.js?v=21.342"></script>
-    <script src="correo-html.js?v=21.342"></script>
-    <script src="avisos-correo.js?v=21.342"></script>
-    <script src="monitor-errores.js?v=21.342"></script>
-    <script src="lotes-alertas.js?v=21.342"></script>
-    <script src="correlativos.js?v=21.342"></script>
-    <script src="cuadre-ingreso.js?v=21.342"></script>
-    <script src="salud-inventario.js?v=21.342"></script>
-    <script src="codigo-sar.js?v=21.342"></script>
-    <script src="categorias.js?v=21.342"></script>
-    <script src="gobernanza.js?v=21.342"></script>
-    <script src="resumen-stock.js?v=21.342"></script>
-    <script src="vista-previa-agenda.js?v=21.342"></script>
-    <script src="menu-lateral.js?v=21.342"></script>
-    <script src="buscador-global.js?v=21.342"></script>
-    <script src="buscador-secciones.js?v=21.342"></script>
-    <script src="ajuste-ui.js?v=21.342"></script>
-    <script src="toma-conciliacion.js?v=21.342"></script>
-    <script src="toma-pantalla.js?v=21.342"></script>
-    <script src="fotos-telefono.js?v=21.342"></script>
-    <script src="cargando-global.js?v=21.342"></script>
-    <script src="respaldo-diario.js?v=21.342"></script>
-    <script src="cierre-mensual.js?v=21.342"></script>
-    <script src="tabla-columnas.js?v=21.342"></script>
-    <script src="acerca.js?v=21.342"></script>
-    <script src="memo-flujo.js?v=21.342"></script>
-    <script src="manual/guias.js?v=21.342"></script>
-    <script src="manual/manual.js?v=21.342"></script>
-    <script src="equipo-agentes.js?v=21.342"></script>
-    <script src="lector-codigos.js?v=21.342"></script>
-    <script src="traspaso-bodegas.js?v=21.342"></script>
-    <script src="ubicar.js?v=21.342"></script>
-    <script src="punto-de-uso.js?v=21.342"></script>
-    <script src="distribucion-centros.js?v=21.342"></script>
-    <script src="primeros-pasos.js?v=21.342"></script>
-    <script src="guia-lector.js?v=21.342"></script>
-    <script src="seguimiento-oc.js?v=21.342"></script>
-    <script src="respaldo-semanal.js?v=21.342"></script>
-    <script src="compras-agiles.js?v=21.342"></script>
-    <script src="ingreso-rapido.js?v=21.342"></script>
-    <script src="pendientes-entrega.js?v=21.342"></script>
-    <script src="sugerencias-producto.js?v=21.342"></script>
-    <script src="duplicados.js?v=21.342"></script>
-    <script src="recepciones-conformes.js?v=21.342"></script>
-    <script src="sustituciones.js?v=21.342"></script>
-    <script src="solicitudes-insumos.js?v=21.342"></script>
-    <script src="existencias-maestro.js?v=21.342"></script>
-    <script src="existencias-busqueda.js?v=21.342"></script>
-    <script src="ficha-producto.js?v=21.342"></script>
-    <script src="fotos-auto.js?v=21.342"></script>
-    <script src="sync-local.js?v=21.342"></script>
-    <script src="bultos.js?v=21.342"></script>
-    <script src="etiquetas-entrega.js?v=21.342"></script>
-    <script src="regularizacion-ingresos.js?v=21.342"></script>
-    <script src="buscar-ficha.js?v=21.342"></script>
-    <script src="ingresos-sin-oc.js?v=21.342"></script>
-    <script src="ingresos-sin-oc-ui.js?v=21.342"></script>
-    <script src="tags-conteo.js?v=21.342"></script>
-    <script src="bitacora-oc.js?v=21.342"></script>
-    <script src="id-producto.js?v=21.342"></script>
-    <script src="home-compras.js?v=21.342"></script>
-    <script src="home-ingresos.js?v=21.342"></script>
-    <script src="login-animado.js?v=21.342"></script>
-    <script src="nomenclaturas.js?v=21.342"></script>
-    <script src="errores.js?v=21.342"></script>
-    <script src="saldos-contables.js?v=21.342"></script>
-    <script src="informes-excel.js?v=21.342"></script>
-    <script src="tendencias-consumo.js?v=21.342"></script>
-    <script src="recepcion-conforme.js?v=21.342"></script>
-    <script src="acta-documentos.js?v=21.342"></script>
-    <script src="unificar-duplicados.js?v=21.342"></script>
-    <script src="fusion-segura.js?v=21.342"></script>
-    <script src="actas-entrega.js?v=21.342"></script>
-    <script src="actas-historico-centro.js?v=21.342"></script>
-    <script src="actas-merma.js?v=21.342"></script>
-    <script src="oxigeno.js?v=21.342"></script>
-    <script src="oxigeno-prestamos.js?v=21.342"></script>
-    <script src="oxigeno-ciclos.js?v=21.342"></script>
-    <script src="oxigeno-facturacion.js?v=21.342"></script>
-    <script src="vida-producto.js?v=21.342"></script>
-    <script src="editar-ingreso.js?v=21.342"></script>
-    <script src="bodega-transitoria.js?v=21.342"></script>
-    <script src="visor-adquisiciones.js?v=21.342"></script>
+    <script src="movimientos.js?v=21.343"></script>
+    <script src="reservas-inventario.js?v=21.343"></script>
+    <script src="kardex-producto.js?v=21.343"></script>
+    <script src="alias-insumos.js?v=21.343"></script>
+    <script type="module" src="script.js?v=21.343"></script>
+    <script type="module" src="patch-plantillas.js?v=21.343"></script>
+    <script src="bodega-explorador.js?v=21.343"></script>
+    <script src="precintos-inventario.js?v=21.343"></script>
+    <script src="prestamos-otros-centros.js?v=21.343"></script>
+    <script src="prestamos-otorgados.js?v=21.343"></script>
+    <script src="precinto-escaneo.js?v=21.343"></script>
+    <script src="sonidos.js?v=21.343"></script>
+    <script src="avisos-campana.js?v=21.343"></script>
+    <script src="bodegas-estantes.js?v=21.343"></script>
+    <script src="ubicaciones.js?v=21.343"></script>
+    <script src="bodegas-cierre.js?v=21.343"></script>
+    <script src="bodega-recepcion.js?v=21.343"></script>
+    <script src="progreso.js?v=21.343"></script>
+    <script src="cola-offline.js?v=21.343"></script>
+    <script src="oc-lector.js?v=21.343"></script>
+    <script src="acta-edicion.js?v=21.343"></script>
+    <script src="anonimizar-pacientes.js?v=21.343"></script>
+    <script src="cdp-presupuesto.js?v=21.343"></script>
+    <script src="imagenes-producto.js?v=21.343"></script>
+    <script src="catalogo-vista.js?v=21.343"></script>
+    <script src="correo-html.js?v=21.343"></script>
+    <script src="avisos-correo.js?v=21.343"></script>
+    <script src="monitor-errores.js?v=21.343"></script>
+    <script src="lotes-alertas.js?v=21.343"></script>
+    <script src="correlativos.js?v=21.343"></script>
+    <script src="cuadre-ingreso.js?v=21.343"></script>
+    <script src="salud-inventario.js?v=21.343"></script>
+    <script src="codigo-sar.js?v=21.343"></script>
+    <script src="categorias.js?v=21.343"></script>
+    <script src="gobernanza.js?v=21.343"></script>
+    <script src="resumen-stock.js?v=21.343"></script>
+    <script src="vista-previa-agenda.js?v=21.343"></script>
+    <script src="menu-lateral.js?v=21.343"></script>
+    <script src="buscador-global.js?v=21.343"></script>
+    <script src="buscador-secciones.js?v=21.343"></script>
+    <script src="ajuste-ui.js?v=21.343"></script>
+    <script src="toma-conciliacion.js?v=21.343"></script>
+    <script src="toma-pantalla.js?v=21.343"></script>
+    <script src="fotos-telefono.js?v=21.343"></script>
+    <script src="cargando-global.js?v=21.343"></script>
+    <script src="respaldo-diario.js?v=21.343"></script>
+    <script src="cierre-mensual.js?v=21.343"></script>
+    <script src="tabla-columnas.js?v=21.343"></script>
+    <script src="acerca.js?v=21.343"></script>
+    <script src="memo-flujo.js?v=21.343"></script>
+    <script src="manual/guias.js?v=21.343"></script>
+    <script src="manual/manual.js?v=21.343"></script>
+    <script src="equipo-agentes.js?v=21.343"></script>
+    <script src="lector-codigos.js?v=21.343"></script>
+    <script src="traspaso-bodegas.js?v=21.343"></script>
+    <script src="ubicar.js?v=21.343"></script>
+    <script src="punto-de-uso.js?v=21.343"></script>
+    <script src="distribucion-centros.js?v=21.343"></script>
+    <script src="primeros-pasos.js?v=21.343"></script>
+    <script src="guia-lector.js?v=21.343"></script>
+    <script src="seguimiento-oc.js?v=21.343"></script>
+    <script src="respaldo-semanal.js?v=21.343"></script>
+    <script src="compras-agiles.js?v=21.343"></script>
+    <script src="ingreso-rapido.js?v=21.343"></script>
+    <script src="pendientes-entrega.js?v=21.343"></script>
+    <script src="sugerencias-producto.js?v=21.343"></script>
+    <script src="duplicados.js?v=21.343"></script>
+    <script src="recepciones-conformes.js?v=21.343"></script>
+    <script src="sustituciones.js?v=21.343"></script>
+    <script src="solicitudes-insumos.js?v=21.343"></script>
+    <script src="existencias-maestro.js?v=21.343"></script>
+    <script src="existencias-busqueda.js?v=21.343"></script>
+    <script src="ficha-producto.js?v=21.343"></script>
+    <script src="fotos-auto.js?v=21.343"></script>
+    <script src="sync-local.js?v=21.343"></script>
+    <script src="bultos.js?v=21.343"></script>
+    <script src="etiquetas-entrega.js?v=21.343"></script>
+    <script src="regularizacion-ingresos.js?v=21.343"></script>
+    <script src="buscar-ficha.js?v=21.343"></script>
+    <script src="ingresos-sin-oc.js?v=21.343"></script>
+    <script src="ingresos-sin-oc-ui.js?v=21.343"></script>
+    <script src="tags-conteo.js?v=21.343"></script>
+    <script src="bitacora-oc.js?v=21.343"></script>
+    <script src="id-producto.js?v=21.343"></script>
+    <script src="home-compras.js?v=21.343"></script>
+    <script src="home-ingresos.js?v=21.343"></script>
+    <script src="login-animado.js?v=21.343"></script>
+    <script src="nomenclaturas.js?v=21.343"></script>
+    <script src="errores.js?v=21.343"></script>
+    <script src="saldos-contables.js?v=21.343"></script>
+    <script src="informes-excel.js?v=21.343"></script>
+    <script src="tendencias-consumo.js?v=21.343"></script>
+    <script src="recepcion-conforme.js?v=21.343"></script>
+    <script src="acta-documentos.js?v=21.343"></script>
+    <script src="unificar-duplicados.js?v=21.343"></script>
+    <script src="fusion-segura.js?v=21.343"></script>
+    <script src="actas-entrega.js?v=21.343"></script>
+    <script src="actas-historico-centro.js?v=21.343"></script>
+    <script src="actas-merma.js?v=21.343"></script>
+    <script src="oxigeno.js?v=21.343"></script>
+    <script src="oxigeno-prestamos.js?v=21.343"></script>
+    <script src="oxigeno-ciclos.js?v=21.343"></script>
+    <script src="oxigeno-facturacion.js?v=21.343"></script>
+    <script src="vida-producto.js?v=21.343"></script>
+    <script src="editar-ingreso.js?v=21.343"></script>
+    <script src="bodega-transitoria.js?v=21.343"></script>
+    <script src="visor-adquisiciones.js?v=21.343"></script>
 </body>
 </html>

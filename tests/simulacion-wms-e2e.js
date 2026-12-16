@@ -1396,10 +1396,55 @@ const _watchdog = setTimeout(() => {
     aliasesProducto: maestroPost.aliases || []
   });
 
+  // 6.8 Ingreso sin OC con empaque físico (Caja cerrada 2x10 u. + Interiores 5 u. + sinLote/con vencimiento) y generación atómica BUL/INT (v21.343)
+  sim.setFlujo('6.8 INGRESO SIN OC EMPAQUE FISICO + ETIQUETAS BUL/INT (v21.343)');
+  const bultosAntes68 = F.todos('Contadores').filter(x => x.tipo === 'bulto').length;
+  const rIng68 = await ISOC.confirmar({
+    opId: 'sim-isoc-emp-68',
+    folio: `ING-${anio}-90068`,
+    motivo: 'cenabast',
+    origen: '',
+    tipoCompra: 'Traslado CORP',
+    documento: 'TR-CORP-68',
+    observaciones: 'Ingreso E2E empaque físico v21.343',
+    destino: { nombre: 'Bodega Central', id: 'bod-central' },
+    lineas: [
+      { id: 'e68-1', nombre: PROD_NOMBRE, tipoInsumo: 'medico', categoria: 'General', lote: 'LOTE-EMP68', vence: '2029-03-31', sinLote: false, sinVencimiento: false, empaque: 'CERRADA', cajas: 2, porCaja: 10, uInterior: 5 },
+      { id: 'e68-2', nombre: PROD_NOMBRE, tipoInsumo: 'medico', categoria: 'General', lote: '', vence: '2029-04-30', sinLote: true, sinVencimiento: false, empaque: 'ABIERTA', cantidad: 6, uInterior: 0 }
+    ]
+  }, { buscarFicha: null });
+  const rIng68Dup = await ISOC.confirmar({
+    opId: 'sim-isoc-emp-68',
+    folio: `ING-${anio}-90068`,
+    motivo: 'cenabast',
+    origen: '',
+    tipoCompra: 'Traslado CORP',
+    documento: 'TR-CORP-68',
+    observaciones: 'Ingreso E2E empaque físico v21.343',
+    destino: { nombre: 'Bodega Central', id: 'bod-central' },
+    lineas: [
+      { id: 'e68-1', nombre: PROD_NOMBRE, tipoInsumo: 'medico', categoria: 'General', lote: 'LOTE-EMP68', vence: '2029-03-31', sinLote: false, sinVencimiento: false, empaque: 'CERRADA', cajas: 2, porCaja: 10, uInterior: 5 },
+      { id: 'e68-2', nombre: PROD_NOMBRE, tipoInsumo: 'medico', categoria: 'General', lote: '', vence: '2029-04-30', sinLote: true, sinVencimiento: false, empaque: 'ABIERTA', cantidad: 6, uInterior: 0 }
+    ]
+  }, { buscarFicha: null });
+  const bultosDesp68 = F.todos('Contadores').filter(x => x.tipo === 'bulto').length;
+  // 2 cajas cerradas (2 maestras + 4 interiores) + 1 caja abierta (1 maestra + 0 interiores) = 7 bultos nuevos
+  if (!rIng68 || rIng68.unidades !== 26 || rIng68.bultos.maestras.length !== 3 || rIng68.bultos.interiores.length !== 4 || !rIng68Dup.repetido || (bultosDesp68 - bultosAntes68) !== 7) {
+    addHallazgo({ paso: '6.8', severidad: 'CRITICA', invariante: 6, titulo: 'Ingreso sin OC con empaque físico no generó exactamente 3 BUL + 4 INT o falló idempotencia', detalle: JSON.stringify({ rIng68: rIng68 && { u: rIng68.unidades, m: rIng68.bultos.maestras.length, i: rIng68.bultos.interiores.length }, rep: rIng68Dup && rIng68Dup.repetido, diffB: bultosDesp68 - bultosAntes68 }), delta: 0 });
+  }
+  await auditarPaso('6.8', 'Ingreso sin OC empaque físico + BUL/INT + S/L con vencimiento', 'INGRESO_PROVEEDOR -> Bodega Central (+20 LOTE-EMP68 [2 BUL+4 INT], +6 S/L [1 BUL abierta])', {
+    kardexViaFirestore: true,
+    excludeMovIds: excludeIds,
+    maestroId: ID_OFICIAL_CEN,
+    idsProducto: [...new Set([ID_OFICIAL_CEN, ID_OFICIAL_CAM, ID_NA_FARM, ID_NA_CEN, fichaTrans.id, movPostFus.destinoId, fichaRec67.id])],
+    nombresProducto: aliasesKdx,
+    aliasesProducto: maestroPost.aliases || []
+  });
+
   // --------------------------------------------------------------------------
   // 5. Reporte estructurado por consola + resumen JSON diagnóstico
   // --------------------------------------------------------------------------
-  console.log('=== BITACORA DE SIMULACION WMS (v21.342) ===');
+  console.log('=== BITACORA DE SIMULACION WMS (v21.343) ===');
   for (const r of logBitacora) {
     console.log([r.paso, r.flujo, r.movimiento, r.contableGlobal, r.disponibleGlobal, r.cuadreLotes, r.cuadreKardex, r.estado].join(' | '));
   }

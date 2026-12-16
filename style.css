@@ -8138,7 +8138,7 @@ body[data-user-role="enfermero"] .solo-personal, body[data-user-role="transitori
     .ing-seg { width: 100%; } .ing-seg button { flex: 1; min-width: 0; }
 }
 @media (prefers-reduced-motion: reduce) { .ing-tab, .ing-chip { transition: none; } }
-.ing-f:has(> #movimiento-talla-otra[hidden]) { visibility: hidden; }
+#movimiento-talla-otra[hidden] { display: none !important; }
    4.344 Ubicaciones y etiquetas (Bodegas) y «Ubicar» (Movimientos). Teléfono primero; tokens de identidad.
    ========================================================================== */
 .ubi-card { padding: 18px; }
@@ -8850,6 +8850,13 @@ button.btn-ver-reservas.exm-res-link:hover {
 .brt-check input { margin-top: 3px; }
 .brt-prog { font-size: 13px; font-weight: 600; color: #0f172a; }
 .btn[hidden], .reg-print-box [hidden], .brt-banner[hidden] { display: none !important; }
+.ing-g--meta3 { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 12px; }
+.ing-g--emp { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 12px; align-items: start; }
+.ing-g--cajas2 { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 10px; }
+.ing-item__etq { display: block; font-size: 11px; color: #334155; font-weight: 500; margin-top: 2px; }
+@media (max-width: 780px) {
+  .ing-g--meta3, .ing-g--emp, .ing-g--cajas2 { grid-template-columns: 1fr; }
+}
 @media (max-width: 640px) {
   .brt-kpis { grid-template-columns: repeat(2, minmax(0, 1fr)); }
 }

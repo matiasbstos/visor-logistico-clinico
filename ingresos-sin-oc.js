@@ -43,7 +43,7 @@
     prestamo: { nombre: 'Préstamo de otro centro', corto: 'Préstamo', tipo: 'INGRESO_PRESTAMO', origenTipo: 'prestamo_otro_centro', etiquetaOrigen: 'Centro que presta', etiquetaDoc: 'Memo o guía', docObligatorio: false },
     devolucion: { nombre: 'Nos devuelven lo que prestamos', corto: 'Devolución', tipo: 'RETORNO_PRESTAMO', origenTipo: 'retorno_prestamo', etiquetaOrigen: 'Centro que devuelve', etiquetaDoc: '', docObligatorio: false },
     donacion: { nombre: 'Donación', corto: 'Donación', tipo: 'INGRESO_DONACION', origenTipo: 'donacion', etiquetaOrigen: 'Donante', etiquetaDoc: 'N° de acta de donación', docObligatorio: true },
-    cenabast: { nombre: 'Cenabast o guía sin OC', corto: 'Guía sin OC', tipo: 'INGRESO_PROVEEDOR', origenTipo: 'guia_sin_oc', etiquetaOrigen: 'Proveedor', etiquetaDoc: 'N° de guía', docObligatorio: true },
+    cenabast: { nombre: 'Cenabast o guía sin OC', corto: 'Guía sin OC', tipo: 'INGRESO_PROVEEDOR', origenTipo: 'guia_sin_oc', etiquetaOrigen: 'Proveedor / Origen', etiquetaDoc: 'Orden de compra o documento', docObligatorio: false, origenObligatorio: false },
     encontrado: { nombre: 'Producto encontrado (no se contó)', corto: 'Encontrado', regularizacion: true }
   };
 
@@ -68,24 +68,90 @@
     const dias = Math.round((new Date(a, m - 1, d) - h) / 86400000);
     return { iso: iso(a, m, d), dias, nivel: dias < 0 ? 'vencido' : dias <= 30 ? 'urgente' : dias < 90 ? 'aviso' : 'ok' };
   }
-  /** Cantidad total de una línea: unidades, o cajas × unidades por caja + sueltas. */
+  const MAX_ETQ_SUELTAS = 300;
+  function normalizarEmpaque(l) {
+    if (!l || typeof l !== 'object') return '';
+    const e = String(l.empaque || '').toUpperCase().trim();
+    if (e === 'CERRADA' || e === 'ABIERTA' || e === 'SUELTAS') return e;
+    return '';
+  }
+  /** Cantidad total de una línea: empaque físico (CERRADA / ABIERTA / SUELTAS) o modo legado (cajas / unidades). */
   function cantidadDe(l) {
-    if (l && l.modo === 'cajas') return Math.max(0, Math.floor(num(l.cajas))) * Math.max(0, Math.floor(num(l.porCaja))) + Math.max(0, Math.floor(num(l.sueltas)));
-    return Math.floor(num(l && l.cantidad));
+    if (!l) return 0;
+    const emp = normalizarEmpaque(l);
+    if (emp === 'CERRADA') {
+      const nc = Math.max(0, Math.floor(num(l.cajas || 1)));
+      const pc = Math.max(0, Math.floor(num(l.porCaja)));
+      return nc * pc;
+    }
+    if (emp === 'ABIERTA' || emp === 'SUELTAS') {
+      return Math.max(0, Math.floor(num(l.cantidad)));
+    }
+    if (l.modo === 'cajas') return Math.max(0, Math.floor(num(l.cajas))) * Math.max(0, Math.floor(num(l.porCaja))) + Math.max(0, Math.floor(num(l.sueltas)));
+    return Math.floor(num(l.cantidad));
+  }
+  /** Puro (v21.343): calcula cuántas etiquetas BUL/INT/Unidad generará una línea según su empaque físico. */
+  function planEtiquetasLinea(l) {
+    const emp = normalizarEmpaque(l);
+    const totalUnidades = cantidadDe(l);
+    if (!emp || !(totalUnidades > 0)) {
+      return { modoEmpaque: emp, totalUnidades, cajasPrincipales: 0, interioresPorCaja: 0, totalInteriores: 0, etiquetasUnidad: 0, totalEtiquetas: 0, uInterior: 0, resumenTexto: totalUnidades > 0 ? `${totalUnidades} u.` : 'Sin unidades' };
+    }
+    const uInt = Math.max(0, Math.floor(num(l.uInterior)));
+    if (emp === 'CERRADA') {
+      const nc = Math.max(1, Math.floor(num(l.cajas || 1)));
+      const pc = Math.max(1, Math.floor(num(l.porCaja)));
+      const intPorCaja = uInt > 0 ? Math.ceil(pc / uInt) : 0;
+      const totInt = nc * intPorCaja;
+      const txtCaja = nc === 1
+        ? `1 Caja Principal (${pc} u. · Cerrada)`
+        : `${nc} Cajas Principales (${pc} u. c/u · Cerradas)`;
+      const txtInt = totInt > 0 ? ` + ${totInt} Interior${totInt === 1 ? '' : 'es'} (${uInt} u. c/u)` : ' (solo Caja Principal)';
+      return { modoEmpaque: emp, totalUnidades, cajasPrincipales: nc, porCaja: pc, interioresPorCaja: intPorCaja, totalInteriores: totInt, etiquetasUnidad: 0, totalEtiquetas: nc + totInt, uInterior: uInt, resumenTexto: txtCaja + txtInt };
+    }
+    if (emp === 'ABIERTA') {
+      const totInt = uInt > 0 ? Math.ceil(totalUnidades / uInt) : 0;
+      const txtInt = totInt > 0 ? ` + ${totInt} Interior${totInt === 1 ? '' : 'es'} (${uInt} u. c/u)` : ' (solo Caja Principal)';
+      return { modoEmpaque: emp, totalUnidades, cajasPrincipales: 1, porCaja: totalUnidades, interioresPorCaja: totInt, totalInteriores: totInt, etiquetasUnidad: 0, totalEtiquetas: 1 + totInt, uInterior: uInt, resumenTexto: `1 Caja Principal (${totalUnidades} u. · Abierta)` + txtInt };
+    }
+    // SUELTAS
+    const gen = l.generarEtiquetasSueltas === true;
+    const etqU = gen ? totalUnidades : 0;
+    return {
+      modoEmpaque: emp, totalUnidades, cajasPrincipales: 0, porCaja: 0, interioresPorCaja: 0, totalInteriores: 0,
+      etiquetasUnidad: etqU, totalEtiquetas: etqU, uInterior: 0,
+      resumenTexto: gen ? `${etqU} etiqueta${etqU === 1 ? '' : 's'} de unidad (sueltas)` : `Sin etiquetas (${totalUnidades} u. sueltas)`
+    };
   }
   const esMedico = (l) => !l || !l.tipoInsumo || l.tipoInsumo === 'medico';
-  /** Revisa una línea. → lista de errores (vacía si está bien). hoy opcional. */
+  /** Revisa una línea. → lista de errores (vacía si está bien). hoy opcional.
+   *  Soporta los dos checkboxes independientes: sinLote y sinVencimiento (las 4 combinaciones). */
   function validarLinea(l, hoy) {
-    const e = [], q = cantidadDe(l);
+    const e = [], q = cantidadDe(l), emp = normalizarEmpaque(l);
     if (!txt(l && l.nombre)) e.push('Falta el producto.');
     else if (limpio(l.nombre).length > 200) e.push('El nombre del producto es demasiado largo.');
     if (!(q > 0)) e.push('Indica la cantidad (mayor que 0).'); else if (q > 1000000) e.push('La cantidad es demasiado grande.');
-    if (l && l.modo === 'cajas' && (!(num(l.cajas) > 0) || !(num(l.porCaja) > 0))) e.push('Indica el N° de cajas y las unidades por caja.');
+    if (emp === 'CERRADA') {
+      if (!(Math.floor(num(l.cajas)) > 0)) e.push('Indica la cantidad de cajas iguales (al menos 1).');
+      if (!(Math.floor(num(l.porCaja)) > 0)) e.push('Indica las unidades por caja (mayor que 0).');
+      if (num(l.uInterior) < 0) e.push('Las unidades por etiqueta interior no pueden ser negativas.');
+      const planE = planEtiquetasLinea(l);
+      if (planE.totalEtiquetas > 500) e.push(`Se generarían ${planE.totalEtiquetas} etiquetas para este producto (máx. 500 por línea). Aumenta las unidades por etiqueta interior o divide en más líneas.`);
+    } else if (emp === 'ABIERTA') {
+      if (num(l.uInterior) < 0) e.push('Las unidades por etiqueta interior no pueden ser negativas.');
+      const planE = planEtiquetasLinea(l);
+      if (planE.totalEtiquetas > 500) e.push(`Se generarían ${planE.totalEtiquetas} etiquetas para este producto (máx. 500 por línea).`);
+    } else if (emp === 'SUELTAS') {
+      if (l.generarEtiquetasSueltas === true && q > MAX_ETQ_SUELTAS) e.push(`Para etiquetas de unidad sueltas el máximo es ${MAX_ETQ_SUELTAS} por línea (ingresa sin etiquetas o en cajas).`);
+    } else if (l && l.modo === 'cajas' && (!(num(l.cajas) > 0) || !(num(l.porCaja) > 0))) {
+      e.push('Indica el N° de cajas y las unidades por caja.');
+    }
     const sinLote = !!(l && l.sinLote) || !esMedico(l);
-    if (!sinLote && !txt(l && l.lote)) e.push('Falta el lote (o marca «no trae lote ni vencimiento»).');
-    const v = vencimiento(l && l.vence, hoy);
+    const sinVenc = (l && typeof l.sinVencimiento === 'boolean') ? (l.sinVencimiento || !esMedico(l)) : sinLote;
+    if (!sinLote && !txt(l && l.lote)) e.push('Falta el lote (o marca «Producto sin lote (S/L)»).');
+    const v = sinVenc ? { vacio: true } : vencimiento(l && l.vence, hoy);
     if (v.error) e.push(v.error);
-    else if (v.vacio) { if (!sinLote) e.push('Falta el vencimiento (o marca «no trae lote ni vencimiento»).'); }
+    else if (v.vacio) { if (!sinVenc) e.push('Falta el vencimiento (o marca «Sin vencimiento»).'); }
     else if (v.nivel === 'vencido') e.push('Ese lote ya venció: no se ingresa.');
     else if (v.nivel === 'urgente' && !(limpio(l.vencMotivo).length >= 5)) e.push(`Vence en ${v.dias} días: escribe por qué se recibe igual.`);
     if (l && l.control && l.control.conforme === false && !(limpio(l.control.reparo).length >= 3)) e.push('Describe el problema que encontraste al recibir.');
@@ -97,7 +163,7 @@
     if (!M) { e.push('Elige por qué entra.'); return e; }
     if (M.regularizacion) { e.push('Un producto encontrado se ingresa por Regularización.'); return e; }
     if (!txt(r.destino && r.destino.nombre)) e.push('Elige el destino en bodega.');
-    if (r.motivo !== 'devolucion' && !txt(r.origen)) e.push(`Falta: ${M.etiquetaOrigen.toLowerCase()}.`);
+    if (r.motivo !== 'devolucion' && M.origenObligatorio !== false && !txt(r.origen)) e.push(`Falta: ${M.etiquetaOrigen.toLowerCase()}.`);
     if (M.docObligatorio && !txt(r.documento)) e.push(`Falta: ${M.etiquetaDoc}.`);
     if (r.motivo === 'donacion' && !(r.acta && txt(r.acta.nombre))) e.push('Adjunta el archivo del acta de donación.');
     const ls = Array.isArray(r.lineas) ? r.lineas : [];
@@ -111,10 +177,15 @@
     if (r.excepcionOC && !(limpio(r.excepcionOC.motivo).length >= 10)) e.push('La excepción a la OC cargada necesita un motivo (10 caracteres o más).');
     return e;
   }
-  /** Lote y vencimiento como se guardan: lote en mayúsculas o 'S/L'; vencimiento AAAA-MM-DD o 'N/A'. */
+  /** Lote y vencimiento como se guardan: lote en mayúsculas o 'S/L'; vencimiento AAAA-MM-DD o 'N/A' (independientes). */
   function loteVence(l) {
-    const sinLote = !!l.sinLote || !esMedico(l), v = vencimiento(l.vence);
-    return { lote: limpio(l.lote).toUpperCase().slice(0, 80) || 'S/L', vence: v.iso || (sinLote ? 'N/A' : 'N/A') };
+    const sinL = !!(l && l.sinLote);
+    const sinV = (l && typeof l.sinVencimiento === 'boolean') ? l.sinVencimiento : false;
+    const v = sinV ? { vacio: true } : vencimiento(l && l.vence);
+    return {
+      lote: sinL ? 'S/L' : (limpio(l && l.lote).toUpperCase().slice(0, 80) || 'S/L'),
+      vence: sinV ? 'N/A' : (v.iso || 'N/A')
+    };
   }
   /** Suma lotes a una ficha (mismo lote y vencimiento se acumulan). Puro. → { batches, quantity } */
   function mezclar(datos, ingresos) {
@@ -238,10 +309,42 @@
     const PO = window.SAR_PrestamosOtorgados;
     if (rec.motivo === 'devolucion' && !(PO && PO.leerParaRetorno && PO.aplicarRetorno)) throw error('Disponible al publicar préstamos otorgados.', 'sar/sin-prestamos-otorgados');
     const destino = limpio(rec.destino.nombre), destinoId = limpio(rec.destino.id), origen = limpio(rec.origen);
+    const tipoCompraCab = limpio(rec.tipoCompra || rec.purchaseType || '');
+    const obsCab = limpio(rec.observaciones || rec.observations || '');
     const idsL = idsLinea(rec.lineas);
-    const lineas = rec.lineas.map((l, k) => ({ ...l, k, idL: idsL[k], q: cantidadDe(l), ...loteVence(l), nombre: limpio(l.nombre).toUpperCase() }));
+    const lineas = rec.lineas.map((l, k) => ({ ...l, k, idL: idsL[k], q: cantidadDe(l), ...loteVence(l), nombre: limpio(l.nombre).toUpperCase(), planEtq: planEtiquetasLinea(l) }));
 
-    // --- antes de la transacción: fichas, códigos SAR y de lote, folio ING (cada uno se toma una vez y se guarda) ---
+    // --- antes de la transacción: fichas, códigos SAR y de lote, folio ING y reserva de folios de bultos (si aplica) ---
+    const ref = (c, id) => f.doc(f.collection(db, c), id);
+    const marcaDe = (l) => ref('Historial_Movimientos', `ing-${rec.opId}-${l.idL}`);
+    // Pre-chequeo de idempotencia antes de reservar correlativos nuevos (evita gastar folios si es reintento de recepción ya aplicada)
+    let yaPreAplicadas = new Set();
+    if (rec.motivo !== 'devolucion') {
+      try {
+        const preSnaps = await Promise.all(lineas.map(l => f.getDoc(marcaDe(l))));
+        preSnaps.forEach((s, idx) => { if (s && s.exists()) yaPreAplicadas.add(lineas[idx].k); });
+        if (yaPreAplicadas.size === lineas.length) {
+          let bultosPrev = { maestras: [], interiores: [], unidades: [], todos: [] };
+          try {
+            const recSnap = await f.getDoc(ref('Contadores', 'ing-rec-' + rec.opId));
+            if (recSnap.exists()) {
+              const rd = recSnap.data();
+              const fols = [...(rd.bultosPrincipales || []), ...(rd.bultosInteriores || []), ...(rd.bultosUnidades || [])];
+              const bSnaps = await Promise.all(fols.map(fo => f.getDoc(ref('Contadores', 'bulto-' + fo)).catch(() => null)));
+              const bDocs = bSnaps.filter(x => x && x.exists()).map(x => x.data());
+              bultosPrev = {
+                maestras: bDocs.filter(b => b.nivel !== 'interior' && b.nivel !== 'unidad'),
+                interiores: bDocs.filter(b => b.nivel === 'interior'),
+                unidades: bDocs.filter(b => b.nivel === 'unidad'),
+                todos: bDocs
+              };
+            }
+          } catch (_) { /* opcional */ }
+          return { repetido: true, folio: limpio(rec.folio), movimientos: 0, fichas: [], unidades: 0, yaEstaban: lineas.map(l => l.nombre), bultos: bultosPrev };
+        }
+      } catch (_) { /* si falla la lectura previa, la tx garantiza idempotencia */ }
+    }
+
     const fichas = await resolverFichas({ ...rec, lineas }, ctx);
     const CS = window.SAR_CodigoSAR, codSAR = new Map(), codLote = new Map();
     if (CS && CS.asignar) for (const l of lineas) {
@@ -254,14 +357,27 @@
     let folio = limpio(rec.folio);
     if (!folio && window.SAR_Gobernanza && window.SAR_Gobernanza.codigo) { try { folio = await window.SAR_Gobernanza.codigo('ING'); if (folio && ctx.alFolio) ctx.alFolio(folio); } catch (e) { folio = ''; } }
     const docTexto = [folio, rec.documento ? `${M.etiquetaDoc || 'Documento'} ${limpio(rec.documento)}` : '', rec.oc ? 'OC ' + limpio(rec.oc).toUpperCase() : ''].filter(Boolean).join(' · ') + (rec.folioProvisional ? ` (hecho sin conexión: ${rec.folioProvisional})` : '');
-    const ref = (c, id) => f.doc(f.collection(db, c), id);
-    /* idempotencia POR LÍNEA: el movimiento ing-<opId>-<idLinea> es su marca (tras un corte se puede agregar o quitar productos a la misma recepción) */
-    const marcaDe = (l) => ref('Historial_Movimientos', `ing-${rec.opId}-${l.idL}`);
+
+    // Reservar folios BUL-... / UNI-... en bloque para las líneas con empaque físico (mismo motor que Regularización)
+    const B = window.SAR_Bultos;
+    const puedeBultos = !!(B && B.reservarFolios && B.armarGrupoBultosCaja && B.armarUnidadesSueltas);
+    const totalFoliosBultos = puedeBultos ? lineas.filter(l => !yaPreAplicadas.has(l.k)).reduce((s, l) => s + num(l.planEtq && l.planEtq.totalEtiquetas), 0) : 0;
+    let cursorFolio = null;
+    if (totalFoliosBultos > 0) {
+      const tr = await B.reservarFolios(totalFoliosBultos);
+      cursorFolio = { anio: tr.anio, sig: tr.ini };
+    }
+    const tomarFolio = (pref) => {
+      if (!cursorFolio) return '';
+      const n = cursorFolio.sig++;
+      return `${pref}-${cursorFolio.anio}-${String(n).padStart(6, '0')}`;
+    };
+
     const grupos = new Map();   /* id de ficha → { id, ref, nueva, lineas[] } */
     lineas.forEach(l => { const fi = fichas.get(l.k); const g = grupos.get(fi.id) || { id: fi.id, ref: ref('Insumos', fi.id), nueva: fi.nueva, fija: !!fi.fija, pareceControlado: fi.pareceControlado, motivo: fi.motivo || '', lineas: [] }; g.lineas.push(l); grupos.set(fi.id, g); });
     const conGtin = lineas.filter(l => l.gtin && /^\d{14}$/.test(String(l.gtin.gtin14 || '')));
     const idCat = (l) => l.codigoMP ? String(l.codigoMP).replace(/\D/g, '') : (slug(l.nombre) || 'manual');
-    let res = { repetido: false, folio, movimientos: 0, fichas: [...grupos.keys()], unidades: lineas.reduce((t, l) => t + l.q, 0) };
+    let res = { repetido: false, folio, movimientos: 0, fichas: [...grupos.keys()], unidades: lineas.reduce((t, l) => t + l.q, 0), bultos: { maestras: [], interiores: [], unidades: [], todos: [] } };
 
     await f.runTransaction(db, async (tx) => {
       res = { ...res, repetido: false, movimientos: 0, yaEstaban: [] };
@@ -308,10 +424,12 @@
 
       // ===== ESCRITURAS =====
       const ahora = new Date().toISOString(), cuadra = window.SAR_CuadreIngreso;
+      const bultosCreados = { maestras: [], interiores: [], unidades: [], todos: [] };
+      const lineasResumenRec = [];
       for (const g0 of grupos.values()) {
         const g = { ...g0, lineas: g0.lineas.filter(l => !yaRet.has(l.k)) }; if (!g.lineas.length) continue;
         const s = snaps.get(g.id), antes = s.exists() ? s.data() : null, l0 = g.lineas[0];
-        const ingresos = g.lineas.map(l => ({ q: l.q, lote: l.lote, vence: l.vence, fechaIngreso: ahora.slice(0, 10), porCaja: l.modo === 'cajas' ? Math.floor(num(l.porCaja)) : 0, codigoLote: codLote.get(l.k) || '', proveedor: origen }));
+        const ingresos = g.lineas.map(l => ({ q: l.q, lote: l.lote, vence: l.vence, fechaIngreso: ahora.slice(0, 10), porCaja: (l.modo === 'cajas' || normalizarEmpaque(l) === 'CERRADA') ? Math.floor(num(l.porCaja)) : 0, codigoLote: codLote.get(l.k) || '', proveedor: origen }));
         const m = mezclar(antes, ingresos);
         const cq = antes && cuadra && cuadra.aplicar ? cuadra.aplicar({ doc: f.doc, collection: f.collection, serverTimestamp: f.serverTimestamp }, db, tx, { ref: g.ref, antes, quantity: m.quantity, batches: m.batches, documento: folio || 'Ingreso sin OC', bodega: antes.location || destino, nombre: antes.name, usuario: user }) : null;
         const sarAnt = antes && antes.codigoSAR && !['#N/A', 'N/A', 'S/I', 'SIN CODIGO'].includes(limpio(antes.codigoSAR).toUpperCase()) ? limpio(antes.codigoSAR).toUpperCase() : '';
@@ -323,42 +441,126 @@
           tx.update(g.ref, { ...comun, provider: origen || antes.provider || 'S/I', ...(!sarAnt && cs ? { codigoSAR: cs } : {}), ...(!antes.codigoMP && l0.codigoMP ? { codigoMP: String(l0.codigoMP).replace(/\D/g, '') } : {}),
             ...((!antes.category || antes.category === 'General') && txt(l0.categoria) && l0.categoria !== 'General' ? { category: limpio(l0.categoria) } : {}), tipoInsumo: antes.tipoInsumo || (['medico', 'aseo', 'oficina'].includes(l0.tipoInsumo) ? l0.tipoInsumo : 'medico') });
         } else {
-          tx.set(g.ref, { ...comun, name: l0.nombre, name_lowercase: l0.nombre.toLowerCase(), provider: origen || 'S/I', purchaseType: limpio(l0.purchaseType) || M.nombre, tipoInsumo: ['medico', 'aseo', 'oficina'].includes(l0.tipoInsumo) ? l0.tipoInsumo : 'medico',
+          tx.set(g.ref, { ...comun, name: l0.nombre, name_lowercase: l0.nombre.toLowerCase(), provider: origen || 'S/I', purchaseType: limpio(l0.purchaseType) || tipoCompraCab || M.nombre, tipoInsumo: ['medico', 'aseo', 'oficina'].includes(l0.tipoInsumo) ? l0.tipoInsumo : 'medico',
             category: limpio(l0.categoria) || 'General', location: destino, bodegaNombre: destino, ...(destinoId ? { bodegaId: destinoId } : {}), ...(cs ? { codigoSAR: cs } : {}), ...(l0.codigoMP ? { codigoMP: String(l0.codigoMP).replace(/\D/g, '') } : {}),
             origenOC: true, criticalLimit: 50, creadoPor: user, creadoEnISO: ahora, ...(g.motivo ? { creadoConMotivo: g.motivo } : {}), createdAt: f.serverTimestamp() });
         }
         /* un movimiento por línea, con el saldo corrido de la ficha (lo adeudado que se cuadró baja el saldo después) */
         let saldo = num(antes && antes.quantity), cuadPend = cq ? num(cq.cuadrado) : 0;
         const bodegaReal = limpio(antes && (antes.location || antes.bodegaNombre)) || destino;
+        const nombreReal = (antes && antes.name) || l0.nombre;
         for (const l of g.lineas) {
           const tome = Math.min(cuadPend, saldo + l.q), despues = saldo + l.q - tome; cuadPend -= tome;
           const control = l.control && l.control.conforme === false ? { conforme: false, reparo: limpio(l.control.reparo).slice(0, 500), embalaje: l.control.embalaje !== false, producto: l.control.producto !== false, ...(l.control.frio === false ? { frio: false } : {}) } : { conforme: true };
+
+          // Generar etiquetas BUL / INT / UNI atómicamente si la línea trae empaque físico configurado
+          const foliosLineaPrincipales = [];
+          const pe = l.planEtq;
+          if (puedeBultos && cursorFolio && pe && pe.totalEtiquetas > 0) {
+            const metaComun = {
+              nombre: nombreReal,
+              insumoId: g.id,
+              codigoSAR: cs,
+              codigoMP: String(l.codigoMP || (antes && antes.codigoMP) || '').replace(/\D/g, ''),
+              bodega: bodegaReal,
+              lote: l.lote,
+              vence: l.vence === 'N/A' ? '' : l.vence,
+              proveedor: origen || '',
+              oc: limpio(rec.oc || rec.documento || ''),
+              rec: folio || rec.opId,
+              fechaRecepcion: ahora.slice(0, 10),
+              origen: 'ingreso_sin_oc',
+              ahora,
+              usuario: user
+            };
+            if (pe.modoEmpaque === 'CERRADA' || pe.modoEmpaque === 'ABIERTA') {
+              const nCajas = pe.cajasPrincipales;
+              const uPorCaja = pe.modoEmpaque === 'CERRADA' ? pe.porCaja : pe.totalUnidades;
+              const estadoCaja = pe.modoEmpaque === 'ABIERTA' ? 'ABIERTA' : 'CERRADA';
+              for (let cIdx = 0; cIdx < nCajas; cIdx++) {
+                const folioPadre = tomarFolio('BUL');
+                const foliosHijos = Array.from({ length: pe.interioresPorCaja }, () => tomarFolio('BUL'));
+                const grp = B.armarGrupoBultosCaja({
+                  ...metaComun,
+                  folioPadre,
+                  foliosHijos,
+                  estadoCaja,
+                  n: cIdx + 1,
+                  de: nCajas,
+                  cantidadContada: uPorCaja,
+                  porCajaRef: uPorCaja,
+                  uInterior: pe.uInterior > 0 ? pe.uInterior : 1,
+                  generarInteriores: pe.uInterior > 0
+                });
+                grp.todos.forEach((bDoc) => {
+                  bDoc.ingresoOpId = rec.opId;
+                  tx.set(ref('Contadores', 'bulto-' + bDoc.folio), bDoc);
+                });
+                bultosCreados.maestras.push(grp.padre);
+                bultosCreados.interiores.push(...grp.interiores);
+                bultosCreados.todos.push(...grp.todos);
+                foliosLineaPrincipales.push(folioPadre);
+              }
+            } else if (pe.modoEmpaque === 'SUELTAS' && pe.etiquetasUnidad > 0) {
+              const folsU = Array.from({ length: pe.etiquetasUnidad }, () => tomarFolio('UNI'));
+              const uDocs = B.armarUnidadesSueltas({ ...metaComun, folios: folsU });
+              uDocs.forEach((uDoc) => {
+                uDoc.ingresoOpId = rec.opId;
+                tx.set(ref('Contadores', 'bulto-' + uDoc.folio), uDoc);
+              });
+              bultosCreados.unidades.push(...uDocs);
+              bultosCreados.todos.push(...uDocs);
+              foliosLineaPrincipales.push(...folsU.slice(0, 50));
+            }
+          }
+
+          lineasResumenRec.push({
+            nombre: nombreReal, insumoId: g.id, lote: l.lote, vence: l.vence, q: l.q,
+            empaque: normalizarEmpaque(l) || l.modo || 'unidades',
+            bultos: foliosLineaPrincipales.slice(0, 20)
+          });
+
+          const obsLinea = [limpio(l.observaciones), obsCab].filter(Boolean).join(' · ').slice(0, 1000);
           if (rec.motivo === 'devolucion') {
-            const r = PO.aplicarRetorno(tx, retornos.get(l.prestamoId), { cantidad: l.q, lote: l.lote, venc: l.vence === 'N/A' ? '' : l.vence, bodegaDestino: bodegaReal, insumoId: g.id, insumoName: (antes && antes.name) || l.nombre, user, opId: `${rec.opId}-${l.idL}`, k: 0, movId: `ing-${rec.opId}-${l.idL}-${l.prestamoId}`, documento: docTexto || '' }, { f, db });
+            const r = PO.aplicarRetorno(tx, retornos.get(l.prestamoId), { cantidad: l.q, lote: l.lote, venc: l.vence === 'N/A' ? '' : l.vence, bodegaDestino: bodegaReal, insumoId: g.id, insumoName: nombreReal, user, opId: `${rec.opId}-${l.idL}`, k: 0, movId: `ing-${rec.opId}-${l.idL}-${l.prestamoId}`, documento: docTexto || '' }, { f, db });
             if (r && r.yaAplicado) throw error('La devolución cambió mientras se confirmaba: vuelve a intentarlo.', 'sar/retorno-cambio');   /* nunca stock sin su movimiento */
             res.movimientos++;
           } else {
             SM.registrar(tx, {
-              ref: marcaDe(l), type: M.tipo, efecto: 'STOCK', insumoId: g.id, idInsumoDestino: g.id, insumoName: (antes && antes.name) || l.nombre,
+              ref: marcaDe(l), type: M.tipo, efecto: 'STOCK', insumoId: g.id, idInsumoDestino: g.id, insumoName: nombreReal,
               quantity: l.q, delta: l.q, bodegaOrigen: rec.motivo === 'prestamo' ? SM.centro(origen) : 'PROVEEDOR', bodegaDestino: bodegaReal, saldoAntes: saldo, saldoDespues: despues,
               ...(folio ? { codigoIngreso: folio } : {}), ...(codLote.get(l.k) ? { codigoLote: codLote.get(l.k) } : {}), ...(cs ? { codigoSAR: cs } : {}),
               batch: l.lote, lotes: [{ lote: l.lote, vence: l.vence === 'N/A' ? '' : l.vence, q: l.q }], expirationDate: l.vence === 'N/A' ? '' : l.vence, destination: destino,
-              provider: origen || 'S/I', purchaseType: limpio(l.purchaseType) || M.nombre, motivoIngreso: rec.motivo, origenTipo: M.origenTipo, ...(rec.motivo === 'prestamo' ? { origenCentro: origen } : {}),
-              tipoInsumo: ['medico', 'aseo', 'oficina'].includes(l.tipoInsumo) ? l.tipoInsumo : 'medico', observations: limpio(l.observaciones).slice(0, 1000),
-              document: docTexto || 'Ingreso sin OC', documento: docTexto || 'Ingreso sin OC', ...(rec.oc ? { oc: limpio(rec.oc).toUpperCase() } : {}), ...(rec.motivo === 'cenabast' ? { guia: limpio(rec.documento) } : {}),
+              provider: origen || 'S/I', purchaseType: limpio(l.purchaseType) || tipoCompraCab || M.nombre, motivoIngreso: rec.motivo, origenTipo: M.origenTipo, ...(rec.motivo === 'prestamo' ? { origenCentro: origen } : {}),
+              tipoInsumo: ['medico', 'aseo', 'oficina'].includes(l.tipoInsumo) ? l.tipoInsumo : 'medico', observations: obsLinea,
+              document: docTexto || 'Ingreso sin OC', documento: docTexto || 'Ingreso sin OC', ...(rec.oc ? { oc: limpio(rec.oc).toUpperCase() } : {}), ...(rec.motivo === 'cenabast' && rec.documento ? { guia: limpio(rec.documento) } : {}),
               ...(rec.motivo === 'donacion' ? { actaDonacion: limpio(rec.documento) } : {}), controlRecepcion: control, ...(limpio(l.vencMotivo) ? { motivo: 'Vence pronto: ' + limpio(l.vencMotivo) } : {}),
+              ...(foliosLineaPrincipales.length ? { bultos: foliosLineaPrincipales.slice(0, 50) } : {}),
               ...(l.gtin && l.gtin.gtin14 ? { gtin: String(l.gtin.gtin14) } : {}), ...(rec.excepcionOC ? { excepcionOC: limpio(rec.excepcionOC.motivo).slice(0, 300) } : {}),
+              ingresoOpId: rec.opId,
               user, ...(rec.sinConexion ? { sinConexion: true, hechoEn: rec.en || '' } : {})
             }, { f, db });
             res.movimientos++;
           }
           if (rec.motivo === 'prestamo') {
-            tx.set(ref('Contadores', `prestamo-ing-${rec.opId}-${l.idL}`), { tipo: 'prestamo-recibido', estado: 'PENDIENTE', centro: origen || 'S/I', insumoId: g.id, insumoName: (antes && antes.name) || l.nombre, batch: l.lote,
+            tx.set(ref('Contadores', `prestamo-ing-${rec.opId}-${l.idL}`), { tipo: 'prestamo-recibido', estado: 'PENDIENTE', centro: origen || 'S/I', insumoId: g.id, insumoName: nombreReal, batch: l.lote,
               cantidad: l.q, devuelto: 0, documento: limpio(rec.documento), ingreso: folio || '', creadoPor: user, fecha: f.serverTimestamp(), updatedAt: f.serverTimestamp() });
           }
           saldo = despues;
         }
       }
+      if (bultosCreados.todos.length) {
+        tx.set(ref('Contadores', 'ing-rec-' + rec.opId), {
+          tipo: 'ingreso-sin-oc', opId: rec.opId, folio: folio || '', motivo: rec.motivo, bodega: destino,
+          origen: origen || '', documento: limpio(rec.documento), oc: limpio(rec.oc), tipoCompra: tipoCompraCab,
+          observaciones: obsCab, creadoEnISO: ahora, creadoPor: user, unidades: res.unidades,
+          bultosPrincipales: bultosCreados.maestras.map(b => b.folio),
+          bultosInteriores: bultosCreados.interiores.map(b => b.folio),
+          bultosUnidades: bultosCreados.unidades.map(b => b.folio),
+          lineas: lineasResumenRec
+        });
+      }
+      res.bultos = bultosCreados;
       /* código del fabricante: índice (solo si no existía) y catálogo del producto */
       for (const l of conGtin.filter(x => !ya.has(x.k))) {
         const s = gtinSnaps.get(l.gtin.gtin14), cs = codSAR.get(l.nombre) || '', fichaId = fichas.get(l.k).id;
@@ -406,7 +608,7 @@
   if (typeof window.document !== 'undefined' || typeof document !== 'undefined') { if (!registrarCola()) { let n = 0; const t = setInterval(() => { if (registrarCola() || ++n > 40) clearInterval(t); }, 500); if (t && t.unref) t.unref(); } }
 
   const nuevoOpId = () => 'is' + Date.now().toString(36) + Math.random().toString(36).slice(2, 7);
-  const api = { MOTIVOS, MAX_LINEAS, ROLES_CONTROLADOS, norm, normBod, slug, vencimiento, cantidadDe, validarLinea, validar, loteVence, mezclar, documentosOC, idFichaNueva, idsLinea, gtinRepetidos, controladoParecido, resolverFichas, prepararFichas, confirmar, subirActa, registrarCola, nuevoOpId };
+  const api = { MOTIVOS, MAX_LINEAS, MAX_ETQ_SUELTAS, ROLES_CONTROLADOS, norm, normBod, slug, vencimiento, normalizarEmpaque, cantidadDe, planEtiquetasLinea, validarLinea, validar, loteVence, mezclar, documentosOC, idFichaNueva, idsLinea, gtinRepetidos, controladoParecido, resolverFichas, prepararFichas, confirmar, subirActa, registrarCola, nuevoOpId };
   window.SAR_IngresosSinOC = api;
   if (typeof module !== 'undefined' && module.exports) module.exports = api;
 })(typeof window !== 'undefined' ? window : globalThis);

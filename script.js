@@ -5297,15 +5297,23 @@ document.addEventListener('DOMContentLoaded', () => {
             const tipo = document.getElementById('movimiento-tipoInsumo'), lote = document.getElementById('movimiento-lote'), venc = document.getElementById('movimiento-fechaVto'), nom = document.getElementById('ingreso-insumo');
             if (!tipo || !lote || !venc) return;
             const aplicar = () => {
-                const sinL = document.getElementById('ing-sin-lote'), sinW = document.getElementById('ing-sin-lote-w');
-                if (sinW) sinW.style.display = tipo.value === 'medico' ? 'flex' : 'none';
-                const opc = tipo.value !== 'medico' || !!(sinL && sinL.checked);
-                lote.required = !opc; venc.required = !opc;
-                lote.placeholder = opc ? 'Sin lote' : 'Ej: L-2451-B';
-                [['ing-lote-op'], ['ing-venc-op']].forEach(([id]) => { const el = document.getElementById(id); if (el) el.hidden = !opc; });
+                const sinL = document.getElementById('ing-sin-lote'), sinV = document.getElementById('ing-sin-vencimiento');
+                const noMed = tipo.value !== 'medico';
+                const bloqL = !!(sinL && sinL.checked);
+                const bloqV = !!(sinV && sinV.checked);
+                lote.disabled = bloqL;
+                if (bloqL) lote.value = '';
+                lote.required = !noMed && !bloqL;
+                lote.placeholder = bloqL ? 'S/L (sin lote)' : (noMed ? 'Opcional (S/L)' : 'Ej.: L-2451-B');
+                venc.disabled = bloqV;
+                if (bloqV) venc.value = '';
+                venc.required = !noMed && !bloqV;
+                const lo = document.getElementById('ing-lote-op'); if (lo) lo.hidden = !(noMed || bloqL);
+                const vo = document.getElementById('ing-venc-op'); if (vo) vo.hidden = !(noMed || bloqV);
             };
             tipo.addEventListener('change', () => { tipo.dataset.manual = '1'; aplicar(); });
             { const sl = document.getElementById('ing-sin-lote'); if (sl) sl.addEventListener('change', aplicar); }
+            { const sv = document.getElementById('ing-sin-vencimiento'); if (sv) sv.addEventListener('change', aplicar); }
             const ASEO = /\b(cloro|detergente|desinfectante|lavaloza|jab[oó]n|toalla\s+(de\s+)?(papel|nova)|papel\s+higi[eé]nico|bolsa\s+(de\s+)?(basura|residuo)|escobill|trapero|paño|pa[nñ]o\s+de\s+limpieza|limpia|ambientador|alcohol\s+gel|sanitizante|virutilla|esponja|basurero|guante\s+(de\s+)?(aseo|goma|dom[eé]stico)|dispensador)\b/i, OFI = /\b(l[aá]piz|lapicera|bol[ií]grafo|resma|carpeta|archivador|cuaderno|corchete|grapa|post[\s-]?it|plum[oó]n|tinta|toner|t[oó]ner|sobre|cinta\s+adhesiva|cartulina|regla|tijera\s+de\s+oficina)\b/i;
             if (nom) {
                 const detectar = () => {
@@ -5317,7 +5325,7 @@ document.addEventListener('DOMContentLoaded', () => {
                 };
                 nom.addEventListener('change', detectar); nom.addEventListener('blur', detectar);
             }
-            document.getElementById('form-movimiento').addEventListener('reset', () => { setTimeout(() => { delete tipo.dataset.manual; const sl = document.getElementById('ing-sin-lote'); if (sl) sl.checked = false; const to = document.getElementById('movimiento-talla-otra'); if (to) { to.hidden = true; to.value = ''; } aplicar(); }, 0); });
+            document.getElementById('form-movimiento').addEventListener('reset', () => { setTimeout(() => { delete tipo.dataset.manual; const sl = document.getElementById('ing-sin-lote'); if (sl) sl.checked = false; const sv = document.getElementById('ing-sin-vencimiento'); if (sv) sv.checked = false; const to = document.getElementById('movimiento-talla-otra'); if (to) { to.hidden = true; to.value = ''; } aplicar(); }, 0); });
             aplicar();
         })();
 
@@ -5680,27 +5688,33 @@ document.addEventListener('DOMContentLoaded', () => {
                         totalHoy += (Number(data.quantity) || 0);
                     }
 
-                    if (countList < 3) {
+                    if (countList < 5) {
                         countList++;
                         const timeAgo = Math.round((new Date() - docDate) / 60000);
                         const timeStr = timeAgo < 60 ? `Hace ${timeAgo} min` : `Hace ${Math.floor(timeAgo / 60)} hrs`;
+                        const bultosRec = Array.isArray(data.bultos) ? data.bultos.filter(Boolean) : [];
+                        const tieneEtq = Boolean(data.ingresoOpId || bultosRec.length);
+                        const btnEtqUlt = tieneEtq
+                            ? `<button type="button" class="btn btn-outline btn-sm ing-ult-etq" data-op="${window.escapeHTML(data.ingresoOpId || '')}" data-folio="${window.escapeHTML(data.codigoIngreso || data.document || '')}" data-bultos="${window.escapeHTML(bultosRec.join(','))}" data-nom="${window.escapeHTML(data.item || data.insumoName || '')}" style="padding:2px 8px;font-size:11px;margin-top:4px;"><i class="ph ph-tag"></i> Etiquetas</button>`
+                            : '';
 
                         htmlList += `
-                        <div style="display:flex; justify-content:space-between; align-items:center;">
-                            <div style="display:flex; gap:12px; align-items:center;">
-                                <div style="width:36px; height:36px; border-radius:50%; background:var(--success-light); color:var(--success); display:flex; align-items:center; justify-content:center;">
+                        <div style="display:flex; justify-content:space-between; align-items:center; gap:8px;">
+                            <div style="display:flex; gap:10px; align-items:center; min-width:0;">
+                                <div style="width:32px; height:32px; flex:0 0 32px; border-radius:50%; background:var(--success-light); color:var(--success); display:flex; align-items:center; justify-content:center;">
                                     <i class="ph ph-download-simple"></i>
                                 </div>
-                                <div>
-                                    <div class="font-bold text-sm">${window.escapeHTML(data.item || data.insumoName || 'S/N')}</div>
+                                <div style="min-width:0;">
+                                    <div class="font-bold text-sm" style="white-space:nowrap;overflow:hidden;text-overflow:ellipsis;">${window.escapeHTML(data.item || data.insumoName || 'S/N')}</div>
                                     <div class="text-sm text-muted" style="font-size:10px;">
-                                        Lote: ${window.escapeHTML(data.batch || 'S/I')} | ${data.origenTipo === 'prestamo_otro_centro' ? 'Préstamo desde: ' : data.type === 'RETORNO_PRESTAMO' ? 'Devuelve: ' : data.origenTipo === 'donacion' ? 'Donante: ' : 'Proveedor: '}${window.escapeHTML(data.provider || data.centro || 'S/I')}
+                                        Lote: ${window.escapeHTML(data.batch || 'S/L')} | ${data.origenTipo === 'prestamo_otro_centro' ? 'Préstamo desde: ' : data.type === 'RETORNO_PRESTAMO' ? 'Devuelve: ' : data.origenTipo === 'donacion' ? 'Donante: ' : 'Proveedor: '}${window.escapeHTML(data.provider || data.centro || 'S/I')}
                                     </div>
                                 </div>
                             </div>
-                            <div style="text-align:right;">
+                            <div style="text-align:right; flex:0 0 auto;">
                                 <div class="font-bold text-green">+${Number(data.quantity) || 0}</div>
                                 <div class="text-muted" style="font-size:10px;">${timeStr}</div>
+                                ${btnEtqUlt}<!-- guardian-ok: btnEtqUlt escapado con window.escapeHTML -->
                             </div>
                         </div>`;
                     }
@@ -5711,6 +5725,20 @@ document.addEventListener('DOMContentLoaded', () => {
                     listaEl.innerHTML = '<p class="text-muted text-sm text-center">No hay registros recientes.</p>';
                 } else {
                     listaEl.innerHTML = htmlList;
+                    if (!listaEl.dataset.etqBound) {
+                        listaEl.dataset.etqBound = '1';
+                        listaEl.addEventListener('click', (ev) => {
+                            const btn = ev.target.closest('.ing-ult-etq');
+                            if (!btn || !window.SAR_IngresosSinOCUI || !window.SAR_IngresosSinOCUI.abrirImpresionReciente) return;
+                            const fols = String(btn.dataset.bultos || '').split(',').map(s => s.trim()).filter(Boolean);
+                            window.SAR_IngresosSinOCUI.abrirImpresionReciente({
+                                opId: btn.dataset.op || '',
+                                folio: btn.dataset.folio || '',
+                                bultos: fols,
+                                nombre: btn.dataset.nom || ''
+                            });
+                        });
+                    }
                 }
             }, (error) => {
                 console.error("[Metricas] Error en Snapshot:", error);
@@ -6019,6 +6047,8 @@ document.addEventListener('DOMContentLoaded', () => {
 
                 const esMermaMov = Boolean(m.actaMermaFolio) || baseType === 'merma_inventario' || (baseType === 'ajuste_critico' && (Number(m.delta) < 0 || Number(m.quantity) < 0) && /merma|da[ñn]|vencid/i.test(String(m.motivo || '')));
                 const btnsMerma = esMermaMov ? `<button type="button" class="btn btn-icon btn-reimp-acta-merma" data-mid="${window.escapeHTML(m.id || '')}" data-am="${window.escapeHTML(m.actaMermaFolio || '')}" title="Reimprimir Acta de Merma (PDF)" aria-label="Reimprimir Acta de Merma"><i class="ph-bold ph-file-pdf"></i></button><button type="button" class="btn btn-icon btn-reimp-etq-merma" data-mid="${window.escapeHTML(m.id || '')}" data-am="${window.escapeHTML(m.actaMermaFolio || '')}" title="Reimprimir etiqueta MERMADO / VENCIDO" aria-label="Reimprimir etiqueta de baja"><i class="ph-bold ph-barcode"></i></button>` : '';
+                const esIngEtq = ['INGRESO_PROVEEDOR', 'INGRESO_PRESTAMO', 'INGRESO_DONACION', 'RETORNO_PRESTAMO'].includes(m.type) && (Boolean(m.ingresoOpId) || bultos.length > 0);
+                const btnIngEtq = esIngEtq ? `<button type="button" class="btn btn-icon btn-reimp-ing-etq" data-mid="${window.escapeHTML(m.id || '')}" title="Imprimir o reimprimir etiquetas de esta recepción" aria-label="Imprimir etiquetas"><i class="ph-bold ph-tag"></i></button>` : '';
                 const ubRutaTxt = (ubOri || ubDest) ? `${ubOri || '—'} → ${ubDest || '—'}` : '';
 
                 tr.innerHTML = `
@@ -6048,7 +6078,7 @@ document.addEventListener('DOMContentLoaded', () => {
                     ${m.actaMermaFolio ? `<div class="item-category"><span class="am-badge am-badge--folio">${window.escapeHTML(m.actaMermaFolio)}</span></div>` : ''}
                     ${bultosHtml /* guardian-ok: bultosHtml usa window.escapeHTML y Number */}
                 </td>
-                <td><button type="button" class="btn btn-icon btn-ver-mov" data-id="${window.escapeHTML(m.id || '')}" title="Ver detalle completo" aria-label="Ver detalle completo"><i class="ph ph-eye"></i></button>${btnsMerma /* guardian-ok: btnsMerma escapado con window.escapeHTML */}${m.type === 'INGRESO_PROVEEDOR' ? `<button type="button" class="btn btn-icon btn-edit-mov admin-only" data-id="${window.escapeHTML(m.id || '')}" title="Editar ingreso" aria-label="Editar ingreso"><i class="ph ph-pencil-simple"></i></button>` : ''}${m.editado ? '<div class="item-category" title="Este ingreso fue corregido">editado</div>' : ''}</td>
+                <td><button type="button" class="btn btn-icon btn-ver-mov" data-id="${window.escapeHTML(m.id || '')}" title="Ver detalle completo" aria-label="Ver detalle completo"><i class="ph ph-eye"></i></button>${btnIngEtq /* guardian-ok: btnIngEtq escapado con window.escapeHTML */}${btnsMerma /* guardian-ok: btnsMerma escapado con window.escapeHTML */}${m.type === 'INGRESO_PROVEEDOR' ? `<button type="button" class="btn btn-icon btn-edit-mov admin-only" data-id="${window.escapeHTML(m.id || '')}" title="Editar ingreso" aria-label="Editar ingreso"><i class="ph ph-pencil-simple"></i></button>` : ''}${m.editado ? '<div class="item-category" title="Este ingreso fue corregido">editado</div>' : ''}</td>
             `;
                 const btnVer = tr.querySelector('.btn-ver-mov');
                 if (btnVer) btnVer.addEventListener('click', () => {
@@ -6072,6 +6102,12 @@ document.addEventListener('DOMContentLoaded', () => {
             if (!tbody.dataset.mermaBound) {
                 tbody.dataset.mermaBound = '1';
                 tbody.addEventListener('click', (e) => {
+                    const bIng = e.target.closest('.btn-reimp-ing-etq');
+                    if (bIng && window.SAR_IngresosSinOCUI && window.SAR_IngresosSinOCUI.abrirImpresionReciente) {
+                        const mov = globalHistoryData.find(x => x.id === bIng.dataset.mid) || null;
+                        if (mov) window.SAR_IngresosSinOCUI.abrirImpresionReciente({ opId: mov.ingresoOpId || '', folio: mov.codigoIngreso || mov.document || '', bultos: Array.isArray(mov.bultos) ? mov.bultos : [], nombre: mov.insumoName || mov.item || '' });
+                        return;
+                    }
                     const bActa = e.target.closest('.btn-reimp-acta-merma');
                     const bEtq = e.target.closest('.btn-reimp-etq-merma');
                     if (!bActa && !bEtq) return;

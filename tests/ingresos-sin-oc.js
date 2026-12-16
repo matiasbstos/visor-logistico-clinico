@@ -285,6 +285,105 @@ t('B.A. 5: sin conexión se pregunta ANTES de encolar (fichaElegida / motivoNuev
   } finally { delete window.SAR_BuscarFicha; }
 });
 
+// ================= v21.343: 4 combinaciones sinLote/sinVencimiento + empaque físico + BUL/INT + idempotencia =================
+t('v21.343: las 4 combinaciones independientes de Producto sin lote (S/L) y Sin vencimiento', () => {
+  const I = I0(), hoy = new Date(2026, 11, 16);
+  // 1) Con lote + con vencimiento
+  assert.deepStrictEqual(I.validarLinea({ nombre: 'GASA', lote: 'L-01', vence: '2028-05-15', sinLote: false, sinVencimiento: false, cantidad: 10 }, hoy), []);
+  assert.deepStrictEqual(I.loteVence({ lote: 'l-01', vence: '2028-05-15', sinLote: false, sinVencimiento: false }), { lote: 'L-01', vence: '2028-05-15' });
+  // 2) Sin lote (S/L) + con vencimiento
+  assert.deepStrictEqual(I.validarLinea({ nombre: 'GASA', lote: '', vence: '2028-05-15', sinLote: true, sinVencimiento: false, cantidad: 10 }, hoy), []);
+  assert.deepStrictEqual(I.loteVence({ lote: 'IGNORA', vence: '2028-05-15', sinLote: true, sinVencimiento: false }), { lote: 'S/L', vence: '2028-05-15' });
+  assert.ok(I.validarLinea({ nombre: 'GASA', lote: '', vence: '', sinLote: true, sinVencimiento: false, cantidad: 10 }, hoy).some(e => /vencimiento/i.test(e)));
+  // 3) Con lote + sin vencimiento
+  assert.deepStrictEqual(I.validarLinea({ nombre: 'TIJERA', lote: 'L-02', vence: '', sinLote: false, sinVencimiento: true, cantidad: 5 }, hoy), []);
+  assert.deepStrictEqual(I.loteVence({ lote: 'L-02', vence: '2028-05-15', sinLote: false, sinVencimiento: true }), { lote: 'L-02', vence: 'N/A' });
+  assert.ok(I.validarLinea({ nombre: 'TIJERA', lote: '', vence: '', sinLote: false, sinVencimiento: true, cantidad: 5 }, hoy).some(e => /lote/i.test(e)));
+  // 4) Sin lote + sin vencimiento (ej. aseo o médico marcado ambos)
+  assert.deepStrictEqual(I.validarLinea({ nombre: 'TOALLA INTERFOLIADA', lote: '', vence: '', sinLote: true, sinVencimiento: true, cantidad: 20 }, hoy), []);
+  assert.deepStrictEqual(I.loteVence({ lote: '', vence: '', sinLote: true, sinVencimiento: true }), { lote: 'S/L', vence: 'N/A' });
+});
+
+t('v21.343: empaque físico multi-ítem (Caja cerrada + abierta + sueltas) con BUL/INT atómicos, recepción transitoria, idempotencia y Kardex delta 0', async () => {
+  const E = entorno('admin');
+  const K = require(R + 'kardex-producto.js');
+  const prevCola = window.SAR_Cola;
+  window.SAR_Cola = { hayConexion: async () => true };
+  window.SAR_Bultos = B;
+  try {
+    // 1) Ingreso hacia Bodega de Recepción Transitoria con cabecera opcional (proveedor vacío, tipoCompra Traslado CORP)
+    const r = {
+      opId: 'op-emp-343',
+      motivo: 'cenabast',
+      origen: '',
+      tipoCompra: 'Traslado CORP',
+      documento: 'TR-CORP-100',
+      observaciones: 'Recepción física en transitoria',
+      destino: { nombre: 'Recepción · Bodega Central', id: 'bod-rec-cen' },
+      lineas: [
+        // Caja cerrada: 2 cajas iguales x 200 u., uInterior 100 -> 400 u., 2 BUL maestras + 4 BUL interiores
+        { id: 'ln1', nombre: 'APOSITO 10X20', tipoInsumo: 'medico', categoria: 'Insumo Médico', lote: 'L-CERR', vence: '2028-06-30', sinLote: false, sinVencimiento: false, empaque: 'CERRADA', cajas: 2, porCaja: 200, uInterior: 100 },
+        // Caja abierta sin lote pero CON vencimiento: 63 u., uInterior 30 -> 63 u., 1 BUL maestra (ABIERTA) + 3 interiores (30,30,3)
+        { id: 'ln2', nombre: 'JERINGA 10ML', tipoInsumo: 'medico', categoria: 'Insumo Médico', lote: '', vence: '2028-09-15', sinLote: true, sinVencimiento: false, empaque: 'ABIERTA', cantidad: 63, uInterior: 30 },
+        // Unidades sueltas con etiquetas de unidad (sin lote ni vencimiento): 4 u. -> 4 UNI
+        { id: 'ln3', nombre: 'CLORO GEL 1L', tipoInsumo: 'aseo', categoria: 'Aseo', lote: '', vence: '', sinLote: true, sinVencimiento: true, empaque: 'SUELTAS', cantidad: 4, generarEtiquetasSueltas: true },
+        // Unidades sueltas SIN etiquetas: 12 u. -> 0 etiquetas
+        { id: 'ln4', nombre: 'RESMA CARTA', tipoInsumo: 'oficina', categoria: 'Oficina', lote: '', vence: '', sinLote: true, sinVencimiento: true, empaque: 'SUELTAS', cantidad: 12, generarEtiquetasSueltas: false }
+      ]
+    };
+
+    const plan1 = E.I.planEtiquetasLinea(r.lineas[0]);
+    assert.strictEqual(plan1.totalUnidades, 400);
+    assert.strictEqual(plan1.cajasPrincipales, 2);
+    assert.strictEqual(plan1.totalInteriores, 4);
+    assert.ok(plan1.resumenTexto.includes('2 Cajas Principales (200 u. c/u · Cerradas) + 4 Interiores (100 u. c/u)'));
+
+    const res1 = await E.I.confirmar(r);
+    assert.strictEqual(res1.repetido, false);
+    assert.strictEqual(res1.unidades, 479);
+    assert.strictEqual(res1.bultos.maestras.length, 3);
+    assert.strictEqual(res1.bultos.interiores.length, 7);
+    assert.strictEqual(res1.bultos.unidades.length, 4);
+    assert.strictEqual(res1.bultos.todos.length, 14);
+
+    // Verificar bultos persistidos en Contadores/bulto-* y que sum(maestras) <= stock por lote
+    const bDocs = E.F.todos('Contadores').filter(x => x.tipo === 'bulto');
+    assert.strictEqual(bDocs.length, 14);
+    const bApMaestras = bDocs.filter(b => b.nombre === 'APOSITO 10X20' && b.nivel !== 'interior');
+    assert.strictEqual(bApMaestras.length, 2);
+    assert.strictEqual(bApMaestras.reduce((s, b) => s + b.contenido, 0), 400);
+    assert.ok(bApMaestras.every(b => b.bodegaActual === 'Recepción · Bodega Central' && b.estado === 'CERRADA'));
+    const bJerMaestra = bDocs.find(b => b.nombre === 'JERINGA 10ML' && b.nivel !== 'interior');
+    assert.ok(bJerMaestra && bJerMaestra.estado === 'ABIERTA' && bJerMaestra.lote === 'S/L' && bJerMaestra.vence === '2028-09-15' && bJerMaestra.contenido === 63);
+    const bJerInts = bDocs.filter(b => b.padre === bJerMaestra.folio);
+    assert.deepStrictEqual(bJerInts.map(b => b.contenido).sort((a, b) => b - a), [30, 30, 3]);
+
+    // Espejo de recepción guardado para reimpresión desde Últimos registrados / Historial
+    const recMirror = E.F.todos('Contadores').find(x => x.id === 'ing-rec-op-emp-343');
+    assert.ok(recMirror && recMirror.bultosPrincipales.length === 3 && recMirror.bultosInteriores.length === 7 && recMirror.bultosUnidades.length === 4);
+
+    // Reintento idempotente con el mismo opId: NO duplica stock ni bultos
+    const resDup = await E.I.confirmar(r);
+    assert.strictEqual(resDup.repetido, true);
+    assert.strictEqual(E.F.todos('Contadores').filter(x => x.tipo === 'bulto').length, 14);
+    assert.strictEqual(E.F.todos('Insumos').find(x => x.name === 'APOSITO 10X20').quantity, 400);
+
+    // MAX_CAMPOS <= 45 y cuadre Kardex delta 0 (Global, Bodega y Lote)
+    E.movs().forEach(m => assert.ok(Object.keys(m).length <= 45, `Movimiento ${m.id} excede 45 campos (${Object.keys(m).length})`));
+    const movsAp = E.movs().filter(m => m.insumoName === 'APOSITO 10X20');
+    const kG = K.construirKardex(movsAp, {});
+    const kB = K.construirKardex(movsAp, { bodega: 'Recepción · Bodega Central' });
+    const kL = K.construirKardex(movsAp, { lote: 'L-CERR' });
+    assert.strictEqual(kG.resumen.saldoContableFinal, 400);
+    assert.strictEqual(kB.resumen.saldoContableFinal, 400);
+    assert.strictEqual(kL.resumen.saldoContableFinal, 400);
+    assert.deepStrictEqual(E.fallas, []);
+  } finally {
+    delete window.SAR_Bultos;
+    if (prevCola === undefined) delete window.SAR_Cola; else window.SAR_Cola = prevCola;
+  }
+});
+
 (async () => {
   for (const [nombre, f] of pruebas) { try { await f(); ok++; console.log('OK   ' + nombre); } catch (e) { mal++; console.log('FALLA ' + nombre + ' → ' + (e && e.stack || e)); } }
   console.log(`\n${ok} ok, ${mal} con falla`); process.exitCode = mal ? 1 : 0;

@@ -380,7 +380,7 @@
    *  con navigator.locks para que dos pestañas no tomen el mismo). Lo usan las etiquetas de caja y los tags «CONTADO». */
   async function reservarFolios(n) {
     const f = fs(), anio = new Date().getFullYear(), rc = f.doc(f.collection(db(), 'Contadores'), 'correlativo-bultos-' + anio);
-    const enLinea = !(window.SAR_Cola && !(await window.SAR_Cola.hayConexion()));
+    const enLinea = !(window.SAR_Cola && typeof window.SAR_Cola.hayConexion === 'function' && !(await window.SAR_Cola.hayConexion()));
     const ini = enLinea ? await f.runTransaction(db(), async (tx) => { const s = await tx.get(rc), v = s.exists() ? num(s.data().valor) : 0; tx.set(rc, { valor: v + n, actualizado: new Date().toISOString() }); return v + 1; }) : (navigator.locks && navigator.locks.request ? await navigator.locks.request('sar-bul', () => tomarReservados(n)) : tomarReservados(n));   /* dos pestañas no toman el mismo folio */
     if (enLinea) reservarTramo().catch(() => {});   /* deja folios listos para la próxima vez sin internet */
     return { anio, ini, enLinea };
@@ -1962,32 +1962,47 @@
     const o = opc || {}, padre = o.padre;
     const maestras = Array.isArray(o.maestras) && o.maestras.length ? o.maestras : (padre ? [padre] : []);
     const intsTodos = Array.isArray(o.interiores) ? o.interiores : [];
-    const intsActivos = intsTodos.filter(h => h && !anulado(h) && h.estado !== 'VACIA' && num(h.contenido) > 0);
+    const unisTodos = Array.isArray(o.unidades) ? o.unidades : [];
+    const intsPuros = intsTodos.filter(h => h && !anulado(h) && h.estado !== 'VACIA' && num(h.contenido) > 0);
+    const unisActivas = unisTodos.filter(u => u && !anulado(u) && u.estado !== 'VACIA');
+    const intsActivos = [...intsPuros, ...unisActivas];
     const intsPend = intsActivos.filter(h => !esImpresa(h));
     const usarSoloPend = o.soloPendientes ? intsPend : intsActivos;
+    const soloUnidades = !maestras.length && !intsPuros.length && unisActivas.length > 0;
+    const refMeta = padre || maestras[0] || unisActivas[0] || intsPuros[0] || {};
     const padreImp = esImpresa(padre);
-    const chkPadreDef = o.preseleccionarPadre != null ? !!o.preseleccionarPadre : true;
-    const chkIntDef = o.preseleccionarInteriores != null ? !!o.preseleccionarInteriores : false;
+    const chkPadreDef = maestras.length ? (o.preseleccionarPadre != null ? !!o.preseleccionarPadre : true) : false;
+    const chkIntDef = soloUnidades ? true : (o.preseleccionarInteriores != null ? !!o.preseleccionarInteriores : false);
     const fmtMaestraDef = normalizarFormato(o.formatoMaestra || '100x60');
     const fmtIntDef = normalizarFormato(o.formatoInterior || '100x60');
     const incBodDef = !!o.incluirBodega;
+    const tituloInt = soloUnidades
+      ? `Etiquetas de Unidad (${Number(usarSoloPend.length)})`
+      : (unisActivas.length && intsPuros.length
+        ? `Etiquetas Interiores y de Unidad (${Number(usarSoloPend.length)})`
+        : (unisActivas.length ? `Etiquetas de Unidad (${Number(usarSoloPend.length)})` : `Etiquetas Interiores / Contenido (${Number(usarSoloPend.length)})`));
+    const descInt = usarSoloPend.length
+      ? (soloUnidades
+        ? `${Number(unisActivas.length)} etiqueta${unisActivas.length === 1 ? '' : 's'} de unidad suelta${unisActivas.length === 1 ? '' : 's'}`
+        : `${intsPuros.length ? `${Number(intsPuros.length)} interior${intsPuros.length === 1 ? '' : 'es'}` : ''}${intsPuros.length && unisActivas.length ? ' + ' : ''}${unisActivas.length ? `${Number(unisActivas.length)} de unidad` : ''}${!unisActivas.length && padre && padre.folio ? ` («Va dentro de ${esc(padre.folio)}»)` : ''}${intsPend.length && intsPend.length < intsActivos.length ? ` · ${Number(intsPend.length)} sin imprimir` : ''}`)
+      : 'Esta caja no tiene etiquetas interiores activas para imprimir';
     return new Promise((resolve) => {
       const ov = ventana(o.titulo || 'Impresión de etiquetas generadas', `
         <div class="reg-print-box">
           <div class="reg-print-meta">
-            <b>${esc((padre && padre.nombre) || '')}</b>
-            <small>Caja ${esc((padre && padre.folio) || '')}${maestras.length > 1 ? ` (${Number(maestras.length)} cajas maestras)` : ''} · Lote <b>${esc((padre && padre.lote) || 'S/L')}</b>${padre && padre.vence ? ' · Vence ' + esc(fechaCL(padre.vence)) : ''} · <b>${num(padre && padre.contenido)} u.</b>${padre && padre.estado === 'ABIERTA' ? ' (Caja abierta)' : ''} · ${esc((padre && padre.bodega) || '')}</small>
+            <b>${esc(o.subtitulo || refMeta.nombre || '')}</b>
+            <small>${maestras.length ? `Caja ${esc((padre && padre.folio) || (maestras[0] && maestras[0].folio) || '')}${maestras.length > 1 ? ` (${Number(maestras.length)} cajas maestras)` : ''}` : `${Number(unisActivas.length)} etiqueta(s) de unidad`} · Lote <b>${esc(refMeta.lote || 'S/L')}</b>${refMeta.vence ? ' · Vence ' + esc(fechaCL(refMeta.vence)) : ''}${maestras.length ? ` · <b>${num(maestras.reduce((s, b) => s + num(b && b.contenido), 0))} u.</b>${maestras.length === 1 && padre && padre.estado === 'ABIERTA' ? ' (Caja abierta)' : ''}` : ''} · ${esc(refMeta.bodega || '')}</small>
           </div>
           <p class="si-v" style="margin:6px 0 10px;">Por defecto todas las etiquetas salen en <b>100×60 mm</b> (rollo grande). Cambia a 50×30 mm solo si tienes puesto el rollo pequeño en la Zebra.</p>
           <div class="reg-print-opts">
-            <label class="reg-print-opt">
+            ${maestras.length ? `<label class="reg-print-opt">
               <input type="checkbox" id="bu-sel-padre"${chkPadreDef ? ' checked' : ''}>
-              <span><b>Etiqueta Caja Principal (${Number(maestras.length)})</b><small>${esc((padre && padre.folio) || '')} · ${num(padre && padre.contenido)} u.${padreImp ? ' · ya impresa (se reimprimirá)' : ' · pendiente de imprimir'}</small></span>
+              <span><b>Etiqueta Caja Principal (${Number(maestras.length)})</b><small>${esc((padre && padre.folio) || (maestras[0] && maestras[0].folio) || '')}${maestras.length > 1 ? ' … ' + esc(maestras[maestras.length - 1].folio || '') : ` · ${num(padre && padre.contenido)} u.`}${padreImp ? ' · ya impresa (se reimprimirá)' : ' · pendiente de imprimir'}</small></span>
               <select id="bu-sel-fmt-m" class="si-in bu-sel-fmt" aria-label="Formato etiqueta caja principal"><option value="100x60"${fmtMaestraDef === '100x60' ? ' selected' : ''}>100×60 mm (Grande)</option><option value="50x30"${fmtMaestraDef === '50x30' ? ' selected' : ''}>50×30 mm (Pequeña)</option></select>
-            </label>
+            </label>` : ''}
             <label class="reg-print-opt${usarSoloPend.length ? '' : ' reg-print-opt--dis'}">
               <input type="checkbox" id="bu-sel-ints"${chkIntDef && usarSoloPend.length ? ' checked' : ''}${usarSoloPend.length ? '' : ' disabled'}>
-              <span><b>Etiquetas Interiores / Contenido (${Number(usarSoloPend.length)})</b><small>${usarSoloPend.length ? `${Number(usarSoloPend.length)} etiqueta${usarSoloPend.length === 1 ? '' : 's'} activa${usarSoloPend.length === 1 ? '' : 's'} («Va dentro de ${esc((padre && padre.folio) || '')}»)${intsPend.length && intsPend.length < intsActivos.length ? ` · ${Number(intsPend.length)} sin imprimir` : ''}` : 'Esta caja no tiene etiquetas interiores activas para imprimir'}</small></span>
+              <span><b>${tituloInt}</b><small>${descInt}</small></span><!-- guardian-ok: tituloInt y descInt usan Number() y esc() -->
               <select id="bu-sel-fmt-i" class="si-in bu-sel-fmt" aria-label="Formato etiquetas interiores"${usarSoloPend.length ? '' : ' disabled'}><option value="100x60"${fmtIntDef === '100x60' ? ' selected' : ''}>100×60 mm (Grande)</option><option value="50x30"${fmtIntDef === '50x30' ? ' selected' : ''}>50×30 mm (Pequeña)</option></select>
             </label>
             ${intsPend.length > 0 && intsPend.length < intsActivos.length && !o.soloPendientes ? `<label class="reg-print-sub"><input type="checkbox" id="bu-sel-solopend" checked> Imprimir únicamente las interiores pendientes (${Number(intsPend.length)} de ${Number(intsActivos.length)} activas)</label>` : ''}

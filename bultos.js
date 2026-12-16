@@ -662,7 +662,7 @@
                     <td>${x.vence ? esc(fechaCL(x.vence)) : '—'}</td>
                     <td>${esc(fechaCL(x.fechaIngreso))}</td>
                     <td style="text-align:right;"><b>${esc(x.cantidad.toLocaleString('es-CL'))}</b> u.</td>
-                    <td>${esc(x.bodega)}</td>
+                    <td>${esc(x.bodega)}${window.SAR_BodegaRecepcion ? window.SAR_BodegaRecepcion.badgeHtml(x.bodega, { corto: true }) : ''}</td><!-- guardian-ok: badgeHtml escapado en SAR_BodegaRecepcion -->
                     <td style="text-align:right;"><button type="button" class="btn btn-outline btn-sm bu-ult-btn" data-ui-i="${Number(idx)}"><i class="ph-bold ph-tag" aria-hidden="true"></i> Cargar etiqueta</button></td>
                   </tr>`;
                 }).join('')}
@@ -1104,6 +1104,7 @@
           : `<label class="bu-l">Producto${conteo ? ' (elige el lote que estás contando)' : ''}<input id="bu-q" class="si-in" placeholder="Busca por nombre o haz clic en un ingreso abajo…" value="${esc(sel.nombre || '')}" autocomplete="off"></label><div id="bu-sug" class="bu-sug"></div>`}
         ${!conteo && sel.insumoId && puedeFicha() ? `<label class="bu-l">Nombre del producto (si está mal escrito, se corrige en la ficha)<input id="bu-nomf" class="si-in" value="${esc(sel.nombre || '')}" autocomplete="off"><small>Cambiar el nombre o las unidades por caja actualiza el producto en Existencias (todas las bodegas). El stock no se toca.</small></label>` : ''}
         <div class="bu-g3"><label class="bu-l">Lote<input id="bu-lote" class="si-in" value="${esc(sel.lote || '')}"${conteo ? ' placeholder="S/L si no trae"' : ''}></label><label class="bu-l">Vence<input id="bu-vence" type="date" class="si-in" value="${esc(sel.vence || '')}"></label><label class="bu-l">Bodega<input id="bu-bod" class="si-in" value="${esc(sel.bodega || '')}"${conteo && sel.insumoId ? ' readonly title="Bodega del producto en el sistema"' : ''}></label></div>
+        <div id="bu-recep-aviso" hidden></div>
         <h4 class="fp-sub">¿Cómo viene?</h4>
         <div class="bu-g3">
           ${conteo ? `<label class="bu-l">Cajas grandes<input id="bu-cajas" type="number" min="0" class="si-in" value="${num(sel.cajas) || ''}" inputmode="numeric"><small>Las completas (una incompleta: corrige el total abajo).</small></label>` : `<label class="bu-l">Total de unidades<input id="bu-total" type="number" min="1" class="si-in" value="${num(sel.total) || ''}" inputmode="numeric"></label>`}
@@ -1135,7 +1136,14 @@
       const leer2 = () => { if (formHost.querySelector('#bu-nomf')) sel.nombre = v('bu-nomf'); sel.lote = v('bu-lote'); sel.vence = v('bu-vence'); sel.bodega = v('bu-bod'); sel.porCaja = num(v('bu-pc')); sel.proveedor = v('bu-prov'); sel.oc = v('bu-oc'); sel.fechaRecepcion = v('bu-fr');
         if (formHost.querySelector('#bu-fmt')) sel.formato = normalizarFormato(v('bu-fmt'));
         if (sel.tieneSub) sel.subPor = num(v('bu-sp')); if (conteo) { sel.cajas = num(v('bu-cajas')); sel.sueltas = num(v('bu-sue')); } else sel.total = num(v('bu-total')); };
-      const actPrev = () => { const lp = formHost.querySelector('#bu-lp-live'); if (lp) lp.innerHTML = htmlVistaPreviaEtiqueta(sel, { formato: sel.formato }); };
+      const actPrev = () => {
+        const lp = formHost.querySelector('#bu-lp-live'); if (lp) lp.innerHTML = htmlVistaPreviaEtiqueta(sel, { formato: sel.formato });
+        const ar = formHost.querySelector('#bu-recep-aviso');
+        if (ar && window.SAR_BodegaRecepcion) {
+          window.SAR_BodegaRecepcion.pintarAvisoEn(ar, sel.bodega || '', { contexto: 'Bultos y etiquetas', compacto: true, conAccionConsolidar: false });
+        }
+      };
+      actPrev();
       /* v21.238: se recalcula mientras se escribe, sin redibujar (no se pierde el foco ni se cierra el teclado del teléfono) */
       const vivo = () => {
         if (conteo && !totalManual) { sel.total = totalDe(); const et = formHost.querySelector('#bu-total'); if (et) et.value = sel.total || ''; }

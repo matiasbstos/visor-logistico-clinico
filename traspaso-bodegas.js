@@ -514,8 +514,9 @@
   const leidosMap = () => { const m = new Map(); lecturas.forEach(x => { if (x.caja) m.set(x.caja.folio, (m.get(x.caja.folio) || 0) + x.caja.qty); }); return m; };
   const root = () => document.getElementById('tb-root');
   async function cargarBodegas() {
-    const F = fs(); const s = await F.getDocs(F.collection(db(), 'Bodegas')); const r = [];
-    s.forEach(x => { const b = x.data(); if (b.name && b.isActive !== false) r.push(b.name); });
+    const F = fs(); const s = await F.getDocs(F.collection(db(), 'Bodegas')); const r = [], allB = [];
+    s.forEach(x => { const b = x.data(); allB.push({ id: x.id, ...b }); if (b.name && b.isActive !== false && b.archivada !== true) r.push(b.name); });
+    if (window.SAR_BodegaRecepcion && allB.length) window.SAR_BodegaRecepcion.actualizarCatalogo(allB);
     bodegas = r.sort((a, z) => a.localeCompare(z, 'es'));
   }
   async function cargarItems(desde) {
@@ -543,8 +544,24 @@
       <label class="tb-nota">Nota (opcional)<input type="text" id="tb-nota" class="form-control" maxlength="120" placeholder="Ej: reposición de la bodega de turno"></label>
       <div class="tb-acc"><span id="tb-resumen" class="act-hint"></span><button type="button" class="btn btn-primary" id="tb-ir">Mover seleccionados</button></div><div id="tb-res"></div>`
       : '<p class="act-hint">Elige la bodega de origen o pistolea una etiqueta BUL-... para detectarla y cargar el producto automáticamente.</p>';
+    const BR = window.SAR_BodegaRecepcion;
+    const avisoRecHtml = BR
+      ? [
+        desde ? BR.bannerHtml(desde, { contexto: 'Origen del traspaso', compacto: true, conAccionConsolidar: true }) : '',
+        hasta && hasta !== desde ? BR.bannerHtml(hasta, { contexto: 'Destino del traspaso', compacto: true, conAccionConsolidar: false }) : ''
+      ].filter(Boolean).join('')
+      : '';
     el.innerHTML = `<div class="tb-fila"><label>Bodega de origen<select id="tb-desde" class="form-control">${op(desde) /* guardian-ok: op() usa esc() */}</select></label><span class="tb-flecha" aria-hidden="true"><i class="ph-bold ph-arrow-right"></i></span><label>Bodega de destino<select id="tb-hasta" class="form-control">${op(hasta) /* guardian-ok: op() usa esc() */}</select></label><button type="button" class="btn btn-outline btn-sm" id="tb-bultos-btn" title="Abrir Bultos y etiquetas"><i class="ph-bold ph-tag"></i> Bultos y etiquetas</button></div>
+      <div id="tb-recep-aviso">${avisoRecHtml /* guardian-ok: avisoRecHtml escapado en SAR_BodegaRecepcion */}</div>
       <div id="tb-lector"></div>${chipsHtml /* guardian-ok: chipsHtml usa esc() y num() */}${tablaHtml /* guardian-ok: tablaHtml usa esc() y num() */}`;
+    if (BR && avisoRecHtml) {
+      el.querySelectorAll('#tb-recep-aviso .brt-btn-consolidar').forEach((btn) => {
+        btn.addEventListener('click', () => {
+          const b = BR.obtenerPorNombre(btn.dataset.brtNombre || '');
+          if (b) BR.abrirModalConsolidar(b, { onDone: async () => { await cargarBodegas(); await cargarItems(origenSel); pintar(); } });
+        });
+      });
+    }
     const resumen = () => { const n = el.querySelectorAll('.tb-chk:checked').length; const r = document.getElementById('tb-resumen'); if (r) r.textContent = n ? `${n} producto(s) seleccionado(s)` : 'Ningún producto seleccionado'; };
     if (window.SAR_LectorCodigos) {
       lector = window.SAR_LectorCodigos.montar(document.getElementById('tb-lector'), {

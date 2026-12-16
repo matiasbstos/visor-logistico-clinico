@@ -125,6 +125,11 @@
             { t: 'Abrir desde Auditoría o Monitor de Salud', x: 'Solo administradores pueden usar el botón «Rectificar sobregiro» desde Auditoría → Contable, desde el desglose de Auditoría → Disponible o desde la Sección 5 (Sobregiros) del Monitor de Salud.', img: null },
             { t: 'Confirmar stock físico real y motivo', x: 'Ingresa las unidades físicas reales contadas en bodega (nunca menos que el stock reservado por actas activas), escribe el motivo obligatorio (mín. 10 caracteres) y marca la confirmación de que no hay OC ni guía pendiente por ingresar.', img: null },
             { t: 'Resultado atómico y trazable en Kardex', x: 'El sobregiro pasa a 0 sin crear lotes fantasma, se ajusta el stock físico solo si difiere del sistema (conciliando bultos LPN) y queda el asiento REGULARIZA_SOBREGIRO cuadrando Contable, Disponible y por Lote.', img: null }
+        ] },
+        { id: 'bodega-recepcion-transitoria', titulo: 'Bodegas de Recepción Transitoria y consolidación', resumen: 'Recibir stock 100 % disponible mientras la bodega principal realiza inventario físico, y consolidar todo atómicamente al terminar.', vistas: ['view-bodegas', 'view-inventario', 'view-transferencias', 'view-auditoria', 'view-salud-inventario'], pasos: [
+            { t: 'Crear la bodega de recepción transitoria', x: 'En Gestión de Bodegas (solo administradores), elige Tipo «Bodega de recepción transitoria», selecciona la bodega principal destino sin renombrarla y ajusta el aviso operativo si lo requieres.', img: null },
+            { t: 'Operar con aviso contextual permanente', x: 'Todo lo ingresado a esa bodega queda 100 % disponible de inmediato sin ser absorbido por sobregiros históricos de la bodega principal. Existencias, Ingresos, Traspasos, Actas, Solicitudes, Bultos, Auditoría y Monitor de Salud muestran permanentemente el aviso y su destino.', img: null },
+            { t: 'Consolidar en la bodega destino y archivar', x: 'Al terminar el inventario físico de la bodega principal, presiona «Consolidar en <destino>». El pre-chequeo verifica SKUs, lotes, bultos LPN y bloquea si existen reservas o sobregiros pendientes. Al confirmar, traslada stock y bultos sin duplicar etiquetas y ofrece archivar la bodega en un clic conservando el Kardex completo.', img: null }
         ] }
     ];
 })(window);

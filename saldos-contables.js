@@ -742,7 +742,10 @@
         const btnsRectCont = fichasSgCont.length
             ? fichasSgCont.map(x => `<button type="button" class="btn btn-outline btn-sm aud-rect-sg" data-id="${esc(x.id)}">Rectificar sobregiro (${esc(x.bodega || 'Bodega')}: ${Number(x.sg)} u.)</button>`).join('')
             : '';
-        return `<div class="aud-cab"><h3>${esc(cont.sel.nombre)}</h3><small>${cont.sel.codigo ? 'ID ' + esc(cont.sel.codigo) + ' · ' : ''}${cont.mios.map(x => esc(x.bodega) + ': ' + num(x.q)).join(' · ')}</small><div style="display:flex;gap:8px;flex-wrap:wrap;">${btnsRectCont}<!-- guardian-ok: btnsRectCont escapado con esc() y Number() --><button type="button" class="btn btn-outline" id="aud-lib-csv"><i class="ph ph-download-simple"></i> Descargar libro (Excel)</button></div></div>
+        const BR = window.SAR_BodegaRecepcion;
+        const contRecBanners = BR ? [...new Set((cont.mios || []).map(x => x.bodega).filter(Boolean))].map(b => BR.bannerHtml(b, { contexto: 'Contable', compacto: true, conAccionConsolidar: false })).filter(Boolean).join('') : '';
+        return `<div class="aud-cab"><h3>${esc(cont.sel.nombre)}</h3><small>${cont.sel.codigo ? 'ID ' + esc(cont.sel.codigo) + ' · ' : ''}${cont.mios.map(x => esc(x.bodega) + (BR ? BR.badgeHtml(x.bodega, { corto: true }) : '') + ': ' + num(x.q)).join(' · ')}</small><div style="display:flex;gap:8px;flex-wrap:wrap;">${btnsRectCont}<!-- guardian-ok: btnsRectCont escapado con esc() y Number() --><button type="button" class="btn btn-outline" id="aud-lib-csv"><i class="ph ph-download-simple"></i> Descargar libro (Excel)</button></div></div>
+        ${contRecBanners}<!-- guardian-ok: contRecBanners escapado en SAR_BodegaRecepcion -->
         <div class="sal-res">${k(cont.stock, 'Stock actual (todas las bodegas)', 'var(--sar-blue)')}${k(kdx ? kdx.resumen.saldoContableFinal : cont.porMov, 'Saldo según movimientos', 'var(--sar-green)')}${k(cont.sg, 'Sobregiro', 'var(--sar-orange)')}${k(cont.reservado, 'Reservado por actas', 'var(--sar-yellow)')}</div>
         ${dif ? `<p class="aud-dif">El stock actual difiere en <b>${dif > 0 ? '+' : ''}${num(dif)}</b> u. de lo que suman los movimientos registrados (ingresos anteriores al sistema, tomas de inventario o cargas sin movimiento). Cualquier cambio desde hoy queda con su código.</p>` : '<p class="aud-ok">El stock actual coincide con la suma de los movimientos.</p>'}
         ${filtrosHtml /* guardian-ok: filtrosHtml escapado con esc() y num() */}${tablaHtml /* guardian-ok: tablaHtml escapado con esc() y num() */}`;
@@ -786,7 +789,8 @@
                     ? `<br><button type="button" class="btn-ver-reservas exm-res-link" data-doc-id="${esc(d.docId)}" data-bodega="${esc(d.bodega)}" title="Ver reservas activas en ${esc(d.bodega)}">Res. ${num(d.reservado)}</button>`
                     : '';
                 const lockHtml = d.bloqueoTotal ? '<br><span class="res-lock-tag">Bloqueado por reserva</span>' : '';
-                return `<tr class="${d.enCero ? 'exm-row-zero' : ''}"><td><b>${esc(d.bodega)}</b></td><td>${esc(d.ubicacion)}</td><td>${esc(d.lote)}</td><td>${esc(d.vencimiento || '—')}</td><td>${esc(d.fechaIngreso || '—')}</td><td class="n">${num(d.contable)}</td><td class="n"><b>${num(d.disponible)}</b>${resHtml}<!-- guardian-ok: resHtml escapado con esc() y num() -->${lockHtml}<!-- guardian-ok: lockHtml estático --></td><td class="n">${num(d.sobregiro)}</td><td>${acc}<!-- guardian-ok: acc escapado con esc() --></td></tr>`;
+                const recBadgeD = window.SAR_BodegaRecepcion ? window.SAR_BodegaRecepcion.badgeHtml(d.bodega, { corto: true }) : '';
+                return `<tr class="${d.enCero ? 'exm-row-zero' : ''}"><td><b>${esc(d.bodega)}</b>${recBadgeD ? '<br>' + recBadgeD : ''}</td><td>${esc(d.ubicacion)}</td><td>${esc(d.lote)}</td><td>${esc(d.vencimiento || '—')}</td><td>${esc(d.fechaIngreso || '—')}</td><td class="n">${num(d.contable)}</td><td class="n"><b>${num(d.disponible)}</b>${resHtml}<!-- guardian-ok: resHtml escapado con esc() y num() -->${lockHtml}<!-- guardian-ok: lockHtml estático --></td><td class="n">${num(d.sobregiro)}</td><td>${acc}<!-- guardian-ok: acc escapado con esc() --></td></tr>`;   /* guardian-ok: recBadgeD escapado en SAR_BodegaRecepcion */
             }).join('') : '<tr><td colspan="9" class="act-hint">Sin lotes activos. Activa el interruptor para ver saldos en 0.</td></tr>';
             const tog = desg.totalCeros > 0 ? `<label class="exm-zero-toggle"><input type="checkbox" class="sal-chk-ceros" data-key="${esc(g.clave)}"${incluirCeros ? ' checked' : ''}> Mostrar lotes/bodegas en 0 (${num(desg.totalCeros)})</label>` : '';
             return `<div class="sal-desg-wrap"><div class="exm-desglose-head"><span class="act-hint" style="margin:0;">Desglose por bodega y lote de <b>${esc(g.name)}</b></span>${tog}<!-- guardian-ok: tog escapado con esc() y num() --></div><table class="sal-desg-tabla"><thead><tr><th>Bodega</th><th>Ubicación</th><th>Lote</th><th>Vence</th><th>Ingreso</th><th class="n">Contable</th><th class="n">Disponible</th><th class="n">Sobregiro</th><th></th></tr></thead><tbody>${filasD}<!-- guardian-ok: filasD escapado con esc() y num() --></tbody></table></div>`;
@@ -797,7 +801,9 @@
                 const estG = estadoGrupo(g);
                 const actasG = [...new Set(g.fichas.flatMap(f => (visPorId.get(f.id) || {}).actas || []).map(a => `${a.acta} (${a.qty})`))].join(', ');
                 const nBod = g.bodegasActivas.length || g.bodegasTotales.length;
-                const pres = nBod === 1 ? esc(g.bodegasActivas[0] || g.bodegasTotales[0] || '') : `${num(nBod)} bodegas · ${num(g.lotesActivos)} lote${g.lotesActivos === 1 ? '' : 's'}`;
+                const BR = window.SAR_BodegaRecepcion;
+                const recBadgesSal = BR ? (g.bodegasActivas || []).map(b => BR.badgeHtml(b, { corto: true })).filter(Boolean).join(' ') : '';
+                const pres = nBod === 1 ? esc(g.bodegasActivas[0] || g.bodegasTotales[0] || '') + (recBadgesSal ? '<br>' + recBadgesSal : '') : `${num(nBod)} bodegas · ${num(g.lotesActivos)} lote${g.lotesActivos === 1 ? '' : 's'}${recBadgesSal ? '<br>' + recBadgesSal : ''}`;
                 const f0 = g.fichas.length === 1 ? visPorId.get(g.fichas[0].id) : null;
                 const acc = `${f0 && f0.estado === 'LISTO' ? `<button type="button" class="btn btn-outline btn-sm sal-q" data-id="${esc(f0.id)}">Cuadrar</button>` : ''}${f0 && f0.provisional && !f0.codigo ? `<button type="button" class="btn btn-outline btn-sm sal-id" data-id="${esc(f0.id)}" data-n="${esc(f0.nombre)}">Asignar ID</button>` : ''}<button type="button" class="btn btn-outline btn-sm sal-kdx" data-key="${esc(g.clave)}">Kardex</button><button type="button" class="btn btn-outline btn-sm sal-desg-btn" data-key="${esc(g.clave)}">${desgAbiertos.has(g.clave) ? 'Ocultar' : 'Desglose'}</button>`;
                 const subFis = g.mostrarFisico
@@ -824,6 +830,7 @@
           <button type="button" class="btn btn-outline btn-sm" id="sal-cc" title="Informe contable en CSV">CSV contable</button>
           ${listos.length ? `<button type="button" class="btn btn-primary" id="sal-todo">Cuadrar ${listos.length} listo${listos.length > 1 ? 's' : ''}</button>` : ''}
         </div>
+        <div id="sal-recep-banner" hidden></div>
         <div class="sal-res"><div><b>${totalDispVis.toLocaleString('es-CL')}</b><span>unidades disponibles</span></div><div><b>${totalProdVis}</b><span>productos</span></div><div><b>${totalConSg}</b><span>con sobregiro (${sum('sg')} u.)</span></div><div><b>${clp(totalValDisp)}</b><span>valor disponible</span></div></div>
         ${cargando ? (window.SAR_Progreso ? window.SAR_Progreso.cargando('Cargando el informe…') : 'Cargando el informe…') : !vis.length ? '<p class="act-hint">Sin insumos para mostrar.</p>' : `
         <p class="act-hint">Toca el nombre de un insumo para ver toda su historia (contable) o abre «Desglose» para ver el detalle por bodega y lote.</p>
@@ -836,6 +843,10 @@
         <div id="aud-lib">${libroHtml()}</div>
         <div id="rec-aud"></div><div id="gob-aud"></div>${oxiC}`;
         r.innerHTML = `<div class="page-header mb-24"><div class="page-title"><h2>Auditoría</h2><p>Dos informes: lo que hay disponible y la historia contable de cada insumo.</p></div></div>${tabs}${tab === 'disp' ? disp + oxiD : conta}`;
+        const salRecBan = r.querySelector('#sal-recep-banner');
+        if (salRecBan && window.SAR_BodegaRecepcion) {
+            window.SAR_BodegaRecepcion.pintarAvisoEn(salRecBan, bodega || '', { contexto: 'Auditoría Disponible', conAccionConsolidar: true, onDone: () => cargar() });
+        }
         if (window.SAR_OxiCiclos) window.SAR_OxiCiclos[tab === 'disp' ? 'pintarDisponible' : 'pintarContable'](r.querySelector(tab === 'disp' ? '#oxi-aud-d' : '#oxi-aud-c'));
         if (tab === 'cont' && window.SAR_OxiFacturacion && window.SAR_OxiFacturacion.pintarContable) window.SAR_OxiFacturacion.pintarContable(r.querySelector('#oxi-fact-aud')).catch(() => {});
         if (window.SAR_Solicitudes && window.SAR_Solicitudes.pintarAuditoria) window.SAR_Solicitudes.pintarAuditoria(r.querySelector(tab === 'disp' ? '#sol-aud-d' : '#sol-aud-c'), tab === 'disp' ? 'disp' : 'cont').catch(() => {});

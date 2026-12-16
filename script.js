@@ -3395,6 +3395,10 @@ document.addEventListener('DOMContentLoaded', () => {
                     return !x.fusionadoEn && String(x.estado || '').toUpperCase() !== 'FUSIONADO' && String(x.status || '').toUpperCase() !== 'FUSIONADO';
                 });   /* fusión segura: las fichas unidas (FUSIONADO) no se listan */
                 window.globalInventorySnapshots = globalInventorySnapshots;
+                if (window.SAR_BodegaRecepcion && typeof window.SAR_BodegaRecepcion.cargarBodegas === 'function') {
+                    await window.SAR_BodegaRecepcion.cargarBodegas().catch(() => {});
+                    if (typeof syncInvFilterLocationOptions === 'function') syncInvFilterLocationOptions(window.__sarBodegasCache || []);
+                }
                 if (window.SAR_AliasInsumos) window.SAR_AliasInsumos.hidratarLista(globalInventorySnapshots);
                 applyInventoryFilters();
 
@@ -3409,6 +3413,14 @@ document.addEventListener('DOMContentLoaded', () => {
             const catFilter = document.getElementById('inv-filter-category')?.value || 'all';
             const statFilter = document.getElementById('inv-filter-status')?.value || 'all';
             const searchText = (document.getElementById('inventory-search-input')?.value || '').toLowerCase().trim();
+            const invRecBanner = document.getElementById('inv-recepcion-banner');
+            if (invRecBanner && window.SAR_BodegaRecepcion) {
+                window.SAR_BodegaRecepcion.pintarAvisoEn(invRecBanner, locFilter !== 'all' ? locFilter : '', {
+                    contexto: 'Filtro activo',
+                    conAccionConsolidar: true,
+                    onDone: () => { if (typeof window.loadFirstPage === 'function') window.loadFirstPage(); }
+                });
+            }
             /* 4.339: modo del buscador (Nombre · Lote · Orden de compra, existencias-busqueda.js). La vuelta que llega tarde no pisa a la nueva. */
             const _seqFiltro = (window.__invFiltroSeq = (window.__invFiltroSeq || 0) + 1);
             const _EB = window.SAR_ExistBusq, _modoBus = _EB ? _EB.modo() : 'nombre';
@@ -3654,10 +3666,13 @@ document.addEventListener('DOMContentLoaded', () => {
                 }
 
                 const nBod = maestro.bodegasActivas.length;
+                const recBadges = window.SAR_BodegaRecepcion
+                    ? maestro.bodegasActivas.map(b => window.SAR_BodegaRecepcion.badgeHtml(b, { corto: true })).filter(Boolean).join(' ')
+                    : '';
                 const presenciaMarkup = nBod === 1
-                    ? `<div class="font-bold">${esc(maestro.bodegasActivas[0])}</div><span class="exm-sub">${Number(maestro.lotesActivos)} lote${maestro.lotesActivos === 1 ? '' : 's'}</span>`
+                    ? `<div class="font-bold">${esc(maestro.bodegasActivas[0])}${recBadges ? ' ' + recBadges : ''}</div><span class="exm-sub">${Number(maestro.lotesActivos)} lote${maestro.lotesActivos === 1 ? '' : 's'}</span>`
                     : (nBod > 1
-                        ? `<div class="font-bold">${Number(nBod)} bodegas · ${Number(maestro.lotesActivos)} lote${maestro.lotesActivos === 1 ? '' : 's'}</div><span class="exm-sub">${esc(maestro.bodegasActivas.slice(0, 3).join(', '))}${nBod > 3 ? '…' : ''}</span>`
+                        ? `<div class="font-bold">${Number(nBod)} bodegas · ${Number(maestro.lotesActivos)} lote${maestro.lotesActivos === 1 ? '' : 's'}</div><span class="exm-sub">${esc(maestro.bodegasActivas.slice(0, 3).join(', '))}${nBod > 3 ? '…' : ''}</span>${recBadges ? '<div style="margin-top:2px;">' + recBadges + '</div>' : ''}`
                         : `<div class="font-bold">${Number(maestro.bodegasTotales.length)} bodega(s) en 0</div><span class="exm-sub">Sin stock activo</span>`);
 
                 const formattedTotal = '$' + Math.round(Number(maestro.valorDisponible) || 0).toLocaleString('es-CL');
@@ -3832,8 +3847,9 @@ document.addEventListener('DOMContentLoaded', () => {
                 const rowVerResBtn = r.docReservado > 0
                     ? `<button type="button" class="btn btn-icon btn-ver-reservas" data-doc-id="${esc(r.docId)}" data-bodega="${esc(r.bodega)}" title="Ver reserva e ir al acta"><i class="ph ph-lock-key"></i></button>`
                     : '';
+                const recRowBadge = window.SAR_BodegaRecepcion ? window.SAR_BodegaRecepcion.badgeHtml(r.bodega, { corto: true }) : '';
                 return `<tr class="${r.enCero ? 'exm-row-zero' : ''}">
-                    <td><b>${esc(r.bodega)}</b></td>
+                    <td><b>${esc(r.bodega)}</b>${recRowBadge ? '<br>' + recRowBadge : ''}</td><!-- guardian-ok: recRowBadge escapado en SAR_BodegaRecepcion -->
                     <td>${ubHtml}</td><!-- guardian-ok: ubHtml ya viene escapado -->
                     <td><strong>${esc(r.lote)}</strong>${r.codigoLote ? `<br><small>${esc(r.codigoLote)}</small>` : ''}${r.oc ? `<br><small>OC ${esc(r.oc)}</small>` : ''}${fefoTag}</td>
                     <td>${esc(vtoTxt)}${estTxt}</td><!-- guardian-ok: estTxt ya viene escapado -->
@@ -5407,15 +5423,37 @@ document.addEventListener('DOMContentLoaded', () => {
                         select.appendChild(opt);
                     });
                 } else {
+                    const listaBods = [];
                     snapshot.forEach(docSnap => {
                         const data = docSnap.data();
+                        listaBods.push({ id: docSnap.id, ...data });
+                        if (data.archivada === true || data.isActive === false) return;
                         const option = document.createElement('option');
                         option.value = data.name;
                         option.dataset.id = docSnap.id;
-                        option.textContent = data.name;
+                        const esRec = window.SAR_BodegaRecepcion && window.SAR_BodegaRecepcion.esRecepcionTransitoria(data);
+                        option.textContent = esRec && data.bodegaDestino ? `${data.name} (Recepción -> ${data.bodegaDestino})` : data.name;
                         select.appendChild(option);
                     });
+                    if (window.SAR_BodegaRecepcion && listaBods.length) window.SAR_BodegaRecepcion.actualizarCatalogo(listaBods);
                 }
+                let avisoIng = document.getElementById('ing-recep-aviso');
+                if (!avisoIng && select.parentElement) {
+                    avisoIng = document.createElement('div');
+                    avisoIng.id = 'ing-recep-aviso';
+                    avisoIng.hidden = true;
+                    select.parentElement.appendChild(avisoIng);
+                }
+                const pintarAvisoIng = () => {
+                    if (avisoIng && window.SAR_BodegaRecepcion) {
+                        window.SAR_BodegaRecepcion.pintarAvisoEn(avisoIng, select.value || '', { contexto: 'Destino de ingreso', compacto: true, conAccionConsolidar: false });
+                    }
+                };
+                if (!select.dataset.brtBound) {
+                    select.dataset.brtBound = '1';
+                    select.addEventListener('change', pintarAvisoIng);
+                }
+                pintarAvisoIng();
             } catch (error) {
                 console.error("Destinos Select Error:", error);
             }
@@ -6145,6 +6183,10 @@ document.addEventListener('DOMContentLoaded', () => {
                 console.log("[Bodegas] Recibidas " + bodegaSnap.size + " sucursales.");
                 globalBodegas = [];
                 bodegaSnap.forEach(doc => globalBodegas.push({ id: doc.id, ...doc.data() }));
+                window.__sarBodegasCache = globalBodegas;
+                if (window.SAR_BodegaRecepcion) window.SAR_BodegaRecepcion.actualizarCatalogo(globalBodegas);
+                syncInvFilterLocationOptions(globalBodegas);
+                syncBodegaDestinoPrincipalOptions(globalBodegas);
 
                 // 1. Renderizar Tarjetas
                 renderBodegaCards(globalBodegas);
@@ -6157,23 +6199,85 @@ document.addEventListener('DOMContentLoaded', () => {
             });
         }
 
+        function syncInvFilterLocationOptions(bodegas) {
+            const sel = document.getElementById('inv-filter-location');
+            if (!sel || !Array.isArray(bodegas) || !bodegas.length) return;
+            const prev = sel.value || 'all';
+            const BR = window.SAR_BodegaRecepcion;
+            const ya = new Set(Array.from(sel.options).map(o => o.value));
+            bodegas.filter(b => b && b.name && b.archivada !== true && b.isActive !== false).sort((a, b) => String(a.name).localeCompare(String(b.name), 'es')).forEach(b => {
+                const esRec = BR && BR.esRecepcionTransitoria(b);
+                const lbl = esRec && b.bodegaDestino ? `${b.name} (Recepción -> ${b.bodegaDestino})` : b.name;
+                if (ya.has(b.name)) {
+                    const ex = Array.from(sel.options).find(o => o.value === b.name);
+                    if (ex && esRec) ex.textContent = lbl;
+                    return;
+                }
+                const opt = document.createElement('option');
+                opt.value = b.name;
+                opt.textContent = lbl;
+                sel.appendChild(opt);
+                ya.add(b.name);
+            });
+            if (Array.from(sel.options).some(o => o.value === prev)) sel.value = prev;
+        }
+
+        function syncBodegaDestinoPrincipalOptions(bodegas) {
+            const sel = document.getElementById('bodega-destino-principal');
+            if (!sel) return;
+            const prev = sel.value || '';
+            const BR = window.SAR_BodegaRecepcion;
+            const principales = (bodegas || [])
+                .filter(b => b && b.name && b.archivada !== true && b.isActive !== false && !(BR && BR.esRecepcionTransitoria(b)))
+                .sort((a, b) => String(a.name).localeCompare(String(b.name), 'es'));
+            sel.innerHTML = '<option value="">Seleccione bodega principal...</option>' + principales.map(b =>
+                `<option value="${window.escapeHTML(b.name)}" data-id="${window.escapeHTML(b.id || '')}">${window.escapeHTML(b.name)}</option>`
+            ).join('');
+            if (prev && principales.some(b => b.name === prev)) sel.value = prev;
+        }
+
         function renderBodegaCards(bodegas) {
             const container = document.getElementById('bodegas-cards-container');
             const addCardHtml = container.querySelector('.card[onclick]')?.outerHTML || '';
             container.innerHTML = '';
+            const BR = window.SAR_BodegaRecepcion;
+            const rolNow = String(document.body.getAttribute('data-user-role') || '').toLowerCase();
+            const puedeAdmin = ['admin', 'superadmin', 'administrador', 'global'].includes(rolNow);
 
             bodegas.forEach(b => {
+                const esRec = !!(BR && BR.esRecepcionTransitoria(b));
+                const archivada = b.archivada === true || b.isActive === false;
                 const card = document.createElement('div');
                 card.className = 'card clickable-card';
                 card.dataset.id = b.id;
-                card.style.borderTop = `4px solid ${b.type === 'principal' ? 'var(--primary)' : 'var(--purple)'}`;
+                const colorTop = esRec ? '#b45309' : (b.type === 'principal' ? 'var(--primary)' : 'var(--purple)');
+                card.style.borderTop = `4px solid ${colorTop}`;
+                if (archivada) card.style.opacity = '0.72';
+
+                const tipoLbl = esRec ? 'RECEPCIÓN TRANSITORIA' : String(b.type || 'S/I').toUpperCase();
+                const avisoTxt = esRec ? ((b.avisoOperativo || (BR && BR.textoAvisoDefecto(b.bodegaDestino))) || '') : '';
+                const destMeta = esRec && b.bodegaDestino
+                    ? `<div class="brt-card-aviso"><b>Destino: ${window.escapeHTML(b.bodegaDestino)}</b><br>${window.escapeHTML(avisoTxt)}</div>`
+                    : '';
+                const btnConsHtml = esRec && !archivada && puedeAdmin && b.bodegaDestino
+                    ? `<div style="margin-top:8px;"><button type="button" class="btn btn-primary btn-sm brt-card-consolidar" style="width:100%; justify-content:center;">Consolidar en ${window.escapeHTML(b.bodegaDestino)}</button></div>`
+                    : '';
 
                 card.innerHTML = `
-                <div class="card-title" style="color:${b.type === 'principal' ? 'var(--primary)' : 'var(--purple)'}">${window.escapeHTML((b.type || 'S/I').toUpperCase())}</div>
+                <div class="card-title" style="color:${colorTop}">${window.escapeHTML(tipoLbl)}</div>
                 <div class="card-value" style="font-size:20px; margin: 8px 0;">${window.escapeHTML(b.name || 'Sin nombre (ábrela y ponle nombre)')}</div>
-                <div class="flex-bet text-sm text-muted"><span>Cap: ${window.escapeHTML(b.capacityMetrics || 'S/I')}</span><span class="badge-green">${b.isActive ? 'Activa' : 'Inactiva'}</span></div>
+                ${destMeta}<!-- guardian-ok: destMeta escapado con window.escapeHTML -->
+                <div class="flex-bet text-sm text-muted"><span>Cap: ${window.escapeHTML(b.capacityMetrics || 'S/I')}</span><span class="${archivada ? 'badge-gray' : 'badge-green'}">${archivada ? 'Archivada' : 'Activa'}</span></div>
+                ${btnConsHtml}<!-- guardian-ok: btnConsHtml escapado con window.escapeHTML -->
             `;
 
+                const btnC = card.querySelector('.brt-card-consolidar');
+                if (btnC && BR) {
+                    btnC.addEventListener('click', (ev) => {
+                        ev.stopPropagation();
+                        BR.abrirModalConsolidar(b);
+                    });
+                }
                 card.addEventListener('click', () => openBodegaDetail(b));
                 container.appendChild(card);
             });
@@ -6229,8 +6333,35 @@ document.addEventListener('DOMContentLoaded', () => {
         }
 
         function openBodegaDetail(bodega) {
+            const BR = window.SAR_BodegaRecepcion;
+            const esRec = !!(BR && BR.esRecepcionTransitoria(bodega));
+            const archivada = bodega.archivada === true || bodega.isActive === false;
             document.getElementById('modal-bodega-name').innerText = bodega.name || 'Bodega sin nombre';
-            document.getElementById('modal-bodega-type').innerText = (bodega.type || 'S/I').toUpperCase();
+            document.getElementById('modal-bodega-type').innerText = esRec ? 'RECEPCIÓN TRANSITORIA' : (bodega.type || 'S/I').toUpperCase();
+            const statusEl = document.getElementById('modal-bodega-status');
+            if (statusEl) statusEl.innerHTML = archivada ? '<span class="badge-gray">Archivada</span>' : '<span class="badge-green">Operativa</span>';
+
+            const recBanner = document.getElementById('modal-bodega-recepcion-banner');
+            if (recBanner && BR) {
+                BR.pintarAvisoEn(recBanner, bodega, { conAccionConsolidar: false });
+            }
+            const btnCons = document.getElementById('btn-consolidar-bodega');
+            if (btnCons) {
+                const rolNow = String(document.body.getAttribute('data-user-role') || '').toLowerCase();
+                const puedeAdmin = ['admin', 'superadmin', 'administrador', 'global'].includes(rolNow);
+                if (esRec && !archivada && puedeAdmin && bodega.bodegaDestino) {
+                    btnCons.hidden = false;
+                    btnCons.textContent = `Consolidar en ${bodega.bodegaDestino}`;
+                    btnCons.onclick = () => {
+                        const modalEl = document.getElementById('bodega-modal');
+                        if (modalEl) modalEl.classList.remove('active');
+                        BR.abrirModalConsolidar(bodega);
+                    };
+                } else {
+                    btnCons.hidden = true;
+                    btnCons.onclick = null;
+                }
+            }
 
             const modal = document.getElementById('bodega-modal');
             modal.classList.add('active');
@@ -6530,6 +6661,41 @@ document.addEventListener('DOMContentLoaded', () => {
         // CRUD BODEGAS (Admin Only)
         const formBodega = document.getElementById('form-bodegas');
         if (formBodega) {
+            const selTipoBod = document.getElementById('bodega-tipo');
+            const boxRecBod = document.getElementById('bodega-recepcion-fields');
+            const selDestPrinc = document.getElementById('bodega-destino-principal');
+            const inpNomBod = document.getElementById('bodega-nombre');
+            const inpAvisoBod = document.getElementById('bodega-aviso-operativo');
+            let ultimoSugNombre = '';
+            let ultimoSugAviso = '';
+
+            const refrescarCamposRecepcion = () => {
+                const esRec = selTipoBod && selTipoBod.value === 'recepcion_transitoria';
+                if (boxRecBod) boxRecBod.hidden = !esRec;
+                if (selDestPrinc) {
+                    selDestPrinc.required = !!esRec;
+                    if (esRec) syncBodegaDestinoPrincipalOptions(globalBodegas);
+                }
+            };
+            if (selTipoBod) selTipoBod.addEventListener('change', refrescarCamposRecepcion);
+            if (selDestPrinc) {
+                selDestPrinc.addEventListener('change', () => {
+                    const dest = selDestPrinc.value || '';
+                    const BR = window.SAR_BodegaRecepcion;
+                    if (!dest || !BR) return;
+                    const sugNom = BR.nombreSugerido(dest);
+                    const sugAv = BR.textoAvisoDefecto(dest);
+                    if (inpNomBod && (!inpNomBod.value.trim() || inpNomBod.value.trim() === ultimoSugNombre)) {
+                        inpNomBod.value = sugNom;
+                        ultimoSugNombre = sugNom;
+                    }
+                    if (inpAvisoBod && (!inpAvisoBod.value.trim() || inpAvisoBod.value.trim() === ultimoSugAviso)) {
+                        inpAvisoBod.value = sugAv;
+                        ultimoSugAviso = sugAv;
+                    }
+                });
+            }
+
             formBodega.addEventListener('submit', async (e) => {
                 e.preventDefault();
                 const currentRole = document.body.getAttribute('data-user-role');
@@ -6546,18 +6712,40 @@ document.addEventListener('DOMContentLoaded', () => {
 
                 try {
                     bodegaData.name = String(bodegaData.name || '').trim().replace(/\s+/g, ' ');   /* v21.228: sin espacios sobrantes (una «Bodega Transitoria » con espacio final partió el stock en dos) */
-                if (!bodegaData.name) { showToast('Falta el nombre', 'Escribe el nombre de la bodega.', 'warning'); return; }
-                await addDoc(collection(db, 'Bodegas'), {
-                        ...bodegaData,
-                        isActive: bodegaData.isActive === 'true',
-                        usaEstantes: bodegaData.usaEstantes === 'true',
-                        prefijo: String(bodegaData.prefijo || '').trim().toUpperCase().replace(/[^A-Z0-9]/g, '').slice(0, 4),
-                        createdAt: serverTimestamp()
-                    });
+                    if (!bodegaData.name) { showToast('Falta el nombre', 'Escribe el nombre de la bodega.', 'warning'); return; }
+                    const normN = (s) => String(s || '').normalize('NFD').replace(/[\u0300-\u036f]/g, '').toLowerCase().replace(/\s+/g, ' ').trim();
+                    if (globalBodegas.some(b => b && b.archivada !== true && b.isActive !== false && normN(b.name) === normN(bodegaData.name))) {
+                        showToast('Nombre repetido', `Ya existe una bodega activa llamada "${bodegaData.name}".`, 'warning');
+                        return;
+                    }
+                    let payload;
+                    if (bodegaData.type === 'recepcion_transitoria' && window.SAR_BodegaRecepcion) {
+                        const destOpt = selDestPrinc && selDestPrinc.selectedOptions && selDestPrinc.selectedOptions[0];
+                        payload = {
+                            ...window.SAR_BodegaRecepcion.construirDocBodegaRecepcion({
+                                ...bodegaData,
+                                bodegaDestinoId: (destOpt && destOpt.dataset && destOpt.dataset.id) || ''
+                            }),
+                            createdAt: serverTimestamp()
+                        };
+                    } else {
+                        const { bodegaDestino: _bd, avisoOperativo: _ao, ...resto } = bodegaData;
+                        payload = {
+                            ...resto,
+                            isActive: bodegaData.isActive === 'true',
+                            usaEstantes: bodegaData.usaEstantes === 'true',
+                            prefijo: String(bodegaData.prefijo || '').trim().toUpperCase().replace(/[^A-Z0-9]/g, '').slice(0, 4),
+                            createdAt: serverTimestamp()
+                        };
+                    }
+                    await addDoc(collection(db, 'Bodegas'), payload);
                     showToast('Éxito', 'Bodega creada correctamente.', 'success');
                     formBodega.reset();
+                    ultimoSugNombre = '';
+                    ultimoSugAviso = '';
+                    refrescarCamposRecepcion();
                 } catch (err) {
-                    showToast('Error', 'Fallo al registrar la sucursal.', 'error');
+                    showToast('Error', (err && err.message) || 'Fallo al registrar la sucursal.', 'error');
                 }
             });
         }

@@ -593,6 +593,9 @@
     const reqAct = Array.isArray(o.actas) ? Promise.resolve(null) : f.getDocs(f.query(f.collection(D, 'Actas_Entrega'), f.where('estado', '==', 'EMITIDA'), f.limit(1000)));
 
     const [snIns, snBul, snAct] = await Promise.all([reqIns, reqBul, reqAct]);
+    if (window.SAR_BodegaRecepcion && typeof window.SAR_BodegaRecepcion.cargarBodegas === 'function') {
+      await window.SAR_BodegaRecepcion.cargarBodegas(false, { f, db: D }).catch(() => {});
+    }
     const insumos = memIns ? normalizarDocs(memIns) : normalizarDocs(snIns && snIns.docs);
     const bultos = Array.isArray(o.bultos) ? normalizarDocs(o.bultos) : normalizarDocs(snBul && snBul.docs);
     const actas = Array.isArray(o.actas) ? normalizarDocs(o.actas) : normalizarDocs(snAct && snAct.docs);
@@ -811,7 +814,13 @@
         }
       );
 
-      diagHtml = `${kpiHtml}<!-- guardian-ok: kpiHtml usa Number() -->
+      const BR = window.SAR_BodegaRecepcion;
+      const recActivas = BR ? BR.listarActivas() : [];
+      const recStripHtml = recActivas.length
+        ? `<div id="msal-recep-strip">${recActivas.map((b) => BR.bannerHtml(b, { contexto: 'Recepción activa', compacto: true, conAccionConsolidar: true })).join('')}</div>`
+        : '';
+      diagHtml = `${recStripHtml}<!-- guardian-ok: recStripHtml escapado en SAR_BodegaRecepcion -->
+        ${kpiHtml}<!-- guardian-ok: kpiHtml usa Number() -->
         ${sec1}<!-- guardian-ok: sec1 escapado con esc() y Number() -->
         ${sec2}<!-- guardian-ok: sec2 escapado con esc() y Number() -->
         ${sec3}<!-- guardian-ok: sec3 escapado con esc() y Number() -->
@@ -875,6 +884,13 @@
     };
 
     if (ultimoDiag) {
+      r.querySelectorAll('#msal-recep-strip .brt-btn-consolidar').forEach((b) => {
+        b.onclick = () => {
+          const BR = window.SAR_BodegaRecepcion;
+          const bod = BR && BR.obtenerPorNombre(b.dataset.brtNombre || '');
+          if (bod && BR) BR.abrirModalConsolidar(bod, { onDone: () => { const bd = rootEl() && rootEl().querySelector('#sal-btn-diag'); if (bd) bd.click(); } });
+        };
+      });
       r.querySelectorAll('[data-msal-kardex]').forEach((b) => {
         b.onclick = () => {
           const c = ultimoDiag.fichaVsLotes[Number(b.dataset.msalKardex)];

@@ -8707,3 +8707,148 @@ button.btn-ver-reservas.exm-res-link:hover {
 @media (max-width: 640px) {
   .bu-fmt-bar { grid-template-columns: 1fr; }
 }
+
+/* ==========================================================================
+   BODEGAS DE RECEPCIÓN TRANSITORIA (v21.342)
+   ========================================================================== */
+.brt-badge {
+  display: inline-block;
+  margin-left: 6px;
+  padding: 2px 7px;
+  border-radius: 4px;
+  font-size: 11px;
+  font-weight: 600;
+  background: #fef3c7;
+  color: #92400e;
+  border: 1px solid #fcd34d;
+  vertical-align: middle;
+  white-space: nowrap;
+}
+.brt-badge--arch {
+  background: #f1f5f9;
+  color: #475569;
+  border-color: #cbd5e1;
+}
+.brt-pill {
+  display: inline-block;
+  padding: 2px 7px;
+  border-radius: 4px;
+  font-size: 10px;
+  font-weight: 700;
+  letter-spacing: 0.04em;
+  background: #92400e;
+  color: #ffffff;
+}
+.brt-banner {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  flex-wrap: wrap;
+  padding: 12px 14px;
+  margin: 10px 0;
+  border-radius: 8px;
+  background: #fffbeb;
+  border: 1px solid #f59e0b;
+  border-left: 4px solid #b45309;
+  color: #78350f;
+}
+.brt-banner--compact {
+  padding: 8px 12px;
+  margin: 6px 0;
+}
+.brt-banner--arch {
+  background: #f8fafc;
+  border-color: #cbd5e1;
+  border-left-color: #64748b;
+  color: #334155;
+}
+.brt-banner__body { flex: 1 1 260px; min-width: 0; }
+.brt-banner__head { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; margin-bottom: 4px; }
+.brt-banner__title { font-size: 13px; color: #78350f; }
+.brt-banner--arch .brt-banner__title { color: #334155; }
+.brt-banner__text { margin: 0; font-size: 12px; line-height: 1.4; }
+.brt-banner__actions { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; }
+.brt-card-aviso {
+  font-size: 11px;
+  color: #78350f;
+  background: #fffbeb;
+  border: 1px solid #fde68a;
+  border-radius: 6px;
+  padding: 6px 8px;
+  margin: 6px 0 8px;
+  line-height: 1.35;
+}
+.brt-overlay {
+  position: fixed;
+  inset: 0;
+  background: rgba(15, 23, 42, 0.55);
+  z-index: 99990;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  padding: 16px;
+}
+.brt-modal {
+  background: #ffffff;
+  border-radius: 12px;
+  width: 680px;
+  max-width: 100%;
+  max-height: 90vh;
+  display: flex;
+  flex-direction: column;
+  box-shadow: 0 20px 50px rgba(15, 23, 42, 0.25);
+  overflow: hidden;
+}
+.brt-modal__head {
+  display: flex;
+  justify-content: space-between;
+  align-items: flex-start;
+  gap: 12px;
+  padding: 18px 20px 14px;
+  border-bottom: 1px solid var(--border-color, #e2e8f0);
+}
+.brt-modal__head h3 { margin: 6px 0 2px; font-size: 17px; color: #0f172a; }
+.brt-modal__sub { margin: 0; font-size: 13px; color: #475569; }
+.brt-modal__body { padding: 16px 20px; overflow-y: auto; display: flex; flex-direction: column; gap: 14px; }
+.brt-modal__foot {
+  display: flex;
+  justify-content: flex-end;
+  gap: 10px;
+  flex-wrap: wrap;
+  padding: 14px 20px;
+  border-top: 1px solid var(--border-color, #e2e8f0);
+  background: #f8fafc;
+}
+.brt-kpis { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 10px; }
+.brt-kpi {
+  background: #f8fafc;
+  border: 1px solid #e2e8f0;
+  border-radius: 8px;
+  padding: 10px 12px;
+}
+.brt-kpi span { display: block; font-size: 11px; color: #64748b; }
+.brt-kpi strong { display: block; font-size: 18px; color: #0f172a; margin-top: 2px; }
+.brt-alert { border-radius: 8px; padding: 12px; font-size: 13px; }
+.brt-alert p { margin: 4px 0 0; }
+.brt-alert--err { background: #fef2f2; border: 1px solid #fecaca; color: #991b1b; }
+.brt-alert--ok { background: #f0fdf4; border: 1px solid #bbf7d0; color: #166534; }
+.brt-tag-err {
+  display: inline-block;
+  padding: 2px 6px;
+  border-radius: 4px;
+  font-size: 11px;
+  font-weight: 700;
+  background: #fee2e2;
+  color: #991b1b;
+}
+.brt-table-wrap { max-height: 240px; overflow-y: auto; border: 1px solid #e2e8f0; border-radius: 8px; }
+.brt-table { width: 100%; border-collapse: collapse; font-size: 12px; }
+.brt-table th, .brt-table td { padding: 8px 10px; border-bottom: 1px solid #e2e8f0; text-align: left; }
+.brt-table th { background: #f8fafc; font-weight: 600; color: #334155; position: sticky; top: 0; }
+.brt-check { display: flex; align-items: flex-start; gap: 8px; font-size: 13px; color: #0f172a; cursor: pointer; }
+.brt-check input { margin-top: 3px; }
+.brt-prog { font-size: 13px; font-weight: 600; color: #0f172a; }
+@media (max-width: 640px) {
+  .brt-kpis { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+}

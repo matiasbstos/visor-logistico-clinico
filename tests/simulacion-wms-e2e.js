@@ -297,6 +297,7 @@ const SOC = require(R + 'seguimiento-oc.js');
 const ISOC = require(R + 'ingresos-sin-oc.js');
 const Reg = require(R + 'regularizacion-ingresos.js');
 const AE = require(R + 'actas-entrega.js');
+const BR = require(R + 'bodega-recepcion.js');
 require(R + 'cuadre-ingreso.js');
 require(R + 'actas-merma.js');
 require(R + 'ajuste-ui.js');
@@ -1293,10 +1294,112 @@ const _watchdog = setTimeout(() => {
     aliasesProducto: maestroPost.aliases || []
   });
 
+  // 6.7 Bodega de Recepción Transitoria (v21.342): ingreso 100% disponible con sobregiro en destino, bloqueo por reserva, consolidación atómica + LPN + idempotencia + archivado
+  sim.setFlujo('6.7 BODEGA DE RECEPCION TRANSITORIA (v21.342)');
+  const bodRecObj = {
+    id: 'bod-rec-transitoria-e2e',
+    ...BR.construirDocBodegaRecepcion({
+      bodegaDestino: 'Bodega Transitoria',
+      bodegaDestinoId: 'bod-transitoria',
+      managerName: 'QA Recepción',
+      capacityMetrics: '10 pallets'
+    })
+  };
+  db.sembrando = true;
+  await setDoc(doc(db, 'Bodegas', bodRecObj.id), bodRecObj);
+  db.sembrando = false;
+
+  // Generar sobregiro temporal en Bodega Transitoria (+12 sg) y confirmar que Recepción · Bodega Transitoria queda 100% disponible
+  const transAntes67 = await ver('Insumos', fichaTrans.id);
+  const actaSg67 = await AE.emitir({
+    origen: 'Bodega Transitoria',
+    centro: 'CESFAM SOBREGIRO REC',
+    items: [{ id: fichaTrans.id, nombre: PROD_NOMBRE, bodega: 'Bodega Transitoria', cantidad: num(transAntes67.quantity) + 12, codigo: '900001' }],
+    pendientes: [],
+    documentos: []
+  }, EMAIL);
+  void actaSg67;
+
+  await ISOC.confirmar({
+    opId: 'sim-isoc-rec-67',
+    folio: `ING-${anio}-90067`,
+    motivo: 'cenabast',
+    origen: 'PROVEEDOR REC TRANSITORIA',
+    documento: 'GD-REC-67',
+    destino: { nombre: bodRecObj.name, id: bodRecObj.id },
+    lineas: [
+      { nombre: PROD_NOMBRE, tipoInsumo: 'medico', category: 'General', lote: 'LOTE-REC67', vence: '2028-06-30', cantidad: 25 }
+    ]
+  }, { buscarFicha: null });
+  const fichaRec67 = F.todos('Insumos').find(x => x.location === bodRecObj.name && EM.esVigente(x));
+  assert.ok(fichaRec67 && fichaRec67.quantity === 25 && fichaRec67.codigoSAR === 'SAR-900001', '6.7 ficha en Recepción Transitoria debe quedar disponible (25 u.) con SAR-900001');
+
+  // Confirmar que Disponible consolidado suma +25 u. sin verse absorbido por el sobregiro (12 u.) de Bodega Transitoria
+  const grpRec67 = EM.agrupar(F.todos('Insumos').filter(x => EM.esVigente(x) && x.codigoSAR === 'SAR-900001').map(d => ({ id: d.id, data: d })))[0];
+  const dispSinRec = grpRec67.fichas.filter(f => f.bodega !== bodRecObj.name).reduce((s, f) => s + num(f.disponible), 0);
+  assert.strictEqual(grpRec67.disponibleTotal, dispSinRec + 25, '6.7 stock en recepción transitoria debe estar 100% disponible pese a sobregiro en destino');
+
+  // Crear 1 bulto LPN activo en Recepción · Bodega Transitoria
+  const [bultoRec67] = await B.crear({
+    nombre: PROD_NOMBRE, insumoId: fichaRec67.id, codigoSAR: 'SAR-900001', codigoMP: '900001',
+    bodega: bodRecObj.name, lote: 'LOTE-REC67', vence: '2028-06-30', total: 25, porCaja: 25,
+    proveedor: 'PROVEEDOR REC TRANSITORIA', oc: 'OC-REC-67', rec: `ING-${anio}-90067`
+  });
+  const totalBultosAntesCons = F.todos('Contadores').filter(x => x.tipo === 'bulto').length;
+
+  // Bloqueo preventivo de consolidación cuando existe reservado > 0 en la bodega de recepción
+  const actaResRec67 = await AE.emitirDiferido({
+    origen: bodRecObj.name,
+    centro: 'CESFAM BLOQUEO REC',
+    items: [{ id: fichaRec67.id, nombre: PROD_NOMBRE, bodega: bodRecObj.name, cantidad: 5, codigo: '900001', lote: 'LOTE-REC67', vence: '2028-06-30' }],
+    pendientes: [],
+    documentos: []
+  }, EMAIL);
+  const planBloq67 = await BR.planificarConsolidacion(bodRecObj);
+  if (!planBloq67.bloqueado || planBloq67.bloqueos.reservas.length !== 1) {
+    addHallazgo({ paso: '6.7', severidad: 'CRITICA', invariante: 5, titulo: 'Consolidación no bloqueó bodega de recepción con reservado > 0', detalle: JSON.stringify(planBloq67.bloqueos), delta: 0 });
+  }
+  await assert.rejects(
+    () => BR.ejecutarConsolidacion(bodRecObj, { rol: 'superadmin', usuario: EMAIL, consolidacionId: 'e2e-cons-67' }),
+    (err) => err && err.code === 'sar/consolidacion-bloqueada'
+  );
+
+  // Anular acta pendiente en recepción (libera reserva) + verificar bloqueo no-admin + consolidar + re-ejecutar idempotente + archivar
+  await AE.anular(actaResRec67.numero, EMAIL);
+  await assert.rejects(
+    () => BR.ejecutarConsolidacion(bodRecObj, { rol: 'operador', usuario: 'op@sar.cl', consolidacionId: 'e2e-cons-67' }),
+    (err) => err && err.code === 'sar/sin-permiso'
+  );
+  const planOk67 = await BR.planificarConsolidacion(bodRecObj);
+  const rCons67 = await BR.ejecutarConsolidacion(bodRecObj, { rol: 'superadmin', usuario: EMAIL, consolidacionId: 'e2e-cons-67', plan: planOk67 });
+  const rCons67Dup = await BR.ejecutarConsolidacion(bodRecObj, { rol: 'superadmin', usuario: EMAIL, consolidacionId: 'e2e-cons-67', plan: planOk67 });
+  if (rCons67.movidos !== 1 || rCons67.unidades !== 25 || rCons67.bultosReubicados !== 1 || !rCons67.listaParaArchivar || rCons67Dup.yaHechos !== 1) {
+    addHallazgo({ paso: '6.7', severidad: 'CRITICA', invariante: 6, titulo: 'Consolidación o idempotencia falló en 6.7', detalle: JSON.stringify({ rCons67, rCons67Dup }), delta: 0 });
+  }
+  const totalBultosDespCons = F.todos('Contadores').filter(x => x.tipo === 'bulto').length;
+  const bultoRecDesp = await ver('Contadores', 'bulto-' + bultoRec67.folio);
+  if (totalBultosDespCons !== totalBultosAntesCons || !bultoRecDesp || bultoRecDesp.bodegaActual !== 'Bodega Transitoria' || bultoRecDesp.insumoId !== fichaTrans.id) {
+    addHallazgo({ paso: '6.7', severidad: 'CRITICA', invariante: 6, titulo: 'LPN no reubicado limpiamente o duplicado al consolidar', detalle: JSON.stringify({ totalBultosAntesCons, totalBultosDespCons, bultoRecDesp }), delta: 0 });
+  }
+  const rArch67 = await BR.archivarBodegaRecepcion(bodRecObj, { rol: 'superadmin', usuario: EMAIL, consolidacionId: 'e2e-cons-67' });
+  const bodRecFinal = await ver('Bodegas', bodRecObj.id);
+  const bodTransFinal = F.todos('Bodegas').find(b => b.name === 'Bodega Transitoria');
+  if (!rArch67.archivada || !bodRecFinal.archivada || bodRecFinal.isActive !== false || !bodTransFinal || bodTransFinal.name !== 'Bodega Transitoria') {
+    addHallazgo({ paso: '6.7', severidad: 'CRITICA', invariante: 7, titulo: 'Archivado de recepción o preservación de nombre destino falló', detalle: JSON.stringify({ rArch67, bodRecFinal, bodTransFinal }), delta: 0 });
+  }
+  await auditarPaso('6.7', 'Bodega Recepción Transitoria (ingreso, bloqueo reserva, consolidación LPN, archivado)', `INGRESO -> ${bodRecObj.name} -> consolidación -> Bodega Transitoria (+25 LOTE-REC67, ${bultoRec67.folio})`, {
+    kardexViaFirestore: true,
+    excludeMovIds: excludeIds,
+    maestroId: ID_OFICIAL_CEN,
+    idsProducto: [...new Set([ID_OFICIAL_CEN, ID_OFICIAL_CAM, ID_NA_FARM, ID_NA_CEN, fichaTrans.id, movPostFus.destinoId, fichaRec67.id])],
+    nombresProducto: aliasesKdx,
+    aliasesProducto: maestroPost.aliases || []
+  });
+
   // --------------------------------------------------------------------------
   // 5. Reporte estructurado por consola + resumen JSON diagnóstico
   // --------------------------------------------------------------------------
-  console.log('=== BITACORA DE SIMULACION WMS (v21.341) ===');
+  console.log('=== BITACORA DE SIMULACION WMS (v21.342) ===');
   for (const r of logBitacora) {
     console.log([r.paso, r.flujo, r.movimiento, r.contableGlobal, r.disponibleGlobal, r.cuadreLotes, r.cuadreKardex, r.estado].join(' | '));
   }

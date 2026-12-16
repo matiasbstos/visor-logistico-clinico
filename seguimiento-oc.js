@@ -1998,6 +1998,7 @@
                 <button type="button" class="btn btn-primary btn-sm" id="ra-ok">Agregar a la lista</button></div></div>
             <label class="soc-toggle"><input type="checkbox" id="r-lv"> Anotar lote y vencimiento ahora (también se puede hacer después)</label>
             <label>Bodega de destino<span class="r-dest-fila"><select id="r-dest"><option>${esc(central)}</option></select><button type="button" class="btn btn-outline btn-sm" id="r-nueva-b">+ Nueva bodega</button></span></label>
+            <div id="r-dest-recep-aviso" hidden></div>
             <label class="soc-toggle" id="r-stock-w"><input type="checkbox" id="r-stock" checked> Ingresar lo recibido al stock de ${esc(central)} (así se descuenta al entregarlo por acta)</label>
             <label class="soc-toggle"><input type="checkbox" id="r-renombrar-oc" checked> Si cambio «Producto en inventario», corregir también el nombre en esta orden y en la Recepción Conforme</label>
             <label>Observación (opcional)<input type="text" id="r-obs" maxlength="300"></label>
@@ -2218,10 +2219,17 @@
         ov.querySelector('#r-nueva-b').addEventListener('click', () => formNuevaBodega((nombre) => {
             bodegasLista.push(nombre); const sel = ov.querySelector('#r-dest'); sel.insertAdjacentHTML('beforeend', `<option>${esc(nombre)}</option>`); sel.value = nombre; sel.dispatchEvent(new Event('change'));
         }));
+        const pintarAvisoDestOC = () => {
+            const box = ov.querySelector('#r-dest-recep-aviso');
+            if (box && window.SAR_BodegaRecepcion) {
+                window.SAR_BodegaRecepcion.pintarAvisoEn(box, central, { contexto: 'Recepción OC', compacto: true, conAccionConsolidar: false });
+            }
+        };
         ov.querySelector('#r-dest').addEventListener('change', async (e) => {
             central = e.target.value; await cargaNombres();
             const dl = ov.querySelector('#r-inv'); if (dl) dl.innerHTML = nombresAuto().map(n => `<option value="${esc(n)}">`).join('');
             const w = ov.querySelector('#r-stock-w'); if (w && w.lastChild) w.lastChild.textContent = ` Ingresar lo recibido al stock de ${central} (así se descuenta al entregarlo por acta)`;
+            pintarAvisoDestOC();
         });
         ov.querySelectorAll('.r-mc').forEach(c => c.addEventListener('change', () => { sincronizarMemo(); pintar(); resumen(); })); { const t = ov.querySelector('#r-mc-todos'); if (t) t.addEventListener('change', () => { ov.querySelectorAll('.r-mc').forEach(c => { c.checked = t.checked; }); sincronizarMemo(); pintar(); resumen(); }); } ov.querySelector('#r-stock').addEventListener('change', () => { pintar(); resumen(); }); ov.querySelector('#r-lv').addEventListener('change', () => { pintar(); resumen(); });
         const sel = ov.querySelector('#r-col'); const iPropia = cols.findIndex(esCentroPropio); if (iPropia > 0) { sel.selectedIndex = iPropia; ov.querySelectorAll('.r-mc').forEach((c, n) => { c.checked = n === iPropia; }); }
@@ -2230,6 +2238,8 @@
             const dl = ov.querySelector('#r-inv'); if (dl) dl.innerHTML = nombresAuto().map(n => `<option value="${esc(n)}">`).join('');
             const sel = ov.querySelector('#r-dest'); if (sel) { const opts = [...new Set([central, ...bodegasLista])].sort((a, b) => (/central/i.test(b) - /central/i.test(a)) || a.localeCompare(b, 'es')); sel.innerHTML = opts.map(b => `<option${b === central ? ' selected' : ''}>${esc(b)}</option>`).join(''); }
             const w = ov.querySelector('#r-stock-w'); if (w && w.lastChild) w.lastChild.textContent = ` Ingresar lo recibido al stock de ${central} (así se descuenta al entregarlo por acta)`;
+            if (window.SAR_BodegaRecepcion && window.SAR_BodegaRecepcion.cargarBodegas) window.SAR_BodegaRecepcion.cargarBodegas().then(pintarAvisoDestOC).catch(() => {});
+            else pintarAvisoDestOC();
         });
     }
 

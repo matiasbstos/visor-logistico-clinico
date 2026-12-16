@@ -1028,7 +1028,7 @@
           <div><h3>${esc(titulo || 'Confirmar entrega y bodega de destino')}</h3><small>${esc(subtitulo || '')}</small></div>
           <button type="button" class="fp-x" data-g-cancel="1" aria-label="Cerrar">✕</button>
         </div>
-        ${porOrigen.size ? `<div class="si-gate-sec"><span class="si-gate-lbl">Descuento por bodega de origen</span><div class="si-gate-origs">${[...porOrigen.entries()].map(([b, q]) => `<span class="si-gate-orig-chip"><b>${esc(b)}</b>: ${num(q)} u.</span>`).join('')}</div></div>` : ''}
+        ${porOrigen.size ? `<div class="si-gate-sec"><span class="si-gate-lbl">Descuento por bodega de origen</span><div class="si-gate-origs">${[...porOrigen.entries()].map(([b, q]) => `<span class="si-gate-orig-chip"><b>${esc(b)}</b>${window.SAR_BodegaRecepcion ? window.SAR_BodegaRecepcion.badgeHtml(b, { corto: true }) : ''}: ${num(q)} u.</span>`).join('')}</div>${window.SAR_BodegaRecepcion ? [...porOrigen.keys()].map(b => window.SAR_BodegaRecepcion.bannerHtml(b, { contexto: 'Origen de solicitud', compacto: true, conAccionConsolidar: false })).filter(Boolean).join('') : ''}</div>` : ''}<!-- guardian-ok: badgeHtml y bannerHtml escapados en SAR_BodegaRecepcion -->
         ${(tareas || []).length ? `<div class="si-gate-sec"><span class="si-gate-lbl">Detalle de lotes a ingresar (${tareas.length})</span><div class="si-gate-tw"><table class="si-tb"><thead><tr><th>Producto</th><th>Origen</th><th>Lote</th><th>Cant.</th><th>Operación</th></tr></thead><tbody>${tareas.map(t => `<tr><td>${esc((t.l && (t.l.asociado || t.l.nombre)) || '')}</td><td>${esc((t.x && t.x.bodega) || '—')}</td><td>${esc((t.x && t.x.lote) || 'S/L')}</td><td><b>${num(t.x && t.x.qty)}</b></td><td><small>${esc(txtModo(t.modo))}</small></td></tr>`).join('')}</tbody></table></div></div>` : '<p class="si-v">Esta solicitud no tiene lotes pendientes de ingreso; solo se registrará la bodega destino confirmada y se cerrará.</p>'}
         <div class="si-gate-sec si-gate-dest-box">
           <label class="si-l" for="si-gate-dest">Bodega destino donde ingresarán los insumos <span class="si-req">*</span>
@@ -1039,6 +1039,7 @@
           </label>
           <small>Solicitada originalmente: <b>${esc(bodegaSolicitada || 'Sin especificar')}</b>. Puedes mantenerla o reasignarla libremente.</small>
           <div id="si-gate-reasig" class="si-gate-reasig" hidden></div>
+          <div id="si-gate-recep-aviso" hidden></div>
         </div>
         <div class="si-gate-foot">
           <button type="button" class="btn btn-secondary" data-g-cancel="1">Cancelar</button>
@@ -1054,6 +1055,10 @@
         if (reasigEl) {
           reasigEl.hidden = !cambia;
           if (cambia) reasigEl.innerHTML = `Reasignación de bodega: el historial registrará <b>Solicitada: ${esc(bodegaSolicitada)} → Ingresada en: ${esc(val)}</b>.`;
+        }
+        const avRec = ov.querySelector('#si-gate-recep-aviso');
+        if (avRec && window.SAR_BodegaRecepcion) {
+          window.SAR_BodegaRecepcion.pintarAvisoEn(avRec, val, { contexto: 'Destino de solicitud', compacto: true, conAccionConsolidar: false });
         }
       };
       const cerrar = (res) => { document.removeEventListener('keydown', onKey); ov.remove(); resolve(res); };

@@ -601,6 +601,7 @@
             </div>
 
             <div id="reg-bodega-modo-box" class="reg-bodega-reloc" hidden></div>
+            <div id="reg-recep-aviso" hidden></div>
 
             <div class="grid-2-col-even mt-16">
               <div class="form-group">
@@ -677,6 +678,21 @@
       if (match) selBod.value = match.name;
       else if (prev) {
         const o = document.createElement('option'); o.value = prev; o.textContent = prev; selBod.prepend(o); selBod.value = prev;
+      }
+      const pintarAvReg = () => {
+        const bx = $('reg-recep-aviso');
+        if (bx && window.SAR_BodegaRecepcion) {
+          window.SAR_BodegaRecepcion.pintarAvisoEn(bx, selBod.value || '', { contexto: 'Regularización', compacto: true, conAccionConsolidar: false });
+        }
+      };
+      if (!selBod.dataset.brtBound) {
+        selBod.dataset.brtBound = '1';
+        selBod.addEventListener('change', pintarAvReg);
+      }
+      if (window.SAR_BodegaRecepcion && window.SAR_BodegaRecepcion.cargarBodegas) {
+        window.SAR_BodegaRecepcion.cargarBodegas().then(pintarAvReg).catch(() => {});
+      } else {
+        pintarAvReg();
       }
     }
   }

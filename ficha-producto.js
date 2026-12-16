@@ -204,13 +204,17 @@
       const sinResp = window.SAR_Ubicar && window.SAR_Ubicar.sinRespaldo ? docs.flatMap(d => window.SAR_Ubicar.sinRespaldo(d, asg.get(d.id) || []).map(x => ({ ...x, bodega: d.location || '' }))) : [];
       const lleg = EB() ? EB().llegadasPorLote(movs, filas, { bultos }) : [];
       const porBod = {}; filas.forEach(x => { porBod[x.bodega] = (porBod[x.bodega] || 0) + x.cantidad; });
+      const BR = window.SAR_BodegaRecepcion;
+      if (BR && typeof BR.cargarBodegas === 'function') await BR.cargarBodegas().catch(() => {});
+      const bannersRec = BR ? Object.keys(porBod).map(b => BR.bannerHtml(b, { compacto: true, conAccionConsolidar: false })).filter(Boolean).join('') : '';
       const cat = (docs.find(d => d.category && d.category !== 'General') || docs[0] || {}).category || '';
       cuerpo.innerHTML = `<div class="fp-cab">${window.SAR_Imagenes ? window.SAR_Imagenes.thumb(nombre, { codigo, grande: true }) : ''}<div><h2 class="fp-t">${esc(nombre)}</h2><p class="fp-s">${codigo ? 'Cód. MP ' + esc(codigo) + ' · ' : ''}${cat ? esc(cat) + ' · ' : ''}${docs.length} registro(s) en inventario</p>
           <div class="fp-kpis"><div><b>${total.toLocaleString('es-CL')}</b><span>unidades en stock</span></div><div><b>${Object.keys(porBod).length}</b><span>bodega(s)</span></div><div><b>${filas.length ? fmtV(filas[0].vence) : '—'}</b><span>próximo vencimiento</span></div></div></div></div>
         <h3 class="fp-h">Fotos</h3><div id="fp-fotos-c"><p class="fp-v">Cargando fotos…</p></div>
         <h3 class="fp-h">Dónde está y por lote</h3>
+        ${bannersRec}<!-- guardian-ok: bannersRec escapado en SAR_BodegaRecepcion -->
         ${sinResp.length ? `<div class="fp-alerta" role="status">${sinResp.map(x => `<p class="fp-v"><i class="ph-bold ph-warning" aria-hidden="true"></i> <b>Ubicado sin respaldo</b> · ${esc(x.bodega)}, lote ${esc(x.lote)}: ubicadas ${esc(x.asignado)} u. (${esc(x.ubicaciones.join(', '))}) y el stock tiene ${esc(x.stock)}. Revisa el stock o recuenta la ubicación.</p>`).join('')}</div>` : ''}
-        ${filas.length ? `<div class="fp-tw"><table class="fp-tb"><thead><tr><th>Bodega</th><th>Ubicación</th><th>Lote</th><th>Vence</th><th>Cantidad</th></tr></thead><tbody>${filas.map(x => `<tr><td>${esc(x.bodega)}</td><td>${esc(x.estante || ubicTxt(x) || '—')}</td><td>${esc(x.lote)}</td><td class="${venceClase(x.vence)}">${fmtV(x.vence)}</td><td><b>${x.cantidad.toLocaleString('es-CL')}</b></td></tr>`).join('')}</tbody></table></div>` : '<p class="fp-v">Sin stock en ninguna bodega.</p>'}<!-- guardian-ok: venceClase/fmtV dan clase y fecha fijas; cantidad es número -->
+        ${filas.length ? `<div class="fp-tw"><table class="fp-tb"><thead><tr><th>Bodega</th><th>Ubicación</th><th>Lote</th><th>Vence</th><th>Cantidad</th></tr></thead><tbody>${filas.map(x => `<tr><td>${esc(x.bodega)}${BR ? BR.badgeHtml(x.bodega, { corto: true }) : ''}</td><td>${esc(x.estante || ubicTxt(x) || '—')}</td><td>${esc(x.lote)}</td><td class="${venceClase(x.vence)}">${fmtV(x.vence)}</td><td><b>${x.cantidad.toLocaleString('es-CL')}</b></td></tr>`).join('')}</tbody></table></div>` : '<p class="fp-v">Sin stock en ninguna bodega.</p>'}<!-- guardian-ok: venceClase/fmtV dan clase y fecha fijas; cantidad es número; badgeHtml escapa -->
         ${EB() ? `<h3 class="fp-h">Llegadas por lote</h3>${lleg.length ? `<ul class="fp-lleg">${lleg.map(llegadaHTML).join('')}</ul><p class="fp-v">Fecha y OC del primer ingreso de cada lote. Los ingresos antiguos sin N° de OC muestran «—».</p>` : '<p class="fp-v">Sin lotes ni ingresos registrados.</p>'}` : ''}<!-- guardian-ok: llegadaHTML/ocDeIngresoHTML escapan cada dato; fmtF da una fecha -->
         <h3 class="fp-h">Ingresos y movimientos</h3>
         <div class="fp-res">

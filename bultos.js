@@ -1070,7 +1070,7 @@
           maestras: div.maestras,
           interiores: div.interiores,
           formatoMaestra: normalizarFormato(selActual.formato || '100x60'),
-          formatoInterior: '50x30',
+          formatoInterior: normalizarFormato(selActual.formato || '100x60'),
           incluirBodega: !!selActual.incluirBodega,
           preseleccionarPadre: true,
           preseleccionarInteriores: true
@@ -1969,7 +1969,7 @@
     const chkPadreDef = o.preseleccionarPadre != null ? !!o.preseleccionarPadre : true;
     const chkIntDef = o.preseleccionarInteriores != null ? !!o.preseleccionarInteriores : false;
     const fmtMaestraDef = normalizarFormato(o.formatoMaestra || '100x60');
-    const fmtIntDef = normalizarFormato(o.formatoInterior || '50x30');
+    const fmtIntDef = normalizarFormato(o.formatoInterior || '100x60');
     const incBodDef = !!o.incluirBodega;
     return new Promise((resolve) => {
       const ov = ventana(o.titulo || 'Impresión de etiquetas generadas', `
@@ -1978,25 +1978,25 @@
             <b>${esc((padre && padre.nombre) || '')}</b>
             <small>Caja ${esc((padre && padre.folio) || '')}${maestras.length > 1 ? ` (${Number(maestras.length)} cajas maestras)` : ''} · Lote <b>${esc((padre && padre.lote) || 'S/L')}</b>${padre && padre.vence ? ' · Vence ' + esc(fechaCL(padre.vence)) : ''} · <b>${num(padre && padre.contenido)} u.</b>${padre && padre.estado === 'ABIERTA' ? ' (Caja abierta)' : ''} · ${esc((padre && padre.bodega) || '')}</small>
           </div>
-          <p class="si-v" style="margin:6px 0 10px;">Selecciona qué etiquetas deseas imprimir. Cuando hay cajas maestras e internas, se imprimen en tandas separadas para no mezclar rollos en la Zebra.</p>
+          <p class="si-v" style="margin:6px 0 10px;">Por defecto todas las etiquetas salen en <b>100×60 mm</b> (rollo grande). Cambia a 50×30 mm solo si tienes puesto el rollo pequeño en la Zebra.</p>
           <div class="reg-print-opts">
             <label class="reg-print-opt">
               <input type="checkbox" id="bu-sel-padre"${chkPadreDef ? ' checked' : ''}>
               <span><b>Etiqueta Caja Principal (${Number(maestras.length)})</b><small>${esc((padre && padre.folio) || '')} · ${num(padre && padre.contenido)} u.${padreImp ? ' · ya impresa (se reimprimirá)' : ' · pendiente de imprimir'}</small></span>
-              <select id="bu-sel-fmt-m" class="si-in bu-sel-fmt"><option value="100x60"${fmtMaestraDef === '100x60' ? ' selected' : ''}>100×60 mm</option><option value="50x30"${fmtMaestraDef === '50x30' ? ' selected' : ''}>50×30 mm</option></select>
+              <select id="bu-sel-fmt-m" class="si-in bu-sel-fmt" aria-label="Formato etiqueta caja principal"><option value="100x60"${fmtMaestraDef === '100x60' ? ' selected' : ''}>100×60 mm (Grande)</option><option value="50x30"${fmtMaestraDef === '50x30' ? ' selected' : ''}>50×30 mm (Pequeña)</option></select>
             </label>
             <label class="reg-print-opt${usarSoloPend.length ? '' : ' reg-print-opt--dis'}">
               <input type="checkbox" id="bu-sel-ints"${chkIntDef && usarSoloPend.length ? ' checked' : ''}${usarSoloPend.length ? '' : ' disabled'}>
               <span><b>Etiquetas Interiores / Contenido (${Number(usarSoloPend.length)})</b><small>${usarSoloPend.length ? `${Number(usarSoloPend.length)} etiqueta${usarSoloPend.length === 1 ? '' : 's'} activa${usarSoloPend.length === 1 ? '' : 's'} («Va dentro de ${esc((padre && padre.folio) || '')}»)${intsPend.length && intsPend.length < intsActivos.length ? ` · ${Number(intsPend.length)} sin imprimir` : ''}` : 'Esta caja no tiene etiquetas interiores activas para imprimir'}</small></span>
-              <select id="bu-sel-fmt-i" class="si-in bu-sel-fmt"${usarSoloPend.length ? '' : ' disabled'}><option value="50x30"${fmtIntDef === '50x30' ? ' selected' : ''}>50×30 mm</option><option value="100x60"${fmtIntDef === '100x60' ? ' selected' : ''}>100×60 mm</option></select>
+              <select id="bu-sel-fmt-i" class="si-in bu-sel-fmt" aria-label="Formato etiquetas interiores"${usarSoloPend.length ? '' : ' disabled'}><option value="100x60"${fmtIntDef === '100x60' ? ' selected' : ''}>100×60 mm (Grande)</option><option value="50x30"${fmtIntDef === '50x30' ? ' selected' : ''}>50×30 mm (Pequeña)</option></select>
             </label>
             ${intsPend.length > 0 && intsPend.length < intsActivos.length && !o.soloPendientes ? `<label class="reg-print-sub"><input type="checkbox" id="bu-sel-solopend" checked> Imprimir únicamente las interiores pendientes (${Number(intsPend.length)} de ${Number(intsActivos.length)} activas)</label>` : ''}
           </div>
           <label class="bu-chk" style="margin-top:8px;"><input type="checkbox" id="bu-sel-inc-bod"${incBodDef ? ' checked' : ''}> Incluir bodega actual en etiqueta (solo informativo)</label>
           <div class="fp-facc" id="bu-sel-btns" style="display:flex;gap:8px;justify-content:flex-end;flex-wrap:wrap;margin-top:14px;">
             <button type="button" class="btn btn-secondary" id="bu-sel-guardar">${esc(o.textoGuardar || 'Solo guardar (imprimir después)')}</button>
-            <button type="button" class="btn btn-primary" id="bu-sel-imp-m" hidden><i class="ph-bold ph-printer"></i> Imprimir cajas maestras</button>
-            <button type="button" class="btn btn-secondary" id="bu-sel-imp-i" hidden><i class="ph-bold ph-printer"></i> Imprimir internas</button>
+            <button type="button" class="btn btn-primary" id="bu-sel-imp-m" hidden style="display:none;"><i class="ph-bold ph-printer"></i> Imprimir Caja Principal</button>
+            <button type="button" class="btn btn-secondary" id="bu-sel-imp-i" hidden style="display:none;"><i class="ph-bold ph-printer"></i> Imprimir Interiores</button>
             <button type="button" class="btn btn-primary" id="bu-sel-imp"><i class="ph-bold ph-printer"></i> Imprimir selección</button>
           </div>
         </div>`, { encima: true });
@@ -2006,27 +2006,38 @@
       const cP = ov.querySelector('#bu-sel-padre'), cI = ov.querySelector('#bu-sel-ints'), cSP = ov.querySelector('#bu-sel-solopend'), cBod = ov.querySelector('#bu-sel-inc-bod');
       const sFM = ov.querySelector('#bu-sel-fmt-m'), sFI = ov.querySelector('#bu-sel-fmt-i');
       const bImp = ov.querySelector('#bu-sel-imp'), bImpM = ov.querySelector('#bu-sel-imp-m'), bImpI = ov.querySelector('#bu-sel-imp-i');
+      const setVis = (el, mostrar) => { if (!el) return; el.hidden = !mostrar; el.style.display = mostrar ? '' : 'none'; };
       const getInt = () => (cSP && cSP.checked) ? intsPend : usarSoloPend;
       const actualizarBtn = () => {
         const listaInt = getInt();
         const nM = (cP && cP.checked) ? maestras.length : 0;
         const nI = (cI && cI.checked) ? listaInt.length : 0;
+        if (sFM) sFM.disabled = !(cP && cP.checked);
+        if (sFI) sFI.disabled = !(usarSoloPend.length && cI && cI.checked);
         const fm = sFM ? normalizarFormato(sFM.value) : '100x60';
-        const fi = sFI ? normalizarFormato(sFI.value) : '50x30';
+        const fi = sFI ? normalizarFormato(sFI.value) : '100x60';
         const separar = nM > 0 && nI > 0 && fm !== fi;
         if (separar) {
-          bImp.hidden = true;
-          bImpM.hidden = false; bImpM.disabled = false;
-          bImpI.hidden = false; bImpI.disabled = false;
-          bImpM.innerHTML = `<i class="ph-bold ph-printer"></i> Imprimir maestras (${Number(nM)} · ${esc(fm)})`;
-          bImpI.innerHTML = `<i class="ph-bold ph-printer"></i> Imprimir internas (${Number(nI)} · ${esc(fi)})`;
+          setVis(bImp, false);
+          setVis(bImpM, true); bImpM.disabled = false;
+          setVis(bImpI, true); bImpI.disabled = false;
+          bImpM.innerHTML = `<i class="ph-bold ph-printer"></i> 1. Imprimir Caja Principal (${Number(nM)} · ${esc(fm)} mm)`;
+          bImpI.innerHTML = `<i class="ph-bold ph-printer"></i> 2. Imprimir Interiores (${Number(nI)} · ${esc(fi)} mm)`;
         } else {
-          bImpM.hidden = true; bImpI.hidden = true;
-          bImp.hidden = false;
+          setVis(bImpM, false);
+          setVis(bImpI, false);
+          setVis(bImp, true);
           const tot = nM + nI;
           const fmtU = nM > 0 ? fm : fi;
           bImp.disabled = tot === 0;
-          bImp.innerHTML = `<i class="ph-bold ph-printer"></i> Imprimir selección${tot ? ` (${Number(tot)} · ${esc(fmtU)})` : ''}`;
+          const etqBtn = !tot
+            ? 'Selecciona qué imprimir'
+            : (nM > 0 && nI > 0
+              ? `Imprimir todas (${Number(tot)} · ${esc(fmtU)} mm)`
+              : (nM > 0
+                ? `Imprimir Caja Principal (${Number(nM)} · ${esc(fmtU)} mm)`
+                : `Imprimir Interiores (${Number(nI)} · ${esc(fmtU)} mm)`));
+          bImp.innerHTML = `<i class="ph-bold ph-printer"></i> ${etqBtn}`;   /* guardian-ok: etqBtn usa Number() y esc() */
         }
       };
       [cP, cI, cSP, sFM, sFI].forEach(el => { if (el) el.onchange = actualizarBtn; });
@@ -2047,11 +2058,11 @@
         }
       };
       bImpM.onclick = () => correrTanda(bImpM, maestras, sFM ? normalizarFormato(sFM.value) : '100x60', false);
-      bImpI.onclick = () => correrTanda(bImpI, getInt(), sFI ? normalizarFormato(sFI.value) : '50x30', false);
+      bImpI.onclick = () => correrTanda(bImpI, getInt(), sFI ? normalizarFormato(sFI.value) : '100x60', false);
       bImp.onclick = () => {
         const listaInt = getInt();
         const aImprimir = [...(cP && cP.checked ? maestras : []), ...(cI && cI.checked ? listaInt : [])];
-        const fmtU = (cP && cP.checked && maestras.length) ? (sFM ? normalizarFormato(sFM.value) : '100x60') : (sFI ? normalizarFormato(sFI.value) : '50x30');
+        const fmtU = (cP && cP.checked && maestras.length) ? (sFM ? normalizarFormato(sFM.value) : '100x60') : (sFI ? normalizarFormato(sFI.value) : '100x60');
         correrTanda(bImp, aImprimir, fmtU, true);
       };
     });
@@ -2176,9 +2187,9 @@
           const div = dividirPorFormato(l);
           if (fmtSel === 'auto' && div.maestras.length && div.interiores.length) {
             await modalSeleccionImpresion({
-              titulo: 'Separar impresión por rollo (100×60 vs 50×30)',
+              titulo: 'Imprimir cajas maestras e internas',
               padre: div.maestras[0], maestras: div.maestras, interiores: div.interiores,
-              formatoMaestra: '100x60', formatoInterior: '50x30', incluirBodega: incBod,
+              formatoMaestra: '100x60', formatoInterior: '100x60', incluirBodega: incBod,
               preseleccionarPadre: true, preseleccionarInteriores: true
             });
             try { bultos = await listar(5000); } catch (e) { /* queda */ }

@@ -8849,6 +8849,7 @@ button.btn-ver-reservas.exm-res-link:hover {
 .brt-check { display: flex; align-items: flex-start; gap: 8px; font-size: 13px; color: #0f172a; cursor: pointer; }
 .brt-check input { margin-top: 3px; }
 .brt-prog { font-size: 13px; font-weight: 600; color: #0f172a; }
+.btn[hidden], .reg-print-box [hidden], .brt-banner[hidden] { display: none !important; }
 @media (max-width: 640px) {
   .brt-kpis { grid-template-columns: repeat(2, minmax(0, 1fr)); }
 }

@@ -113,24 +113,36 @@
       hist(tx, { type: 'ASIGNACION_BODEGA', insumoName: d.name, item: d.name, quantity: 0, origin: '(sin bodega)', dest: bodega, idInsumoDestino: id, document: 'Salud del inventario', observacion: `Producto con ${num(d.quantity)} u. sin bodega asignado a ${bodega} (sin cambio de stock).` });
     });
   }
-  async function resolverDeuda(id, modo) {
+  const esAdmin = () => {
+    const rol = String((document && document.body && ((document.body.dataset && document.body.dataset.userRole) || (document.body.getAttribute && document.body.getAttribute('data-user-role')))) || '').toLowerCase().trim();
+    return ['admin', 'superadmin', 'administrador', 'global'].includes(rol);
+  };
+  async function resolverDeuda(id, modo, opc) {
+    const o = opc || {};
+    if (modo !== 'descontar') {
+      if (window.SAR_Saldos && typeof window.SAR_Saldos.rectificarSobregiro === 'function') {
+        const res = await window.SAR_Saldos.rectificarSobregiro(id, {
+          stockFisicoReal: o.stockFisicoReal != null ? o.stockFisicoReal : null,
+          motivo: o.motivo || 'Regularización histórica de sobregiro por conteo físico confirmado en bodega.',
+          confirmadoConteo: true,
+          idMov: o.idMov,
+          rol: o.rol
+        });
+        return { modo: 'regularizar', unidades: res.sobregiroSaldado, ...res };
+      }
+      throw new Error('El módulo de saldos (SAR_Saldos.rectificarSobregiro) no está disponible.');
+    }
     const f = fs(); const ref = f.doc(f.collection(db(), 'Insumos'), id); const A = window.SAR_ActasEntrega;
     return f.runTransaction(db(), async (tx) => {
       const sn = await tx.get(ref); if (!sn.exists()) throw new Error('El producto ya no existe.');
       const d = sn.data(); const sg = num(d.sobregiro);
       if (!(sg > 0)) throw new Error('Ya no tiene unidades adeudadas.');
-      const det = (Array.isArray(d.sobregiroDetalle) ? d.sobregiroDetalle : []).filter((s) => num(s.qty) > 0);
-      if (modo === 'descontar') {
-        if (!A || !A.cuadrar) throw new Error('Módulo de actas no disponible: recarga la página.');
-        const c = A.cuadrar(d); if (!(c.cuadrado > 0)) throw new Error('No hay stock para descontar.');
-        const limite = num(d.criticalLimit || d.stock_minimo || 50);
-        tx.update(ref, { quantity: c.quantity, batches: c.batches, sobregiro: c.sobregiro, sobregiroDetalle: c.sobregiroDetalle, isCritical: c.quantity <= limite, updatedAt: f.serverTimestamp() });
-        c.cubiertas.forEach((cu) => window.SAR_Mov.registrar(tx, { efecto: 'STOCK', insumoId: id, bodegaOrigen: String(d.location || '').trim() || 'Bodega Central', bodegaDestino: 'CONSUMO', user: usuario(), documento: cu.acta, type: 'CUADRE_SOBREGIRO', delta: -num(cu.qty), insumoName: d.name || d.code || 'S/N', quantity: num(cu.qty), batch: 'MULTI-LOTE', idInsumoOrigen: id, document: cu.acta, actaId: cu.acta, observacion: `Salud del inventario: ${cu.qty} u. entregadas con el acta ${cu.acta} sin stock en el sistema se descuentan del stock.` }));
-        return { modo, unidades: c.cuadrado };
-      }
-      tx.update(ref, { sobregiro: 0, sobregiroDetalle: [], sobregiroRegularizado: (Array.isArray(d.sobregiroRegularizado) ? d.sobregiroRegularizado : []).concat([{ qty: sg, actas: det.map((s) => ({ acta: s.acta, qty: num(s.qty) })), por: usuario(), en: new Date().toISOString(), stock: num(d.quantity) }]).slice(-20), updatedAt: f.serverTimestamp() });
-      hist(tx, { type: 'REGULARIZA_SOBREGIRO', delta: 0, insumoName: d.name, item: d.name, quantity: sg, origin: d.location || '', idInsumoOrigen: id, document: det.map((s) => s.acta).join(', ') || 'Salud del inventario', observacion: `Regularizado por conteo físico: ${sg} u. entregadas con acta(s) ${det.map((s) => s.acta + ' (' + num(s.qty) + ')').join(', ') || '(sin acta)'} salieron de stock que no estaba ingresado; el stock (${num(d.quantity)}) no cambia.` });
-      return { modo, unidades: sg };
+      if (!A || !A.cuadrar) throw new Error('Módulo de actas no disponible: recarga la página.');
+      const c = A.cuadrar(d); if (!(c.cuadrado > 0)) throw new Error('No hay stock para descontar.');
+      const limite = num(d.criticalLimit || d.stock_minimo || 50);
+      tx.update(ref, { quantity: c.quantity, batches: c.batches, sobregiro: c.sobregiro, sobregiroDetalle: c.sobregiroDetalle, isCritical: c.quantity <= limite, updatedAt: f.serverTimestamp() });
+      c.cubiertas.forEach((cu) => window.SAR_Mov.registrar(tx, { efecto: 'STOCK', insumoId: id, bodegaOrigen: String(d.location || '').trim() || 'Bodega Central', bodegaDestino: 'CONSUMO', user: usuario(), documento: cu.acta, type: 'CUADRE_SOBREGIRO', delta: -num(cu.qty), insumoName: d.name || d.code || 'S/N', quantity: num(cu.qty), batch: 'MULTI-LOTE', idInsumoOrigen: id, document: cu.acta, actaId: cu.acta, observacion: `Salud del inventario: ${cu.qty} u. entregadas con el acta ${cu.acta} sin stock en el sistema se descuentan del stock.` }));
+      return { modo, unidades: c.cuadrado };
     });
   }
 
@@ -792,6 +804,7 @@
               <small>${esc(c.codigoSAR)} · ${esc(c.motivo)}${cobTxt ? ' · Cobertura: ' + esc(cobTxt) : ''}</small>
             </div>
             <div class="shi-acc">
+              ${esAdmin() ? `<button type="button" class="btn btn-primary btn-sm" data-msal-rect="${Number(idx)}">Rectificar por conteo físico</button>` : ''}
               <button type="button" class="btn btn-outline btn-sm" data-msal-cob="${Number(idx)}">${c.puedeCubrir ? 'Ir a Transferencias' : 'Ir a Auditoría'}</button>
             </div>
           </div>`;
@@ -896,6 +909,18 @@
           window.location.hash = (c && c.puedeCubrir) ? 'view-transferencias' : 'view-auditoria';
         };
       });
+      r.querySelectorAll('[data-msal-rect]').forEach((b) => {
+        b.onclick = () => {
+          const c = ultimoDiag.sobregirosCobertura[Number(b.dataset.msalRect)];
+          if (!c || !window.SAR_Saldos || typeof window.SAR_Saldos.abrirModalRectificarSobregiro !== 'function') return;
+          window.SAR_Saldos.abrirModalRectificarSobregiro({
+            docId: c.insumoId,
+            nombre: c.nombre,
+            bodega: c.bodega,
+            onDone: () => { const bd = rootEl() && rootEl().querySelector('#sal-btn-diag'); if (bd) bd.click(); }
+          });
+        };
+      });
     }
 
     if (historialLegacy) {
@@ -937,6 +962,15 @@
       r.querySelectorAll('[data-reg]').forEach((b) => {
         b.onclick = async () => {
           const c = a.deudas[+b.dataset.reg];
+          if (window.SAR_Saldos && typeof window.SAR_Saldos.abrirModalRectificarSobregiro === 'function') {
+            window.SAR_Saldos.abrirModalRectificarSobregiro({
+              docId: c.id,
+              nombre: c.nombre,
+              bodega: c.bodega,
+              onDone: () => { historialLegacy = null; if (btnLeg) btnLeg.click(); }
+            });
+            return;
+          }
           if (await conf({ titulo: 'Regularizar lo adeudado', texto: `<b>${esc(c.nombre)}</b>: las ${c.sobregiro} u. adeudadas se dan por saldadas y el stock sigue en ${c.cantidad}.`, si: 'Regularizar', no: 'Cancelar' })) {
             correr(b, 'Regularizando…', () => resolverDeuda(c.id, 'regularizar'), (x) => `${c.nombre}: ${x.unidades} u. regularizadas`);
           }

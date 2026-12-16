@@ -2501,3 +2501,18 @@ Pedido del usuario (12-12): descargar el contable y el disponible en Excel, mand
   - El aviso de etiquetas activas existentes en `etiquetar()` ofrece directo «Modificar bulto / agregar etiquetas internas» o «Anular etiqueta anterior y reetiquetar».
   - Todo folio `ANULADO` queda bloqueado al pistolear en Lector, Traspasos, Ubicar, Solicitudes y Bultos (informando el folio de reemplazo si existe) y excluido en conciliación LPN y en `salud-inventario.js`.
 - **Pruebas:** ampliadas `tests/etiquetas-mejoras.js`, `tests/bultos-sacar.js`, `tests/lector.js`, `tests/salud-inventario.js` y `tests/simulacion-wms-e2e.js`. Guía agregada en `manual/guias.js`.
+
+### 4.371 Rectificación atómica de sobregiro histórico por conteo físico y cuadre de Kardex (v21.341)
+
+- **Problema detectado:** Los mecanismos previos de regularización de sobregiro (`salud-inventario.js` con `hist(...)` directo y `toma-pantalla.js` / `script.js` con `CUADRE_SOBREGIRO` `delta: 0`) saldaban `sobregiro → 0` en `Insumos`, pero `kardex-producto.js` aplicaba `deltaContable = 0`, generando un descuadre permanente de `-sobregiro` en Kardex Global y por Bodega. Además no existía una acción controlada en Auditoría ni en el Monitor de Salud para confirmar el stock físico real (incluyendo fichas con `quantity === 0`).
+- **Solución atómica e idempotente (`saldos-contables.js`):**
+  - Se implementó `SAR_Saldos.rectificarSobregiro(id, opc)` y su modal controlado `abrirModalRectificarSobregiro(...)`, restringidos a roles `admin` y `superadmin` tanto en UI como en la lógica (`sar/permiso-denegado`).
+  - Exige stock físico real confirmado (`>= reservado`; rechaza con `sar/stock-reservado` si intenta tocar unidades reservadas), motivo obligatorio (`>= 10` caracteres) y confirmación explícita de conteo sin OC/guía pendiente.
+  - Idempotencia garantizada por `idMov` determinista: pre-lectura de `Historial_Movimientos/regsg-<idMov>` al inicio de `runTransaction` y `aju-<idMov>` (solo cuando `Q1 !== Q0`, ajustando lotes reales y conciliando bultos LPN sin crear lotes fantasma).
+  - Registra `REGULARIZA_SOBREGIRO` vía `SAR_Mov.registrar` (cumpliendo `movOk` y `<= 45` campos) y respaldo en `Auditoria/aud-regsg-<idMov>` dentro de la misma transacción.
+- **Unificación de UI y legado (`saldos-contables.js`, `salud-inventario.js`):**
+  - Accesible desde Auditoría → Contable, desglose de Auditoría → Disponible y Sección 5 del Monitor de Salud (manteniendo el diagnóstico principal 100 % solo lectura).
+  - `salud-inventario.js` (`resolverDeuda(id, 'regularizar')`) quedó unificado sobre `SAR_Saldos.rectificarSobregiro` (sin escritura directa con `hist(...)`).
+- **Cuadre matemático en Kardex (`kardex-producto.js`):**
+  - `REGULARIZA_SOBREGIRO` y los asientos históricos `CUADRE_SOBREGIRO` con `delta === 0` aplican `deltaContable = +sobregiroSaldado` en vista Global y de su Bodega (`!loteFiltro`) y `deltaDisponible = 0`, sin alterar el Kardex por lote -> delta `0` en las 7 invariantes.
+- **Pruebas:** ampliadas `tests/kardex.js` (casos `Q0=36→36`, `Q0=50→36` con reserva y LPN, `Q0=0→0`, doble envío idempotente, bloqueo a no-admin y `resolverDeuda`) y `tests/simulacion-wms-e2e.js` (paso `6.6` con 25 pasos · 0 hallazgos). Guía agregada en `manual/guias.js`.

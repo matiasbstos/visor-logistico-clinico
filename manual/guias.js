@@ -120,6 +120,11 @@
             { t: 'Elegir formato 100×60 mm o 50×30 mm', x: 'En Bultos y etiquetas, Impresión por OC, Traspasos y Actas puedes elegir «Caja 100 × 60 mm» (con QR, proveedor y OC) o «Compacta / Interna 50 × 30 mm» (Code 128 optimizado sin QR). Cuando creas cajas maestras con internas, el sistema ofrece imprimir maestras (100×60) e internas (50×30) en tandas separadas para no mezclar rollos en la Zebra.', img: null },
             { t: 'Etiquetar al emitir un Acta de Entrega', x: 'Apenas emites un acta (estado EMITIDA, antes de confirmar entrega), presiona «Etiquetar» desde el aviso, la fila del acta o su detalle. Se abre la misma ventana de Bultos y etiquetas precargada con producto, código SAR, lote, vencimiento y proveedor.', img: null },
             { t: 'Agregar internas o anular y reetiquetar sin duplicados', x: 'Si el producto y lote ya tienen etiqueta activa, el aviso permite «Modificar bulto / agregar etiquetas internas» (conserva el folio maestro) o «Anular etiqueta anterior y reetiquetar» (marca la tanda previa como ANULADO con referencia al reemplazo). Las etiquetas anuladas quedan bloqueadas al pistolear y no alteran el stock.', img: null }
+        ] },
+        { id: 'rectificar-sobregiro', titulo: 'Rectificar sobregiro por conteo físico', resumen: 'Saldar sobregiros históricos sin OC/guía pendiente confirmando el stock físico real con cuadre exacto en Kardex.', vistas: ['view-auditoria', 'view-salud-inventario'], pasos: [
+            { t: 'Abrir desde Auditoría o Monitor de Salud', x: 'Solo administradores pueden usar el botón «Rectificar sobregiro» desde Auditoría → Contable, desde el desglose de Auditoría → Disponible o desde la Sección 5 (Sobregiros) del Monitor de Salud.', img: null },
+            { t: 'Confirmar stock físico real y motivo', x: 'Ingresa las unidades físicas reales contadas en bodega (nunca menos que el stock reservado por actas activas), escribe el motivo obligatorio (mín. 10 caracteres) y marca la confirmación de que no hay OC ni guía pendiente por ingresar.', img: null },
+            { t: 'Resultado atómico y trazable en Kardex', x: 'El sobregiro pasa a 0 sin crear lotes fantasma, se ajusta el stock físico solo si difiere del sistema (conciliando bultos LPN) y queda el asiento REGULARIZA_SOBREGIRO cuadrando Contable, Disponible y por Lote.', img: null }
         ] }
     ];
 })(window);

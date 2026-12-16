@@ -422,11 +422,20 @@
       const qLib = Math.abs(cantidadMostrada);
       deltaContable = qLib;
       deltaDisponible = qLib;
+    } else if (tipoU === 'REGULARIZA_SOBREGIRO') {
+      const qReg = Math.abs(num(m.sobregiroSaldado != null ? m.sobregiroSaldado : cantidadMostrada));
+      deltaContable = loteFiltro ? 0 : qReg;
+      deltaDisponible = 0;
     } else if (tipoU === 'CUADRE_SOBREGIRO') {
       const bajaReal = deltaBase(m) < 0 || num(m.delta) < 0;
       const qCuadre = Math.abs(cantidadMostrada);
-      deltaContable = (loteFiltro && bajaReal) ? -qCuadre : 0;
-      deltaDisponible = bajaReal ? -qCuadre : 0;
+      if (bajaReal) {
+        deltaContable = loteFiltro ? -qCuadre : 0;
+        deltaDisponible = -qCuadre;
+      } else {
+        deltaContable = loteFiltro ? 0 : qCuadre;
+        deltaDisponible = 0;
+      }
     } else if (tipoU === 'REVERSA_CUADRE' || tipoU === 'UNIFICACION_STOCK' || efectoDoc === 'INFO' || normMov.categoria === 'REUBICACION') {
       deltaContable = 0;
       deltaDisponible = 0;

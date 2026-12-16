@@ -14,6 +14,11 @@
     const num = (v) => Number(v) || 0;
     const toast = (t, m, k) => { if (typeof window.showToast === 'function') window.showToast(t, m, k || 'info'); };
     const usuario = () => { const a = window.firebaseAuth; return (a && a.currentUser && a.currentUser.email) || 'Usuario'; };
+    const rolActual = (rolOverride) => String(rolOverride || (document.body && document.body.dataset && document.body.dataset.userRole) || (document.body && document.body.getAttribute && document.body.getAttribute('data-user-role')) || '').toLowerCase().trim();
+    const esAdmin = (rolOverride) => ['admin', 'superadmin', 'administrador', 'global'].includes(rolActual(rolOverride));
+    const limpiaId = (v) => String(v || '').replace(/[^A-Za-z0-9_-]/g, '').slice(0, 64);
+    const nuevoIdMov = () => 'rsg-' + Date.now().toString(36) + '-' + Math.random().toString(36).slice(2, 8);
+    const hoyISO = () => new Date().toISOString().slice(0, 10);
     const clp = (n) => '$' + Math.round(num(n)).toLocaleString('es-CL');
 
     let filas = [], soloPend = false, bodega = '', cargando = false, tab = 'disp', busq = '', cont = null, contCargando = false, contQ = '', libBodega = '', libLote = '', libTipo = '', asigMap = null;
@@ -73,6 +78,428 @@
                 window.SAR_Mov.registrar(tx, { ...(k === 0 ? { ref: hist } : {}), efecto: 'STOCK', insumoId: id, bodegaOrigen: String(d.location || '').trim() || 'Bodega Central', bodegaDestino: 'CONSUMO', documento: ref || '', insumoName: d.name || d.code || 'S/N', quantity: num(cu.qty), type: 'CUADRE_SOBREGIRO', delta: -num(cu.qty), user: usuario(), document: ref || '', batch: lotesCu.length === 1 ? lotesCu[0].lote : 'MULTI-LOTE', ...(lotesCu.length ? { lotes: lotesCu } : {}), idInsumoOrigen: id, observacion: `Cuadre del acta ${cu.acta}${ref ? ' con ' + ref : ''}: ${cu.qty} u. ya entregadas se descuentan del stock ingresado`, actaId: cu.acta });
             });
             return c;
+        });
+    }
+
+    /**
+     * v21.341: Rectificación atómica e idempotente de sobregiro histórico por conteo físico.
+     * - Solo roles admin / superadmin.
+     * - Idempotencia garantizada vía IDs deterministas `regsg-<idMov>` y (si Q1 !== Q0) `aju-<idMov>`.
+     * - Pone sobregiro = 0 dejando quantity y batches[] en el stock físico real confirmado (cero lotes fantasma).
+     */
+    async function rectificarSobregiro(id, opc) {
+        const o = opc || {};
+        if (!esAdmin(o.rol)) {
+            const err = new Error('Solo administradores (admin / superadmin) pueden rectificar sobregiros por conteo físico.');
+            err.code = 'sar/permiso-denegado';
+            throw err;
+        }
+        const docId = String(id || '').trim();
+        if (!docId) throw new Error('Falta el ID de la ficha del insumo.');
+        const motivo = String(o.motivo || '').trim();
+        if (motivo.length < 10) throw new Error('El motivo es obligatorio y debe tener al menos 10 caracteres.');
+        if (o.confirmadoConteo !== true) throw new Error('Debes confirmar el conteo físico en bodega antes de rectificar el sobregiro.');
+        if (!window.SAR_Mov || typeof window.SAR_Mov.registrar !== 'function') throw new Error('El módulo de movimientos (SAR_Mov) no está disponible.');
+
+        const f = o.f || fs(), D = o.db || db();
+        if (!f || !D) throw new Error('Firestore no está disponible.');
+        const idMov = limpiaId(o.idMov) || nuevoIdMov();
+        const insRef = f.doc(f.collection(D, 'Insumos'), docId);
+        const regRef = f.doc(f.collection(D, 'Historial_Movimientos'), 'regsg-' + idMov);
+        const ajuRef = f.doc(f.collection(D, 'Historial_Movimientos'), 'aju-' + idMov);
+        const audRef = f.doc(f.collection(D, 'Auditoria'), 'aud-regsg-' + idMov);
+
+        // Pre-lectura fuera de la transacción de bultos LPN activos por si Q1 < Q0 requiere conciliación atómica
+        let foliosConc = [];
+        const B = window.SAR_Bultos;
+        if (B && typeof B.buscarFoliosActivosParaConciliar === 'function') {
+            try {
+                const mapB = await B.buscarFoliosActivosParaConciliar(f, D, [docId]);
+                foliosConc = Array.isArray(mapB && mapB[docId]) ? mapB[docId] : [];
+            } catch (_) { foliosConc = []; }
+        }
+
+        return f.runTransaction(D, async (tx) => {
+            // 1. Todas las lecturas primero (idempotencia por pre-lectura de regsg-<idMov>)
+            const regSnap = await tx.get(regRef);
+            if (regSnap.exists()) {
+                const prev = regSnap.data() || {};
+                return {
+                    idempotente: true,
+                    yaAplicado: true,
+                    idMov,
+                    regMovId: regRef.id,
+                    sobregiroSaldado: num(prev.sobregiroSaldado != null ? prev.sobregiroSaldado : prev.quantity),
+                    stockAntes: num(prev.saldoAntes),
+                    stockDespues: num(prev.saldoDespues)
+                };
+            }
+            const insSnap = await tx.get(insRef);
+            if (!insSnap.exists()) throw new Error('La ficha del insumo ya no existe.');
+            const d = insSnap.data() || {};
+            if (!esVigenteDoc(d)) throw new Error('Esta ficha fue fusionada y no admite rectificación.');
+
+            const concBultosW = (foliosConc.length && B && typeof B.leerCajasConciliacionTx === 'function')
+                ? await B.leerCajasConciliacionTx(tx, f, D, foliosConc)
+                : null;
+
+            const Q0 = Math.max(0, num(d.quantity));
+            const SG = Math.max(0, num(d.sobregiro));
+            const R = Math.max(0, num(d.reservado));
+            if (!(SG > 0)) throw new Error('Esta ficha ya no tiene sobregiro pendiente por rectificar.');
+            if (o.esperadoSobregiro != null && num(o.esperadoSobregiro) !== SG) {
+                throw new Error(`El sobregiro cambió (${num(o.esperadoSobregiro)} → ${SG} u.) mientras confirmabas; actualiza y vuelve a revisar.`);
+            }
+
+            let QF = o.stockFisicoReal == null ? (Q0 + R) : Number(o.stockFisicoReal);
+            if (!Number.isFinite(QF) || QF < 0 || Math.floor(QF) !== QF) {
+                throw new Error('El stock físico real confirmado debe ser un número entero mayor o igual a 0.');
+            }
+            if (QF < R) {
+                const err = new Error(`Hay ${R} u. reservadas por actas por confirmar en bodega: el stock físico real no puede ser menor a ${R} u.`);
+                err.code = 'sar/stock-reservado';
+                err.disponible = Q0;
+                err.reservado = R;
+                throw err;
+            }
+            const Q1 = QF - R;
+            const deltaQ = Q1 - Q0;
+
+            if (deltaQ < 0 && window.SAR_Reservas && typeof window.SAR_Reservas.validarConsumoContraReserva === 'function') {
+                window.SAR_Reservas.validarConsumoContraReserva({ ...d, sobregiro: 0 }, Math.abs(deltaQ), {
+                    operacion: 'rectificar sobregiro por conteo físico',
+                    nombre: d.name || docId
+                });
+            }
+
+            // 2. Ajuste de lotes SOLO cuando Q1 !== Q0 (sin crear lotes fantasma)
+            const lotesAct = (Array.isArray(d.batches) && d.batches.length)
+                ? d.batches.map(b => ({ ...b, batch: String(b.batch || 'S/L'), quantity: num(b.quantity), expirationDate: String(b.expirationDate || '') }))
+                : (Q0 > 0 ? [{ batch: String(d.batch || 'S/L'), quantity: Q0, expirationDate: String(d.expirationDate || '') }] : []);
+            let lotesFinales = lotesAct;
+            const lotesAfectados = [];
+            let bultosConciliados = [];
+
+            if (deltaQ < 0) {
+                const bajar = Math.abs(deltaQ);
+                const lotePref = String(o.lote || '').trim().toUpperCase();
+                if (lotePref) {
+                    const idx = lotesAct.findIndex(b => String(b.batch || 'S/L').trim().toUpperCase() === lotePref && num(b.quantity) >= bajar);
+                    if (idx < 0) throw new Error(`El lote ${o.lote} no tiene ${bajar} u. disponibles para descontar.`);
+                    lotesAct[idx].quantity = num(lotesAct[idx].quantity) - bajar;
+                    lotesAfectados.push({ lote: lotesAct[idx].batch, vence: lotesAct[idx].expirationDate || '', q: bajar });
+                    lotesFinales = lotesAct.filter(b => num(b.quantity) > 0);
+                } else {
+                    const ord = lotesAct.slice().sort((a, b) => String(a.expirationDate || '9999-12-31').localeCompare(String(b.expirationDate || '9999-12-31')));
+                    let falta = bajar;
+                    for (const lt of ord) {
+                        if (falta <= 0) break;
+                        const toma = Math.min(falta, num(lt.quantity));
+                        if (toma > 0) {
+                            lt.quantity = num(lt.quantity) - toma;
+                            lotesAfectados.push({ lote: lt.batch, vence: lt.expirationDate || '', q: toma });
+                            falta -= toma;
+                        }
+                    }
+                    if (falta > 0) throw new Error('No hay suficiente stock en los lotes para aplicar la rebaja física.');
+                    lotesFinales = ord.filter(b => num(b.quantity) > 0);
+                }
+            } else if (deltaQ > 0) {
+                const loteSum = String(o.lote || '').trim() || (lotesAct[0] && lotesAct[0].batch) || '';
+                if (!loteSum) throw new Error('Para sumar stock físico real debes indicar el lote real del producto (no se crean lotes fantasma).');
+                const venceSum = String(o.vence || '').trim();
+                const idx = lotesAct.findIndex(b => String(b.batch || 'S/L').trim().toUpperCase() === loteSum.toUpperCase() && (!venceSum || String(b.expirationDate || '') === venceSum));
+                if (idx >= 0) {
+                    lotesAct[idx].quantity = num(lotesAct[idx].quantity) + deltaQ;
+                    lotesAfectados.push({ lote: lotesAct[idx].batch, vence: lotesAct[idx].expirationDate || '', q: deltaQ });
+                } else {
+                    lotesAct.push({ batch: loteSum, quantity: deltaQ, expirationDate: venceSum, fechaIngreso: hoyISO() });
+                    lotesAfectados.push({ lote: loteSum, vence: venceSum, q: deltaQ });
+                }
+                lotesFinales = lotesAct.filter(b => num(b.quantity) > 0);
+            }
+
+            const bodegaReal = String(d.location || d.bodegaNombre || '').trim() || 'Bodega Central';
+            const detSg = (Array.isArray(d.sobregiroDetalle) ? d.sobregiroDetalle : []).filter(s => num(s.qty) > 0);
+            const actasRef = detSg.map(s => s.acta).filter(Boolean).join(', ');
+            const codRect = String(o.codigoRectificacion || ('RSG-' + idMov.slice(-8).toUpperCase()));
+            const ahoraISO = new Date().toISOString();
+            const por = usuario();
+            const histReg = (Array.isArray(d.sobregiroRegularizado) ? d.sobregiroRegularizado : []).concat([{
+                qty: SG,
+                stockAntes: Q0,
+                stockDespues: Q1,
+                stockFisicoConfirmado: QF,
+                actas: detSg.map(s => ({ acta: s.acta, qty: num(s.qty) })),
+                motivo: motivo.slice(0, 400),
+                por,
+                en: ahoraISO,
+                idMov
+            }]).slice(-20);
+
+            const upd = {
+                sobregiro: 0,
+                sobregiroDetalle: [],
+                sobregiroRegularizado: histReg,
+                updatedAt: f.serverTimestamp()
+            };
+            if (deltaQ !== 0) {
+                const limite = num(d.criticalLimit || d.stock_minimo || 50);
+                const prox = lotesFinales[0] || null;
+                upd.quantity = Q1;
+                upd.batches = lotesFinales;
+                upd.batch = prox ? prox.batch : '';
+                upd.expirationDate = prox ? (prox.expirationDate || 'N/A') : 'N/A';
+                upd.isCritical = Q1 <= limite;
+            }
+            tx.update(insRef, upd);
+
+            // 3. Conciliación atómica de bultos LPN si el conteo físico redujo stock de algún lote
+            if (concBultosW && deltaQ < 0 && lotesAfectados.length) {
+                const dem = [], vistos = new Set();
+                lotesAfectados.forEach(u => {
+                    const lt = String(u.lote || 'S/L').trim().toUpperCase() || 'S/L';
+                    if (vistos.has(lt)) return;
+                    vistos.add(lt);
+                    const stockLoteDesp = lotesFinales.filter(bt => (String(bt.batch || 'S/L').trim().toUpperCase() || 'S/L') === lt).reduce((s, bt) => s + num(bt.quantity), 0);
+                    dem.push({ insumoId: docId, bodega: bodegaReal, lote: lt, stockFisicoFinal: stockLoteDesp + R, preferidos: Array.isArray(o.cajas) ? o.cajas : [] });
+                });
+                if (dem.length) bultosConciliados = concBultosW(dem, { ref: codRect, motivo: 'Rectificación de sobregiro por conteo físico' });
+            }
+
+            // 4. Asiento AJUSTE_CRITICO solo si el stock físico difiere de Q0 (cuadre exacto por lote)
+            if (deltaQ !== 0) {
+                window.SAR_Mov.registrar(tx, {
+                    ref: ajuRef,
+                    type: 'AJUSTE_CRITICO',
+                    efecto: 'STOCK',
+                    insumoId: docId,
+                    idInsumoOrigen: docId,
+                    insumoName: d.name || d.code || 'S/N',
+                    ...(d.codigoSAR && d.codigoSAR !== '#N/A' ? { codigoSAR: d.codigoSAR } : {}),
+                    bodega: bodegaReal,
+                    delta: deltaQ,
+                    quantity: Math.abs(deltaQ),
+                    ...window.SAR_Mov.extremos(deltaQ, bodegaReal, 'AJUSTE'),
+                    batch: lotesAfectados.length === 1 ? lotesAfectados[0].lote : 'MULTI-LOTE',
+                    lotes: lotesAfectados,
+                    saldoAntes: Q0,
+                    saldoDespues: Q1,
+                    document: codRect,
+                    documento: codRect,
+                    motivo: 'Rectificación de sobregiro por conteo físico',
+                    observacion: `${motivo} · Ajuste físico confirmado: ${Q0} → ${Q1} u. en sistema (${QF} u. físicas).`,
+                    user: por,
+                    idMov
+                });
+            }
+
+            // 5. Asiento inmutable REGULARIZA_SOBREGIRO (salda sobregiro a 0; Kardex recupera +SG en Contable Global/Bodega)
+            window.SAR_Mov.registrar(tx, {
+                ref: regRef,
+                type: 'REGULARIZA_SOBREGIRO',
+                efecto: 'INFO',
+                insumoId: docId,
+                idInsumoOrigen: docId,
+                insumoName: d.name || d.code || 'S/N',
+                ...(d.codigoSAR && d.codigoSAR !== '#N/A' ? { codigoSAR: d.codigoSAR } : {}),
+                bodega: bodegaReal,
+                bodegaOrigen: 'AJUSTE',
+                bodegaDestino: bodegaReal,
+                delta: 0,
+                quantity: SG,
+                sobregiroSaldado: SG,
+                batch: 'N/A',
+                saldoAntes: Q1 - SG,
+                saldoDespues: Q1,
+                document: actasRef || codRect,
+                documento: codRect,
+                motivo: 'Rectificación de sobregiro por conteo físico',
+                observacion: `${motivo} · Sobregiro saldado: ${SG} u.${detSg.length ? ` (actas: ${detSg.map(s => `${s.acta} (${num(s.qty)})`).join(', ')})` : ''}. Stock físico confirmado: ${QF} u. (en sistema: ${Q1} u.${R ? `, reservado: ${R} u.` : ''}).`,
+                user: por,
+                idMov
+            });
+
+            // 6. Respaldo en colección Auditoria dentro de la misma transacción
+            tx.set(audRef, {
+                code: codRect,
+                user: por,
+                item: d.name || d.code || docId,
+                insumoId: docId,
+                bodega: bodegaReal,
+                action: `RECTIFICACION_SOBREGIRO (${SG} u. saldadas; stock sistema ${Q0} → ${Q1} u.)`,
+                justification: motivo.slice(0, 1000),
+                sobregiroSaldado: SG,
+                stockAntes: Q0,
+                stockDespues: Q1,
+                stockFisicoConfirmado: QF,
+                idMov,
+                date: f.serverTimestamp()
+            });
+
+            return {
+                idempotente: false,
+                yaAplicado: false,
+                idMov,
+                codigoRectificacion: codRect,
+                regMovId: regRef.id,
+                ajuMovId: deltaQ !== 0 ? ajuRef.id : null,
+                sobregiroSaldado: SG,
+                stockAntes: Q0,
+                stockDespues: Q1,
+                stockFisicoConfirmado: QF,
+                deltaStock: deltaQ,
+                bultosConciliados
+            };
+        });
+    }
+
+    /** Modal controlado de rectificación de sobregiro por conteo físico (admin / superadmin, sin emojis). */
+    async function abrirModalRectificarSobregiro(params) {
+        const p = params || {};
+        if (!esAdmin()) {
+            toast('Acceso restringido', 'Solo administradores pueden rectificar sobregiros por conteo físico.', 'warning');
+            return null;
+        }
+        const docId = String(p.docId || p.id || '').trim();
+        if (!docId) return null;
+        let d = p.docData || null;
+        try {
+            const f = fs(), D = db();
+            if (f && D && f.getDoc) {
+                const sn = await f.getDoc(f.doc(f.collection(D, 'Insumos'), docId));
+                if (sn.exists()) d = sn.data();
+            }
+        } catch (_) { /* usa docData en memoria si existe */ }
+        if (!d) { toast('Rectificar sobregiro', 'No se encontró la ficha del insumo.', 'error'); return null; }
+
+        const Q0 = Math.max(0, num(d.quantity));
+        const SG = Math.max(0, num(d.sobregiro));
+        const R = Math.max(0, num(d.reservado));
+        if (!(SG > 0)) { toast('Sin sobregiro', 'Esta ficha ya no tiene sobregiro pendiente.', 'info'); return null; }
+
+        const bodegaTxt = String(d.location || d.bodegaNombre || p.bodega || 'Bodega Central').trim();
+        const nomTxt = String(d.name || p.nombre || 'Insumo').trim();
+        const sarTxt = d.codigoSAR && d.codigoSAR !== '#N/A' ? String(d.codigoSAR).trim() : '';
+        const detSg = (Array.isArray(d.sobregiroDetalle) ? d.sobregiroDetalle : []).filter(s => num(s.qty) > 0);
+        const lotesAct = (Array.isArray(d.batches) && d.batches.length)
+            ? d.batches.filter(b => num(b.quantity) > 0)
+            : (Q0 > 0 ? [{ batch: d.batch || 'S/L', quantity: Q0, expirationDate: d.expirationDate || '' }] : []);
+        const idMovFijo = nuevoIdMov();
+
+        const prevModal = document.getElementById('modal-rectificar-sobregiro');
+        if (prevModal) prevModal.remove();
+
+        const actasSgTxt = detSg.map(s => `${s.acta} (${num(s.qty)})`).join(', ');
+        const lotesSgTxt = lotesAct.map(b => `${b.batch || 'S/L'} (${num(b.quantity)} u.)`).join(' · ');
+
+        return new Promise((resolve) => {
+            const ov = document.createElement('div');
+            ov.id = 'modal-rectificar-sobregiro';
+            ov.className = 'res-modal-overlay';
+            ov.setAttribute('role', 'dialog');
+            ov.setAttribute('aria-modal', 'true');
+            ov.innerHTML = `<div class="res-modal-box" style="max-width:580px;">
+              <div class="res-modal-head">
+                <div>
+                  <h3>Rectificar sobregiro por conteo físico</h3>
+                  <p class="res-modal-sub">${esc(nomTxt)}${sarTxt ? ' · ' + esc(sarTxt) : ''} · ${esc(bodegaTxt)}</p>
+                </div>
+                <button type="button" class="btn btn-icon rsg-cerrar" aria-label="Cerrar"><i class="ph ph-x"></i></button>
+              </div>
+              <div class="res-modal-body">
+                <div class="res-modal-resumen">
+                  <div>En sistema actual: <b>${Number(Q0)} u.</b>${R > 0 ? ` · Reservado por actas: <b>${Number(R)} u.</b> (Físico actual: <b>${Number(Q0 + R)} u.</b>)` : ''}</div>
+                  <div>Sobregiro histórico a saldar: <b>${Number(SG)} u.</b>${actasSgTxt ? ' · Actas: ' + esc(actasSgTxt) : ''}</div>
+                  <div>Lotes vigentes en ficha: ${lotesSgTxt ? esc(lotesSgTxt) : 'Sin lotes con stock'}</div>
+                </div>
+                <div style="display:grid;gap:10px;margin-top:12px;">
+                  <label class="bu-l">Stock físico real confirmado en bodega (unidades)
+                    <input id="rsg-fisico" type="number" min="${Number(R)}" step="1" class="form-control" value="${Number(Q0 + R)}" inputmode="numeric">
+                    <small id="rsg-delta-hint">Igual al stock actual en bodega: se saldará el sobregiro (${Number(SG)} u.) sin alterar lotes ni cantidades.</small>
+                  </label>
+                  <div id="rsg-lote-extra" hidden style="display:grid;grid-template-columns:1fr 1fr;gap:8px;">
+                    <label class="bu-l">Lote real para el sobrante
+                      <input id="rsg-lote" type="text" class="form-control" value="${esc(lotesAct[0] ? lotesAct[0].batch : '')}" placeholder="Ej. LOTE-2026A" maxlength="60">
+                    </label>
+                    <label class="bu-l">Vencimiento del lote (opcional)
+                      <input id="rsg-vence" type="date" class="form-control" value="${esc(lotesAct[0] && /^\d{4}-\d{2}-\d{2}/.test(lotesAct[0].expirationDate || '') ? lotesAct[0].expirationDate.slice(0, 10) : '')}">
+                    </label>
+                  </div>
+                  <label class="bu-l">Motivo obligatorio (mín. 10 caracteres)
+                    <textarea id="rsg-motivo" class="form-control" rows="2" maxlength="400" placeholder="Ej. Conteo físico confirmado en bodega; sobregiro histórico sin OC ni guía pendiente por ingresar."></textarea>
+                  </label>
+                  <label class="bu-chk">
+                    <input type="checkbox" id="rsg-conf"> Confirmo conteo físico realizado en bodega y que no existe OC/guía pendiente por ingresar.
+                  </label>
+                </div>
+                <div style="display:flex;justify-content:flex-end;gap:8px;margin-top:14px;">
+                  <button type="button" class="btn btn-outline rsg-cerrar">Cancelar</button>
+                  <button type="button" class="btn btn-primary" id="rsg-ok" disabled>Confirmar rectificación</button>
+                </div>
+              </div>
+            </div>`;
+            document.body.appendChild(ov);
+
+            let terminado = false;
+            const cerrar = (val) => { if (terminado) return; terminado = true; ov.remove(); resolve(val); };
+            ov.addEventListener('click', (e) => { if (e.target === ov || e.target.closest('.rsg-cerrar')) cerrar(null); });
+
+            const inpF = ov.querySelector('#rsg-fisico');
+            const hint = ov.querySelector('#rsg-delta-hint');
+            const boxLote = ov.querySelector('#rsg-lote-extra');
+            const inpLote = ov.querySelector('#rsg-lote');
+            const inpVence = ov.querySelector('#rsg-vence');
+            const inpMot = ov.querySelector('#rsg-motivo');
+            const chkConf = ov.querySelector('#rsg-conf');
+            const btnOk = ov.querySelector('#rsg-ok');
+
+            const validar = () => {
+                const qf = Number(inpF.value);
+                const validoNum = Number.isFinite(qf) && qf >= R && Math.floor(qf) === qf;
+                const q1 = validoNum ? (qf - R) : Q0;
+                const dq = q1 - Q0;
+                if (dq > 0) {
+                    boxLote.hidden = false;
+                    hint.textContent = `Se sumarán +${dq} u. al lote indicado y se saldarán ${SG} u. de sobregiro (Contable final: ${q1} u.).`;
+                } else if (dq < 0) {
+                    boxLote.hidden = true;
+                    hint.textContent = `Se descontarán ${Math.abs(dq)} u. por FEFO (conciliando bultos LPN) y se saldarán ${SG} u. de sobregiro (Contable final: ${q1} u.).`;
+                } else {
+                    boxLote.hidden = true;
+                    hint.textContent = `Igual al stock actual en bodega: se saldará el sobregiro (${SG} u.) sin alterar lotes ni cantidades (Contable final: ${Q0} u.).`;
+                }
+                const motOk = String(inpMot.value || '').trim().length >= 10;
+                const loteOk = dq <= 0 || String(inpLote.value || '').trim().length > 0;
+                btnOk.disabled = !(validoNum && motOk && loteOk && chkConf.checked);
+            };
+            [inpF, inpLote, inpMot, chkConf].forEach(el => { if (el) el.addEventListener('input', validar); if (el) el.addEventListener('change', validar); });
+            validar();
+
+            btnOk.addEventListener('click', async () => {
+                if (btnOk.disabled) return;
+                btnOk.disabled = true;
+                try {
+                    const res = await rectificarSobregiro(docId, {
+                        stockFisicoReal: Math.floor(Number(inpF.value)),
+                        motivo: String(inpMot.value || '').trim(),
+                        confirmadoConteo: true,
+                        lote: String(inpLote.value || '').trim(),
+                        vence: String(inpVence.value || '').trim(),
+                        esperadoSobregiro: SG,
+                        idMov: idMovFijo
+                    });
+                    toast('Sobregiro rectificado', `${nomTxt} (${bodegaTxt}): ${res.sobregiroSaldado} u. saldadas · Contable final ${res.stockDespues} u.`, 'success');
+                    if (typeof window.dispatchEvent === 'function' && typeof window.CustomEvent === 'function') {
+                        window.dispatchEvent(new window.CustomEvent('sar:reservas-actualizadas', { detail: { insumoId: docId } }));
+                    }
+                    if (typeof p.onDone === 'function') await p.onDone(res);
+                    cerrar(res);
+                } catch (e) {
+                    toast('No se rectificó el sobregiro', (e && e.message) || String(e), 'error');
+                    validar();
+                }
+            });
         });
     }
 
@@ -311,7 +738,11 @@
             tablaHtml = `<div class="sal-tabla"><table class="aud-lib"><thead><tr><th>Fecha</th><th>Evento</th><th>Bodega · lote</th><th class="n">Entra</th><th class="n">Sale</th><th class="n">Saldo</th><th>Código · responsable</th></tr></thead><tbody>
             ${cont.lib.map((e, i) => `<tr class="aud-${esc(e.clase)} aud-click" data-ev="${i}" tabindex="0" title="Ver todo el detalle"><td>${esc(fCL(e.f))}</td><td><b>${esc(tipo(e))}</b><small>${esc(e.motivo ? e.motivo + ' · ' : '')}${esc(e.detalle || '')}</small></td><td>${esc(e.bodega || '—')}${e.lote ? '<small>' + esc(e.lote) + '</small>' : ''}</td><td class="n">${e.entra || ''}</td><td class="n">${e.sale || ''}</td><td class="n">${e.mueve ? '<b>' + e.saldo + '</b>' : ''}</td><td>${esc(e.codigo || '')}${e.user ? '<small>' + esc(e.user) + '</small>' : ''}</td></tr>`).join('')}</tbody></table></div>`;
         }
-        return `<div class="aud-cab"><h3>${esc(cont.sel.nombre)}</h3><small>${cont.sel.codigo ? 'ID ' + esc(cont.sel.codigo) + ' · ' : ''}${cont.mios.map(x => esc(x.bodega) + ': ' + num(x.q)).join(' · ')}</small><button type="button" class="btn btn-outline" id="aud-lib-csv"><i class="ph ph-download-simple"></i> Descargar libro (Excel)</button></div>
+        const fichasSgCont = esAdmin() ? (cont.mios || []).filter(x => num(x.sg) > 0) : [];
+        const btnsRectCont = fichasSgCont.length
+            ? fichasSgCont.map(x => `<button type="button" class="btn btn-outline btn-sm aud-rect-sg" data-id="${esc(x.id)}">Rectificar sobregiro (${esc(x.bodega || 'Bodega')}: ${Number(x.sg)} u.)</button>`).join('')
+            : '';
+        return `<div class="aud-cab"><h3>${esc(cont.sel.nombre)}</h3><small>${cont.sel.codigo ? 'ID ' + esc(cont.sel.codigo) + ' · ' : ''}${cont.mios.map(x => esc(x.bodega) + ': ' + num(x.q)).join(' · ')}</small><div style="display:flex;gap:8px;flex-wrap:wrap;">${btnsRectCont}<!-- guardian-ok: btnsRectCont escapado con esc() y Number() --><button type="button" class="btn btn-outline" id="aud-lib-csv"><i class="ph ph-download-simple"></i> Descargar libro (Excel)</button></div></div>
         <div class="sal-res">${k(cont.stock, 'Stock actual (todas las bodegas)', 'var(--sar-blue)')}${k(kdx ? kdx.resumen.saldoContableFinal : cont.porMov, 'Saldo según movimientos', 'var(--sar-green)')}${k(cont.sg, 'Sobregiro', 'var(--sar-orange)')}${k(cont.reservado, 'Reservado por actas', 'var(--sar-yellow)')}</div>
         ${dif ? `<p class="aud-dif">El stock actual difiere en <b>${dif > 0 ? '+' : ''}${num(dif)}</b> u. de lo que suman los movimientos registrados (ingresos anteriores al sistema, tomas de inventario o cargas sin movimiento). Cualquier cambio desde hoy queda con su código.</p>` : '<p class="aud-ok">El stock actual coincide con la suma de los movimientos.</p>'}
         ${filtrosHtml /* guardian-ok: filtrosHtml escapado con esc() y num() */}${tablaHtml /* guardian-ok: tablaHtml escapado con esc() y num() */}`;
@@ -344,9 +775,13 @@
             const desg = EM.construirDesglose(g, { incluirCeros, asignacionesMap: asigMap || window.__exmAsigMap || null, llegadasMap: window.__exmLlegadasMap || null });
             const filasD = desg.visibles.length ? desg.visibles.map(d => {
                 const fr = visPorId.get(d.docId);
-                const acc = fr && fr.estado === 'LISTO'
+                const btnCuad = fr && fr.estado === 'LISTO'
                     ? `<button type="button" class="btn btn-outline btn-sm sal-q" data-id="${esc(d.docId)}">Cuadrar</button>`
                     : (fr && fr.provisional && !fr.codigo ? `<button type="button" class="btn btn-outline btn-sm sal-id" data-id="${esc(d.docId)}" data-n="${esc(fr.nombre)}">Asignar ID</button>` : '');
+                const btnRect = esAdmin() && fr && fr.sg > 0
+                    ? `<button type="button" class="btn btn-outline btn-sm sal-rect" data-id="${esc(d.docId)}">Rectificar sobregiro</button>`
+                    : '';
+                const acc = `${btnCuad}${btnRect}`;
                 const resHtml = d.reservado > 0
                     ? `<br><button type="button" class="btn-ver-reservas exm-res-link" data-doc-id="${esc(d.docId)}" data-bodega="${esc(d.bodega)}" title="Ver reservas activas en ${esc(d.bodega)}">Res. ${num(d.reservado)}</button>`
                     : '';
@@ -411,6 +846,16 @@
             q.addEventListener('input', () => { contQ = q.value; clearTimeout(tmr); tmr = setTimeout(async () => { lista = window.SAR_VidaProducto ? await window.SAR_VidaProducto.sugerencias(q.value) : []; sug.innerHTML = lista.map((x, i) => `<button type="button" class="vp-op" data-i="${i}"><b>${esc(x.nombre)}</b>${x.codigo ? ' <small>ID ' + esc(x.codigo) + '</small>' : ''}</button>`).join(''); }, 250); });
             sug.addEventListener('click', (e) => { const b = e.target.closest('.vp-op'); if (!b) return; const x = lista[Number(b.dataset.i)]; if (x) { contQ = x.nombre; abrirLibro(x); } });
             const c = r.querySelector('#aud-lib-csv'); if (c) c.addEventListener('click', csvLibro);
+            r.querySelectorAll('.aud-rect-sg').forEach(b => b.addEventListener('click', () => {
+                const fr = (cont && cont.mios ? cont.mios.find(x => x.id === b.dataset.id) : null) || filas.find(x => x.id === b.dataset.id);
+                abrirModalRectificarSobregiro({
+                    docId: b.dataset.id,
+                    docData: (fr && fr.raw) || null,
+                    nombre: (fr && fr.nombre) || (cont && cont.sel && cont.sel.nombre) || 'Insumo',
+                    bodega: (fr && fr.bodega) || '',
+                    onDone: async () => { await cargar(); if (cont && cont.sel) await abrirLibro(cont.sel); }
+                });
+            }));
             const fb = r.querySelector('#aud-lib-bod'); if (fb) fb.addEventListener('change', (e) => { libBodega = e.target.value; pintar(); });
             const fl = r.querySelector('#aud-lib-lote'); if (fl) fl.addEventListener('change', (e) => { libLote = e.target.value; pintar(); });
             const ft = r.querySelector('#aud-lib-tipo'); if (ft) ft.addEventListener('change', (e) => { libTipo = e.target.value; pintar(); });
@@ -458,6 +903,16 @@
             try { const c = await window.SAR_Progreso.correr('Cuadrando el insumo…', () => cuadrarUno(b.dataset.id, ref), (x) => `${x.cuadrado} u. descontadas; sobregiro restante: ${x.sobregiro}`, { informe: true }); await cargar(); }
             catch (e) { toast('No se cuadró', e.message, 'error'); b.disabled = false; }
         }));
+        r.querySelectorAll('.sal-rect').forEach(b => b.addEventListener('click', () => {
+            const fr = visPorId.get(b.dataset.id) || filas.find(x => x.id === b.dataset.id);
+            abrirModalRectificarSobregiro({
+                docId: b.dataset.id,
+                docData: (fr && fr.raw) || null,
+                nombre: (fr && fr.nombre) || 'Insumo',
+                bodega: (fr && fr.bodega) || '',
+                onDone: () => cargar()
+            });
+        }));
         r.querySelectorAll('.sal-id').forEach(b => b.addEventListener('click', async () => {
             const cod = (prompt(`ID del producto (Mercado Público) para "${b.dataset.n}":`) || '').replace(/\D/g, '');
             if (!cod) return;
@@ -481,5 +936,6 @@
         });
     }
     function abrir() { cargar(); }
-    window.SAR_Saldos = { detalleMov, abrir, seguir, pintarSeg, _id: (v) => { segId = v; }, fila, csv: (t) => csv(t), datosInforme, _set: (f) => { filas = f; } };
-})(window, document);
+    window.SAR_Saldos = { detalleMov, abrir, seguir, pintarSeg, _id: (v) => { segId = v; }, fila, csv: (t) => csv(t), datosInforme, _set: (f) => { filas = f; }, cuadrarUno, rectificarSobregiro, abrirModalRectificarSobregiro, esAdmin };
+    if (typeof module !== 'undefined' && module.exports) module.exports = window.SAR_Saldos;
+})(typeof window !== 'undefined' ? window : globalThis, typeof document !== 'undefined' ? document : { body: null });

@@ -236,6 +236,163 @@ function t(nombre, fn) {
     assert.ok(M && typeof M.armar === 'function');
   });
 
+  await t('v21.341: Kardex cuadra REGULARIZA_SOBREGIRO y CUADRE_SOBREGIRO historico delta=0 en Global, Bodega y Lote', () => {
+    const movsSg = [
+      { id: 'sg-1', type: 'INGRESO_OC', efecto: 'STOCK', delta: 36, quantity: 36, bodegaOrigen: 'PROVEEDOR', bodegaDestino: 'Bodega Central', batch: 'L-A', lotes: [{ lote: 'L-A', vence: '2029-01-01', q: 36 }], date: '2026-06-01T09:00:00Z' },
+      { id: 'sg-2', type: 'ENTREGA_ACTA', efecto: 'STOCK', delta: 0, quantity: 400, sinRespaldo: 400, bodegaOrigen: 'Bodega Central', bodegaDestino: 'CENTRO:CESFAM', batch: 'N/A', date: '2026-06-02T09:00:00Z' },
+      { id: 'sg-3', type: 'REGULARIZA_SOBREGIRO', efecto: 'STOCK', delta: 0, quantity: 400, sobregiroSaldado: 400, bodegaOrigen: 'AJUSTE', bodegaDestino: 'Bodega Central', batch: 'N/A', date: '2026-06-03T09:00:00Z' }
+    ];
+    const kG = K.construirKardex(movsSg, { orden: 'asc' });
+    assert.strictEqual(kG.resumen.saldoContableFinal, 36);
+    assert.strictEqual(kG.resumen.saldoDisponibleFinal, 36);
+    const kB = K.construirKardex(movsSg, { bodega: 'Bodega Central', orden: 'asc' });
+    assert.strictEqual(kB.resumen.saldoContableFinal, 36);
+    assert.strictEqual(kB.resumen.saldoDisponibleFinal, 36);
+    const kL = K.construirKardex(movsSg, { lote: 'L-A', orden: 'asc' });
+    assert.strictEqual(kL.resumen.saldoContableFinal, 36);
+    assert.strictEqual(kL.filas.length, 1, 'REGULARIZA_SOBREGIRO no altera el kardex por lote');
+
+    // Histórico CUADRE_SOBREGIRO con delta=0 (toma física) también recupera Contable en !loteFiltro
+    const movsHist0 = [
+      movsSg[0],
+      movsSg[1],
+      { id: 'sg-c0', type: 'CUADRE_SOBREGIRO', efecto: 'STOCK', delta: 0, quantity: 400, bodegaOrigen: 'Bodega Central', bodegaDestino: 'CONSUMO', batch: '', date: '2026-06-03T10:00:00Z' }
+    ];
+    assert.strictEqual(K.construirKardex(movsHist0, { orden: 'asc' }).resumen.saldoContableFinal, 36);
+    assert.strictEqual(K.construirKardex(movsHist0, { bodega: 'Bodega Central', orden: 'asc' }).resumen.saldoContableFinal, 36);
+    assert.strictEqual(K.construirKardex(movsHist0, { lote: 'L-A', orden: 'asc' }).resumen.saldoContableFinal, 36);
+  });
+
+  await t('v21.341: SAR_Saldos.rectificarSobregiro (Q0=36->36, Q0=50->36 con reserva+LPN, Q0=0->0, idempotencia, rol y resolverDeuda)', async () => {
+    const { crear } = require('./apoyo/fsmem.js');
+    const F = crear();
+    global.document = { body: { dataset: { userRole: 'superadmin' }, getAttribute: (a) => (a === 'data-user-role' ? 'superadmin' : '') } };
+    window.firebaseFirestore = F;
+    window.firebaseDb = F.db;
+    window.firebaseAuth = { currentUser: { email: 'admin@sar.cl', uid: 'u-adm' } };
+    window.showToast = () => {};
+    delete require.cache[require.resolve('../reservas-inventario.js')];
+    delete require.cache[require.resolve('../bultos.js')];
+    delete require.cache[require.resolve('../actas-entrega.js')];
+    delete require.cache[require.resolve('../saldos-contables.js')];
+    delete require.cache[require.resolve('../salud-inventario.js')];
+    require('../reservas-inventario.js');
+    require('../bultos.js');
+    require('../actas-entrega.js');
+    const Saldos = require('../saldos-contables.js');
+    const Salud = require('../salud-inventario.js');
+
+    // Caso 1: Q0=36, SG=400, Q1=36 (sin lotes fantasma, sobregiro=0, Kardex delta=0)
+    await F.setDoc(F.doc(F.collection(F.db, 'Insumos'), 'ins-c1'), {
+      codigoSAR: 'SAR-001001', name: 'APOSITO C1', location: 'Bodega Central',
+      quantity: 36, reservado: 0, sobregiro: 400,
+      sobregiroDetalle: [{ acta: 'AE-2026-0100', qty: 400 }],
+      batches: [{ batch: 'L1', quantity: 36, expirationDate: '2029-05-01' }]
+    });
+    const r1 = await Saldos.rectificarSobregiro('ins-c1', {
+      stockFisicoReal: 36, motivo: 'Conteo fisico confirmado sin OC pendiente', confirmadoConteo: true, idMov: 'case-c1'
+    });
+    assert.strictEqual(r1.idempotente, false);
+    assert.strictEqual(r1.sobregiroSaldado, 400);
+    assert.strictEqual(r1.ajuMovId, null, 'cuando Q1===Q0 no crea AJUSTE_CRITICO ni toca lotes');
+    const d1 = (await F.getDoc(F.doc(F.collection(F.db, 'Insumos'), 'ins-c1'))).data();
+    assert.strictEqual(d1.quantity, 36);
+    assert.strictEqual(d1.sobregiro, 0);
+    assert.strictEqual(d1.batches.length, 1);
+    assert.strictEqual(d1.batches[0].quantity, 36);
+    const movReg1 = (await F.getDoc(F.doc(F.collection(F.db, 'Historial_Movimientos'), 'regsg-case-c1'))).data();
+    assert.strictEqual(movReg1.type, 'REGULARIZA_SOBREGIRO');
+    assert.ok(Object.keys(movReg1).length <= 45, 'cumple MAX_CAMPOS <= 45');
+    // Doble envío idempotente con el mismo idMov
+    const r1Dup = await Saldos.rectificarSobregiro('ins-c1', {
+      stockFisicoReal: 36, motivo: 'Conteo fisico confirmado sin OC pendiente', confirmadoConteo: true, idMov: 'case-c1'
+    });
+    assert.strictEqual(r1Dup.idempotente, true);
+    assert.strictEqual(r1Dup.yaAplicado, true);
+
+    // Bloqueo de rol no-admin
+    await F.setDoc(F.doc(F.collection(F.db, 'Insumos'), 'ins-rol'), {
+      name: 'INSUMO ROL', location: 'Bodega Central', quantity: 10, sobregiro: 5, batches: [{ batch: 'LR', quantity: 10 }]
+    });
+    await assert.rejects(
+      () => Saldos.rectificarSobregiro('ins-rol', { stockFisicoReal: 10, motivo: 'Intento operador no autorizado', confirmadoConteo: true, rol: 'operador' }),
+      (e) => e && e.code === 'sar/permiso-denegado'
+    );
+
+    // Caso 2: Q0=50, reservado=10 (fisico actual=60), SG=400 -> confirma fisico real=46 (Q1=36, delta=-14), rechaza fisico<10, concilia bulto LPN
+    await F.setDoc(F.doc(F.collection(F.db, 'Insumos'), 'ins-c2'), {
+      codigoSAR: 'SAR-001002', name: 'SUERO C2', location: 'Bodega CAM',
+      quantity: 50, reservado: 10, reservas: { 'AE-2026-0200': 10 }, sobregiro: 400,
+      sobregiroDetalle: [{ acta: 'AE-2026-0199', qty: 400 }],
+      batches: [{ batch: 'L2', quantity: 50, expirationDate: '2029-06-01' }]
+    });
+    await F.setDoc(F.doc(F.collection(F.db, 'Contadores'), 'bulto-BUL-2026-009500'), {
+      tipo: 'bulto', folio: 'BUL-2026-009500', estado: 'CERRADA', insumoId: 'ins-c2',
+      nombre: 'SUERO C2', bodega: 'Bodega CAM', bodegaActual: 'Bodega CAM', lote: 'L2', contenido: 60, inicial: 60, historial: []
+    });
+    // Rechazo si fisico < reservado (8 < 10)
+    await assert.rejects(
+      () => Saldos.rectificarSobregiro('ins-c2', { stockFisicoReal: 8, motivo: 'Intento bajo reservado activo', confirmadoConteo: true, idMov: 'case-c2-bad' }),
+      (e) => e && e.code === 'sar/stock-reservado'
+    );
+    const r2 = await Saldos.rectificarSobregiro('ins-c2', {
+      stockFisicoReal: 46, motivo: 'Conteo fisico real 46 u. (36 disp + 10 res)', confirmadoConteo: true, idMov: 'case-c2'
+    });
+    assert.strictEqual(r2.stockAntes, 50);
+    assert.strictEqual(r2.stockDespues, 36);
+    assert.strictEqual(r2.deltaStock, -14);
+    assert.strictEqual(r2.ajuMovId, 'aju-case-c2');
+    const d2 = (await F.getDoc(F.doc(F.collection(F.db, 'Insumos'), 'ins-c2'))).data();
+    assert.strictEqual(d2.quantity, 36);
+    assert.strictEqual(d2.reservado, 10);
+    assert.strictEqual(d2.sobregiro, 0);
+    assert.strictEqual(d2.batches[0].quantity, 36);
+    const b2 = (await F.getDoc(F.doc(F.collection(F.db, 'Contadores'), 'bulto-BUL-2026-009500'))).data();
+    assert.strictEqual(b2.contenido, 46, 'bulto LPN conciliado al stock fisico final (36 + 10 reservado = 46)');
+    // Verificar Kardex del Caso 2 (base 60 ingreso - 10 reserva - 400 sinRespaldo + ajuste -14 + regulariza +400 = 36)
+    const movAju2 = (await F.getDoc(F.doc(F.collection(F.db, 'Historial_Movimientos'), 'aju-case-c2'))).data();
+    const movReg2 = (await F.getDoc(F.doc(F.collection(F.db, 'Historial_Movimientos'), 'regsg-case-c2'))).data();
+    const libroC2 = [
+      { id: 'c2-ing', type: 'INGRESO_OC', efecto: 'STOCK', delta: 60, quantity: 60, bodegaOrigen: 'PROVEEDOR', bodegaDestino: 'Bodega CAM', batch: 'L2', lotes: [{ lote: 'L2', q: 60 }], date: '2026-06-01T08:00:00Z' },
+      { id: 'c2-res', type: 'RESERVA_ACTA', efecto: 'RESERVA', delta: -10, quantity: 10, bodegaOrigen: 'Bodega CAM', bodegaDestino: 'CENTRO:X', batch: 'L2', lotes: [{ lote: 'L2', q: 10 }], date: '2026-06-02T08:00:00Z' },
+      { id: 'c2-sg', type: 'ENTREGA_ACTA', efecto: 'STOCK', delta: 0, quantity: 400, sinRespaldo: 400, bodegaOrigen: 'Bodega CAM', bodegaDestino: 'CENTRO:Y', batch: 'N/A', date: '2026-06-03T08:00:00Z' },
+      { ...movAju2, id: 'aju-case-c2', date: '2026-06-04T08:00:00Z' },
+      { ...movReg2, id: 'regsg-case-c2', date: '2026-06-04T08:00:01Z' }
+    ];
+    assert.strictEqual(K.construirKardex(libroC2, { orden: 'asc' }).resumen.saldoContableFinal, 36);
+    assert.strictEqual(K.construirKardex(libroC2, { bodega: 'Bodega CAM', orden: 'asc' }).resumen.saldoContableFinal, 36);
+    assert.strictEqual(K.construirKardex(libroC2, { lote: 'L2', orden: 'asc' }).resumen.saldoContableFinal, 36);
+
+    // Caso 3: Q0=0, SG=400, Q1=0 (sin stock en sistema)
+    await F.setDoc(F.doc(F.collection(F.db, 'Insumos'), 'ins-c3'), {
+      codigoSAR: 'SAR-001003', name: 'GASA C3', location: 'Bodega Transitoria',
+      quantity: 0, reservado: 0, sobregiro: 400, sobregiroDetalle: [{ acta: 'AE-2026-0300', qty: 400 }], batches: []
+    });
+    const r3 = await Saldos.rectificarSobregiro('ins-c3', {
+      stockFisicoReal: 0, motivo: 'Conteo fisico confirma cero unidades en bodega', confirmadoConteo: true, idMov: 'case-c3'
+    });
+    assert.strictEqual(r3.stockDespues, 0);
+    assert.strictEqual(r3.sobregiroSaldado, 400);
+    assert.strictEqual(r3.ajuMovId, null);
+    const d3 = (await F.getDoc(F.doc(F.collection(F.db, 'Insumos'), 'ins-c3'))).data();
+    assert.strictEqual(d3.quantity, 0);
+    assert.strictEqual(d3.sobregiro, 0);
+    assert.strictEqual(d3.batches.length, 0);
+
+    // Caso 4: resolverDeuda('regularizar') en salud-inventario.js unificado vía SAR_Saldos.rectificarSobregiro
+    await F.setDoc(F.doc(F.collection(F.db, 'Insumos'), 'ins-c4'), {
+      codigoSAR: 'SAR-001004', name: 'GUANTE C4', location: 'Bodega Central',
+      quantity: 12, reservado: 0, sobregiro: 25, sobregiroDetalle: [{ acta: 'AE-2026-0400', qty: 25 }],
+      batches: [{ batch: 'L4', quantity: 12 }]
+    });
+    const r4 = await Salud.resolverDeuda('ins-c4', 'regularizar', { idMov: 'case-c4' });
+    assert.strictEqual(r4.unidades, 25);
+    const movReg4 = (await F.getDoc(F.doc(F.collection(F.db, 'Historial_Movimientos'), 'regsg-case-c4'))).data();
+    assert.strictEqual(movReg4.type, 'REGULARIZA_SOBREGIRO');
+    assert.strictEqual(movReg4.bodegaOrigen, 'AJUSTE');
+    assert.strictEqual(movReg4.bodegaDestino, 'Bodega Central');
+  });
+
   console.log(`\n${ok} ok, ${mal} con falla`);
   process.exit(mal ? 1 : 0);
 })();

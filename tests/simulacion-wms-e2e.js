@@ -1254,10 +1254,49 @@ const _watchdog = setTimeout(() => {
     aliasesProducto: maestroPost.aliases || []
   });
 
+  // 6.6 Rectificación de sobregiro por conteo físico (v21.341): generar sobregiro en Transitoria y rectificarlo con delta 0 en las 7 invariantes
+  sim.setFlujo('6.6 RECTIFICACION SOBREGIRO POR CONTEO FISICO (v21.341)');
+  const transAntes66 = await ver('Insumos', fichaTrans.id);
+  const actaSg66 = await AE.emitir({
+    origen: 'Bodega Transitoria',
+    centro: 'CESFAM RECTIFICACION',
+    items: [{ id: fichaTrans.id, nombre: PROD_NOMBRE, bodega: 'Bodega Transitoria', cantidad: num(transAntes66.quantity) + 30, codigo: '900001' }],
+    pendientes: [],
+    documentos: []
+  }, EMAIL);
+  void actaSg66;
+  const transConSg66 = await ver('Insumos', fichaTrans.id);
+  if (num(transConSg66.sobregiro) !== 30 || num(transConSg66.quantity) !== 0) {
+    addHallazgo({ paso: '6.6', severidad: 'CRITICA', invariante: 5, titulo: 'Precondición sobregiro 30 en Transitoria no se generó', detalle: JSON.stringify(transConSg66), delta: num(transConSg66.sobregiro) - 30 });
+  }
+  const rRect66 = await window.SAR_Saldos.rectificarSobregiro(fichaTrans.id, {
+    stockFisicoReal: 0,
+    motivo: 'Conteo fisico E2E confirma 0 u. en Transitoria y sin OC pendiente',
+    confirmadoConteo: true,
+    idMov: 'e2e-rect-66'
+  });
+  const rRect66Dup = await window.SAR_Saldos.rectificarSobregiro(fichaTrans.id, {
+    stockFisicoReal: 0,
+    motivo: 'Conteo fisico E2E confirma 0 u. en Transitoria y sin OC pendiente',
+    confirmadoConteo: true,
+    idMov: 'e2e-rect-66'
+  });
+  if (!rRect66 || rRect66.sobregiroSaldado !== 30 || !rRect66Dup.idempotente) {
+    addHallazgo({ paso: '6.6', severidad: 'CRITICA', invariante: 7, titulo: 'rectificarSobregiro no saldó 30 u. o falló idempotencia', detalle: JSON.stringify({ rRect66, rRect66Dup }), delta: 0 });
+  }
+  await auditarPaso('6.6', 'Rectificación sobregiro por conteo físico (Transitoria 30 -> 0)', 'ENTREGA_ACTA (+30 sg) + REGULARIZA_SOBREGIRO (30 -> 0, idempotente)', {
+    kardexViaFirestore: true,
+    excludeMovIds: excludeIds,
+    maestroId: ID_OFICIAL_CEN,
+    idsProducto: [...new Set([ID_OFICIAL_CEN, ID_OFICIAL_CAM, ID_NA_FARM, ID_NA_CEN, fichaTrans.id, movPostFus.destinoId])],
+    nombresProducto: aliasesKdx,
+    aliasesProducto: maestroPost.aliases || []
+  });
+
   // --------------------------------------------------------------------------
   // 5. Reporte estructurado por consola + resumen JSON diagnóstico
   // --------------------------------------------------------------------------
-  console.log('=== BITACORA DE SIMULACION WMS (v21.340) ===');
+  console.log('=== BITACORA DE SIMULACION WMS (v21.341) ===');
   for (const r of logBitacora) {
     console.log([r.paso, r.flujo, r.movimiento, r.contableGlobal, r.disponibleGlobal, r.cuadreLotes, r.cuadreKardex, r.estado].join(' | '));
   }

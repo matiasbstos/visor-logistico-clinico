@@ -122,12 +122,14 @@
     return Math.max(1, Math.min(999, n || 1));
   }
 
-  /** Rasteriza el emblema institucional monocromo (assets/logo/marca-monocromo.svg: hexágono + cruz) en ^GFA. */
+  /** Rasteriza el emblema institucional monocromo (assets/logo/marca-monocromo.svg: hexágono + cruz) en ^GFA.
+   *  compacto = true: versión 24×24 dots (3 mm a 203 dpi) / 40×40 dots (300 dpi) para cabecera 50×30 mm. */
   const _logoCache = {};
-  function logoGFA(dpi) {
+  function logoGFA(dpi, compacto) {
     const d = normalizarDpi(dpi);
-    if (_logoCache[d]) return _logoCache[d];
-    const side = d === 300 ? 72 : 48; // ~6 mm exactos en ambos DPI (múltiplo de 8)
+    const key = d + (compacto ? '_c' : '');
+    if (_logoCache[key]) return _logoCache[key];
+    const side = compacto ? (d === 300 ? 40 : 24) : (d === 300 ? 72 : 48); // múltiplo exacto de 8
     const bytesRow = side / 8;
     const totalBytes = bytesRow * side;
     const hexRows = [];
@@ -160,8 +162,8 @@
       hexRows.push(rowHex);
     }
     const gfa = `^GFA,${totalBytes},${totalBytes},${bytesRow},${hexRows.join('')}`;
-    _logoCache[d] = { gfa, side, bytesRow, totalBytes };
-    return _logoCache[d];
+    _logoCache[key] = { gfa, side, bytesRow, totalBytes };
+    return _logoCache[key];
   }
 
   /** Estima módulos Code 128 Auto (Subset B + Subset C en pares numéricos) para calcular quiet zone real en dots. */
@@ -375,6 +377,9 @@
     const qzReal = Math.min(xBar, dim.pw - (xBar + anchoBar));
     const hBar = sc(8.2);
 
+    // Logo monocromo compacto (24×24 dots a 203 dpi = 3×3 mm) en banda superior izquierda
+    const logoC = logoGFA(dpi, true);
+
     const lineas = [
       '^XA',
       '^CI28',
@@ -383,10 +388,11 @@
       '^LH0,0',
       `^LS${offX}`,
       `^LT${offY}`,
-      // Cabecera compacta
-      `^FO${sc(1.8)},${sc(1.0)}^A0N,${sc(2.6)},${sc(2.6)}^FB${sc(23)},1,0,L,0^FD${limpiarZPL(cabIzq, 18)}^FS`,
-      `^FO${sc(24)},${sc(1.0)}^A0N,${sc(2.5)},${sc(2.5)}^FB${sc(24.2)},1,0,R,0^FD${limpiarZPL(cabDer, 22)}^FS`,
-      `^FO${sc(1.8)},${sc(4.4)}^GB${sc(46.4)},${sc(0.3)},${sc(0.3)}^FS`,
+      // Cabecera compacta: logo ^GFA + codigoSAR/BULTO desplazado en X + cantidad/índice derecha
+      `^FO${sc(1.6)},${sc(0.7)}${logoC.gfa}^FS`,
+      `^FO${sc(5.4)},${sc(1.1)}^A0N,${sc(2.5)},${sc(2.5)}^FB${sc(20.0)},1,0,L,0^FD${limpiarZPL(cabIzq, 16)}^FS`,
+      `^FO${sc(25.5)},${sc(1.1)}^A0N,${sc(2.5)},${sc(2.5)}^FB${sc(22.7)},1,0,R,0^FD${limpiarZPL(cabDer, 20)}^FS`,
+      `^FO${sc(1.6)},${sc(4.4)}^GB${sc(46.8)},${sc(0.3)},${sc(0.3)}^FS`,
       // Producto (máx 2 líneas)
       `^FO${sc(1.8)},${sc(5.2)}^A0N,${sc(2.6)},${sc(2.6)}^FB${sc(46.4)},2,${sc(0.2)},L,0^FD${nombre}^FS`,
       // Lote + Vencimiento
@@ -451,6 +457,7 @@
     const modeloTxt = `ZEBRA ZD230 · ${dpi} dpi`;
 
     if (fmt === '50x30') {
+      const logoC = logoGFA(dpi, true);
       const modEst = estimarModulosCode128(uidLimpio);
       const by = Math.max(1, Math.min(2, Math.floor((dim.pw - 2 * dim.quietZoneMinDots) / modEst)));
       const xBar = Math.max(dim.quietZoneMinDots, Math.floor((dim.pw - modEst * by) / 2));
@@ -462,9 +469,11 @@
         '^LH0,0',
         `^LS${offX}`,
         `^LT${offY}`,
-        `^FO${sc(2)},${sc(1.4)}^A0N,${sc(2.6)},${sc(2.6)}^FB${sc(46)},1,0,C,0^FD${modeloTxt}^FS`,
-        `^FO${sc(2)},${sc(4.8)}^A0N,${sc(3.2)},${sc(3.2)}^FB${sc(46)},1,0,C,0^FD${rolloTxt}^FS`,
-        `^FO${sc(2)},${sc(9.0)}^A0N,${sc(2.5)},${sc(2.5)}^FB${sc(46)},1,0,C,0^FD${alias}^FS`,
+        `^FO${sc(1.6)},${sc(0.8)}${logoC.gfa}^FS`,
+        `^FO${sc(5.4)},${sc(1.2)}^A0N,${sc(2.5)},${sc(2.5)}^FB${sc(42.8)},1,0,L,0^FD${modeloTxt}^FS`,
+        `^FO${sc(1.6)},${sc(4.5)}^GB${sc(46.8)},${sc(0.3)},${sc(0.3)}^FS`,
+        `^FO${sc(2)},${sc(5.3)}^A0N,${sc(3.0)},${sc(3.0)}^FB${sc(46)},1,0,C,0^FD${rolloTxt}^FS`,
+        `^FO${sc(2)},${sc(9.2)}^A0N,${sc(2.4)},${sc(2.4)}^FB${sc(46)},1,0,C,0^FD${alias}^FS`,
         `^FO${sc(2)},${sc(12.2)}^A0N,${sc(2.4)},${sc(2.4)}^FB${sc(46)},1,0,C,0^FDS/N: ${uidLimpio}^FS`,
         `^FO${xBar},${sc(16.0)}^BY${by},2,${sc(7.5)}^BCN,${sc(7.5)},N,N,N,A^FD${uidLimpio}^FS`,
         `^FO0,${sc(25.2)}^A0N,${sc(2.2)},${sc(2.2)}^FB${dim.pw},1,0,C,0^FDVISOR LOGISTICO SAR^FS`,

@@ -77,7 +77,7 @@ t('dimensiones ^PW/^LL en 203 y 300 dpi, ^CI28, calibración ^LS/^LT y copias ^P
   assert.strictEqual(r50_203.ll, 240);
   assert.ok(r50_203.zpl.includes('^PW400') && r50_203.zpl.includes('^LL240'));
   assert.ok(!r50_203.zpl.includes('^BQ'), '50x30 NO incluye QR');
-  assert.ok(!r50_203.zpl.includes('^GFA'), '50x30 omite logo ^GFA');
+  assert.ok(r50_203.zpl.includes('^GFA,72,72,3,'), '50x30 incluye logo compacto ^GFA (24x24 dots a 203 dpi)');
 
   const r100_300 = Z.generarEtiqueta(bultoBase(), { formato: '100x60', dpi: 300 });
   assert.strictEqual(r100_300.pw, 1181);
@@ -88,6 +88,7 @@ t('dimensiones ^PW/^LL en 203 y 300 dpi, ^CI28, calibración ^LS/^LT y copias ^P
   assert.strictEqual(r50_300.pw, 591);
   assert.strictEqual(r50_300.ll, 354);
   assert.ok(r50_300.zpl.includes('^PW591') && r50_300.zpl.includes('^LL354'));
+  assert.ok(r50_300.zpl.includes('^GFA,200,200,5,'), '50x30 a 300 dpi escala logo compacto ^GFA (40x40 dots)');
 });
 
 t('Code 128 nativo ^BCN con quiet zone >= 28 dots (3.5 mm a 203 dpi) en ambos formatos', () => {
@@ -154,9 +155,10 @@ t('modo S/L sin vencimiento muestra fecha de ingreso/OC y respeta incluirBodega 
   assert.ok(r50SL.zpl.includes('S/L · 16-12-2026'), '50x30 S/L muestra fecha de ingreso');
 });
 
-t('generarEtiquetaIdentificacion genera etiqueta física clara en 100x60 y 50x30', () => {
+t('generarEtiquetaIdentificacion genera etiqueta física clara con logo ^GFA en 100x60 y 50x30 (y timeout inicial 6s)', () => {
   const id100 = Z.generarEtiquetaIdentificacion('d5n260100298', { formato: '100x60', alias: 'Zebra Grande 100x60', dpi: 203 });
   assert.ok(id100.includes('^PW800') && id100.includes('^LL480'));
+  assert.ok(id100.includes('^GFA,288,288,6,'), 'etiqueta ID 100x60 incluye logo ^GFA');
   assert.ok(id100.includes('ZEBRA ZD230 · 203 dpi'));
   assert.ok(id100.includes('S/N: d5n260100298'));
   assert.ok(id100.includes('ROLLO 100 x 60 mm'));
@@ -165,8 +167,21 @@ t('generarEtiquetaIdentificacion genera etiqueta física clara en 100x60 y 50x30
 
   const id50 = Z.generarEtiquetaIdentificacion('d5n260100318', { formato: '50x30', alias: 'Zebra Pequeña 50x30', dpi: 203 });
   assert.ok(id50.includes('^PW400') && id50.includes('^LL240'));
+  assert.ok(id50.includes('^GFA,72,72,3,'), 'etiqueta ID 50x30 incluye logo compacto ^GFA');
   assert.ok(id50.includes('S/N: d5n260100318'));
   assert.ok(id50.includes('ROLLO 50 x 30 mm'));
+
+  // Etiquetas operativas 50x30 (Caja Principal, Interior y Unidad) conservan ^GFA en banda superior y quiet zone >= 28 dots
+  const opCaja = Z.generarEtiqueta(bultoBase(), { formato: '50x30', dpi: 203 });
+  const opInt = Z.generarEtiqueta(bultoBase({ nivel: 'interior', padre: 'BUL-2026-007030', folio: 'BUL-2026-007031', n: 1, de: 2 }), { formato: '50x30', dpi: 203 });
+  const opUni = Z.generarEtiqueta(bultoBase({ nivel: 'unidad', folio: 'UNI-2026-007032', contenido: 1, inicial: 1 }), { formato: '50x30', dpi: 203 });
+  [opCaja, opInt, opUni].forEach(r => {
+    assert.ok(r.zpl.includes('^GFA,72,72,3,'), 'operativa 50x30 incluye logo ^GFA');
+    assert.ok(r.quietZoneDots >= 28, 'quiet zone >= 28 dots preservada en 50x30');
+  });
+
+  // Timeout inicial de detección en Zebra Browser Print = 6000 ms
+  assert.strictEqual(ZP.TIMEOUT_LISTAR_MS, 6000);
 });
 
 t('deduplicarImpresoras prioriza connection === "usb" sobre driver duplicado por uid', () => {

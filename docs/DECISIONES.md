@@ -2575,3 +2575,14 @@ Pedido del usuario (12-12): descargar el contable y el disponible en Excel, mand
   - Selector **Impresión directa Zebra (USB)** vs **Abrir PDF (respaldo)** + modal **Configurar Zebras** (detección, asignación de 2 USB, alias, DPI, offsets y «Imprimir prueba / ID»).
   - Integridad Firestore: `marcarImpresas()` solo se ejecuta sobre los grupos cuyo envío a Zebra respondió OK; ante falla parcial informa qué salió y qué falló, ofreciendo reintentar o abrir PDF de respaldo únicamente para los fallidos.
 - **Service Worker, Manual y pruebas:** `sw.js` excluye explícitamente `localhost` y `127.0.0.1` en `fetch` y precachea `zebra-zpl.js` + `zebra-print.js`. Nueva guía `zebra-browser-print` en `manual/guias.js` y nueva suite `tests/zebra-zpl.js`.
+
+### 4.376 Logo monocromo compacto de Visor en etiquetas 50×30 mm y timeout inicial 6 s en Zebra Browser Print (v21.346)
+
+- **Logo monocromo compacto `^GFA` en `50×30 mm` (`zebra-zpl.js`):**
+  - `logoGFA(dpi, true)` genera la versión compacta del emblema institucional (`24×24 dots` = `3×3 mm` a `203 dpi`, `^GFA,72,72,3,…`; `40×40 dots` a `300 dpi`, `^GFA,200,200,5,…`), ubicada exclusivamente en la franja superior izquierda de la cabecera con desplazamiento horizontal `X` del título para evitar superposiciones.
+  - Integrado en todas las etiquetas operativas `50×30 mm` (Caja Principal, Interior y Unidad) y en `generarEtiquetaIdentificacion(uid, { formato: '50x30' })` (manteniendo el logo completo en `100×60 mm`), preservando intacta la quiet zone horizontal `>= 28 dots` (`3,5 mm` a `203 dpi`) del Code 128 (`^BCN`).
+- **Paridad visual en vista previa y PDF de respaldo (`bultos.js`, `style.css`):**
+  - Se agregó el mismo emblema monocromo compacto en la cabecera de `50×30 mm` (y `100×60 mm`) de `htmlVistaPreviaEtiqueta` (`logoMiniSVG`) y como polígono vectorial monocromo en el generador PDF de respaldo `50×30 mm`, logrando paridad exacta entre previsualización, PDF y ZPL.
+- **Robustez en detección inicial (`zebra-print.js`):**
+  - Se amplió `TIMEOUT_LISTAR_MS` de `2500 ms` a `6000 ms` para evitar falsos timeouts en equipos con `Broadcast Search` activo o durante el primer aviso de `Accepted Hosts`.
+- **Pruebas:** ampliadas `tests/zebra-zpl.js` (`9 ok`) y `tests/etiquetas-mejoras.js` (`22 ok`).

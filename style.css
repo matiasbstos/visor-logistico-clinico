@@ -8894,6 +8894,8 @@ button.btn-ver-reservas.exm-res-link:hover {
 .bu-anul-item small { color: #64748b; }
 /* v21.345: Previsualización en modal + selector/configurador Zebra Browser Print USB */
 .bu-lp-subint { font-size: 11px; font-weight: 700; color: #334155; margin-top: 2px; }
+.bu-lp-brand { display: inline-flex; align-items: center; gap: 4px; min-width: 0; }
+.bu-lp-logo-mini { flex: 0 0 auto; display: block; }
 .bu-lp-foot-row { display: flex; align-items: flex-end; justify-content: space-between; gap: 10px; margin-top: 4px; }
 .bu-lp-foot-row .bu-lp-bar { flex: 1 1 auto; min-width: 0; }
 .bu-lp-qr { flex: 0 0 auto; border: 1px solid #e2e8f0; border-radius: 4px; background: #fff; display: block; }

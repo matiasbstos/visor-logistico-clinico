@@ -10,7 +10,7 @@
 
   const BASE_URL = 'https://localhost:9101';
   const STORAGE_KEY = 'sar-zebra-cfg';
-  const TIMEOUT_LISTAR_MS = 2500;
+  const TIMEOUT_LISTAR_MS = 6000;
   const TIMEOUT_WRITE_MS = 8000;
 
   const CFG_DEF = {
@@ -300,6 +300,7 @@
   const API = {
     BASE_URL,
     STORAGE_KEY,
+    TIMEOUT_LISTAR_MS,
     CFG_DEF,
     leerConfig,
     guardarConfig,

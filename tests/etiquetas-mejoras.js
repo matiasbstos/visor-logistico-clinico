@@ -317,7 +317,8 @@ t('v21.340: formato 50x30 mm con Code 128 Auto Subset C, quiet zone >= 3.5 mm, s
   assert.strictEqual(res50.formato, '50x30');
   assert.strictEqual(res50.sinQR, true);
   assert.strictEqual(qrLlamado, 0, '50x30 no debe dibujar QR');
-  assert.strictEqual(logoLlamado, 0, '50x30 no debe dibujar logo');
+  assert.strictEqual(res50.conLogo, true, 'v21.346: 50x30 incluye emblema compacto monocromo de Visor en cabecera');
+  assert.strictEqual(logoLlamado, 0, '50x30 usa emblema vectorial compacto en cabecera sin cargar JPEG grande');
   assert.ok(res50.quietZoneMm >= 3.5, `quiet zone (${res50.quietZoneMm} mm) debe ser >= 3.5 mm`);
   const minXBar = Math.min(...rects50.map(r => r.x));
   const maxXBar = Math.max(...rects50.map(r => r.x + r.w));
@@ -334,9 +335,9 @@ t('v21.340: formato 50x30 mm con Code 128 Auto Subset C, quiet zone >= 3.5 mm, s
   assert.strictEqual(div.maestras.length, 1);
   assert.strictEqual(div.interiores.length, 1);
 
-  // 4. Vista previa 50x30 sin QR ni proveedor
+  // 4. Vista previa 50x30 sin QR ni proveedor, con emblema compacto de Visor
   const prev50 = B.htmlVistaPreviaEtiqueta({ nombre: 'APOSITO 10X20', codigoSAR: 'SAR-000083', lote: 'L1', total: 10, proveedor: 'PROV X', oc: 'OC-1' }, { formato: '50x30' });
-  assert.ok(/bu-lp-card--50x30/.test(prev50) && /SAR-000083/.test(prev50) && !/PROV X/.test(prev50));
+  assert.ok(/bu-lp-card--50x30/.test(prev50) && /bu-lp-logo-mini/.test(prev50) && /SAR-000083/.test(prev50) && !/PROV X/.test(prev50));
 
   // 5. Actas de Entrega: etiquetado habilitado en Acta EMITIDA (antes de confirmar) invocando SAR_Bultos.etiquetar
   delete require.cache[require.resolve('../actas-entrega.js')];

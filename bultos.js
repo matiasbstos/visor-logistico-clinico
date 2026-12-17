@@ -215,18 +215,30 @@
         const sar = codigoSARValido(b.codigoSAR);
         const cantU = num(b.inicial != null ? b.inicial : b.contenido);
         const bodImp = (incBod || b.incluirBodega === true) ? bodegaActualDe(b) : '';
-        // Cabecera: codigoSAR izquierda + cantidad/índice derecha
+        // Cabecera: emblema monocromo compacto Visor (3,1×3,1 mm) + codigoSAR izquierda + cantidad/índice derecha
+        if (typeof d.lines === 'function' && typeof d.setFillColor === 'function') {
+          const lx = 2.0, ly = 1.1, ls = 3.1;
+          d.setFillColor(0);
+          d.lines([
+            [0.38 * ls, 0.22 * ls], [0, 0.44 * ls], [-0.38 * ls, 0.22 * ls],
+            [-0.38 * ls, -0.22 * ls], [0, -0.44 * ls]
+          ], lx + 0.50 * ls, ly + 0.06 * ls, [1, 1], 'F', true);
+          d.setFillColor(255);
+          d.lines([[0.12 * ls, 0], [0, 0.38 * ls], [-0.12 * ls, 0]], lx + 0.44 * ls, ly + 0.31 * ls, [1, 1], 'F', true);
+          d.lines([[0.38 * ls, 0], [0, 0.12 * ls], [-0.38 * ls, 0]], lx + 0.31 * ls, ly + 0.44 * ls, [1, 1], 'F', true);
+          d.setFillColor(0);
+        }
         d.setFont('helvetica', 'bold');
         d.setFontSize(7.5);
         const cabIzq = sar || (interior ? 'INTERIOR' : (unidad ? 'UNIDAD' : 'BULTO'));
-        d.text(ajusta(d, cabIzq, 24), 2, 3.8);
+        d.text(ajusta(d, cabIzq, 21), 5.8, 3.8);
         d.setFontSize(7);
         const cabDer = interior
           ? `INT ${num(b.n)}/${num(b.de)} · ${cantU} u.`
           : unidad
             ? `UNI ${num(b.n)}/${num(b.de)} · ${cantU} u.`
             : `${cantU} u.${num(b.de) > 1 ? ` · ${num(b.n)}/${num(b.de)}` : ''}`;
-        d.text(ajusta(d, cabDer, 22), 48, 3.8, { align: 'right' });
+        d.text(ajusta(d, cabDer, 21), 48, 3.8, { align: 'right' });
         d.setLineWidth(0.25); d.line(2, 5.0, 48, 5.0);
         // Centro: nombre máx. 2 líneas con truncado limpio
         const nomT = String(b.nombre || '').toUpperCase();
@@ -262,7 +274,7 @@
       });
       const nom = nombreArchivo || ('bultos-50x30-' + lista[0].folio + (lista.length > 1 ? '_a_' + lista[lista.length - 1].folio : '') + '.pdf');
       const blob = d.output('blob');
-      const meta50 = { bytes: blob.size, paginas: lista.length, formato: '50x30', sinQR: true, quietZoneMm: Number((isFinite(minQZ) ? minQZ : QZ_MIN).toFixed(2)) };
+      const meta50 = { bytes: blob.size, paginas: lista.length, formato: '50x30', sinQR: true, conLogo: true, quietZoneMm: Number((isFinite(minQZ) ? minQZ : QZ_MIN).toFixed(2)) };
       if (o.soloMeta) return { ...meta50, blob };
       if (o.soloBlob) return blob;
       const url = URL.createObjectURL(blob), w = window.open(url, '_blank');
@@ -713,6 +725,12 @@
     return `<div class="bu-lp-qr-ph" style="width:${sz}px;height:${sz}px;" aria-hidden="true">QR</div>`;
   }
 
+  /** Emblema monocromo SVG compacto de Visor (mismo hexágono + cruz que ^GFA y PDF) para la cabecera de vista previa. */
+  function logoMiniSVG(px) {
+    const s = Math.max(12, Math.floor(num(px) || 14));
+    return `<svg class="bu-lp-logo-mini" viewBox="0 0 200 200" width="${s}" height="${s}" aria-hidden="true"><polygon points="100,12 176.2,56 176.2,144 100,188 23.8,144 23.8,56" fill="#111111"/><path d="M88 62h24v26h26v24h-26v26H88v-26H62V88h26z" fill="#FFFFFF"/></svg>`;
+  }
+
   /** Vista previa rápida de etiqueta LPN (100×60 mm con QR o 50×30 mm sin QR) + código de barras Code 128. */
   function htmlVistaPreviaEtiqueta(sel, opc) {
     if (!sel || !sel.nombre) return '';
@@ -739,7 +757,7 @@
       return `<div class="bu-lp-wrap">
         <div class="bu-lp-head"><span>Vista previa etiqueta compacta (50 × 30 mm · Code 128 Subset C · sin QR)</span>${sel.recienIngresado ? '<span class="bu-tag bu-tag--new">RECIÉN INGRESADO</span>' : ''}</div>
         <div class="bu-lp-card bu-lp-card--50x30">
-          <div class="bu-lp-top"><b>${esc(sar || (esUni ? 'UNIDAD' : 'BULTO'))}</b><span>${esc(cantTxt)}</span></div>
+          <div class="bu-lp-top"><span class="bu-lp-brand">${logoMiniSVG(13)}<b>${esc(sar || (esUni ? 'UNIDAD' : 'BULTO'))}</b></span><span>${esc(cantTxt)}</span></div>
           <div class="bu-lp-nom bu-lp-nom--2l">${esc(String(sel.nombre).toUpperCase())}</div>
           <div class="bu-lp-meta"><span>${esSL ? 'S/L' + (fRec ? ' · ' + esc(fRec) : '') : 'Lote ' + esc(loteTxt)}${incBod && bod ? ' · ' + esc(bod) : ''}</span><span>Vto ${sel.vence ? esc(fechaCL(sel.vence)) : '—'}</span></div>
           ${esInt && sel.padre ? `<div class="bu-lp-subint">Va dentro de ${esc(sel.padre)}</div>` : ''}
@@ -754,7 +772,7 @@
     return `<div class="bu-lp-wrap">
       <div class="bu-lp-head"><span>Vista previa etiqueta LPN (100 × 60 mm · 203 dpi)</span>${sel.recienIngresado ? '<span class="bu-tag bu-tag--new">RECIÉN INGRESADO</span>' : ''}</div>
       <div class="bu-lp-card">
-        <div class="bu-lp-top"><b>${esc(sar || 'VISOR LOGÍSTICO SAR')}</b><span class="bu-lp-rec">RECIBIDO ${esc(fRec)}</span><span>${esc(derTop)}${incBod && bod ? ' · ' + esc(bod) : ''}</span></div>
+        <div class="bu-lp-top"><span class="bu-lp-brand">${logoMiniSVG(15)}<b>${esc(sar || 'VISOR LOGÍSTICO SAR')}</b></span><span class="bu-lp-rec">RECIBIDO ${esc(fRec)}</span><span>${esc(derTop)}${incBod && bod ? ' · ' + esc(bod) : ''}</span></div>
         <div class="bu-lp-nom">${esc(String(sel.nombre).toUpperCase())}</div>
         <div class="bu-lp-meta"><span>${esSL ? 'LOTE S/L · ING ' + esc(fRec) : 'LOTE ' + esc(loteTxt)}</span><span>VENCE ${sel.vence ? esc(fechaCL(sel.vence)) : '—'}</span></div>
         ${esInt && sel.padre ? `<div class="bu-lp-subint">Va dentro de ${esc(sel.padre)} · INT ${num(sel.n) || 1}/${num(sel.de) || 1}</div>` : ''}

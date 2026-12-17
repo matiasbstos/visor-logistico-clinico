@@ -1744,30 +1744,50 @@
                                         </div>
                                         <div class="ing-g ing-g--emp">
                                             <div class="ing-g ing-g--cajas2" id="ing-g-cerrada">
-                                                <label class="ing-f"><span>Cantidad de cajas iguales</span>
-                                                    <input type="number" class="form-control" id="ing-n-cajas" min="1" step="1" value="1" inputmode="numeric">
-                                                </label>
-                                                <label class="ing-f"><span>Unidades por caja</span>
-                                                    <input type="number" class="form-control" id="ing-u-caja" min="1" step="1" placeholder="Ej.: 200" inputmode="numeric">
-                                                </label>
+                                                <div class="emp-col">
+                                                    <div id="ing-guia-cajas"></div>
+                                                    <label class="ing-f"><span>Cantidad de cajas iguales</span>
+                                                        <input type="number" class="form-control" id="ing-n-cajas" min="1" step="1" value="1" inputmode="numeric">
+                                                    </label>
+                                                    <small class="emp-ejemplo">Ej.: <code>9</code> si recibes 9 cajas cerradas (9 etiquetas grandes)</small>
+                                                </div>
+                                                <div class="emp-col">
+                                                    <div id="ing-guia-pc"></div>
+                                                    <label class="ing-f"><span>Unidades por caja</span>
+                                                        <input type="number" class="form-control" id="ing-u-caja" min="1" step="1" placeholder="Ej.: 25" inputmode="numeric">
+                                                    </label>
+                                                    <small class="emp-ejemplo">Ej.: <code>25</code> si cada caja trae 25 u. (no el total)</small>
+                                                </div>
                                             </div>
-                                            <label class="ing-f" id="ing-f-cantidad" hidden>
-                                                <span id="ing-lbl-cantidad">Cantidad contada en la caja (u.)</span>
-                                                <input type="number" class="form-control" name="quantity" id="movimiento-cantidad" min="1" step="1" placeholder="Ej.: 63" inputmode="numeric">
-                                            </label>
-                                            <label class="ing-f" id="ing-g-uint">
-                                                <span>Unidades por etiqueta interior</span>
-                                                <input type="number" class="form-control" id="ing-u-interior" min="0" step="1" value="0" inputmode="numeric">
-                                                <small class="reg-field-hint">0 = solo etiqueta de Caja Principal (editable si contiene paquetes/subcajas).</small>
-                                            </label>
+                                            <div class="emp-col" id="ing-f-cantidad" hidden>
+                                                <div id="ing-guia-cant"></div>
+                                                <label class="ing-f">
+                                                    <span id="ing-lbl-cantidad">Cantidad contada en la caja (u.)</span>
+                                                    <input type="number" class="form-control" name="quantity" id="movimiento-cantidad" min="1" step="1" placeholder="Ej.: 63" inputmode="numeric">
+                                                </label>
+                                                <small class="emp-ejemplo">Ej.: <code>25</code> si esta caja trae 25 u. reales</small>
+                                            </div>
+                                            <div class="emp-col" id="ing-g-uint">
+                                                <div id="ing-guia-int"></div>
+                                                <label class="ing-f">
+                                                    <span>Unidades por etiqueta interior</span>
+                                                    <input type="number" class="form-control" id="ing-u-interior" min="0" step="1" value="0" inputmode="numeric">
+                                                </label>
+                                                <div class="emp-quick">
+                                                    <button type="button" class="emp-quick-btn on" id="ing-btn-int-0">Solo caja (0)</button>
+                                                    <button type="button" class="emp-quick-btn" id="ing-btn-int-1">1 por unidad (1)</button>
+                                                </div>
+                                                <small class="emp-ejemplo">Ej.: <code>1</code> = 1 etiqueta por unidad · <code>0</code> = solo caja grande</small>
+                                            </div>
                                             <div class="ing-f" id="ing-g-sueltas-opt" hidden>
                                                 <label class="ing-check" style="margin-top:22px;"><input type="checkbox" id="ing-sueltas-etq"> Generar etiquetas de unidad (1 por unidad)</label>
                                                 <small class="reg-field-hint">Si no la marcas, las unidades sueltas ingresan al stock sin generar etiquetas.</small>
                                             </div>
-                                            <div class="ing-f">
+                                            <div class="ing-f ing-f--prev">
                                                 <span>Etiquetas a generar en sistema</span>
                                                 <div id="ing-etq-preview" class="reg-etq-preview">Indica las unidades para ver el desglose</div>
-                                                <small class="reg-field-hint">Al confirmar podrás elegir cuáles imprimir ahora (100×60 o 50×30 mm) y cuáles después.</small>
+                                                <div id="ing-etq-aviso" class="emp-warn-eq" hidden></div>
+                                                <small class="reg-field-hint">Al confirmar podrás elegir cuáles imprimir ahora (100×60 o 50×30 mm) y editar el desglose si hace falta.</small>
                                             </div>
                                         </div>
                                     </div>

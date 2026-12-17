@@ -553,23 +553,30 @@
                 </div>
               </div>
               <div class="grid-3-col">
-                <div class="form-group">
+                <div class="form-group emp-col">
+                  <div id="reg-guia-cant">${/* guardian-ok: SVG estático */ window.SAR_Bultos && window.SAR_Bultos.htmlGuiaEmpaque ? window.SAR_Bultos.htmlGuiaEmpaque('porCaja') : ''}</div>
                   <label class="form-label" for="reg-cantidad" id="reg-lbl-cantidad">CANTIDAD CONTADA EN LA CAJA (U.)</label>
                   <div class="reg-qty-row">
-                    <input type="number" id="reg-cantidad" class="form-control" min="1" step="1" placeholder="Ej: 63 (no se autorrellena)" required>
+                    <input type="number" id="reg-cantidad" class="form-control" min="1" step="1" placeholder="Ej: 25 (no se autorrellena)" required>
                     <button type="button" class="btn btn-outline btn-sm" id="reg-btn-usar-pend" hidden title="Cargar el saldo pendiente por etiquetar"></button>
                   </div>
-                  <small class="reg-field-hint" id="reg-hint-cantidad">Ingresa las unidades reales contadas en esta caja física.</small>
+                  <small class="emp-ejemplo" id="reg-hint-cantidad">Ej.: <code>25</code> si esta caja trae 25 u. (no el total)</small>
                 </div>
-                <div class="form-group" id="reg-grupo-uint">
+                <div class="form-group emp-col" id="reg-grupo-uint">
+                  <div id="reg-guia-int">${/* guardian-ok: SVG estático */ window.SAR_Bultos && window.SAR_Bultos.htmlGuiaEmpaque ? window.SAR_Bultos.htmlGuiaEmpaque('interior', { id: 'reg-guia-int-svg', valor: 1 }) : ''}</div>
                   <label class="form-label" for="reg-u-interior">UNIDADES POR ETIQUETA INTERIOR</label>
-                  <input type="number" id="reg-u-interior" class="form-control" min="1" step="1" value="1" required>
-                  <small class="reg-field-hint">Por defecto 1 u. por etiqueta interior (editable si contiene paquetes/subcajas).</small>
+                  <input type="number" id="reg-u-interior" class="form-control" min="0" step="1" value="1" required>
+                  <div class="emp-quick">
+                    <button type="button" class="emp-quick-btn" id="reg-btn-int-0">Solo caja (0)</button>
+                    <button type="button" class="emp-quick-btn on" id="reg-btn-int-1">1 por unidad (1)</button>
+                  </div>
+                  <small class="emp-ejemplo">Ej.: <code>1</code> = 1 etiqueta por unidad · <code>0</code> = solo caja grande</small>
                 </div>
                 <div class="form-group">
                   <label class="form-label">ETIQUETAS A GENERAR EN SISTEMA</label>
                   <div id="reg-etq-preview" class="reg-etq-preview">1 Caja Principal + — Interiores</div>
-                  <small class="reg-field-hint">Al guardar podrás elegir cuáles imprimir ahora y cuáles después.</small>
+                  <div id="reg-etq-aviso" class="emp-warn-eq" hidden></div>
+                  <small class="reg-field-hint">Al guardar podrás elegir cuáles imprimir ahora y editar el desglose si hace falta.</small>
                 </div>
               </div>
             </div>
@@ -915,7 +922,8 @@
     const oc = String(($('reg-oc') && $('reg-oc').value) || '').trim();
     const cantRaw = $('reg-cantidad') ? $('reg-cantidad').value : '';
     const cantidadContada = cantRaw === '' ? 0 : ent(cantRaw);
-    const uInterior = Math.max(1, ent(($('reg-u-interior') && $('reg-u-interior').value) || 1));
+    const uIntRaw = $('reg-u-interior') ? String($('reg-u-interior').value).trim() : '';
+    const uInterior = uIntRaw === '' ? 0 : Math.max(0, ent(uIntRaw));
 
     const loteEnBodActual = info.lotes.find(x => x.lote === lote && normBod(x.bodega) === normBod(bodega)) || null;
     const loteEnBodOrigen = (basePrecargada.existeLote && basePrecargada.bodega)
@@ -947,8 +955,10 @@
     const { rectificaciones, camposRectificados } = calcularRectificaciones(basePrecargada, {
       categoria, vence, proveedor, bodega, oc
     });
-    // Unidades sueltas: una etiqueta de UNIDAD por unidad y sin Caja Principal
-    const nInteriores = cantidadContada > 0 ? (estadoCajaFisica === 'SUELTA' ? cantidadContada : Math.ceil(cantidadContada / uInterior)) : 0;
+    // Unidades sueltas: una etiqueta de UNIDAD por unidad y sin Caja Principal; uInterior === 0: solo caja principal
+    const nInteriores = cantidadContada > 0
+      ? (estadoCajaFisica === 'SUELTA' ? cantidadContada : (uInterior > 0 ? Math.ceil(cantidadContada / uInterior) : 0))
+      : 0;
 
     return {
       nom, lote, vence, categoria, proveedor, bodega, bodegaId, oc,
@@ -1034,18 +1044,33 @@
       }
     }
 
-    // 4. Vista previa de etiquetas (Caja Principal + Interiores)
-    const etqPrev = $('reg-etq-preview');
+    // 4. Vista previa de etiquetas (Caja Principal + Interiores) + guía SVG reactiva y aviso uInterior === caja
+    const B = window.SAR_Bultos;
+    const gInt = $('reg-guia-int-svg');
+    if (gInt && B && B.actualizarGuiaInterior) B.actualizarGuiaInterior(gInt, ctx.uInterior);
+    const b0 = $('reg-btn-int-0'), b1 = $('reg-btn-int-1');
+    if (b0) b0.classList.toggle('on', ctx.uInterior === 0);
+    if (b1) b1.classList.toggle('on', ctx.uInterior === 1);
+    const etqPrev = $('reg-etq-preview'), etqAv = $('reg-etq-aviso');
     if (etqPrev) {
       if (ctx.cantidadContada > 0 && estadoCajaFisica === 'SUELTA') {
         etqPrev.innerHTML = `<b>${num(ctx.cantidadContada)} etiqueta${ctx.cantidadContada === 1 ? '' : 's'} de UNIDAD</b> (1 u. c/u · sin caja)`;
         etqPrev.classList.toggle('reg-etq-preview--warn', ctx.nInteriores > MAX_INTERIORES);
+        if (etqAv) { etqAv.hidden = true; etqAv.textContent = ''; }
       } else if (ctx.cantidadContada > 0) {
-        etqPrev.innerHTML = `<b>1 Caja Principal</b> (${num(ctx.cantidadContada)} u. · ${estadoCajaFisica === 'ABIERTA' ? 'Abierta' : 'Cerrada'}) + <b>${num(ctx.nInteriores)} Interiores</b> (${num(ctx.uInterior)} u. c/u)`;
+        if (B && B.resumenEmpaqueExplicito) {
+          const rE = B.resumenEmpaqueExplicito({ estadoCaja: estadoCajaFisica === 'ABIERTA' ? 'ABIERTA' : 'CERRADA', cajas: 1, porCaja: ctx.cantidadContada, total: ctx.cantidadContada, uInterior: ctx.uInterior });
+          etqPrev.innerHTML = `${rE.resumenHtml} (${estadoCajaFisica === 'ABIERTA' ? 'Abierta' : 'Cerrada'})`;   /* guardian-ok: resumenHtml escapa con esc()/Number() */
+          if (etqAv) { etqAv.hidden = !rE.avisoIgualCaja; etqAv.textContent = rE.avisoIgualCaja; }
+        } else {
+          etqPrev.innerHTML = `<b>1 Caja Principal</b> (${num(ctx.cantidadContada)} u. · ${estadoCajaFisica === 'ABIERTA' ? 'Abierta' : 'Cerrada'})${ctx.nInteriores > 0 ? ` + <b>${num(ctx.nInteriores)} Interiores</b> (${num(ctx.uInterior)} u. c/u)` : ' (sin etiquetas pequeñas)'}`;
+          if (etqAv) { etqAv.hidden = true; etqAv.textContent = ''; }
+        }
         etqPrev.classList.toggle('reg-etq-preview--warn', ctx.nInteriores > MAX_INTERIORES);
       } else {
         etqPrev.textContent = '1 Caja Principal + — Interiores (ingresa cantidad contada)';
         etqPrev.classList.remove('reg-etq-preview--warn');
+        if (etqAv) { etqAv.hidden = true; etqAv.textContent = ''; }
       }
     }
 
@@ -1184,6 +1209,8 @@
       };
     }
 
+    if ($('reg-btn-int-0')) $('reg-btn-int-0').onclick = () => { if ($('reg-u-interior')) $('reg-u-interior').value = '0'; actualizarPanelesEstadoYRectificacion(); };
+    if ($('reg-btn-int-1')) $('reg-btn-int-1').onclick = () => { if ($('reg-u-interior')) $('reg-u-interior').value = '1'; actualizarPanelesEstadoYRectificacion(); };
     ['reg-cantidad', 'reg-u-interior', 'reg-categoria', 'reg-proveedor', 'reg-bodega', 'reg-oc', 'reg-tipoInsumo', 'reg-codigoMP', 'reg-tipoCompra', 'reg-obs'].forEach(id => {
       const el = $(id);
       if (!el) return;
@@ -1460,7 +1487,8 @@
         }) } : B.armarGrupoBultosCaja({
           folioPadre, foliosHijos, estadoCaja: estadoCajaFisica, nombre: ctxFresco.nom, insumoId: insumoDestinoId, codigoMP,
           bodega: ctxFresco.bodega, lote: ctxFresco.lote, vence: ctxFresco.vence, proveedor: ctxFresco.proveedor, oc: ctxFresco.oc,
-          rec: folioReg, fechaRecepcion: hoyISO(), cantidadContada: ctxFresco.cantidad_contada, uInterior: ctxFresco.uInterior,
+          rec: folioReg, fechaRecepcion: hoyISO(), cantidadContada: ctxFresco.cantidad_contada, uInterior: ctxFresco.uInterior || 1,
+          generarInteriores: ctxFresco.uInterior > 0,
           origen: 'regularizacion', regularizacionId: folioReg, ahora: ahoraISO, usuario: userEmail
         });
         grupo.todos.forEach(bDoc => tx.set(F.doc(F.collection(D, 'Contadores'), 'bulto-' + bDoc.folio), bDoc));

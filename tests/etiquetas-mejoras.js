@@ -449,6 +449,102 @@ t('v21.344: agrupación multi-caja por ingresoOpId, subtítulo multi-caja, reimp
   assert.strictEqual(lleg[0].oc, '1298355-777-CM26', 'llegadasPorLote ignora bultos ANULADO y ANULADA');
 });
 
+t('v21.347: guías SVG reactivas (0, 1, 5), resumen explícito, aviso interior===caja y preselección 50x30 con Zebra pequeña', () => {
+  const { B } = entorno();
+  // Estados del diagrama SVG de Unidades por etiqueta interior
+  assert.strictEqual(B.estadoGuiaInterior(0), 'cero');
+  assert.strictEqual(B.estadoGuiaInterior(1), 'uno');
+  assert.strictEqual(B.estadoGuiaInterior(5), 'grupo');
+  const h0 = B.htmlGuiaEmpaque('interior', { id: 'g-int', valor: 0 });
+  const h1 = B.htmlGuiaEmpaque('interior', { id: 'g-int', valor: 1 });
+  const h5 = B.htmlGuiaEmpaque('interior', { id: 'g-int', valor: 5 });
+  assert.ok(h0.includes('data-emp-estado="cero"') && h0.includes('emp-st--cero') && h0.includes('emp-st--uno') && h0.includes('emp-st--grupo'));
+  assert.ok(h1.includes('data-emp-estado="uno"'));
+  assert.ok(h5.includes('data-emp-estado="grupo"'));
+  assert.ok(B.htmlGuiaEmpaque('cajas').includes('emp-svg-box-3'));
+  assert.ok(B.htmlGuiaEmpaque('porCaja').includes('emp-svg-in'));
+  const fakeEl = { attrs: {}, setAttribute(k, v) { this.attrs[k] = v; } };
+  B.actualizarGuiaInterior(fakeEl, 1); assert.strictEqual(fakeEl.attrs['data-emp-estado'], 'uno');
+  B.actualizarGuiaInterior(fakeEl, 5); assert.strictEqual(fakeEl.attrs['data-emp-estado'], 'grupo');
+  B.actualizarGuiaInterior(fakeEl, 0); assert.strictEqual(fakeEl.attrs['data-emp-estado'], 'cero');
+
+  // Resumen explícito y aviso preventivo cuando uInterior === porCaja
+  const r9x25_1 = B.resumenEmpaqueExplicito({ cajas: 9, porCaja: 25, uInterior: 1 });
+  assert.strictEqual(r9x25_1.resumenTexto, '9 grandes de 25 u. + 225 pequeñas de 1 u.');
+  assert.strictEqual(r9x25_1.totalUnidades, 225);
+  assert.strictEqual(r9x25_1.avisoIgualCaja, '');
+  const r9x25_25 = B.resumenEmpaqueExplicito({ cajas: 9, porCaja: 25, uInterior: 25 });
+  assert.strictEqual(r9x25_25.resumenTexto, '9 grandes de 25 u. + 9 pequeñas de 25 u.');
+  assert.ok(/solo 1 etiqueta pequeña por caja/i.test(r9x25_25.avisoIgualCaja), 'avisa si interior===porCaja: ' + r9x25_25.avisoIgualCaja);
+  const r9x25_0 = B.resumenEmpaqueExplicito({ cajas: 9, porCaja: 25, uInterior: 0 });
+  assert.strictEqual(r9x25_0.resumenTexto, '9 grandes de 25 u. (sin etiquetas pequeñas)');
+  assert.strictEqual(r9x25_0.nInteriores, 0);
+
+  // Preselección 50x30 mm cuando existe Zebra pequeña configurada en sar-zebra-cfg
+  assert.strictEqual(B.formatoInteriorPorDefecto('100x60', { impresora50x30: 'd5n260100318' }), '50x30');
+  assert.strictEqual(B.formatoInteriorPorDefecto('100x60', { impresora50x30: '' }), '100x60');
+});
+
+t('v21.347: Editar desglose corrige 225 u. (9x25 interior=25 -> 9+9) a interior=1 (9+225), preservando total, stock y metadatos', async () => {
+  const { fsm, B } = entorno();
+  const opId = 'ingop-225-fix';
+  const maestras0 = [], ints0 = [];
+  for (let i = 0; i < 9; i++) {
+    const fm = `BUL-2026-${String(8001 + i * 2).padStart(6, '0')}`;
+    const fi = `BUL-2026-${String(8002 + i * 2).padStart(6, '0')}`;
+    const m = {
+      tipo: 'bulto', folio: fm, grupo: 'BUL-2026-008001', estado: 'CERRADA',
+      nombre: 'GASA ESTERIL 10X10', insumoId: 'ins1', codigoSAR: 'SAR-000100', codigoMP: '4538969',
+      bodega: 'Bodega Central', bodegaActual: 'Bodega Central', lote: 'L225', vence: '2029-12-31',
+      proveedor: 'PROVEEDOR CLINICO', oc: '1298355-900-CM26', rec: 'ING-2026-000500',
+      fechaRecepcion: '2026-12-16', fechaIngreso: '2026-12-16', ingresoOpId: opId, origen: 'ingreso-sin-oc',
+      contenido: 25, inicial: 25, porCaja: 25, totalGrupo: 225, hijos: [fi], subcajas: 1, porSubcaja: 25, impresiones: 0
+    };
+    const h = {
+      ...m, folio: fi, nivel: 'interior', padre: fm, hijos: undefined, subcajas: undefined, porSubcaja: undefined, n: 1, de: 1
+    };
+    fsm.poner('Contadores', 'bulto-' + fm, m);
+    fsm.poner('Contadores', 'bulto-' + fi, h);
+    maestras0.push(m); ints0.push(h);
+  }
+  const stockAntes = fsm.leer('Insumos', 'ins1').quantity;
+  const r = await B.editarDesgloseTanda(maestras0, ints0, { cajas: 9, porCaja: 25, uInterior: 1, prioridad: 'porCaja' });
+
+  assert.strictEqual(r.totalUnidades, 225, 'total fijo inalterado');
+  assert.strictEqual(r.maestras.length, 9, '9 cajas grandes');
+  assert.strictEqual(r.interiores.length, 225, '225 etiquetas pequeñas de 1 u.');
+  assert.strictEqual(r.maestras.reduce((s, x) => s + x.contenido, 0), 225, 'suma de maestras == 225');
+  assert.strictEqual(r.interiores.reduce((s, x) => s + x.contenido, 0), 225, 'suma de interiores == 225');
+  assert.strictEqual(r.anulados.length, 18, 'los 9+9 folios anteriores quedan anulados');
+
+  // Todos los folios previos quedan ANULADO apuntando al nuevo grupo
+  maestras0.concat(ints0).forEach(b => {
+    const docPrev = fsm.leer('Contadores', 'bulto-' + b.folio);
+    assert.strictEqual(docPrev.estado, 'ANULADO');
+    assert.strictEqual(docPrev.reemplazadoPor, r.nuevoGrupo);
+  });
+
+  // Metadatos preservados en la nueva tanda (maestra e interior)
+  const mNew = fsm.leer('Contadores', 'bulto-' + r.maestras[0].folio);
+  const iNew = fsm.leer('Contadores', 'bulto-' + r.interiores[0].folio);
+  for (const d of [mNew, iNew]) {
+    assert.strictEqual(d.ingresoOpId, opId);
+    assert.strictEqual(d.oc, '1298355-900-CM26');
+    assert.strictEqual(d.lote, 'L225');
+    assert.strictEqual(d.vence, '2029-12-31');
+    assert.strictEqual(d.proveedor, 'PROVEEDOR CLINICO');
+    assert.strictEqual(d.bodegaActual, 'Bodega Central');
+    assert.strictEqual(d.fechaIngreso, '2026-12-16');
+    assert.strictEqual(d.origen, 'ingreso-sin-oc');
+  }
+  assert.strictEqual(iNew.padre, r.maestras[0].folio, 'cada interior ligado a su nueva caja madre');
+  assert.strictEqual(fsm.leer('Insumos', 'ins1').quantity, stockAntes, 'editar desglose jamás modifica stock en Insumos');
+
+  // Caché invalidado: listar() devuelve la nueva tanda de 9+225 y excluye los 18 anulados
+  const act = (await B.listar(0)).filter(x => x.ingresoOpId === opId);
+  assert.strictEqual(act.length, 234);
+});
+
 (async () => {
   for (const [nombre, f] of pruebas) { try { await f(); n++; console.log('OK   ' + nombre); } catch (e) { mal++; console.log('FALLA ' + nombre + ' → ' + (e && e.stack || e)); } }
   console.log(`\n${n} ok, ${mal} con falla`); process.exitCode = mal ? 1 : 0;

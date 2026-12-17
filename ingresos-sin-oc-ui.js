@@ -270,18 +270,47 @@
       sueltas: 0
     };
   }
+  function montarGuiasEmpaque() {
+    const B = window.SAR_Bultos; if (!B || !B.htmlGuiaEmpaque) return;
+    const put = (id, html) => { const el = $(id); if (el && !el.dataset.ok) { el.innerHTML = html; el.dataset.ok = '1'; } };   /* guardian-ok: htmlGuiaEmpaque devuelve SVG estático */
+    put('ing-guia-cajas', B.htmlGuiaEmpaque('cajas'));
+    put('ing-guia-pc', B.htmlGuiaEmpaque('porCaja'));
+    put('ing-guia-cant', B.htmlGuiaEmpaque('porCaja'));
+    put('ing-guia-int', B.htmlGuiaEmpaque('interior', { id: 'ing-guia-int-svg', valor: num($('ing-u-interior') && $('ing-u-interior').value) }));
+  }
   function actualizarPreviewEmpaque() {
-    const prev = $('ing-etq-preview');
-    if (!prev || !I() || !I().planEtiquetasLinea) return;
+    montarGuiasEmpaque();
+    const prev = $('ing-etq-preview'), av = $('ing-etq-aviso');
     const emp = datosEmpaqueActual();
+    const B = window.SAR_Bultos;
+    const gInt = $('ing-guia-int-svg');
+    if (gInt && B && B.actualizarGuiaInterior) B.actualizarGuiaInterior(gInt, emp.uInterior);
+    const b0 = $('ing-btn-int-0'), b1 = $('ing-btn-int-1');
+    if (b0) b0.classList.toggle('on', emp.uInterior === 0);
+    if (b1) b1.classList.toggle('on', emp.uInterior === 1);
+    if (!prev || !I() || !I().planEtiquetasLinea) return;
     const plan = I().planEtiquetasLinea(emp);
     if (!(plan.totalUnidades > 0)) {
       prev.textContent = empaqueActual === 'CERRADA'
         ? 'Indica cajas iguales y unidades por caja para ver el desglose'
         : 'Indica las unidades para ver el desglose';
+      if (av) { av.hidden = true; av.textContent = ''; }
       return;
     }
-    prev.textContent = `${plan.resumenTexto} · Total: ${fmt(plan.totalUnidades)} u.`;
+    if (empaqueActual !== 'SUELTAS' && B && B.resumenEmpaqueExplicito) {
+      const rE = B.resumenEmpaqueExplicito({
+        estadoCaja: empaqueActual,
+        cajas: emp.cajas,
+        porCaja: empaqueActual === 'ABIERTA' ? emp.cantidad : emp.porCaja,
+        total: empaqueActual === 'ABIERTA' ? emp.cantidad : 0,
+        uInterior: emp.uInterior
+      });
+      prev.innerHTML = `${rE.resumenHtml} · Total: <b>${fmt(rE.totalUnidades)} u.</b>`;   /* guardian-ok: resumenHtml escapa con esc()/Number() */
+      if (av) { av.hidden = !rE.avisoIgualCaja; av.textContent = rE.avisoIgualCaja; }
+      return;
+    }
+    prev.innerHTML = `<b>${esc(plan.resumenTexto)}</b> · Total: <b>${esc(fmt(plan.totalUnidades))} u.</b>`;
+    if (av) { av.hidden = true; av.textContent = ''; }
   }
 
   function controlAviso() {
@@ -485,6 +514,15 @@
           const fU = Array.isArray(rd.bultosUnidades) ? rd.bultosUnidades : [];
           const leerTodos = async (arr) => (await Promise.all(arr.map(fo => f.getDoc(f.doc(f.collection(db, 'Contadores'), 'bulto-' + fo)).then(s => s.exists() ? s.data() : null).catch(() => null)))).filter(Boolean);
           [maestras, interiores, unidades] = await Promise.all([leerTodos(fM), leerTodos(fI), leerTodos(fU)]);
+          // Si los bultos originales fueron anulados por «Editar desglose», cargar la tanda activa vigente de este ingresoOpId
+          if (B.esAnulado && maestras.length && maestras.every(B.esAnulado) && B.listar) {
+            const act = (await B.listar(0, { unidades: true })).filter(x => x && x.ingresoOpId === opId);
+            if (act.length) {
+              maestras = act.filter(x => x.nivel !== 'interior' && x.nivel !== 'unidad');
+              interiores = act.filter(x => x.nivel === 'interior');
+              unidades = act.filter(x => x.nivel === 'unidad');
+            }
+          }
         }
       }
       if (!maestras.length && !interiores.length && !unidades.length && folios.length) {
@@ -619,7 +657,10 @@
     if ($('ing-emp-abierta')) $('ing-emp-abierta').addEventListener('click', () => { seleccionarEmpaque('ABIERTA'); if ($('movimiento-cantidad')) $('movimiento-cantidad').focus(); });
     if ($('ing-emp-sueltas')) $('ing-emp-sueltas').addEventListener('click', () => { seleccionarEmpaque('SUELTAS'); if ($('movimiento-cantidad')) $('movimiento-cantidad').focus(); });
     ['ing-n-cajas', 'ing-u-caja', 'ing-u-interior', 'movimiento-cantidad'].forEach(id => { const el = $(id); if (el) el.addEventListener('input', actualizarPreviewEmpaque); });
+    if ($('ing-btn-int-0')) $('ing-btn-int-0').addEventListener('click', () => { if ($('ing-u-interior')) $('ing-u-interior').value = '0'; actualizarPreviewEmpaque(); });
+    if ($('ing-btn-int-1')) $('ing-btn-int-1').addEventListener('click', () => { if ($('ing-u-interior')) $('ing-u-interior').value = '1'; actualizarPreviewEmpaque(); });
     if ($('ing-sueltas-etq')) $('ing-sueltas-etq').addEventListener('change', actualizarPreviewEmpaque);
+    montarGuiasEmpaque();
 
     ['ing-c-embalaje', 'ing-c-producto', 'ing-c-frio'].forEach(id => { if ($(id)) $(id).addEventListener('change', () => { controlAviso(); if (!$('ing-f-reparo').hidden) $('ing-reparo').focus(); }); });
     const form = $('form-movimiento'); form.addEventListener('submit', agregar);

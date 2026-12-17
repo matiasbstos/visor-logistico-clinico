@@ -56,31 +56,66 @@
     let bultos = []; try { bultos = await B.listar(0); } catch (e) { /* sin lista: no se puede comprobar duplicados → se avisa */ }
     const { nuevas, conEtiqueta } = separar(lineas, bultos);
     const ov = document.createElement('div'); ov.className = 'bu-ov ee-ov'; ov.setAttribute('role', 'dialog'); ov.setAttribute('aria-modal', 'true');
-    const filaYa = (x) => `<tr class="ee-ya"><td><b>${esc(x.linea.nombre)}</b><small>Lote ${esc(x.linea.lote)} · ${num(x.linea.total)} u.</small></td><td colspan="4">Ya tiene etiqueta (${esc(x.folios.slice(0, 3).join(', '))}${x.folios.length > 3 ? ` y ${x.folios.length - 3} más` : ''}): no se duplica.</td></tr>`;
-    const fila = (l, k) => { const e = calcEmpaque(l.total, l.porCaja, l.subPor); return `<tr data-k="${k}"><td><b>${esc(l.nombre)}</b><small>Lote ${esc(l.lote)} · <b>${num(l.total)} u.</b></small></td>
-      <td><label class="ee-l"><span>Cajas</span><input type="number" min="0" inputmode="numeric" class="si-in" data-f="cajas" value="${e.cajas || ''}"></label></td>
-      <td><label class="ee-l"><span>U. por caja</span><input type="number" min="1" inputmode="numeric" class="si-in" data-f="pc" value="${num(l.porCaja) || ''}"></label></td>
-      <td><label class="ee-l"><span>Interiores por caja</span><input type="number" min="0" inputmode="numeric" class="si-in" data-f="int" value="${e.interiores || ''}"></label></td>
-      <td><label class="ee-l"><span>U. por interior</span><input type="number" min="0" inputmode="numeric" class="si-in" data-f="sp" value="${num(l.subPor) || ''}"></label></td></tr>`; };
+    const filaYa = (x) => `<tr class="ee-ya"><td><b>${esc(x.linea.nombre)}</b><small>Lote ${esc(x.linea.lote)} · ${num(x.linea.total)} u.</small></td><td colspan="5">Ya tiene etiqueta (${esc(x.folios.slice(0, 3).join(', '))}${x.folios.length > 3 ? ` y ${x.folios.length - 3} más` : ''}): no se duplica.</td></tr>`;
+    const resumenFila = (l) => {
+      if (B && B.resumenEmpaqueExplicito) {
+        const rE = B.resumenEmpaqueExplicito({ total: l.total, porCaja: l.porCaja || l.total, uInterior: l.subPor || 0 });
+        return { html: rE.resumenHtml || '', warn: rE.avisoIgualCaja || '' };
+      }
+      return { html: '', warn: '' };
+    };
+    const fila = (l, k) => {
+      const e = calcEmpaque(l.total, l.porCaja, l.subPor), rF = resumenFila(l);
+      return `<tr data-k="${Number(k)}">
+        <td><b>${esc(l.nombre)}</b><small>Lote ${esc(l.lote)}</small><span class="ee-res-lin" data-res>${rF.html}</span><small class="emp-warn-eq" data-warn${rF.warn ? '' : ' hidden'}>${esc(rF.warn)}</small></td>
+        <td><label class="ee-l"><span>Total u.</span><input type="number" min="1" inputmode="numeric" class="si-in" data-f="total" value="${num(l.total) || ''}"></label></td>
+        <td><label class="ee-l"><span>Cajas</span><input type="number" min="0" inputmode="numeric" class="si-in" data-f="cajas" value="${e.cajas || ''}"></label></td>
+        <td><label class="ee-l"><span>U. por caja</span><input type="number" min="1" inputmode="numeric" class="si-in" data-f="pc" value="${num(l.porCaja) || ''}"></label></td>
+        <td><label class="ee-l"><span>U. por interior</span><input type="number" min="0" inputmode="numeric" class="si-in" data-f="sp" value="${num(l.subPor) || 0}"></label>
+          <div class="emp-quick"><button type="button" class="emp-quick-btn${!(num(l.subPor) > 0) ? ' on' : ''}" data-q="0">Solo caja (0)</button><button type="button" class="emp-quick-btn${num(l.subPor) === 1 ? ' on' : ''}" data-q="1">1 por u. (1)</button></div>
+        </td>
+        <td><label class="ee-l"><span>Interiores/caja</span><input type="number" min="0" inputmode="numeric" class="si-in" data-f="int" value="${e.interiores || ''}"></label></td>
+      </tr>`;
+    };
+    const guiasBar = (B && B.htmlGuiaEmpaque)
+      ? `<div class="ee-guias-bar">
+          <div class="ee-guia-card"><span>Cantidad de cajas iguales</span>${B.htmlGuiaEmpaque('cajas')}<small class="emp-ejemplo">${B.ejemploGuiaEmpaque ? B.ejemploGuiaEmpaque('cajas') : ''}</small></div>
+          <div class="ee-guia-card"><span>Unidades por caja</span>${B.htmlGuiaEmpaque('porCaja')}<small class="emp-ejemplo">${B.ejemploGuiaEmpaque ? B.ejemploGuiaEmpaque('porCaja') : ''}</small></div>
+          <div class="ee-guia-card"><span>Unidades por etiqueta interior</span>${B.htmlGuiaEmpaque('interior', { id: 'ee-guia-int', valor: 0 })}<small class="emp-ejemplo">${B.ejemploGuiaEmpaque ? B.ejemploGuiaEmpaque('interior') : ''}</small></div>
+        </div>`
+      : '';
     ov.innerHTML = `<div class="bu-c"><div class="bu-cab"><h3>¿Cómo va empacado? · ${esc(ctx.doc || '')}</h3><button type="button" class="fp-x bu-x" aria-label="Cerrar">×</button></div><div class="bu-b">
-      <p class="si-v">${esc(ctx.origen || '')}${ctx.origen && ctx.destino ? ' → ' : ''}${esc(ctx.destino || '')}. Indica las cajas y lo que trae cada una (la ficha propone las u. por caja). Luego se abre la etiqueta con los datos puestos para revisarla e imprimirla. <b>Aquí no cambia el stock.</b></p>
+      <p class="si-v">${esc(ctx.origen || '')}${ctx.origen && ctx.destino ? ' → ' : ''}${esc(ctx.destino || '')}. Edita directamente unidades, cajas o interiores antes de continuar. <b>Aquí no cambia el stock.</b></p>
+      ${guiasBar /* guardian-ok: htmlGuiaEmpaque devuelve SVG estático */}
       ${bultos.length || !nuevas.length ? '' : '<p class="si-v ee-av">No pude revisar las etiquetas existentes: confirma en Bultos y etiquetas que no estén ya etiquetadas.</p>'}
-      <div class="fp-tw"><table class="si-tb ee-tb"><thead><tr><th>Producto</th><th>Cajas</th><th>U. por caja</th><th>Interiores</th><th>U. por interior</th></tr></thead><tbody>${nuevas.map(fila).join('') /* guardian-ok: fila escapa con esc() */}${conEtiqueta.map(filaYa).join('') /* guardian-ok: filaYa escapa con esc() */}</tbody></table></div>
+      <div class="fp-tw"><table class="si-tb ee-tb"><thead><tr><th>Producto</th><th>Total u.</th><th>Cajas</th><th>U. por caja</th><th>U. por interior</th><th>Interiores/caja</th></tr></thead><tbody>${nuevas.map(fila).join('') /* guardian-ok: fila escapa con esc() */}${conEtiqueta.map(filaYa).join('') /* guardian-ok: filaYa escapa con esc() */}</tbody></table></div>
       <div class="fp-facc"><button type="button" class="btn btn-secondary" id="ee-no">Ahora no</button><button type="button" class="btn btn-primary" id="ee-si"${nuevas.length ? '' : ' disabled'}><i class="ph-bold ph-printer" aria-hidden="true"></i> Imprimir etiquetas</button></div></div></div>`;
     document.body.appendChild(ov);
     return new Promise(fin => {
       const cerrar = () => { ov.remove(); fin(null); };
       ov.addEventListener('click', (e) => { if (e.target === ov || e.target.closest('.bu-x') || e.target.id === 'ee-no') cerrar(); });
+      const gIntGlobal = ov.querySelector('#ee-guia-int');
       ov.querySelectorAll('tr[data-k]').forEach(tr => {
         const l = nuevas[+tr.dataset.k], g = (f) => tr.querySelector(`[data-f="${f}"]`);
+        const pintarRes = () => {
+          const rF = resumenFila(l);
+          const re = tr.querySelector('[data-res]'), rw = tr.querySelector('[data-warn]');
+          if (re) re.innerHTML = rF.html;   /* guardian-ok: resumenHtml escapa con esc()/Number() */
+          if (rw) { rw.hidden = !rF.warn; rw.textContent = rF.warn; }
+          tr.querySelectorAll('[data-q]').forEach(qb => qb.classList.toggle('on', Number(qb.dataset.q) === num(l.subPor)));
+          if (gIntGlobal && B && B.actualizarGuiaInterior) B.actualizarGuiaInterior(gIntGlobal, l.subPor);
+        };
         const al = (f) => { const v = Math.floor(num(g(f).value));
+          if (f === 'total' && v > 0) { l.total = v; if (num(l.porCaja) > 0) g('cajas').value = calcEmpaque(l.total, l.porCaja).cajas || ''; }
           if (f === 'cajas' && v > 0) { l.porCaja = Math.ceil(l.total / v); g('pc').value = l.porCaja; }
           if (f === 'pc') { l.porCaja = v; g('cajas').value = calcEmpaque(l.total, v).cajas || ''; }
-          if (f === 'int') { l.subPor = v > 0 && l.porCaja > 0 ? Math.ceil(l.porCaja / v) : 0; g('sp').value = l.subPor || ''; }
-          if (f === 'sp') l.subPor = v;
+          if (f === 'int') { l.subPor = v > 0 && l.porCaja > 0 ? Math.ceil(l.porCaja / v) : 0; g('sp').value = l.subPor || 0; }
+          if (f === 'sp') l.subPor = Math.max(0, v);
           if (f !== 'int') g('int').value = calcEmpaque(l.total, l.porCaja, l.subPor).interiores || '';
-          l.tieneSub = l.subPor > 0; };
-        ['cajas', 'pc', 'int', 'sp'].forEach(f => { g(f).addEventListener('input', () => al(f)); });
+          l.tieneSub = l.subPor > 0;
+          pintarRes(); };
+        ['total', 'cajas', 'pc', 'int', 'sp'].forEach(f => { const inp = g(f); if (inp) inp.addEventListener('input', () => al(f)); });
+        tr.querySelectorAll('[data-q]').forEach(qb => qb.addEventListener('click', () => { g('sp').value = qb.dataset.q; al('sp'); }));
       });
       ov.querySelector('#ee-si').onclick = () => {
         nuevas.forEach(l => { if (!(num(l.porCaja) > 0)) l.porCaja = l.total; l.tieneSub = num(l.subPor) > 0; });

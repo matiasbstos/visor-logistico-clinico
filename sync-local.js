@@ -45,7 +45,28 @@
         badge('bajando', `Descargando ${txt} (${++k}/${partes.length})`);
         try { const q = ord ? f.query(f.collection(db(), col), f.orderBy(ord, 'desc'), f.limit(lim)) : f.query(f.collection(db(), col), f.limit(lim)); const sn = await f.getDocs(q); n += sn.size; if (col === 'Catalogo_Productos' && window.SAR_CatalogoVista && window.SAR_CatalogoVista.faltaFoto) { let k2 = 0; sn.forEach(d => { if (window.SAR_CatalogoVista.faltaFoto(d.data())) k2++; }); window.SAR_SinFoto = k2; } } catch (e) { /* sin permiso para esa colección: sigue */ }
       }
-      if (partes === PARTES_STAFF && !vivos) { try { badge('bajando', 'Descargando etiquetas de cajas…'); const sb = await f.getDocs(f.query(f.collection(db(), 'Contadores'), f.where('tipo', '==', 'bulto'), f.limit(8000))); n += sb.size; } catch (e) { /* sin permiso o sin red */ } }   /* v21.244: todas las cajas (pistolear sin internet) */
+      if (partes === PARTES_STAFF) {
+        try {
+          badge('bajando', 'Descargando etiquetas de cajas…');
+          const B = window.SAR_Bultos;
+          if (B && typeof B.consultarTodosBultos === 'function') {
+            const todosB = await B.consultarTodosBultos({ forzar: true });
+            n += todosB.length;
+          } else {
+            const colC = f.collection(db(), 'Contadores'), tamPagina = 3000, maxPaginas = 12, puedePaginar = typeof f.startAfter === 'function';
+            let ultimo = null;
+            for (let pag = 0; pag < maxPaginas; pag++) {
+              const conds = [f.where('tipo', '==', 'bulto')];
+              if (ultimo && puedePaginar) conds.push(f.startAfter(ultimo));
+              conds.push(f.limit(tamPagina));
+              const sb = await f.getDocs(f.query(colC, ...conds));
+              n += sb.size;
+              if (sb.docs.length < tamPagina || !puedePaginar) break;
+              ultimo = sb.docs[sb.docs.length - 1];
+            }
+          }
+        } catch (e) { /* sin permiso o sin red */ }
+      }   /* v21.347: todas las cajas paginadas con startAfter (pistolear sin internet, sin corte en 5000/8000) */
       completaHecha = true; vivo(partes === PARTES_STAFF);
       if (partes === PARTES_STAFF && window.SAR_Bultos && window.SAR_Bultos.reservarTramo) window.SAR_Bultos.reservarTramo().catch(() => {});   /* v21.247: folios de etiquetas listos para usar sin internet */
       if (window.SAR_Solicitudes && window.SAR_Solicitudes.publicarCatalogo && partes === PARTES_STAFF) await window.SAR_Solicitudes.publicarCatalogo().catch(() => {});
@@ -65,8 +86,7 @@
     const f = fs(); if (!f || !f.onSnapshot || !usuario() || !staff) return;   /* básicos: solo la descarga periódica (menos lecturas en su teléfono) */
     const ABIERTAS = ['NUEVA', 'PREPARACION', 'LISTA'];
     const q = [f.query(f.collection(db(), 'Insumos'), f.limit(5000)), f.query(f.collection(db(), 'Bodegas'), f.limit(200)),
-      f.query(f.collection(db(), 'Solicitudes_Insumos'), f.where('estado', 'in', ABIERTAS), f.limit(500)),   /* solo las abiertas */
-      f.query(f.collection(db(), 'Contadores'), f.where('tipo', '==', 'bulto'), f.limit(5000))];
+      f.query(f.collection(db(), 'Solicitudes_Insumos'), f.where('estado', 'in', ABIERTAS), f.limit(500))];   /* v21.347: bultos se bajan completos paginados en sincronizar() sin corte ascendente */
     q.forEach(x => { const o = {}; try { o.u = f.onSnapshot(x, { includeMetadataChanges: false }, (sn) => {
         if (sn && sn.metadata && (sn.metadata.fromCache || sn.metadata.hasPendingWrites)) return;   /* solo lo que de verdad llegó del servidor */
         try { localStorage.setItem(CLAVE_VIVO, new Date().toISOString()); } catch (e) { /* sin almacenamiento */ } pintarReposo(); },

@@ -588,8 +588,28 @@
     const memIns = Array.isArray(o.insumos) ? o.insumos
       : (Array.isArray(window.globalInventorySnapshots) && window.globalInventorySnapshots.length ? window.globalInventorySnapshots : null);
 
+    const leerTodosBultosSalud = async () => {
+      const B = window.SAR_Bultos;
+      if (B && typeof B.consultarTodosBultos === 'function') {
+        const items = await B.consultarTodosBultos({ forzar: !!o.forzar, f, db: D });
+        return { docs: items };
+      }
+      const colC = f.collection(D, 'Contadores'), out = [], tamPagina = 3000, maxPaginas = 12, puedePaginar = typeof f.startAfter === 'function';
+      let ultimo = null;
+      for (let pag = 0; pag < maxPaginas; pag++) {
+        const conds = [f.where('tipo', '==', 'bulto')];
+        if (ultimo && puedePaginar) conds.push(f.startAfter(ultimo));
+        conds.push(f.limit(tamPagina));
+        const sn = await f.getDocs(f.query(colC, ...conds));
+        const docs = Array.isArray(sn && sn.docs) ? sn.docs : (() => { const a = []; if (sn && sn.forEach) sn.forEach(d => a.push(d)); return a; })();
+        out.push(...docs);
+        if (docs.length < tamPagina || !puedePaginar) break;
+        ultimo = docs[docs.length - 1];
+      }
+      return { docs: out };
+    };
     const reqIns = memIns ? Promise.resolve(null) : f.getDocs(f.query(f.collection(D, 'Insumos'), f.limit(10000)));
-    const reqBul = Array.isArray(o.bultos) ? Promise.resolve(null) : f.getDocs(f.query(f.collection(D, 'Contadores'), f.where('tipo', '==', 'bulto'), f.limit(5000)));
+    const reqBul = Array.isArray(o.bultos) ? Promise.resolve(null) : leerTodosBultosSalud();
     const reqAct = Array.isArray(o.actas) ? Promise.resolve(null) : f.getDocs(f.query(f.collection(D, 'Actas_Entrega'), f.where('estado', '==', 'EMITIDA'), f.limit(1000)));
 
     const [snIns, snBul, snAct] = await Promise.all([reqIns, reqBul, reqAct]);

@@ -659,7 +659,7 @@
   async function etiquetarTransferencia(ok, desde, hasta) {
     const B = window.SAR_Bultos; if (!B || !B.etiquetar || !ok.length) return;
     try {
-      const existentes = B.listar ? await B.listar(5000).catch(() => []) : [];
+      const existentes = B.listar ? await B.listar(0).catch(() => []) : [];
       const lineas = prepararLineasBultosTraspaso(ok, desde, hasta, existentes);
       if (!lineas.length) return;
       const doc = (ok[0] && ok[0].folio) || 'Transferencia';

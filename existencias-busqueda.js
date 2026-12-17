@@ -276,10 +276,32 @@
     if (cache.en && Date.now() - cache.en < VIGENCIA) return Promise.resolve();
     const F = fs(), D = db(); if (!F || !D) return Promise.resolve();
     const leer = (q) => F.getDocs(q).then(sn => { const l = []; sn.forEach(d => l.push({ id: d.id, ...d.data() })); return l; }).catch(() => []);
+    const leerBultosTodos = async () => {
+      try {
+        const B = window.SAR_Bultos;
+        if (B && typeof B.consultarTodosBultos === 'function') {
+          const items = await B.consultarTodosBultos();
+          return items.map(x => ({ id: x.id, ...x.data }));
+        }
+        const colC = F.collection(D, 'Contadores'), out = [], tamPagina = 3000, maxPaginas = 12, puedePaginar = typeof F.startAfter === 'function';
+        let ultimo = null;
+        for (let pag = 0; pag < maxPaginas; pag++) {
+          const conds = [F.where('tipo', '==', 'bulto')];
+          if (ultimo && puedePaginar) conds.push(F.startAfter(ultimo));
+          conds.push(F.limit(tamPagina));
+          const sn = await F.getDocs(F.query(colC, ...conds));
+          const docs = Array.isArray(sn && sn.docs) ? sn.docs : (() => { const a = []; if (sn && sn.forEach) sn.forEach(d => a.push(d)); return a; })();
+          docs.forEach(d => out.push({ id: d.id, ...d.data() }));
+          if (docs.length < tamPagina || !puedePaginar) break;
+          ultimo = docs[docs.length - 1];
+        }
+        return out;
+      } catch (e) { return []; }
+    };
     cache.cargando = Promise.all([
       leer(F.query(F.collection(D, 'Historial_Movimientos'), F.where('type', 'in', TIPOS_CON_OC), F.limit(2500))),
       leer(F.collection(D, 'Seguimiento_OC')),
-      leer(F.query(F.collection(D, 'Contadores'), F.where('tipo', '==', 'bulto'), F.limit(3000)))
+      leerBultosTodos()
     ]).then(([movs, ocs, bultos]) => {
       const regs = registrosLlegada(movs).filter(r => r.oc);
       ocs.forEach(o => registrosDeOC(o).forEach(r => regs.push(r)));

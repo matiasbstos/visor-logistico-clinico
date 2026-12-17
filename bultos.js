@@ -354,7 +354,7 @@
     if (cambios.estado === 'ABIERTA' && !b.abiertaEn && !cambios.abiertaEn) cambios = { ...cambios, abiertaEn: new Date().toISOString(), abiertaPor: usuario() };   /* v21.281: «Abierta el … por …» */
     const h = (b.historial || []).concat([{ accion, por: usuario(), en: new Date().toISOString(), ...(cambios.contenido != null ? { contenido: cambios.contenido } : {}), ...(det || {}) }]).slice(-40);
     const x = { ...cambios, historial: h, actualizado: new Date().toISOString() };
-    await Promise.race([fs().setDoc(ref(b.folio), x, { merge: true }), new Promise(r => setTimeout(r, 2500))]); Object.assign(b, x); return b;
+    await Promise.race([fs().setDoc(ref(b.folio), x, { merge: true }), new Promise(r => setTimeout(r, 2500))]); Object.assign(b, x); invalidarCacheBultos(); return b;
   }
   /** Crea los bultos de un grupo (mismo producto, lote y vencimiento) con folios correlativos reservados de una vez. */
   /** v21.238: plan de cajas: [{q, hijos:[q…]}] (cajas grandes y, si se indica, sus cajas interiores). Puro. */
@@ -499,11 +499,94 @@
     });
     if (enLinea) { for (const b of lista) await f.setDoc(ref(b.folio), b); }
     else { lista.forEach(b => { b.sinConexion = true; f.setDoc(ref(b.folio), b).catch(e => console.warn('[Bultos] se subirá al volver internet', b.folio, e)); }); }   /* sin internet: no se espera al servidor; la copia local la sube sola */
+    invalidarCacheBultos();
     try { sessionStorage.removeItem('etq-pend'); } catch (e) { /* sin almacenamiento */ }
     return lista;
   }
-  /** v21.281: las etiquetas de unidad (UNI) no son cajas: solo vienen si se piden ({unidades: true}). */
-  async function listar(lim, opc) { const f = fs(), sn = await f.getDocs(f.query(f.collection(db(), 'Contadores'), f.where('tipo', '==', 'bulto'), f.limit(lim || 2000))), l = []; sn.forEach(d => { const x = d.data(); if (((opc && opc.unidades) || !esUnidad(x)) && ((opc && opc.incluirAnulados) || !anulado(x))) l.push(x); }); return l.sort((a, b) => String(b.folio).localeCompare(String(a.folio))); }
+  // ---------------- lectura paginada central sin truncamiento (v21.347) ----------------
+  const CACHE_BULTOS_TTL = 20 * 1000;
+  let _cacheBultos = { en: 0, docs: null, prom: null, dbRef: null };
+  let cacheCajas = null, cacheEn = 0;
+  function invalidarCacheBultos() {
+    _cacheBultos = { en: 0, docs: null, prom: null, dbRef: null };
+    cacheCajas = null;
+    cacheEn = 0;
+  }
+  /** v21.347: lee TODOS los bultos de Contadores paginando con startAfter (tamPagina <= 3000) para evitar truncamiento en __name__ ASC.
+   *  Devuelve [{ id, ref, data }]. Caché en memoria de 20 s invalidado en toda escritura; usar { forzar: true } para bypass. */
+  async function consultarTodosBultos(opc) {
+    const o = opc || {};
+    const f = o.f || fs(), D = o.db || db();
+    if (!f || !D) return [];
+    const customCtx = !!(o.f || o.db);
+    const forzar = !!o.forzar;
+    const tamPagina = Math.min(9000, Math.max(1, Math.floor(num(o.tamPagina) || 3000)));
+    const maxPaginas = Math.min(50, Math.max(1, Math.floor(num(o.maxPaginas) || 12)));
+    const ahora = Date.now();
+    if (!customCtx && !forzar && _cacheBultos.docs && _cacheBultos.dbRef === D && (ahora - _cacheBultos.en) < CACHE_BULTOS_TTL) {
+      return _cacheBultos.docs.slice();
+    }
+    if (!customCtx && !forzar && _cacheBultos.prom && _cacheBultos.dbRef === D) {
+      return (await _cacheBultos.prom).slice();
+    }
+    const ejecutar = async () => {
+      const col = f.collection(D, 'Contadores');
+      const todos = [];
+      const vistos = new Set();
+      let ultimoDoc = null;
+      const puedePaginar = typeof f.startAfter === 'function';
+      for (let pag = 0; pag < maxPaginas; pag++) {
+        const conds = [f.where('tipo', '==', 'bulto')];
+        if (ultimoDoc && puedePaginar) conds.push(f.startAfter(ultimoDoc));
+        conds.push(f.limit(tamPagina));
+        const sn = await f.getDocs(f.query(col, ...conds));
+        const docs = Array.isArray(sn && sn.docs) ? sn.docs : (() => { const a = []; if (sn && sn.forEach) sn.forEach(d => a.push(d)); return a; })();
+        for (const d of docs) {
+          const data = typeof d.data === 'function' ? d.data() : d;
+          const id = d.id || (data && data.folio ? 'bulto-' + data.folio : '');
+          if (id && vistos.has(id)) continue;
+          if (id) vistos.add(id);
+          todos.push({ id, ref: d.ref || (id && typeof f.doc === 'function' ? f.doc(col, id) : null), data });
+        }
+        if (docs.length < tamPagina || !puedePaginar) break;
+        const nuevoUltimo = docs[docs.length - 1];
+        if (!nuevoUltimo || (ultimoDoc && nuevoUltimo.id === ultimoDoc.id)) break;
+        ultimoDoc = nuevoUltimo;
+      }
+      if (!customCtx) {
+        _cacheBultos = { en: Date.now(), docs: todos, prom: null, dbRef: D };
+      }
+      return todos;
+    };
+    if (!customCtx && !forzar) {
+      const prom = ejecutar().catch(e => {
+        if (_cacheBultos.prom === prom) _cacheBultos.prom = null;
+        throw e;
+      });
+      _cacheBultos = { en: _cacheBultos.en, docs: _cacheBultos.docs, prom, dbRef: D };
+      return (await prom).slice();
+    }
+    return (await ejecutar()).slice();
+  }
+  /** v21.281 / v21.347: las etiquetas de unidad (UNI) no son cajas: solo vienen si se piden ({unidades: true}).
+   *  Lee TODAS las páginas antes de filtrar, ordenar descendente (creadoEn/folio desc) y recortar si el llamador pidió un tope visual. */
+  async function listar(lim, opc) {
+    const o = opc || {};
+    const todos = await consultarTodosBultos({ forzar: !!o.forzar, tamPagina: o.tamPagina, maxPaginas: o.maxPaginas });
+    const l = [];
+    for (let i = 0; i < todos.length; i++) {
+      const x = todos[i].data;
+      if (!x) continue;
+      if ((o.unidades || !esUnidad(x)) && (o.incluirAnulados || !anulado(x))) l.push(x);
+    }
+    l.sort((a, b) => {
+      const ta = tsDe(a.creadoEn || a.fechaRecepcion), tb = tsDe(b.creadoEn || b.fechaRecepcion);
+      if (tb !== ta) return tb - ta;
+      return String(b.folio || '').localeCompare(String(a.folio || ''));
+    });
+    const tope = lim === 0 || lim === Infinity ? 0 : (lim != null ? Math.floor(num(lim)) : 0);
+    return tope > 0 && l.length > tope ? l.slice(0, tope) : l;
+  }
 
   // ---------------- últimos 15 ingresos (v21.278) ----------------
   const K_ULT_ING = 'sar_ultimo_ingreso_etq', K_ING_IMP = 'sar_ingresos_impresos_etq';
@@ -883,7 +966,7 @@
       nuevosDocs.forEach(h => tx.set(ref(h.folio), h));
       return { padre: padreAct, nuevosInteriores: nuevosDocs, todosInteriores: [...hijosActivos, ...nuevosDocs] };
     });
-    cacheCajas = null;
+    invalidarCacheBultos();
     return res;
   }
 
@@ -926,7 +1009,7 @@
       });
       return { anulados, cantidad: anulados.length, motivo, reemplazadoPor };
     });
-    cacheCajas = null;
+    invalidarCacheBultos();
     return res;
   }
 
@@ -985,7 +1068,7 @@
       nuevos.forEach(nb => tx.set(ref(nb.folio), nb));
       return { anulados, nuevos, nuevoGrupo };
     });
-    cacheCajas = null;
+    invalidarCacheBultos();
     try { sessionStorage.removeItem('etq-pend'); } catch (e) { /* sin almacenamiento */ }
     return res;
   }
@@ -1072,7 +1155,7 @@
     let ultCtrl = null, bultosActivosCache = null;
     const cargarActivos = async (forzar) => {
       if (!forzar && Array.isArray(bultosActivosCache)) return bultosActivosCache;
-      try { bultosActivosCache = await listar(5000); } catch (e) { bultosActivosCache = []; }
+      try { bultosActivosCache = await listar(0, { forzar: !!forzar }); } catch (e) { bultosActivosCache = []; }
       return bultosActivosCache;
     };
     const refrescarAvisoDup = async (forzar) => {
@@ -1228,7 +1311,7 @@
         box.querySelectorAll('.bu-op').forEach(b => b.onclick = () => { const i = insumos.find(x => x.id === b.dataset.id);
           sel = { ...sel, nombre: i.name, insumoId: i.id, codigoSAR: codigoSARValido(i.codigoSAR), codigoMP: i.codigoMP || '', bodega: i.location || '', lote: b.dataset.lote, vence: b.dataset.v, porCaja: num(i.unidadesPorCaja) || 0, proveedor: sel.proveedor || i.provider || '', _ingresoKey: '', recienIngresado: false };
           if (conteo) { sel.sistema = num(b.dataset.q); sel.reservado = num(i.reservado); sel.deuda = num(i.sobregiro); sel.cajas = 0; sel.sueltas = 0; totalManual = false; sel.etiquetadas = null;
-            listar(5000).then(bs => { const m = bs.filter(x => x.nivel !== 'interior' && x.estado !== 'VACIA' && (x.insumoId === i.id || norm(x.nombre) === norm(i.name)) && (x.lote || 'S/L') === (sel.lote || 'S/L')); sel.etiquetadas = { n: m.length, u: m.reduce((t2, x) => t2 + num(x.contenido), 0) }; pintar(); }).catch(() => {}); }
+            listar(0).then(bs => { const m = bs.filter(x => x.nivel !== 'interior' && x.estado !== 'VACIA' && (x.insumoId === i.id || norm(x.nombre) === norm(i.name)) && (x.lote || 'S/L') === (sel.lote || 'S/L')); sel.etiquetadas = { n: m.length, u: m.reduce((t2, x) => t2 + num(x.contenido), 0) }; pintar(); }).catch(() => {}); }
           else sel.total = num(b.dataset.q);
           pintar(); });
       };
@@ -1593,13 +1676,13 @@
     let todos = Array.isArray(o.bultos) ? o.bultos : null;
     if (!todos) {
       el.innerHTML = '<p class="si-v">Cargando etiquetas…</p>';
-      try { todos = await listar(5000, { incluirAnulados: true, unidades: true }); }
+      try { todos = await listar(0, { incluirAnulados: true, unidades: true }); }
       catch (e) { el.innerHTML = '<p class="si-v">No pude leer las etiquetas.</p>'; return; }
     }
     let q = String(o.qInicial || ''), fl = String(o.filtroInicial != null ? o.filtroInicial : ''), bodFl = '';
     const recargar = async () => {
       try {
-        todos = await listar(5000, { incluirAnulados: true, unidades: true });
+        todos = await listar(0, { incluirAnulados: true, unidades: true, forzar: true });
         if (typeof o.alCambiar === 'function') o.alCambiar(todos);
       } catch (e) { /* mantiene lista en memoria */ }
       pinta();
@@ -1801,7 +1884,7 @@
             (b.hijos || []).forEach(h => { const hb = actual(h); if (hb && hb.bodega === 'En tránsito') mod(hb, { bodega: o.destino, bodegaActual: o.destino, ubicacionActual: ubicDestFinal, ...(destInsumoId ? { insumoId: destInsumoId } : {}) }, 'TRASLADO', { ref: refFinal, de: 'En tránsito', a: o.destino, ubicacionDe: ubicacionActualDe(hb), ubicacionA: ubicDestFinal, recibido: true }); });
           }
         });
-        cambios.forEach((x, fo) => tx.set(rf(fo), x, { merge: true })); return;
+        cambios.forEach((x, fo) => tx.set(rf(fo), x, { merge: true })); if (cambios.size) invalidarCacheBultos(); return;
       }   /* recepción de una reposición: la caja llega a su bodega */
       /* v21.289 + Bloque 4 LPN: directo = transferencia/ubicación inmediata (actualiza bodegaActual, ubicacionActual e insumoId destino solo en traspaso completo) */
       const enViaje = o.directo ? o.destino : 'En tránsito', camino = o.directo ? { recibido: true } : { enCamino: true };
@@ -1831,6 +1914,7 @@
         });
       });
       cambios.forEach((x, fo) => tx.set(rf(fo), x, { merge: true }));
+      if (cambios.size) invalidarCacheBultos();
     };
   }
   /** Busca folios de bultos LPN activos asociados a los insumoIds dados (para leerlos dentro de la transacción de salida/ajuste). */
@@ -1914,6 +1998,7 @@
         }
       });
       cambios.forEach((x, fo) => tx.set(rf(fo), x, { merge: true }));
+      if (cambios.size) invalidarCacheBultos();
       return tocados;
     };
   }
@@ -2025,7 +2110,7 @@
       return { ...marca, unis };
     });
     if (r.repetido) return repetido(r);
-    cacheCajas = null; return r;
+    invalidarCacheBultos(); return r;
   }
   /** Evento simple sobre una caja (QUEDAN, VACIA, CERRADA) en una transacción: caja + historial + Contadores/evbulto-<id>.
    *  calc(b) → {cambios, qty, quedan, motivo} o lanza error. */
@@ -2040,7 +2125,7 @@
       tx.set(ref(folio), { ...cambios, historial: (b.historial || []).concat([fila]).slice(-40), actualizado: ahora }, { merge: true });
       const ev = docEvento(b, fila); tx.set(rE, ev); return { ...ev, caja: { ...b, ...cambios } };
     });
-    cacheCajas = null; return r;
+    invalidarCacheBultos(); return r;
   }
   /** «Corregir lo que queda»: número y motivo obligatorio (QUEDAN). No puede superar inicial − unidades etiquetadas. */
   function corregirQueda(folio, n, motivo, id) {
@@ -2062,8 +2147,7 @@
     const mejores = otras.filter(x => x.estado === 'ABIERTA' || venceK(x.vence) < venceK(b.vence));
     return { otras, mejores };
   }
-  let cacheCajas = null, cacheEn = 0;
-  async function todasCajas() { if (cacheCajas && Date.now() - cacheEn < 60000) return cacheCajas; cacheCajas = await listar(5000); cacheEn = Date.now(); return cacheCajas; }
+  async function todasCajas() { if (cacheCajas && Date.now() - cacheEn < 60000) return cacheCajas; cacheCajas = await listar(0); cacheEn = Date.now(); return cacheCajas; }
 
   async function escanear(modo) {
     const conteo = modo === 'conteo', leidos = [], vistos = new Set(), cubiertos = new Set(), abiertosPadre = new Set(), grandesCerradas = new Set();
@@ -2879,7 +2963,7 @@
       bultos = bultosTodos.filter(b => !anulado(b) && !esUnidad(b));
     };
     try {
-      const [ocsR, bulAll] = await Promise.all([leerOCs().catch(() => []), listar(5000, { incluirAnulados: true, unidades: true })]);
+      const [ocsR, bulAll] = await Promise.all([leerOCs().catch(() => []), listar(0, { incluirAnulados: true, unidades: true })]);
       ocs = ocsR; sincronizarActivos(bulAll);
     } catch (e) { caja.innerHTML = '<p class="si-v">No pude leer las etiquetas.</p>'; return ov; }
     const filas = () => {
@@ -2980,7 +3064,7 @@
               formatoMaestra: '100x60', formatoInterior: '100x60', incluirBodega: incBod,
               preseleccionarPadre: true, preseleccionarInteriores: true
             });
-            try { sincronizarActivos(await listar(5000, { incluirAnulados: true, unidades: true })); } catch (e) { /* queda */ }
+            try { sincronizarActivos(await listar(0, { incluirAnulados: true, unidades: true, forzar: true })); } catch (e) { /* queda */ }
             marcados.clear(); pinta(); return;
           }
           const mot = await motivoReimp(l); if (mot === null) return;
@@ -2994,14 +3078,14 @@
         caja.querySelectorAll('[data-eg]').forEach(b => b.onclick = () => editar(bs.filter(y => (y.grupo || y.folio) === b.dataset.eg), false, pinta));
         caja.querySelectorAll('[data-ig]').forEach(b => b.onclick = () => {
           const g = bs.filter(y => (y.grupo || y.folio) === b.dataset.ig), gm = grandes(g);
-          if (gm.length) modalModificarInteriores(gm[0], async () => { try { sincronizarActivos(await listar(5000, { incluirAnulados: true, unidades: true })); } catch (e) { /* queda */ } pinta(); });
+          if (gm.length) modalModificarInteriores(gm[0], async () => { try { sincronizarActivos(await listar(0, { incluirAnulados: true, unidades: true, forzar: true })); } catch (e) { /* queda */ } pinta(); });
         });
         caja.querySelectorAll('[data-anulg]').forEach(b => b.onclick = async () => {
           const g = bs.filter(y => (y.grupo || y.folio) === b.dataset.anulg);
           const P = window.SAR_Progreso;
           const mot = P && P.pedir ? await P.pedir({ titulo: `Anular tanda (${g.length} etiqueta(s))`, texto: `Las etiquetas de <b>${esc(g[0] && g[0].nombre)}</b> (lote ${esc(g[0] && g[0].lote)}) quedarán en estado ANULADO y bloqueadas para escaneo. El stock en Existencias no cambia.`, valor: 'Tanda mal generada', si: 'Anular tanda', no: 'Cancelar' }) : window.prompt('Motivo de anulación:', 'Tanda mal generada');
           if (mot == null) return;
-          try { await anularBultos(g.map(y => y.folio), { motivo: mot }); toast('Tanda anulada', `${g.length} etiqueta(s) marcadas como ANULADO.`, 'info'); sincronizarActivos(await listar(5000, { incluirAnulados: true, unidades: true })); marcados.clear(); pinta(); }
+          try { await anularBultos(g.map(y => y.folio), { motivo: mot }); toast('Tanda anulada', `${g.length} etiqueta(s) marcadas como ANULADO.`, 'info'); sincronizarActivos(await listar(0, { incluirAnulados: true, unidades: true, forzar: true })); marcados.clear(); pinta(); }
           catch (e) { toast('No se pudo anular', (e && e.message) || String(e), 'error'); }
         });
         /* 4.324 (C3): seleccionar solo las etiquetas de este producto y lote, para imprimir solo esas */
@@ -3009,12 +3093,12 @@
         /* 4.324 (C2): más etiquetas en esta misma OC (p. ej. otro lote que venía en otra caja): «Crear etiquetas» con la OC, proveedor, REC, producto y bodega cargados */
         caja.querySelectorAll('[data-ag]').forEach(b => b.onclick = async () => {
           const g = bs.filter(y => (y.grupo || y.folio) === b.dataset.ag), ve = await etiquetar({ ...prefAgregar(g[0]), encima: true });
-          if (ve) ve._fin = async () => { try { sincronizarActivos(await listar(5000, { incluirAnulados: true, unidades: true })); } catch (e) { /* queda lo que había */ } pinta(); };
+          if (ve) ve._fin = async () => { try { sincronizarActivos(await listar(0, { incluirAnulados: true, unidades: true, forzar: true })); } catch (e) { /* queda lo que había */ } pinta(); };
         });
         caja.querySelectorAll('[data-eb]').forEach(b => b.onclick = (e) => { e.preventDefault(); e.stopPropagation(); const un = bs.find(y => y.folio === b.dataset.eb); editar(bs.filter(y => (y.grupo || y.folio) === (un.grupo || un.folio)), un, pinta); });
         const cr = caja.querySelector('#bu-crea'); if (cr) cr.onclick = async () => {   /* abre «Nuevas etiquetas» con lo que falta: ahí se indican las cajas de cada producto */
           const ve = await etiquetar({ lineas: x.faltan.map(f => ({ ...f })), encima: true });
-          if (ve) ve._fin = async () => { try { sincronizarActivos(await listar(5000, { incluirAnulados: true, unidades: true })); } catch (e) { /* queda lo que había */ } pinta(); };
+          if (ve) ve._fin = async () => { try { sincronizarActivos(await listar(0, { incluirAnulados: true, unidades: true, forzar: true })); } catch (e) { /* queda lo que había */ } pinta(); };
         };
       };
       pinta();
@@ -3033,7 +3117,7 @@
       k++; const rol = String((document.body && document.body.dataset.userRole) || '').toLowerCase(); if (!(usuario() && fs() && db() && rol) && k < 40) return; clearInterval(t);
       if (!rol || ['enfermero', 'solicitante', 'transitoria'].includes(rol)) return;
       try { const c = JSON.parse(sessionStorage.getItem('etq-pend') || 'null'); if (c && Date.now() - c.en < 30 * 60 * 1000) { ponerBadge(c.n); return; } } catch (e) { /* sigue */ }
-      try { const [ocs, bs] = await Promise.all([leerOCs(), listar(5000)]), porNum = new Map(); bs.forEach(b => { const kk = String(b.oc || '').trim(); if (!porNum.has(kk)) porNum.set(kk, []); porNum.get(kk).push(b); });
+      try { const [ocs, bs] = await Promise.all([leerOCs(), listar(0)]), porNum = new Map(); bs.forEach(b => { const kk = String(b.oc || '').trim(); if (!porNum.has(kk)) porNum.set(kk, []); porNum.get(kk).push(b); });
         pintarBadge(ocs.map(o => { const l = porNum.get(String(o.numeroOC || '').trim()) || []; return { est: estadoOC(l, faltantesOC(o, l, '2026-11-14').reduce((s2, x) => s2 + x.total, 0)) }; }).concat((porNum.get('') || []).length ? [{ est: estadoOC(porNum.get(''), 0) }] : []));
       } catch (e) { /* sin aviso */ }
     }, 3000);
@@ -3144,7 +3228,7 @@
       const campos = [...(antes.lote !== nl ? ['lote'] : []), ...(fechaN(antes.vence) !== fechaN(nv) ? ['vence'] : [])];
       cajas.forEach(b => tx.set(ref(b.folio), { lote: nl, vence: nv, ...(b.loteOrig == null && antes.lote !== nl ? { loteOrig: b.lote || 'S/L' } : {}), editadoTrasImprimir: estadoImp(b) !== 'sin', historial: (b.historial || []).concat([{ accion: 'EDITADO', por, en: ahora, campos, reasigna: det }]).slice(-40), actualizado: ahora }, { merge: true }));
       return { ...det, hay: r.hay, total: r.total, parcial, cajas: enCajas, insumoId: ids[0], bodega };
-    });
+    }).then(res => { invalidarCacheBultos(); return res; });
   }
 
   /** v21.314 (4.348): ¿el usuario corrigió el lote o vencimiento que traía la entrega? (solo si la línea está ligada a Existencias) */
@@ -3335,6 +3419,6 @@
     inp.addEventListener('input', () => { clearTimeout(tm); tm = setTimeout(() => registrar('nada'), 250); });
     pintar(''); setTimeout(() => inp.focus(), 50); return ov;
   }
-  window.SAR_Bultos = { bodegaActualDe, ubicacionActualDe, codigoSARValido, normalizarFormato, formatoPreferido, guardarFormatoPreferido, formatoSugeridoPara, dividirPorFormato, code128Auto, barrasSVGAuto, qrSVG, esAnulado: anulado, mensajeAnulado, buscarTandasActivas, agregarInteriores, anularBultos, reemplazarTanda, modalModificarInteriores, agruparTandasEtiquetas, subtituloInterioresModal, modalAnularTanda, modalConfigurarZebras, actualizarFichaProducto, crearEntrega, cambiaLoteEntrega, armarGrupoBultosCaja, armarUnidadesSueltas, esImpresa, anulado, resumenImpresionCaja, modalSeleccionImpresion, prefAgregar, reasignarLote, moverLote, unidadesEtiquetas, esTag, avisoTag, esUnidad, uds, foliosPosibles, leerLeido, sacarUnidades, eventoCaja, corregirQueda, marcarVacia, volverACerrada, topeCaja, rechazoSacar, fefo, vencida, armarUnidad, filaEvento, docEvento, abiertaInfo, fechaEtiqueta, lineaOrigen, htmlVistaPreviaEtiqueta, reservarFolios, reservarTramo, quedanReservados, leerCajasTx, buscarFoliosActivosParaConciliar, leerCajasConciliacionTx, leerConCamara, leer, sacar, probarPistola, hojaPrueba, code39, i2de5, planCajas, registrarConteo, diferencias, enLote, porOC, abrirEtiquetas, editar, imprimir, marcarImpresas, estadoImp, estadoOC, faltantesOC, desdeRecepcion, repartirEnCajas, cargarQR, matrizQR, abrir, etiquetar, escanear, ofrecerRecepcion, pdf, crear, listar, sugerirPorCaja, repartirCajas, folioDe, digitos, resumirConteo, ultimosIngresosDe, cargarUltimosIngresos, registrarUltimoIngreso, marcarIngresoImpreso, renderBloqueUltimosIngresos };
+  window.SAR_Bultos = { consultarTodosBultos, invalidarCacheBultos, bodegaActualDe, ubicacionActualDe, codigoSARValido, normalizarFormato, formatoPreferido, guardarFormatoPreferido, formatoSugeridoPara, dividirPorFormato, code128Auto, barrasSVGAuto, qrSVG, esAnulado: anulado, mensajeAnulado, buscarTandasActivas, agregarInteriores, anularBultos, reemplazarTanda, modalModificarInteriores, agruparTandasEtiquetas, subtituloInterioresModal, modalAnularTanda, modalConfigurarZebras, actualizarFichaProducto, crearEntrega, cambiaLoteEntrega, armarGrupoBultosCaja, armarUnidadesSueltas, esImpresa, anulado, resumenImpresionCaja, modalSeleccionImpresion, prefAgregar, reasignarLote, moverLote, unidadesEtiquetas, esTag, avisoTag, esUnidad, uds, foliosPosibles, leerLeido, sacarUnidades, eventoCaja, corregirQueda, marcarVacia, volverACerrada, topeCaja, rechazoSacar, fefo, vencida, armarUnidad, filaEvento, docEvento, abiertaInfo, fechaEtiqueta, lineaOrigen, htmlVistaPreviaEtiqueta, reservarFolios, reservarTramo, quedanReservados, leerCajasTx, buscarFoliosActivosParaConciliar, leerCajasConciliacionTx, leerConCamara, leer, sacar, probarPistola, hojaPrueba, code39, i2de5, planCajas, registrarConteo, diferencias, enLote, porOC, abrirEtiquetas, editar, imprimir, marcarImpresas, estadoImp, estadoOC, faltantesOC, desdeRecepcion, repartirEnCajas, cargarQR, matrizQR, abrir, etiquetar, escanear, ofrecerRecepcion, pdf, crear, listar, sugerirPorCaja, repartirCajas, folioDe, digitos, resumirConteo, ultimosIngresosDe, cargarUltimosIngresos, registrarUltimoIngreso, marcarIngresoImpreso, renderBloqueUltimosIngresos };
   if (typeof module !== 'undefined' && module.exports) module.exports = window.SAR_Bultos;
 })(typeof window !== 'undefined' ? window : globalThis, typeof document !== 'undefined' ? document : { body: null, addEventListener() {} });

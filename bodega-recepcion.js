@@ -401,11 +401,30 @@
   }
 
   async function listarBultosRecepcion(F, D, nombreBodega) {
-    const sn = await F.getDocs(F.query(F.collection(D, 'Contadores'), F.where('tipo', '==', 'bulto'), F.limit(3000)));
+    const B = window.SAR_Bultos;
+    let todos = null;
+    if (B && typeof B.consultarTodosBultos === 'function') {
+      todos = await B.consultarTodosBultos({ forzar: true, f: F, db: D });
+    } else {
+      todos = [];
+      const col = F.collection(D, 'Contadores');
+      const tamPagina = 3000, maxPaginas = 12, puedePaginar = typeof F.startAfter === 'function';
+      let ultimo = null;
+      for (let pag = 0; pag < maxPaginas; pag++) {
+        const conds = [F.where('tipo', '==', 'bulto')];
+        if (ultimo && puedePaginar) conds.push(F.startAfter(ultimo));
+        conds.push(F.limit(tamPagina));
+        const sn = await F.getDocs(F.query(col, ...conds));
+        const docs = Array.isArray(sn && sn.docs) ? sn.docs : (() => { const a = []; if (sn && sn.forEach) sn.forEach(d => a.push(d)); return a; })();
+        docs.forEach((docSnap) => todos.push({ id: docSnap.id, ref: docSnap.ref || F.doc(D, 'Contadores', docSnap.id), data: docSnap.data() }));
+        if (docs.length < tamPagina || !puedePaginar) break;
+        ultimo = docs[docs.length - 1];
+      }
+    }
     const out = [];
-    sn.forEach((docSnap) => {
-      const b = docSnap.data();
-      if (esBultoActivoEnBodega(b, nombreBodega)) out.push({ id: docSnap.id, ref: docSnap.ref, data: b });
+    todos.forEach((item) => {
+      const b = item && item.data;
+      if (esBultoActivoEnBodega(b, nombreBodega)) out.push({ id: item.id, ref: item.ref || F.doc(D, 'Contadores', item.id), data: b });
     });
     return out;
   }
@@ -701,6 +720,7 @@
           fallos.push({ name: `Bulto ${b.folio}`, error: (err && err.message) || String(err) });
         }
       }
+      if (window.SAR_Bultos && window.SAR_Bultos.invalidarCacheBultos) window.SAR_Bultos.invalidarCacheBultos();
     }
 
     // Verificar si la bodega quedó completamente en 0 (sin stock, sin reservas ni sobregiros)

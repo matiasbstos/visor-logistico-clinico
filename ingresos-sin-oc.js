@@ -577,6 +577,7 @@
       }
     });
     if (!res.repetido) {
+      if (window.SAR_Bultos && window.SAR_Bultos.invalidarCacheBultos) window.SAR_Bultos.invalidarCacheBultos();
       /* todo producto ingresado queda en el catálogo (sin código del fabricante no hace falta leerlo; se mezcla) */
       for (const l of lineas.filter(x => !conGtin.includes(x))) { try { await f.setDoc(ref('Catalogo_Productos', idCat(l)), { descripcion: l.nombre, descripcion_lower: l.nombre.toLowerCase(), insumoName: l.nombre, codigoMP: l.codigoMP ? String(l.codigoMP).replace(/\D/g, '') : '', ...(l.codigoMP ? {} : { sinOrden: true, origen: 'INGRESO' }), ...(codSAR.get(l.nombre) ? { codigoSAR: codSAR.get(l.nombre) } : {}), actualizado: f.serverTimestamp() }, { merge: true }); } catch (e) { /* catálogo opcional */ } }
     }

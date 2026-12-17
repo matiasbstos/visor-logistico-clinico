@@ -11,13 +11,19 @@ function crearFirestore() {
     doc: (a, b, c) => (c !== undefined ? { coll: b, id: c } : { coll: a.coll, id: b }),
     getDoc: async (r) => { await pausa(); return snap(r); },
     setDoc: async (r, data, opc) => { await pausa(); escribir(r, data, opc); },
-    where: (campo, op, v) => ({ campo, op, v }), limit: (n) => ({ limite: n }), orderBy: () => ({}),
+    where: (campo, op, v) => ({ campo, op, v }), limit: (n) => ({ limite: n }), orderBy: () => ({}), startAfter: (d) => ({ sa: d }),
     query: (c, ...cond) => ({ coll: c.coll, cond }),
     getDocs: async (q) => {
       await pausa(); const l = [];
       datos.forEach((d, k) => { const [coll, id] = [k.slice(0, k.indexOf('/')), k.slice(k.indexOf('/') + 1)]; if (coll !== q.coll) return;
-        if ((q.cond || []).every(c => !c.campo || (c.op === '==' ? d[c.campo] === c.v : c.op === 'in' ? c.v.includes(d[c.campo]) : true))) l.push({ id, data: () => clon(d) }); });
-      return { forEach: (fn) => l.forEach(fn), size: l.length, docs: l };
+        if ((q.cond || []).every(c => !c.campo || (c.op === '==' ? d[c.campo] === c.v : c.op === 'in' ? c.v.includes(d[c.campo]) : true))) l.push({ id, ref: { coll, id }, data: () => clon(d) }); });
+      l.sort((a, b) => (a.id < b.id ? -1 : a.id > b.id ? 1 : 0));
+      const saC = (q.cond || []).find(c => c && c.sa !== undefined);
+      const cursorId = saC && saC.sa ? (typeof saC.sa === 'string' ? saC.sa : saC.sa.id) : null;
+      const desde = cursorId != null ? l.filter(x => x.id > cursorId) : l;
+      const limC = (q.cond || []).find(c => c && c.limite > 0);
+      const out = limC ? desde.slice(0, limC.limite) : desde;
+      return { forEach: (fn) => out.forEach(fn), size: out.length, docs: out };
     },
     serverTimestamp: () => new Date().toISOString(),
     runTransaction: async (_db, fn) => {

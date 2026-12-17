@@ -53,7 +53,7 @@
   async function ofrecer(ctx, items) {
     const B = window.SAR_Bultos; if (!B || !B.etiquetar) return;
     const lineas = lineasEditor(items, ctx); if (!lineas.length) return;
-    let bultos = []; try { bultos = await B.listar(5000); } catch (e) { /* sin lista: no se puede comprobar duplicados → se avisa */ }
+    let bultos = []; try { bultos = await B.listar(0); } catch (e) { /* sin lista: no se puede comprobar duplicados → se avisa */ }
     const { nuevas, conEtiqueta } = separar(lineas, bultos);
     const ov = document.createElement('div'); ov.className = 'bu-ov ee-ov'; ov.setAttribute('role', 'dialog'); ov.setAttribute('aria-modal', 'true');
     const filaYa = (x) => `<tr class="ee-ya"><td><b>${esc(x.linea.nombre)}</b><small>Lote ${esc(x.linea.lote)} · ${num(x.linea.total)} u.</small></td><td colspan="4">Ya tiene etiqueta (${esc(x.folios.slice(0, 3).join(', '))}${x.folios.length > 3 ? ` y ${x.folios.length - 3} más` : ''}): no se duplica.</td></tr>`;

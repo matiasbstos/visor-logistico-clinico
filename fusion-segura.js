@@ -80,10 +80,32 @@
   const col = (c) => fs().collection(db(), c);
   const ref = (c, id) => fs().doc(col(c), id);
   async function leerTodos(c, lim, extra) { try { const f = fs(), sn = await f.getDocs(f.query(col(c), ...(extra || []), f.limit(lim))); return sn.docs || []; } catch (e) { return null; } }
+  async function leerTodosBultos() {
+    try {
+      const f = fs(), D = db(), B = window.SAR_Bultos;
+      if (B && typeof B.consultarTodosBultos === 'function') {
+        const items = await B.consultarTodosBultos({ forzar: true, f, db: D });
+        return items.map(x => ({ id: x.id, ref: x.ref, data: () => x.data }));
+      }
+      const cRef = col('Contadores'), out = [], tamPagina = 3000, maxPaginas = 12, puedePaginar = typeof f.startAfter === 'function';
+      let ultimo = null;
+      for (let pag = 0; pag < maxPaginas; pag++) {
+        const conds = [f.where('tipo', '==', 'bulto')];
+        if (ultimo && puedePaginar) conds.push(f.startAfter(ultimo));
+        conds.push(f.limit(tamPagina));
+        const sn = await f.getDocs(f.query(cRef, ...conds));
+        const docs = sn && sn.docs ? sn.docs : [];
+        out.push(...docs);
+        if (docs.length < tamPagina || !puedePaginar) break;
+        ultimo = docs[docs.length - 1];
+      }
+      return out;
+    } catch (e) { return null; }
+  }
   /** Fuera de la tx (una tx no puede consultar): qué documentos apuntan a las fichas que se quitan. */
   async function descubrir(quitar) {
     const f = fs(), set = new Set(quitar);
-    const [actas, sols, bultos] = await Promise.all([leerTodos('Actas_Entrega', 5000), leerTodos('Solicitudes_Insumos', 2000), leerTodos('Contadores', 5000, [f.where('tipo', '==', 'bulto')])]);
+    const [actas, sols, bultos] = await Promise.all([leerTodos('Actas_Entrega', 5000), leerTodos('Solicitudes_Insumos', 2000), leerTodosBultos()]);
     if (actas == null) throw new Error('No pude revisar las actas de entrega (sin conexión o sin permiso): no se une nada.');
     if (sols == null) throw new Error('No pude revisar las solicitudes (sin conexión o sin permiso): no se une nada.');
     const r = { actas: [], sols: [], bultos: [], asigs: [] };
@@ -192,7 +214,7 @@
       if (estable(fus).length > MAX_BYTES) throw new Error('La foto para deshacer esta unión es demasiado grande (muchas actas o solicitudes). No se unió nada: pide ayuda a soporte.');
       tx.set(fusRef, fus);
       return { fusionId, id: queda, quitar, quantity: r.patch.quantity, conteo: fus.conteo };
-    });
+    }).then(res => { if (window.SAR_Bultos && window.SAR_Bultos.invalidarCacheBultos) window.SAR_Bultos.invalidarCacheBultos(); return res; });
   }
 
   // ---------------- deshacer ----------------
@@ -237,7 +259,7 @@
       else { const m = { ...mov }; delete m.ref; tx.set(mov.ref, { ...m, origin: bodega, dest: bodega, item: m.insumoName, date: f.serverTimestamp() }); }
       tx.update(fusRef, { estado: 'DESHECHA', deshechaPor: user, deshechaEnISO: new Date().toISOString(), deshechaFecha: f.serverTimestamp() });
       return { fusionId, restaurados: docs.length };
-    });
+    }).then(res => { if (window.SAR_Bultos && window.SAR_Bultos.invalidarCacheBultos) window.SAR_Bultos.invalidarCacheBultos(); return res; });
   }
 
   /** Si `id` es una ficha unida, la ficha que quedó (sigue la cadena). → {id, data} o null */
@@ -449,9 +471,9 @@
   }
 
   async function leerBultosIds(ids) {
-    const f = fs(), unicos = [...new Set((ids || []).filter(Boolean))], encontrados = new Map();
+    const unicos = [...new Set((ids || []).filter(Boolean))], encontrados = new Map();
     if (!unicos.length) return [];
-    const todos = await leerTodos('Contadores', 5000, [f.where('tipo', '==', 'bulto')]);
+    const todos = await leerTodosBultos();
     if (todos == null) throw new Error('No pude revisar los bultos (sin conexión o sin permiso): no se une nada.');
     const set = new Set(unicos);
     todos.forEach(d => { if (set.has(d.data().insumoId)) encontrados.set(d.id, d.data()); });
@@ -682,7 +704,7 @@
       if (estable(fus).length > MAX_BYTES) throw new Error('La foto para deshacer esta unión es demasiado grande. Divide la unificación en lotes más pequeños.');
       tx.set(fusRef, fus);
       return { fusionId, codigoSAR: planFresh.codigoSAR, operaciones: planFresh.operaciones, adoptados: planFresh.adoptados, quitados: planFresh.quitados, conteo: fus.conteo };
-    });
+    }).then(res => { if (window.SAR_Bultos && window.SAR_Bultos.invalidarCacheBultos) window.SAR_Bultos.invalidarCacheBultos(); return res; });
   }
 
   /** Asistente controlado para unir productos #N/A / duplicados hacia un producto oficial SAR-... sin mover stock entre bodegas. */

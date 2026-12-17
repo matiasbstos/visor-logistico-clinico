@@ -12,7 +12,7 @@ function crear() {
     if (p.length === 1 && a && a.kind === 'col') return doc(a, p[0]);
     const path = p.join('/'); return { kind: 'doc', path, id: p[p.length - 1] };
   }
-  const where = (f, op, v) => ({ w: [f, op, v] }), limit = (n) => ({ l: n }), orderBy = () => ({});
+  const where = (f, op, v) => ({ w: [f, op, v] }), limit = (n) => ({ l: n }), orderBy = () => ({}), startAfter = (d) => ({ sa: d });
   function query(col, ...c) { return { kind: 'q', path: col.path, c }; }
   const snap = (ref, e) => ({ id: ref.id, ref, exists: () => !!e, data: () => e ? clone(e.data) : undefined });
   function aplicar(prev, data, merge) {
@@ -36,10 +36,15 @@ function crear() {
   }
   async function getDoc(ref) { await tick(); return snap(ref, store.get(ref.path)); }
   async function getDocs(q) {
-    await tick(); const path = q.path, conds = (q.c || []).filter(x => x.w).map(x => x.w), lim = ((q.c || []).find(x => x.l) || {}).l || 1e9; const docs = [];
+    await tick(); const path = q.path, conds = (q.c || []).filter(x => x.w).map(x => x.w), lim = ((q.c || []).find(x => x.l) || {}).l || 1e9;
+    const sa = ((q.c || []).find(x => x.sa) || {}).sa;
+    const docs = [];
     for (const [p, e] of store) { if (!p.startsWith(path + '/') || p.slice(path.length + 1).includes('/')) continue;
       if (conds.every(([f, op, v]) => op === '==' ? e.data[f] === v : op === 'in' ? v.includes(e.data[f]) : true)) docs.push(snap({ kind: 'doc', path: p, id: p.split('/').pop() }, e)); }
-    const d = docs.slice(0, lim); return { docs: d, empty: !d.length, size: d.length, forEach: (fn) => d.forEach(fn) };
+    docs.sort((a, b) => (a.id < b.id ? -1 : a.id > b.id ? 1 : 0));
+    const cursorId = sa ? (typeof sa === 'string' ? sa : sa.id) : null;
+    const desde = cursorId != null ? docs.filter(d => d.id > cursorId) : docs;
+    const d = desde.slice(0, lim); return { docs: d, empty: !d.length, size: d.length, forEach: (fn) => d.forEach(fn) };
   }
   async function setDoc(ref, data, opt) { await tick(); lote = []; escribir(ref.path, data, opt && opt.merge ? 'merge' : 'set'); const l = lote; lote = null; if (db.auditar) db.auditar(l, 'suelta'); }
   async function updateDoc(ref, data) { await tick(); lote = []; escribir(ref.path, data, 'update'); const l = lote; lote = null; if (db.auditar) db.auditar(l, 'suelta'); }
@@ -65,7 +70,7 @@ function crear() {
     throw new Error('aborted: demasiados reintentos');
   }
   function writeBatch() { const ops = []; return { set: (r, d) => ops.push([r.path, d, 'set']), update: (r, d) => ops.push([r.path, d, 'update']), delete: (r) => ops.push([r.path, null, 'delete']), commit: async () => { await tick(); ops.forEach(([p, d, m]) => escribir(p, d, m)); } }; }
-  const api = { db, collection, doc, where, limit, orderBy, query, getDoc, getDocs, setDoc, updateDoc, addDoc, deleteDoc, runTransaction, writeBatch,
+  const api = { db, collection, doc, where, limit, orderBy, startAfter, query, getDoc, getDocs, setDoc, updateDoc, addDoc, deleteDoc, runTransaction, writeBatch,
     serverTimestamp: () => ({ [TS]: true }), increment: (n) => ({ [INC]: n }) };
   api.todos = (col) => [...store].filter(([p]) => p.startsWith(col + '/') && !p.slice(col.length + 1).includes('/')).map(([p, e]) => ({ id: p.split('/').pop(), ...e.data }));
   return api;

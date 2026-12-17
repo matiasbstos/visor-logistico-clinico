@@ -1496,6 +1496,7 @@
         return;
       }
       const folioReg = r.folioReg, grupoBultos = r.grupo;
+      if (window.SAR_Bultos && window.SAR_Bultos.invalidarCacheBultos) window.SAR_Bultos.invalidarCacheBultos();
       ctxFresco.cantidad_ratificada = r.re.cantidad_ratificada;
       ctxFresco.cantidad_excedente = r.re.cantidad_excedente;
 

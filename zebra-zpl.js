@@ -330,7 +330,22 @@
     };
   }
 
-  /** Genera comando ZPL completo para 1 etiqueta compacta 50×30 mm (Code 128 nativo, SIN QR). */
+  /** Recorta limpiamente un texto para que nunca desborde las 2 líneas de ^FB en 50×30 mm (evita sobreimpresión ZPL). */
+  function truncarNombre50(texto, maxChars) {
+    const t = limpiarZPL(String(texto || '').toUpperCase(), 200);
+    const lim = Math.max(12, Math.floor(num(maxChars) || 54));
+    if (t.length <= lim) return t;
+    const corte = t.slice(0, lim - 3);
+    const ultEsp = corte.lastIndexOf(' ');
+    const base = ultEsp > Math.floor(lim * 0.55) ? corte.slice(0, ultEsp) : corte;
+    return base.trim() + '...';
+  }
+
+  /**
+   * Genera comando ZPL completo para 1 etiqueta compacta 50×30 mm (Code 128 nativo, SIN QR).
+   * v21.349: grilla vertical estricta en 4 bandas (Y fijo, separación >= 5 dots, fuentes críticas >= 18 dots a 203 dpi,
+   * margen lateral simétrico 26 dots / 3,2 mm y pre-truncado a 2 líneas para cero solapamientos).
+   */
   function generarEtiqueta50x30(b, opc) {
     const o = opc || {};
     const dpi = normalizarDpi(o.dpi);
@@ -338,11 +353,11 @@
     const offX = clampOffset(o.offsetX);
     const offY = clampOffset(o.offsetY);
     const copias = clampCopias(o.copias);
-    const sc = (v) => mmADots(v, dpi);
+    const dt = (d203) => (dpi === 203 ? d203 : Math.round(d203 * dpi / 203));
     const incBod = Boolean(o.incluirBodega || (b && b.incluirBodega === true));
 
     const folio = limpiarCodigo((b && b.folio) || 'BUL-2026-000001', 28);
-    const nombre = limpiarZPL((b && b.nombre) || 'INSUMO SIN NOMBRE', 64).toUpperCase();
+    const nombre = truncarNombre50((b && b.nombre) || 'INSUMO SIN NOMBRE', 54);
     const sar = codigoSARValido(b && b.codigoSAR);
     const lote = loteDe(b);
     const esSL = lote === 'S/L';
@@ -363,8 +378,8 @@
 
     const izqMeta = esSL
       ? `S/L${fIng ? ' · ' + fIng : ''}${bodImp ? ' · ' + bodImp : ''}`
-      : `Lote ${lote}${bodImp ? ' · ' + bodImp : ''}`;
-    const derMeta = vence ? `Vto ${vence}` : 'Sin vto';
+      : `L: ${lote}${bodImp ? ' · ' + bodImp : ''}`;
+    const derMeta = vence ? `V: ${vence}` : 'Sin vto';
     const subInt = (interior || unidad) && padreFol ? `Va dentro de ${padreFol}` : '';
 
     // Code 128 a ancho completo respetando quiet zone >= 28 dots (3.5 mm a 203 dpi) a ambos lados
@@ -375,16 +390,21 @@
     const anchoBar = modEst * by;
     const xBar = Math.max(dim.quietZoneMinDots, Math.floor((dim.pw - anchoBar) / 2));
     const qzReal = Math.min(xBar, dim.pw - (xBar + anchoBar));
-    const hBar = sc(8.2);
 
-    // Logo monocromo compacto (24×24 dots a 203 dpi = 3×3 mm) con margen izquierdo seguro >= 26 dots (3.2 mm) y simetría derecha
+    // Logo monocromo compacto (24×24 dots a 203 dpi = 3×3 mm) con margen lateral simétrico de 26 dots (3.25 mm)
     const logoC = logoGFA(dpi, true);
     const lhX = offX > 0 ? offX : 0;
     const lhY = offY > 0 ? offY : 0;
     const lsNeg = offX < 0 ? offX : 0;
     const ltNeg = offY < 0 ? offY : 0;
-    const xMargen = sc(3.2);   // 26 dots a 203 dpi (simétrico con borde derecho en 400 dots)
-    const wUtil = sc(43.6);    // 349 dots (26 + 349 = 375, margen derecho 25 dots)
+    const xMargen = dt(26);   // 26 dots a 203 dpi (margen derecho 400 - (26+348) = 26 dots)
+    const wUtil = dt(348);
+
+    // Banda 4 dinámica según presencia de "Va dentro de ..." (sin pisar código de barras, folio ni borde Y <= 232)
+    const ySub = dt(113);
+    const yBar = subInt ? dt(136) : dt(118);
+    const hBar = subInt ? dt(62) : dt(78);
+    const yFol = dt(204);
 
     const lineas = [
       '^XA',
@@ -394,21 +414,22 @@
       `^LH${lhX},${lhY}`,
       `^LS${lsNeg}`,
       `^LT${ltNeg}`,
-      // Cabecera compacta centrada dentro del área útil (3.2 mm a cada lado)
-      `^FO${xMargen},${sc(0.9)}${logoC.gfa}^FS`,
-      `^FO${sc(7.0)},${sc(1.2)}^A0N,${sc(2.4)},${sc(2.4)}^FB${sc(17.6)},1,0,L,0^FD${limpiarZPL(cabIzq, 16)}^FS`,
-      `^FO${sc(24.8)},${sc(1.2)}^A0N,${sc(2.4)},${sc(2.4)}^FB${sc(22.0)},1,0,R,0^FD${limpiarZPL(cabDer, 20)}^FS`,
-      `^FO${xMargen},${sc(4.5)}^GB${wUtil},${sc(0.3)},${sc(0.3)}^FS`,
-      // Producto (máx 2 líneas)
-      `^FO${xMargen},${sc(5.3)}^A0N,${sc(2.5)},${sc(2.5)}^FB${wUtil},2,${sc(0.2)},L,0^FD${nombre}^FS`,
-      // Lote + Vencimiento
-      `^FO${xMargen},${sc(11.4)}^A0N,${sc(2.2)},${sc(2.2)}^FB${sc(27.0)},1,0,L,0^FD${limpiarZPL(izqMeta, 24)}^FS`,
-      `^FO${sc(30.4)},${sc(11.4)}^A0N,${sc(2.2)},${sc(2.2)}^FB${sc(16.4)},1,0,R,0^FD${limpiarZPL(derMeta, 15)}^FS`,
-      // Vínculo a caja madre (Subcaja -> Master o Unidad interna -> Subcaja)
-      subInt ? `^FO${xMargen},${sc(14.0)}^A0N,${sc(2.0)},${sc(2.0)}^FB${wUtil},1,0,L,0^FD${limpiarZPL(subInt, 32)}^FS` : '',
-      // Code 128 nativo (sin QR)
-      `^FO${xBar},${sc(16.6)}^BY${by},2,${hBar}^BCN,${hBar},N,N,N,A^FD${folio}^FS`,
-      `^FO0,${sc(25.8)}^A0N,${sc(2.5)},${sc(2.5)}^FB${dim.pw},1,0,C,0^FD${folio}^FS`,
+      // Banda 1 (Y 6..35): logo + SAR/tipo + badge de unidades (>= 20 dots)
+      `^FO${xMargen},${dt(6)}${logoC.gfa}^FS`,
+      `^FO${dt(56)},${dt(8)}^A0N,${dt(20)},${dt(20)}^FB${dt(152)},1,0,L,0^FD${limpiarZPL(cabIzq, 14)}^FS`,
+      `^FO${dt(212)},${dt(8)}^A0N,${dt(20)},${dt(20)}^FB${dt(162)},1,0,R,0^FD${limpiarZPL(cabDer, 18)}^FS`,
+      `^FO${xMargen},${dt(33)}^GB${wUtil},${dt(2)},${dt(2)}^FS`,
+      // Banda 2 (Y 40..82): nombre pre-truncado estrictamente a máx. 2 líneas (gap 5 dots bajo regla)
+      `^FO${xMargen},${dt(40)}^A0N,${dt(20)},${dt(19)}^FB${wUtil},2,${dt(2)},L,0^FD${nombre}^FS`,
+      // Banda 3 (Y 88..107): Lote y Vencimiento en dos columnas con separación horizontal de 6 dots (>= 19 dots)
+      `^FO${xMargen},${dt(88)}^A0N,${dt(19)},${dt(18)}^FB${dt(196)},1,0,L,0^FD${limpiarZPL(izqMeta, 21)}^FS`,
+      `^FO${dt(228)},${dt(88)}^A0N,${dt(19)},${dt(18)}^FB${dt(146)},1,0,R,0^FD${limpiarZPL(derMeta, 14)}^FS`,
+      // Banda 4a (Y 113..131, opcional): pertenencia a caja madre (>= 18 dots, gap 6 dots bajo Banda 3)
+      subInt ? `^FO${xMargen},${ySub}^A0N,${dt(18)},${dt(16)}^FB${wUtil},1,0,L,0^FD${limpiarZPL(subInt, 32)}^FS` : '',
+      // Banda 4b (Y 136..198 o 118..196): Code 128 nativo sin QR (gap >= 5 dots arriba y >= 6 dots abajo)
+      `^FO${xBar},${yBar}^BY${by},2,${hBar}^BCN,${hBar},N,N,N,A^FD${folio}^FS`,
+      // Banda 4c (Y 204..224 <= 232): folio humano centrado (>= 20 dots)
+      `^FO0,${yFol}^A0N,${dt(20)},${dt(20)}^FB${dim.pw},1,0,C,0^FD${folio}^FS`,
       `^PQ${copias},0,1,Y`,
       '^XZ'
     ].filter(Boolean);

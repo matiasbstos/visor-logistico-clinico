@@ -9022,6 +9022,63 @@ button.btn-ver-reservas.exm-res-link:hover {
 .emp-guia--interior[data-emp-estado="3niveles"] .emp-st--3niveles { display: block; }
 .emp-chk-3n { display: flex; align-items: center; gap: 8px; margin-top: 8px; font-size: 12.5px; color: #132c52; font-weight: 600; cursor: pointer; }
 .emp-chk-3n[hidden] { display: none !important; }
+/* v21.349: Tarjeta horizontal interactiva con animación SVG en cascada para 3er nivel + intercalado por subcaja */
+.emp-card-3n {
+  display: flex; align-items: center; justify-content: space-between; gap: 14px;
+  margin-top: 8px; padding: 10px 12px;
+  background: #f8fafc; border: 1.5px solid #cbd5e1; border-radius: 9px;
+  cursor: pointer; transition: border-color .18s ease, background-color .18s ease, box-shadow .18s ease;
+}
+.emp-card-3n[hidden] { display: none !important; }
+.emp-card-3n:hover { border-color: #2563eb; background: #f1f7ff; }
+.emp-card-3n.is-on {
+  border-color: #2563eb; background: #eff6ff;
+  box-shadow: 0 0 0 2px rgba(37, 99, 235, .14);
+}
+.emp-card-3n__izq { display: flex; align-items: flex-start; gap: 10px; min-width: 0; flex: 1 1 auto; }
+.emp-card-3n__izq input[type="checkbox"] { width: 17px; height: 17px; margin-top: 2px; flex: 0 0 auto; accent-color: #132c52; cursor: pointer; }
+.emp-card-3n__txt { display: flex; flex-direction: column; gap: 3px; min-width: 0; }
+.emp-card-3n__head { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; }
+.emp-card-3n__head b { font-size: 13px; color: #132c52; font-weight: 700; line-height: 1.25; }
+.emp-card-3n__badge {
+  display: inline-flex; align-items: center; padding: 1px 7px; border-radius: 999px;
+  font-size: 11px; font-weight: 700; letter-spacing: .01em;
+  background: #e2e8f0; color: #334155; transition: background-color .18s ease, color .18s ease;
+}
+.emp-card-3n.is-on .emp-card-3n__badge { background: #132c52; color: #ffffff; }
+.emp-card-3n__txt small { font-size: 12px; color: #475569; line-height: 1.35; }
+.emp-card-3n__svg { flex: 0 0 auto; display: flex; align-items: center; }
+.emp-3n-svg { width: 140px; height: 44px; display: block; }
+.emp-card-3n--sm { padding: 7px 9px; gap: 10px; }
+.emp-card-3n--sm .emp-3n-svg { width: 112px; height: 36px; }
+.emp-card-3n--sm .emp-card-3n__head b { font-size: 12px; }
+@keyframes emp3nMaster { 0%, 100% { fill: #ffffff; stroke: #132c52; } 14%, 30% { fill: #dbeafe; stroke: #2563eb; } }
+@keyframes emp3nSub { 0%, 100% { fill: #eff6ff; stroke: #2563eb; } 34%, 54% { fill: #bfdbfe; stroke: #132c52; } }
+@keyframes emp3nUni { 0%, 100% { fill: #ffffff; stroke: #64748b; } 56%, 76% { fill: #dbeafe; stroke: #2563eb; } }
+@keyframes emp3nArr { 0%, 100% { opacity: .45; } 30%, 60% { opacity: 1; } }
+.emp-3n-master { animation: emp3nMaster 2.8s ease-in-out infinite 0s; }
+.emp-3n-arr-1 { animation: emp3nArr 2.8s ease-in-out infinite .25s; }
+.emp-3n-sub { animation: emp3nSub 2.8s ease-in-out infinite .2s; }
+.emp-3n-arr-2 { animation: emp3nArr 2.8s ease-in-out infinite .55s; }
+.emp-3n-u1 { animation: emp3nUni 2.8s ease-in-out infinite .4s; }
+.emp-3n-u2 { animation: emp3nUni 2.8s ease-in-out infinite .65s; }
+.emp-3n-u3 { animation: emp3nUni 2.8s ease-in-out infinite .9s; }
+.emp-card-3n.is-on .emp-3n-master,
+.emp-card-3n.is-on .emp-3n-sub,
+.emp-card-3n.is-on .emp-3n-u1,
+.emp-card-3n.is-on .emp-3n-u2,
+.emp-card-3n.is-on .emp-3n-u3 { animation-duration: 2s; }
+.bu-sel-intercalar { margin-top: 2px; padding: 7px 10px; border-radius: 7px; background: #f8fafc; border: 1px solid #cbd5e1; color: #132c52; }
+.bu-sel-intercalar[hidden] { display: none !important; }
+.bu-lp-meta--50 { font-size: 11px; font-weight: 700; gap: 8px; }
+.bu-lp-subint--50 { font-size: 10.5px; margin-top: 2px; color: #132c52; font-weight: 600; }
+@media (max-width: 640px) {
+  .emp-card-3n { flex-direction: column; align-items: stretch; gap: 8px; }
+  .emp-card-3n__svg { justify-content: flex-end; }
+}
+@media (prefers-reduced-motion: reduce) {
+  .emp-3n-master, .emp-3n-arr-1, .emp-3n-sub, .emp-3n-arr-2, .emp-3n-u1, .emp-3n-u2, .emp-3n-u3 { animation: none !important; }
+}
 .emp-info-vol { margin-top: 6px; padding: 7px 10px; border-radius: 7px; background: #eff6ff; border: 1px solid #93c5fd; color: #1e3a8a; font-size: 12px; line-height: 1.4; }
 .emp-info-vol[hidden] { display: none !important; }
 @media (prefers-reduced-motion: reduce) {

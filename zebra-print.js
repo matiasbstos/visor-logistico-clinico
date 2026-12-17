@@ -257,10 +257,56 @@
     return enviarZpl(uid, zpl, o);
   }
 
+  /** Puro (v21.349): ordena subcajas y agrupa sus unidades hijas en orden correlativo por subcaja.
+   *  Devuelve:
+   *   - intercalados: [Subcaja 1, Uni 1.1..1.N, Subcaja 2, Uni 2.1..2.N, ..., unidadesSinSubcaja]
+   *   - subcajasOrdenadas: [Subcaja 1, Subcaja 2, ...]
+   *   - unidadesOrdenadas: [Uni 1.1..1.N, Uni 2.1..2.N, ..., unidadesSinSubcaja] */
+  function intercalarSubcajasYUnidades(subcajas, unidades) {
+    const numF = (b, k) => Number(b && b[k]) || 0;
+    const cmpB = (a, b) => (numF(a, 'padreN') - numF(b, 'padreN'))
+      || (numF(a, 'n') - numF(b, 'n'))
+      || String((a && a.folio) || '').localeCompare(String((b && b.folio) || ''));
+    const subs = (Array.isArray(subcajas) ? subcajas : []).filter(Boolean).slice().sort(cmpB);
+    const unis = (Array.isArray(unidades) ? unidades : []).filter(Boolean);
+    const porPadre = new Map();
+    const folSubs = new Set(subs.map(s => String(s.folio || '')));
+    const huerfanas = [];
+    unis.forEach(u => {
+      const p = String(u.padre || '');
+      if (p && folSubs.has(p)) {
+        if (!porPadre.has(p)) porPadre.set(p, []);
+        porPadre.get(p).push(u);
+      } else {
+        huerfanas.push(u);
+      }
+    });
+    const cmpU = (a, b) => (numF(a, 'n') - numF(b, 'n'))
+      || String((a && a.folio) || '').localeCompare(String((b && b.folio) || ''));
+    porPadre.forEach(arr => arr.sort(cmpU));
+    huerfanas.sort((a, b) => String((a && a.padre) || '').localeCompare(String((b && b.padre) || '')) || cmpU(a, b));
+
+    const intercalados = [];
+    const unidadesOrdenadas = [];
+    subs.forEach(sub => {
+      intercalados.push(sub);
+      const hijas = porPadre.get(String(sub.folio || '')) || [];
+      hijas.forEach(u => {
+        intercalados.push(u);
+        unidadesOrdenadas.push(u);
+      });
+    });
+    huerfanas.forEach(u => {
+      intercalados.push(u);
+      unidadesOrdenadas.push(u);
+    });
+    return { intercalados, subcajasOrdenadas: subs, unidadesOrdenadas };
+  }
+
   /**
    * Enruta e imprime uno o varios trabajos de etiquetas hacia sus respectivas Zebras USB según formato (100x60 / 50x30).
-   * v21.348: agrupa por uid, envía impresoras con distinto uid EN PARALELO (Promise.all), encadena trabajos del mismo uid
-   * secuencialmente y particiona envíos grandes en bloques (chunks) de 60 etiquetas para no saturar el buffer USB de la ZD230.
+   * v21.348+v21.349: agrupa por uid, envía impresoras con distinto uid EN PARALELO (Promise.all), encadena trabajos del mismo uid
+   * secuencialmente, soporta intercalado por subcaja (o.intercalarPorSubcaja) y particiona envíos grandes en bloques de 60 etiquetas.
    * trabajos: [{ id, etiqueta, bultos, formato, incluirBodega?, copias? }]
    */
   async function imprimirLotesEnrutados(trabajos, opc) {
@@ -269,8 +315,37 @@
     const o = opc || {};
     const cfg = o.config || leerConfig();
     const chunkSize = Math.max(1, Math.min(200, Math.floor(Number(o.chunkSize) || CHUNK_SIZE)));
-    const lista = (Array.isArray(trabajos) ? trabajos : []).filter(t => t && Array.isArray(t.bultos) && t.bultos.length > 0);
+    let lista = (Array.isArray(trabajos) ? trabajos : []).filter(t => t && Array.isArray(t.bultos) && t.bultos.length > 0);
     if (!lista.length) return { okTodos: true, exitosos: [], fallidos: [] };
+
+    // Intercalado por subcaja (v21.349): si Subcajas y Unidades comparten impresora (uid + formato), fusiona en flujo único;
+    // si van a impresoras distintas, mantiene envío paralelo ordenando ambos rollos en secuencia correlativa por subcaja.
+    if (o.intercalarPorSubcaja === true) {
+      const idxI = lista.findIndex(t => t.id === 'interiores');
+      const idxU = lista.findIndex(t => t.id === 'unidades');
+      if (idxI >= 0 && idxU >= 0) {
+        const tI = lista[idxI], tU = lista[idxU];
+        const fmtI = Z.normalizarFormato(tI.formato), fmtU = Z.normalizarFormato(tU.formato);
+        const uidI = String(tI.uid || uidParaFormato(fmtI, cfg) || '').trim();
+        const uidU = String(tU.uid || uidParaFormato(fmtU, cfg) || '').trim();
+        const ord = intercalarSubcajasYUnidades(tI.bultos, tU.bultos);
+        if (uidI && uidI === uidU && fmtI === fmtU) {
+          const combinado = {
+            id: 'subcajas-unidades',
+            etiqueta: 'Subcajas + Unidades (intercaladas)',
+            bultos: ord.intercalados,
+            formato: fmtI,
+            uid: uidI,
+            incluirBodega: !!(tI.incluirBodega || tU.incluirBodega),
+            copias: tI.copias || tU.copias || 1
+          };
+          lista = lista.filter((_, k) => k !== idxI && k !== idxU);
+          lista.splice(Math.min(idxI, idxU), 0, combinado);
+        } else {
+          lista = lista.map((t, k) => (k === idxI ? { ...t, bultos: ord.subcajasOrdenadas } : (k === idxU ? { ...t, bultos: ord.unidadesOrdenadas } : t)));
+        }
+      }
+    }
 
     // Pre-refresca impresoras una sola vez si el caché está vacío o si se pidió refrescar
     if (!cacheDispositivos.size || o.refrescar) {
@@ -372,6 +447,7 @@
     listarImpresoras,
     enviarZpl,
     imprimirPrueba,
+    intercalarSubcajasYUnidades,
     imprimirLotesEnrutados,
     limpiarCache,
     ultimoEstado: () => ultimoEstado

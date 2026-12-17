@@ -576,7 +576,9 @@
                     <button type="button" class="emp-quick-btn on" id="reg-btn-int-1">1 por unidad (1)</button>
                   </div>
                   <small class="emp-ejemplo">Ej.: <code>1</code> = 1 etiqueta por unidad · <code>0</code> = solo caja grande</small>
-                  <label class="bu-chk emp-chk-3n" id="reg-etq-u-w" hidden><input type="checkbox" id="reg-etq-u"> Etiquetar también cada unidad dentro de las subcajas (3er nivel)</label>
+                </div>
+                <div class="form-group" style="grid-column:1 / -1;">
+                  ${/* guardian-ok: htmlTarjeta3erNivel escapa con esc() */ window.SAR_Bultos && window.SAR_Bultos.htmlTarjeta3erNivel ? window.SAR_Bultos.htmlTarjeta3erNivel({ idWrap: 'reg-etq-u-w', idChk: 'reg-etq-u', oculto: true, unidades: 0 }) : '<label class="bu-chk emp-chk-3n" id="reg-etq-u-w" hidden><input type="checkbox" id="reg-etq-u"> Etiquetar también cada unidad dentro de las subcajas (3er nivel)</label>'}
                 </div>
                 <div class="form-group">
                   <label class="form-label">ETIQUETAS A GENERAR EN SISTEMA</label>
@@ -902,7 +904,9 @@
     ['reg-sin-lote', 'reg-sin-vence'].forEach(id => { const el = $(id); if (el) el.checked = false; });
     if ($('reg-u-interior')) $('reg-u-interior').value = '1';
     if ($('reg-etq-u')) $('reg-etq-u').checked = false;
-    if ($('reg-etq-u-w')) $('reg-etq-u-w').hidden = true;
+    if ($('reg-etq-u-w') && window.SAR_Bultos && window.SAR_Bultos.actualizarTarjeta3erNivel) {
+      window.SAR_Bultos.actualizarTarjeta3erNivel($('reg-etq-u-w'), { visible: false, checked: false, unidades: 0 });
+    } else if ($('reg-etq-u-w')) $('reg-etq-u-w').hidden = true;
     if ($('reg-etq-vol')) { $('reg-etq-vol').hidden = true; $('reg-etq-vol').textContent = ''; }
     if ($('reg-talla')) $('reg-talla').value = '';
     if ($('reg-talla-otra')) $('reg-talla-otra').hidden = true;
@@ -1061,8 +1065,12 @@
     // 4. Vista previa de etiquetas (Caja Principal + Interiores + 3er nivel opcional) + guía SVG reactiva y aviso uInterior === caja
     const B = window.SAR_Bultos;
     const uWrap = $('reg-etq-u-w'), uChk = $('reg-etq-u');
-    if (uWrap) uWrap.hidden = !ctx.permite3N;
     if (!ctx.permite3N && uChk) uChk.checked = false;
+    if (uWrap && B && B.actualizarTarjeta3erNivel) {
+      B.actualizarTarjeta3erNivel(uWrap, { visible: ctx.permite3N, checked: ctx.etiquetarUnidades, unidades: ctx.cantidadContada });
+    } else if (uWrap) {
+      uWrap.hidden = !ctx.permite3N;
+    }
     const gInt = $('reg-guia-int-svg');
     if (gInt && B && B.actualizarGuiaInterior) B.actualizarGuiaInterior(gInt, ctx.uInterior, ctx.etiquetarUnidades);
     const b0 = $('reg-btn-int-0'), b1 = $('reg-btn-int-1');

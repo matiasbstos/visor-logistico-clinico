@@ -364,6 +364,126 @@ t('v21.348: envío paralelo entre uids distintos y chunking secuencial de 60 eti
   assert.strictEqual(progresos.filter(p => p.uid === 'd5n260100318' && p.listo).length, 4, 'onProgreso reporta los 4 bloques completados de 50x30');
 });
 
+t('v21.349: plantilla 50x30 mm sin solapamiento vertical/horizontal, fuentes >= 18 dots, truncado limpio y 100x60 intacto', () => {
+  const uLargo = bultoBase({
+    folio: 'UNI-2026-009777',
+    nombre: 'APOSITO ABSORBENTE GASA TELA NO TEJIDA CON INTERIOR DE CELULOSA 10 X 20 CM ESTERIL DOBLE EMPAQUE',
+    codigoSAR: 'SAR-000083',
+    lote: '4600002091',
+    vence: '2030-04-01',
+    nivel: 'unidad',
+    enCaja: true,
+    padre: 'BUL-2026-009702',
+    abuelo: 'BUL-2026-009701',
+    n: 1,
+    de: 25,
+    contenido: 1,
+    inicial: 1
+  });
+  const r50 = Z.generarEtiqueta(uLargo, { formato: '50x30', dpi: 203 });
+  assert.ok(r50.zpl.includes('^PW400') && r50.zpl.includes('^LL240'));
+  assert.ok(r50.zpl.includes('L: 4600002091') && r50.zpl.includes('V: 01-04-2030'), 'muestra L: y V: legibles');
+  assert.ok(r50.zpl.includes('Va dentro de BUL-2026-009702'), 'muestra pertenencia a subcaja');
+  assert.ok(r50.quietZoneDots >= 28, `quiet zone >= 28 dots (${r50.quietZoneDots})`);
+
+  // Parsear todas las bandas Y del ZPL 50x30 y confirmar cero solapamiento y fuentes >= 18 dots
+  const bloques = [];
+  r50.zpl.split('\n').forEach(lin => {
+    const mTxt = /^\^FO(\d+),(\d+)\^A0N,(\d+),(\d+)\^FB(\d+),(\d+),(\d+),([LRC]),0\^FD(.*)\^FS$/.exec(lin);
+    if (mTxt) {
+      const x = Number(mTxt[1]), y = Number(mTxt[2]), fh = Number(mTxt[3]), fw = Number(mTxt[5]), nLin = Number(mTxt[6]), gap = Number(mTxt[7]), txt = mTxt[9];
+      assert.ok(fh >= 18, `fuente >= 18 dots en "${txt}" (fue ${fh})`);
+      const alto = nLin * fh + Math.max(0, nLin - 1) * gap;
+      bloques.push({ tipo: 'txt', x, xEnd: x + fw, y, yEnd: y + alto, txt });
+      if (nLin === 2) assert.ok(txt.length <= 54 && txt.endsWith('...'), `nombre largo pre-truncado <= 54 chars: ${txt}`);
+    }
+    const mBar = /^\^FO(\d+),(\d+)\^BY(\d+),2,(\d+)\^BCN,(\d+),/.exec(lin);
+    if (mBar) {
+      bloques.push({ tipo: 'bar', x: Number(mBar[1]), xEnd: 372, y: Number(mBar[2]), yEnd: Number(mBar[2]) + Number(mBar[5]), txt: 'CODE128' });
+    }
+    const mGb = /^\^FO(\d+),(\d+)\^GB(\d+),(\d+),/.exec(lin);
+    if (mGb) {
+      bloques.push({ tipo: 'rule', x: Number(mGb[1]), xEnd: Number(mGb[1]) + Number(mGb[3]), y: Number(mGb[2]), yEnd: Number(mGb[2]) + Number(mGb[4]), txt: 'RULE' });
+    }
+  });
+  assert.ok(bloques.length >= 7, 'contiene todas las bandas de 50x30');
+  // Verificar bordes inferiores <= 232 y cero solapamiento 2D entre cualquier par de bloques
+  for (let i = 0; i < bloques.length; i++) {
+    assert.ok(bloques[i].yEnd <= 232, `bloque ${bloques[i].txt} no excede Y=232 (${bloques[i].yEnd})`);
+    for (let j = i + 1; j < bloques.length; j++) {
+      const a = bloques[i], b = bloques[j];
+      const solapaY = a.y < b.yEnd && b.y < a.yEnd;
+      const solapaX = a.x < b.xEnd && b.x < a.xEnd;
+      assert.ok(!(solapaY && solapaX), `solapamiento detectado entre ${a.txt} (${a.x}..${a.xEnd}, ${a.y}..${a.yEnd}) y ${b.txt} (${b.x}..${b.xEnd}, ${b.y}..${b.yEnd})`);
+      if (solapaY && !solapaX) {
+        const gapX = Math.max(a.x - b.xEnd, b.x - a.xEnd);
+        assert.ok(gapX >= 4, `separación horizontal >= 4 dots entre ${a.txt} y ${b.txt} (${gapX})`);
+      }
+    }
+  }
+  // Verificar que 100x60 sigue exactamente con sus coordenadas base (^PW800, ^LL480, ^FO24,14 logo)
+  const r100 = Z.generarEtiqueta(bultoBase(), { formato: '100x60', dpi: 203 });
+  assert.ok(r100.zpl.includes('^PW800') && r100.zpl.includes('^LL480') && r100.zpl.includes('^FO24,14^GFA,288,288,6,'));
+});
+
+t('v21.349: intercalado por subcaja en misma impresora (Sub1 -> U1.1..N -> Sub2 -> U2.1..N) y orden correlativo en impresoras distintas', async () => {
+  ZP.limpiarCache(); localStorage.clear();
+  ZP.guardarConfig({ impresora100x60: 'd5n260100298', impresora50x30: 'd5n260100318', dpi: 203 });
+
+  const m1 = bultoBase({ folio: 'BUL-2026-010001' });
+  const sub2 = bultoBase({ folio: 'BUL-2026-010003', nivel: 'interior', padre: m1.folio, n: 2, de: 2, contenido: 2, inicial: 2 });
+  const sub1 = bultoBase({ folio: 'BUL-2026-010002', nivel: 'interior', padre: m1.folio, n: 1, de: 2, contenido: 2, inicial: 2 });
+  // Desordenadas a propósito para comprobar el orden determinista
+  const u2b = bultoBase({ folio: 'UNI-2026-010014', nivel: 'unidad', enCaja: true, padre: sub2.folio, abuelo: m1.folio, n: 2, de: 2, contenido: 1, inicial: 1 });
+  const u1b = bultoBase({ folio: 'UNI-2026-010012', nivel: 'unidad', enCaja: true, padre: sub1.folio, abuelo: m1.folio, n: 2, de: 2, contenido: 1, inicial: 1 });
+  const u2a = bultoBase({ folio: 'UNI-2026-010013', nivel: 'unidad', enCaja: true, padre: sub2.folio, abuelo: m1.folio, n: 1, de: 2, contenido: 1, inicial: 1 });
+  const u1a = bultoBase({ folio: 'UNI-2026-010011', nivel: 'unidad', enCaja: true, padre: sub1.folio, abuelo: m1.folio, n: 1, de: 2, contenido: 1, inicial: 1 });
+
+  // Caso A: Subcajas y Unidades comparten impresora 50x30 -> flujo único intercalado
+  const envMisma = [];
+  const mockA = async (url, init) => {
+    if (url.endsWith('/available')) return { ok: true, status: 200, json: async () => ({ printer: [DEVICE_100, DEVICE_50] }) };
+    envMisma.push(JSON.parse(init.body));
+    return { ok: true, status: 200, text: async () => '' };
+  };
+  const rA = await ZP.imprimirLotesEnrutados([
+    { id: 'maestras', etiqueta: 'Caja Principal', bultos: [m1], formato: '100x60' },
+    { id: 'interiores', etiqueta: 'Subcajas', bultos: [sub2, sub1], formato: '50x30' },
+    { id: 'unidades', etiqueta: 'Unidades', bultos: [u2b, u1b, u2a, u1a], formato: '50x30' }
+  ], { fetchFn: mockA, refrescar: true, intercalarPorSubcaja: true });
+
+  assert.strictEqual(rA.okTodos, true);
+  const z50A = envMisma.filter(e => e.device.uid === 'd5n260100318').map(e => e.data).join('\n');
+  const folios50A = [...z50A.matchAll(/\^BCN,\d+,N,N,N,A\^FD([^\^]+)\^FS/g)].map(m => m[1]);
+  assert.deepStrictEqual(folios50A, [
+    'BUL-2026-010002', 'UNI-2026-010011', 'UNI-2026-010012',
+    'BUL-2026-010003', 'UNI-2026-010013', 'UNI-2026-010014'
+  ], 'misma impresora intercala Sub1 -> U1.1, U1.2 -> Sub2 -> U2.1, U2.2');
+
+  // Caso B: Subcajas en 100x60 y Unidades en 50x30 -> paralelo con orden correlativo por subcaja en ambos rollos
+  const envDist = [];
+  const mockB = async (url, init) => {
+    if (url.endsWith('/available')) return { ok: true, status: 200, json: async () => ({ printer: [DEVICE_100, DEVICE_50] }) };
+    envDist.push(JSON.parse(init.body));
+    return { ok: true, status: 200, text: async () => '' };
+  };
+  const rB = await ZP.imprimirLotesEnrutados([
+    { id: 'maestras', etiqueta: 'Caja Principal', bultos: [m1], formato: '100x60' },
+    { id: 'interiores', etiqueta: 'Subcajas', bultos: [sub2, sub1], formato: '100x60' },
+    { id: 'unidades', etiqueta: 'Unidades', bultos: [u2b, u1b, u2a, u1a], formato: '50x30' }
+  ], { fetchFn: mockB, refrescar: true, intercalarPorSubcaja: true });
+
+  assert.strictEqual(rB.okTodos, true);
+  const z100B = envDist.filter(e => e.device.uid === 'd5n260100298').map(e => e.data).join('\n');
+  const z50B = envDist.filter(e => e.device.uid === 'd5n260100318').map(e => e.data).join('\n');
+  const folios100B = [...z100B.matchAll(/\^FD((?:BUL|UNI)-\d{4}-\d+)\^FS/g)].map(m => m[1]);
+  const folios50B = [...z50B.matchAll(/\^BCN,\d+,N,N,N,A\^FD([^\^]+)\^FS/g)].map(m => m[1]);
+  assert.ok(folios100B.indexOf('BUL-2026-010002') < folios100B.indexOf('BUL-2026-010003'), '100x60 saca Subcaja 1 antes que Subcaja 2');
+  assert.deepStrictEqual(folios50B, [
+    'UNI-2026-010011', 'UNI-2026-010012', 'UNI-2026-010013', 'UNI-2026-010014'
+  ], '50x30 saca Unidades de Subcaja 1 y luego Unidades de Subcaja 2');
+});
+
 (async () => {
   for (const [nombre, fn] of pruebas) {
     try { await fn(); ok++; console.log('OK   ' + nombre); }

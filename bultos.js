@@ -469,6 +469,96 @@
     if (el) el.setAttribute('data-emp-estado', est);
     return est;
   }
+  /** Puro (v21.349): tarjeta interactiva horizontal con animación SVG en cascada para el 3er nivel (Caja Grande -> Subcaja -> Unidades 50×30). */
+  function htmlTarjeta3erNivel(opc) {
+    const o = opc || {};
+    const idWrap = o.idWrap ? ` id="${esc(o.idWrap)}"` : '';
+    const idChk = o.idChk ? ` id="${esc(o.idChk)}"` : '';
+    const dataWrap = o.dataWrap ? ` ${o.dataWrap}` : '';
+    const dataChk = o.dataChk ? ` ${o.dataChk}` : '';
+    const checked = !!o.checked;
+    const oculto = !!o.oculto;
+    const uTot = Math.max(0, Math.floor(num(o.unidades)));
+    const subTxt = uTot > 0
+      ? `Agrega ${uTot} etiqueta${uTot === 1 ? '' : 's'} individual${uTot === 1 ? '' : 'es'} de 1 u. en 50×30 mm`
+      : 'Agrega 1 etiqueta individual (50×30 mm) por cada unidad dentro de las subcajas';
+    const svg = `<svg class="emp-3n-svg" viewBox="0 0 144 46" fill="none" xmlns="http://www.w3.org/2000/svg" aria-hidden="true">`
+      + `<rect class="emp-3n-master" x="3" y="8" width="32" height="30" rx="3" fill="#ffffff" stroke="#132c52" stroke-width="1.5"/>`
+      + `<rect x="7" y="12" width="24" height="5" rx="1.2" fill="#132c52"/>`
+      + `<line x1="8" y1="22" x2="29" y2="22" stroke="#94a3b8" stroke-width="1.4" stroke-linecap="round"/>`
+      + `<line x1="8" y1="28" x2="24" y2="28" stroke="#94a3b8" stroke-width="1.4" stroke-linecap="round"/>`
+      + `<path class="emp-3n-arr-1" d="M39 23H48M45 19.5L48.5 23L45 26.5" stroke="#2563eb" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"/>`
+      + `<rect class="emp-3n-sub" x="52" y="12" width="28" height="22" rx="2.5" fill="#eff6ff" stroke="#2563eb" stroke-width="1.5"/>`
+      + `<rect x="56" y="16" width="20" height="4" rx="1" fill="#2563eb"/>`
+      + `<line x1="56" y1="24" x2="72" y2="24" stroke="#64748b" stroke-width="1.3" stroke-linecap="round"/>`
+      + `<line x1="56" y1="29" x2="68" y2="29" stroke="#64748b" stroke-width="1.3" stroke-linecap="round"/>`
+      + `<path class="emp-3n-arr-2" d="M84 23H93M90 19.5L93.5 23L90 26.5" stroke="#2563eb" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"/>`
+      + `<rect class="emp-3n-u1" x="97" y="6" width="43" height="10" rx="2" fill="#ffffff" stroke="#64748b" stroke-width="1.2"/><line x1="101" y1="11" x2="122" y2="11" stroke="#132c52" stroke-width="1.3" stroke-linecap="round"/><rect x="126" y="8.5" width="10" height="5" rx="0.8" fill="#132c52"/>`
+      + `<rect class="emp-3n-u2" x="97" y="18" width="43" height="10" rx="2" fill="#ffffff" stroke="#64748b" stroke-width="1.2"/><line x1="101" y1="23" x2="122" y2="23" stroke="#132c52" stroke-width="1.3" stroke-linecap="round"/><rect x="126" y="20.5" width="10" height="5" rx="0.8" fill="#132c52"/>`
+      + `<rect class="emp-3n-u3" x="97" y="30" width="43" height="10" rx="2" fill="#ffffff" stroke="#64748b" stroke-width="1.2"/><line x1="101" y1="35" x2="122" y2="35" stroke="#132c52" stroke-width="1.3" stroke-linecap="round"/><rect x="126" y="32.5" width="10" height="5" rx="0.8" fill="#132c52"/>`
+      + `</svg>`;
+    return `<label class="emp-card-3n${checked ? ' is-on' : ''}${o.compacto ? ' emp-card-3n--sm' : ''}"${idWrap}${dataWrap}${oculto ? ' hidden' : ''}>`
+      + `<span class="emp-card-3n__izq">`
+      + `<input type="checkbox"${idChk}${dataChk}${checked ? ' checked' : ''}>`
+      + `<span class="emp-card-3n__txt">`
+      + `<span class="emp-card-3n__head"><b>Etiquetar también cada unidad dentro de las subcajas</b><span class="emp-card-3n__badge" data-3n-badge>${checked ? '3er nivel activo' : '3er nivel'}</span></span>`
+      + `<small data-3n-sub>${esc(subTxt)}</small>`
+      + `</span></span>`
+      + `<span class="emp-card-3n__svg">${svg}</span>`
+      + `</label>`;
+  }
+  /** Actualiza en vivo el estado visual, badge y subtítulo de la tarjeta de 3er nivel. */
+  function actualizarTarjeta3erNivel(wrapEl, opc) {
+    if (!wrapEl) return;
+    const o = opc || {};
+    if (o.visible !== undefined) wrapEl.hidden = !o.visible;
+    const chk = wrapEl.querySelector('input[type="checkbox"]');
+    if (o.checked !== undefined && chk && chk.checked !== !!o.checked) chk.checked = !!o.checked;
+    const on = !!(chk ? chk.checked : o.checked);
+    wrapEl.classList.toggle('is-on', on);
+    const bdg = wrapEl.querySelector('[data-3n-badge]');
+    if (bdg) bdg.textContent = on ? '3er nivel activo' : '3er nivel';
+    const sub = wrapEl.querySelector('[data-3n-sub]');
+    if (sub && o.unidades !== undefined) {
+      const uTot = Math.max(0, Math.floor(num(o.unidades)));
+      sub.textContent = uTot > 0
+        ? `Agrega ${uTot} etiqueta${uTot === 1 ? '' : 's'} individual${uTot === 1 ? '' : 'es'} de 1 u. en 50×30 mm`
+        : 'Agrega 1 etiqueta individual (50×30 mm) por cada unidad dentro de las subcajas';
+    }
+  }
+  /** Puro (v21.349): ordena subcajas y agrupa sus unidades hijas en secuencia correlativa (intercalado o paralelo). */
+  function intercalarSubcajasYUnidades(subcajas, unidades) {
+    if (window.SAR_ZebraPrint && typeof window.SAR_ZebraPrint.intercalarSubcajasYUnidades === 'function') {
+      return window.SAR_ZebraPrint.intercalarSubcajasYUnidades(subcajas, unidades);
+    }
+    const numF = (b, k) => Number(b && b[k]) || 0;
+    const cmpB = (a, b) => (numF(a, 'padreN') - numF(b, 'padreN'))
+      || (numF(a, 'n') - numF(b, 'n'))
+      || String((a && a.folio) || '').localeCompare(String((b && b.folio) || ''));
+    const subs = (Array.isArray(subcajas) ? subcajas : []).filter(Boolean).slice().sort(cmpB);
+    const unis = (Array.isArray(unidades) ? unidades : []).filter(Boolean);
+    const porPadre = new Map();
+    const folSubs = new Set(subs.map(s => String(s.folio || '')));
+    const huerfanas = [];
+    unis.forEach(u => {
+      const p = String(u.padre || '');
+      if (p && folSubs.has(p)) {
+        if (!porPadre.has(p)) porPadre.set(p, []);
+        porPadre.get(p).push(u);
+      } else huerfanas.push(u);
+    });
+    const cmpU = (a, b) => (numF(a, 'n') - numF(b, 'n'))
+      || String((a && a.folio) || '').localeCompare(String((b && b.folio) || ''));
+    porPadre.forEach(arr => arr.sort(cmpU));
+    huerfanas.sort((a, b) => String((a && a.padre) || '').localeCompare(String((b && b.padre) || '')) || cmpU(a, b));
+    const intercalados = [], unidadesOrdenadas = [];
+    subs.forEach(sub => {
+      intercalados.push(sub);
+      (porPadre.get(String(sub.folio || '')) || []).forEach(u => { intercalados.push(u); unidadesOrdenadas.push(u); });
+    });
+    huerfanas.forEach(u => { intercalados.push(u); unidadesOrdenadas.push(u); });
+    return { intercalados, subcajasOrdenadas: subs, unidadesOrdenadas };
+  }
   /** Puro: resumen explícito en negrita (2 y 3 niveles), aviso si interior>=caja y aviso suave si totalEtiquetas > 300. */
   function resumenEmpaqueExplicito(opc) {
     const o = opc || {};
@@ -1164,8 +1254,8 @@
         <div class="bu-lp-card bu-lp-card--50x30">
           <div class="bu-lp-top"><span class="bu-lp-brand">${logoMiniSVG(13)}<b>${esc(sar || (esUni ? 'UNIDAD' : 'BULTO'))}</b></span><span>${esc(cantTxt)}</span></div>
           <div class="bu-lp-nom bu-lp-nom--2l">${esc(String(sel.nombre).toUpperCase())}</div>
-          <div class="bu-lp-meta"><span>${esSL ? 'S/L' + (fRec ? ' · ' + esc(fRec) : '') : 'Lote ' + esc(loteTxt)}${incBod && bod ? ' · ' + esc(bod) : ''}</span><span>Vto ${sel.vence ? esc(fechaCL(sel.vence)) : '—'}</span></div>
-          ${(esInt || (esUni && sel.enCaja)) && sel.padre ? `<div class="bu-lp-subint">Va dentro de ${esc(sel.padre)}</div>` : ''}
+          <div class="bu-lp-meta bu-lp-meta--50"><span>${esSL ? 'S/L' + (fRec ? ' · ' + esc(fRec) : '') : 'L: ' + esc(loteTxt)}${incBod && bod ? ' · ' + esc(bod) : ''}</span><span>${sel.vence ? 'V: ' + esc(fechaCL(sel.vence)) : 'Sin vto'}</span></div>
+          ${(esInt || (esUni && sel.enCaja)) && sel.padre ? `<div class="bu-lp-subint bu-lp-subint--50">Va dentro de ${esc(sel.padre)}</div>` : ''}
           <div class="bu-lp-bar bu-lp-bar--50x30">${svg}<small>${esc(code)}</small></div>
         </div>
       </div>`;
@@ -1693,7 +1783,7 @@
             <small class="emp-ejemplo">${/* guardian-ok: texto estático */ ejemploGuiaEmpaque('interior')}</small>
           </div>
         </div>
-        <label class="bu-chk emp-chk-3n" id="bu-etq-u-w"${resEmp.puede3erNivel ? '' : ' hidden'}><input type="checkbox" id="bu-etq-u"${resEmp.etiquetarUnidades ? ' checked' : ''}> Etiquetar también cada unidad dentro de las subcajas (3er nivel)</label>
+        ${/* guardian-ok: htmlTarjeta3erNivel escapa texto con esc() */ htmlTarjeta3erNivel({ idWrap: 'bu-etq-u-w', idChk: 'bu-etq-u', checked: resEmp.etiquetarUnidades, oculto: !resEmp.puede3erNivel, unidades: enCajas })}
         <div id="bu-eq-warn" class="emp-warn-eq"${resEmp.avisoIgualCaja ? '' : ' hidden'}>${esc(resEmp.avisoIgualCaja)}</div>
         <div id="bu-vol-warn" class="emp-info-vol"${resEmp.avisoVolumen ? '' : ' hidden'}>${esc(resEmp.avisoVolumen)}</div>
         ${conteo ? `<div class="bu-g3" style="margin-top:8px;"><label class="bu-l">Unidades sueltas (sin caja)<input id="bu-sue" type="number" min="0" class="si-in" value="${num(sel.sueltas) || ''}" inputmode="numeric"><small>No llevan etiqueta.</small></label></div>` : ''}
@@ -1736,8 +1826,8 @@
         const enC = Math.max(0, num(sel.total) - (conteo ? num(sel.sueltas) : 0)), spV = sel.tieneSub ? Math.max(0, Math.floor(num(sel.subPor))) : 0;
         const rE = resumenEmpaqueExplicito({ total: enC, cajas: conteo ? sel.cajas : 0, porCaja: sel.porCaja, uInterior: spV, etiquetarUnidades: !!sel.etiquetarUnidades });
         const c3w = formHost.querySelector('#bu-etq-u-w'), c3 = formHost.querySelector('#bu-etq-u');
-        if (c3w) c3w.hidden = !rE.puede3erNivel;
         if (!rE.puede3erNivel && c3) { c3.checked = false; sel.etiquetarUnidades = false; }
+        actualizarTarjeta3erNivel(c3w, { visible: rE.puede3erNivel, checked: !!(c3 && c3.checked), unidades: enC });
         const pl = planCajas({ total: enC, porCaja: sel.porCaja, subPor: spV, permitirSubIgualCaja: true, etiquetarUnidades: rE.etiquetarUnidades }), g = pl.length;
         const pv = formHost.querySelector('#bu-prevt'); if (pv) pv.innerHTML = g ? `${rE.resumenHtml}${rE.etiquetarUnidades ? '' : ` · Total: <b>${num(enC)} u.</b>`}${conteo && num(sel.sueltas) ? ` + ${num(sel.sueltas)} sueltas` : ''}` : 'Indica las cajas y las unidades por caja.';   /* guardian-ok: rE.resumenHtml escapa con esc()/Number() */
         const gEl = formHost.querySelector('#bu-guia-int'); if (gEl) actualizarGuiaInterior(gEl, spV, rE.etiquetarUnidades, sel.porCaja);
@@ -2990,7 +3080,7 @@
     const intsActivos = Array.isArray(o.intsActivos) ? o.intsActivos : [...intsPuros, ...unisActivas];
     const usarSoloPend = Array.isArray(o.usarSoloPend) ? o.usarSoloPend : intsActivos;
     const soloUnidades = !maestras.length && !intsPuros.length && unisActivas.length > 0;
-    if (!usarSoloPend.length) return 'Esta caja no tiene etiquetas interiores activas para imprimir';
+    if (!usarSoloPend.length) return 'Esta tanda no tiene etiquetas de subcaja/interior. Puedes generarlas usando «Editar desglose» arriba.';
     if (soloUnidades) return `${Number(unisActivas.length)} etiqueta${unisActivas.length === 1 ? '' : 's'} de unidad suelta${unisActivas.length === 1 ? '' : 's'}`;
     let refPadre = '';
     if (!unisActivas.length && intsPuros.length) {
@@ -3199,7 +3289,7 @@
       const tituloUni = `Etiquetas de Unidad (${Number(unisUso.length)})`;
       const hayUniEnCaja = unisActivas.some(u => u && u.enCaja);
       const descUni = !unisUso.length
-        ? 'Sin etiquetas de unidad activas'
+        ? 'Esta tanda no tiene etiquetas individuales de unidad. Activa el 3er nivel en «Editar desglose» si necesitas etiquetar cada unidad.'
         : (hayUniEnCaja
           ? `${Number(unisUso.length)} unidad${unisUso.length === 1 ? '' : 'es'} interna${unisUso.length === 1 ? '' : 's'} («Va dentro de» su subcaja)${unisPend.length && unisPend.length < unisActivas.length ? ` · ${Number(unisPend.length)} sin imprimir` : ''}`
           : `${Number(unisUso.length)} etiqueta${unisUso.length === 1 ? '' : 's'} de unidad suelta${unisUso.length === 1 ? '' : 's'}${unisPend.length && unisPend.length < unisActivas.length ? ` · ${Number(unisPend.length)} sin imprimir` : ''}`);
@@ -3264,7 +3354,7 @@
                 <small class="emp-ejemplo">${/* guardian-ok: texto estático */ ejemploGuiaEmpaque('interior')}</small>
               </div>
             </div>
-            <label class="bu-chk emp-chk-3n" id="bu-ed-etq-u-w" hidden><input type="checkbox" id="bu-ed-etq-u"${st.hayUniEnCaja ? ' checked' : ''}> Etiquetar también cada unidad dentro de las subcajas (3er nivel)</label>
+            ${/* guardian-ok: htmlTarjeta3erNivel escapa texto con esc() */ htmlTarjeta3erNivel({ idWrap: 'bu-ed-etq-u-w', idChk: 'bu-ed-etq-u', checked: st.hayUniEnCaja, oculto: true, unidades: st.totalUnidades })}
             <div id="bu-ed-res" class="bu-ed-res"></div>
             <div id="bu-ed-warn" class="emp-warn-eq" hidden></div>
             <div id="bu-ed-vol" class="emp-info-vol" hidden></div>
@@ -3297,10 +3387,14 @@
               <span><b id="bu-sel-lbl-i">${st.tituloInt}</b><small id="bu-sel-sub-i">${st.descInt}</small></span><!-- guardian-ok: tituloInt y descInt usan Number() y esc() -->
               <select id="bu-sel-fmt-i" class="si-in bu-sel-fmt" aria-label="Formato etiquetas subcajas"${st.intsUso.length ? '' : ' disabled'}><option value="100x60"${fmtIntDef === '100x60' ? ' selected' : ''}>100×60 mm (Grande)</option><option value="50x30"${fmtIntDef === '50x30' ? ' selected' : ''}>50×30 mm (Pequeña)</option></select>
             </label>
-            <label class="reg-print-opt${st.unisUso.length ? '' : ' reg-print-opt--dis'}" id="bu-sel-opt-u"${st.unisUso.length ? '' : ' hidden'}>
+            <label class="reg-print-opt${st.unisUso.length ? '' : ' reg-print-opt--dis'}" id="bu-sel-opt-u"${st.unisUso.length || maestras.length ? '' : ' hidden'}>
               <input type="checkbox" id="bu-sel-unis"${chkUniDef && st.unisUso.length ? ' checked' : ''}${st.unisUso.length ? '' : ' disabled'}>
               <span><b id="bu-sel-lbl-u">${st.tituloUni}</b><small id="bu-sel-sub-u">${st.descUni}</small></span><!-- guardian-ok: tituloUni y descUni usan Number() -->
               <select id="bu-sel-fmt-u" class="si-in bu-sel-fmt" aria-label="Formato etiquetas de unidad"${st.unisUso.length ? '' : ' disabled'}><option value="50x30"${fmtUniDef === '50x30' ? ' selected' : ''}>50×30 mm (Pequeña)</option><option value="100x60"${fmtUniDef === '100x60' ? ' selected' : ''}>100×60 mm (Grande)</option></select>
+            </label>
+            <label class="reg-print-sub bu-sel-intercalar" id="bu-sel-intercalar-w"${st.intsUso.length && st.unisUso.length ? '' : ' hidden'}>
+              <input type="checkbox" id="bu-sel-intercalar" checked>
+              <span><b>Intercalar por subcaja</b> (Subcaja → sus unidades → siguiente Subcaja)</span>
             </label>
             ${st.intsPend.length > 0 && st.intsPend.length < st.intsPuros.length && !o.soloPendientes ? `<label class="reg-print-sub" id="bu-sel-solopend-w"><input type="checkbox" id="bu-sel-solopend" checked> Imprimir únicamente las subcajas pendientes (${Number(st.intsPend.length)} de ${Number(st.intsPuros.length)} activas)</label>` : ''}
           </div>
@@ -3325,7 +3419,7 @@
       let resuelto = false, impresasTot = 0;
       const fin = (val) => { if (resuelto) return; resuelto = true; ov.cerrar(); const out = { ...(val || {}), desgloseEditado }; if (typeof o.alCerrar === 'function') o.alCerrar(out); resolve(out); };
       ov._fin = () => { if (!resuelto) { resuelto = true; const r0 = { impreso: impresasTot > 0, cantidad: impresasTot, desgloseEditado }; if (typeof o.alCerrar === 'function') o.alCerrar(r0); resolve(r0); } };
-      const cP = ov.querySelector('#bu-sel-padre'), cI = ov.querySelector('#bu-sel-ints'), cU = ov.querySelector('#bu-sel-unis'), cSP = ov.querySelector('#bu-sel-solopend'), cBod = ov.querySelector('#bu-sel-inc-bod');
+      const cP = ov.querySelector('#bu-sel-padre'), cI = ov.querySelector('#bu-sel-ints'), cU = ov.querySelector('#bu-sel-unis'), cInter = ov.querySelector('#bu-sel-intercalar'), wInter = ov.querySelector('#bu-sel-intercalar-w'), cSP = ov.querySelector('#bu-sel-solopend'), cBod = ov.querySelector('#bu-sel-inc-bod');
       const sFI = ov.querySelector('#bu-sel-fmt-i'), sFU = ov.querySelector('#bu-sel-fmt-u');
       const bImp = ov.querySelector('#bu-sel-imp'), bImpM = ov.querySelector('#bu-sel-imp-m'), bImpI = ov.querySelector('#bu-sel-imp-i');
       const zbInfo = ov.querySelector('#bu-zb-info'), errBox = ov.querySelector('#bu-sel-err-box');
@@ -3362,9 +3456,11 @@
         if (luEl) luEl.textContent = st.tituloUni;
         if (suEl) suEl.textContent = st.descUni;
         const hayUni = st.unisUso.length > 0;
-        if (optU) { optU.hidden = !hayUni; optU.classList.toggle('reg-print-opt--dis', !hayUni); }
+        if (optU) { optU.hidden = !(hayUni || maestras.length > 0); optU.classList.toggle('reg-print-opt--dis', !hayUni); }
         if (cU) { cU.disabled = !hayUni; cU.checked = hayUni; }
         if (sFU) { sFU.disabled = !hayUni; if (hayUni && !sFU.value) sFU.value = '50x30'; }
+        if (wInter) wInter.hidden = !(hayInt && hayUni);
+        if (cInter && hayInt && hayUni) cInter.checked = true;
         const spWrap = ov.querySelector('#bu-sel-solopend-w');
         if (spWrap) { spWrap.hidden = true; if (cSP) { cSP.checked = false; cSP.disabled = true; } }
         if (prevTabs) { prevTabs.innerHTML = tabsHtml(); enlazarTabsPrev(); }   /* guardian-ok: tabsHtml usa Number() */
@@ -3499,9 +3595,9 @@
           const pcVal = Math.max(1, Math.floor(num(iPc && iPc.value)));
           const uI = Math.max(0, Math.floor(num(iInt && iInt.value)));
           const permite3N = uI > 1 && uI < pcVal;
-          if (wEdU) wEdU.hidden = !permite3N;
           if (!permite3N && cEdU) cEdU.checked = false;
           const conUni = permite3N && !!(cEdU && cEdU.checked);
+          actualizarTarjeta3erNivel(wEdU, { visible: permite3N, checked: conUni, unidades: tot });
           const calc = calcularPlanDesgloseFijo(tot, { cajas: iCaj && iCaj.value, porCaja: pcVal, uInterior: uI, etiquetarUnidades: conUni, prioridad: prioEd });
           if (gInt) actualizarGuiaInterior(gInt, uI, conUni);
           if (bQ0) bQ0.classList.toggle('on', uI === 0);
@@ -3513,7 +3609,7 @@
             if (bApl) bApl.disabled = true;
             return calc;
           }
-          if (rBox) rBox.innerHTML = `${calc.resumen.resumenHtml} · Total fijo: <b>${Number(tot)} u.</b> (${Number(calc.totalEtiquetas)} etiqueta${calc.totalEtiquetas === 1 ? '' : 's'})`;   /* guardian-ok: resumenHtml escapa con esc()/Number() */
+          if (rBox) rBox.innerHTML = `${calc.resumen.resumenHtml} · Total fijo: <b>${Number(tot)} u.</b>${calc.resumen.etiquetarUnidades ? '' : ` (${Number(calc.totalEtiquetas)} etiqueta${calc.totalEtiquetas === 1 ? '' : 's'})`}`;   /* guardian-ok: resumenHtml escapa con esc()/Number() */
           if (wBox) { wBox.hidden = !calc.resumen.avisoIgualCaja; wBox.textContent = calc.resumen.avisoIgualCaja; }
           if (vBox) { vBox.hidden = !calc.resumen.avisoVolumen; vBox.textContent = calc.resumen.avisoVolumen; }
           if (bApl) bApl.disabled = false;
@@ -3686,6 +3782,7 @@
         if (errBox) { errBox.hidden = true; errBox.innerHTML = ''; }
         try {
           const res = await ZP.imprimirLotesEnrutados(lista, {
+            intercalarPorSubcaja: !!(cInter && !wInter.hidden && cInter.checked),
             onProgreso: (p) => {
               if (zbInfo && p && p.totalChunks > 1) {
                 zbInfo.innerHTML = `<small class="zb-ok-line">Enviando bloque ${Number(p.chunk)}/${Number(p.totalChunks)} (${Number(p.enviadas)} de ${Number(p.total)} etiquetas · ${esc(p.formato || '')} mm)…</small>`;
@@ -3713,17 +3810,37 @@
         }
       };
 
+      const combinarBultosPdf = (listaTr) => {
+        const usarInter = !!(cInter && wInter && !wInter.hidden && cInter.checked);
+        if (!usarInter) return listaTr.flatMap(t => t.bultos);
+        const tI = listaTr.find(t => t.id === 'interiores'), tU = listaTr.find(t => t.id === 'unidades');
+        if (tI && tU) {
+          const ord = intercalarSubcajasYUnidades(tI.bultos, tU.bultos);
+          const otros = listaTr.filter(t => t !== tI && t !== tU).flatMap(t => t.bultos);
+          return [...otros, ...ord.intercalados];
+        }
+        if (tI && st.unisUso.length) {
+          const ord = intercalarSubcajasYUnidades(tI.bultos, st.unisUso);
+          return listaTr.flatMap(t => (t === tI ? ord.subcajasOrdenadas : t.bultos));
+        }
+        if (tU && st.intsUso.length) {
+          const ord = intercalarSubcajasYUnidades(st.intsUso, tU.bultos);
+          return listaTr.flatMap(t => (t === tU ? ord.unidadesOrdenadas : t.bultos));
+        }
+        return listaTr.flatMap(t => t.bultos);
+      };
+
       bImpM.onclick = () => {
         const tr100 = trabajosActuales().filter(t => t.formato === '100x60');
         if (!tr100.length) return;
         if (modoSalida === 'zebra' && ZP) correrTrabajosZebra(bImpM, tr100, undefined, false);
-        else correrTandaPdf(bImpM, tr100.flatMap(t => t.bultos), '100x60', false);
+        else correrTandaPdf(bImpM, combinarBultosPdf(tr100), '100x60', false);
       };
       bImpI.onclick = () => {
         const tr50 = trabajosActuales().filter(t => t.formato === '50x30');
         if (!tr50.length) return;
         if (modoSalida === 'zebra' && ZP) correrTrabajosZebra(bImpI, tr50, undefined, false);
-        else correrTandaPdf(bImpI, tr50.flatMap(t => t.bultos), '50x30', false);
+        else correrTandaPdf(bImpI, combinarBultosPdf(tr50), '50x30', false);
       };
       bImp.onclick = () => {
         const trs = trabajosActuales();
@@ -3731,7 +3848,7 @@
         if (modoSalida === 'zebra' && ZP) {
           correrTrabajosZebra(bImp, trs, undefined, true);
         } else {
-          const aImprimir = trs.flatMap(t => t.bultos);
+          const aImprimir = combinarBultosPdf(trs);
           const fmtU = trs[0].formato;
           correrTandaPdf(bImp, aImprimir, fmtU, true);
         }
@@ -4251,6 +4368,6 @@
     inp.addEventListener('input', () => { clearTimeout(tm); tm = setTimeout(() => registrar('nada'), 250); });
     pintar(''); setTimeout(() => inp.focus(), 50); return ov;
   }
-  window.SAR_Bultos = { consultarTodosBultos, invalidarCacheBultos, escribirBultosEnLotes, descubrirDescendientesBFS, estadoGuiaInterior, ejemploGuiaEmpaque, htmlGuiaEmpaque, actualizarGuiaInterior, resumenEmpaqueExplicito, formatoInteriorPorDefecto, calcularPlanDesgloseFijo, editarDesgloseTanda, bodegaActualDe, ubicacionActualDe, codigoSARValido, normalizarFormato, formatoPreferido, guardarFormatoPreferido, formatoSugeridoPara, dividirPorFormato, code128Auto, barrasSVGAuto, qrSVG, esAnulado: anulado, mensajeAnulado, buscarTandasActivas, agregarInteriores, anularBultos, reemplazarTanda, modalModificarInteriores, agruparTandasEtiquetas, subtituloInterioresModal, modalAnularTanda, modalConfigurarZebras, actualizarFichaProducto, crearEntrega, cambiaLoteEntrega, armarGrupoBultosCaja, armarUnidadesSueltas, esImpresa, anulado, resumenImpresionCaja, modalSeleccionImpresion, prefAgregar, reasignarLote, moverLote, unidadesEtiquetas, esTag, avisoTag, esUnidad, uds, foliosPosibles, leerLeido, sacarUnidades, eventoCaja, corregirQueda, marcarVacia, volverACerrada, topeCaja, rechazoSacar, fefo, vencida, armarUnidad, filaEvento, docEvento, abiertaInfo, fechaEtiqueta, lineaOrigen, htmlVistaPreviaEtiqueta, reservarFolios, reservarTramo, quedanReservados, leerCajasTx, buscarFoliosActivosParaConciliar, leerCajasConciliacionTx, leerConCamara, leer, sacar, probarPistola, hojaPrueba, code39, i2de5, planCajas, registrarConteo, diferencias, enLote, porOC, abrirEtiquetas, editar, imprimir, marcarImpresas, estadoImp, estadoOC, faltantesOC, desdeRecepcion, repartirEnCajas, cargarQR, matrizQR, abrir, etiquetar, escanear, ofrecerRecepcion, pdf, crear, listar, sugerirPorCaja, repartirCajas, folioDe, digitos, resumirConteo, ultimosIngresosDe, cargarUltimosIngresos, registrarUltimoIngreso, marcarIngresoImpreso, renderBloqueUltimosIngresos };
+  window.SAR_Bultos = { consultarTodosBultos, invalidarCacheBultos, escribirBultosEnLotes, descubrirDescendientesBFS, intercalarSubcajasYUnidades, htmlTarjeta3erNivel, actualizarTarjeta3erNivel, estadoGuiaInterior, ejemploGuiaEmpaque, htmlGuiaEmpaque, actualizarGuiaInterior, resumenEmpaqueExplicito, formatoInteriorPorDefecto, calcularPlanDesgloseFijo, editarDesgloseTanda, bodegaActualDe, ubicacionActualDe, codigoSARValido, normalizarFormato, formatoPreferido, guardarFormatoPreferido, formatoSugeridoPara, dividirPorFormato, code128Auto, barrasSVGAuto, qrSVG, esAnulado: anulado, mensajeAnulado, buscarTandasActivas, agregarInteriores, anularBultos, reemplazarTanda, modalModificarInteriores, agruparTandasEtiquetas, subtituloInterioresModal, modalAnularTanda, modalConfigurarZebras, actualizarFichaProducto, crearEntrega, cambiaLoteEntrega, armarGrupoBultosCaja, armarUnidadesSueltas, esImpresa, anulado, resumenImpresionCaja, modalSeleccionImpresion, prefAgregar, reasignarLote, moverLote, unidadesEtiquetas, esTag, avisoTag, esUnidad, uds, foliosPosibles, leerLeido, sacarUnidades, eventoCaja, corregirQueda, marcarVacia, volverACerrada, topeCaja, rechazoSacar, fefo, vencida, armarUnidad, filaEvento, docEvento, abiertaInfo, fechaEtiqueta, lineaOrigen, htmlVistaPreviaEtiqueta, reservarFolios, reservarTramo, quedanReservados, leerCajasTx, buscarFoliosActivosParaConciliar, leerCajasConciliacionTx, leerConCamara, leer, sacar, probarPistola, hojaPrueba, code39, i2de5, planCajas, registrarConteo, diferencias, enLote, porOC, abrirEtiquetas, editar, imprimir, marcarImpresas, estadoImp, estadoOC, faltantesOC, desdeRecepcion, repartirEnCajas, cargarQR, matrizQR, abrir, etiquetar, escanear, ofrecerRecepcion, pdf, crear, listar, sugerirPorCaja, repartirCajas, folioDe, digitos, resumirConteo, ultimosIngresosDe, cargarUltimosIngresos, registrarUltimoIngreso, marcarIngresoImpreso, renderBloqueUltimosIngresos };
   if (typeof module !== 'undefined' && module.exports) module.exports = window.SAR_Bultos;
 })(typeof window !== 'undefined' ? window : globalThis, typeof document !== 'undefined' ? document : { body: null, addEventListener() {} });

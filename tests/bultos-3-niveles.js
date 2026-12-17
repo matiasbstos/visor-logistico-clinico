@@ -295,6 +295,33 @@ t('anti-doble/triple conteo en Regularización (sumarBultosActivosLote) y Monito
   assert.strictEqual(exc.length, 0, `Monitor de Salud no debe generar falsos EXCEDE_STOCK_LOTE (hallados: ${JSON.stringify(exc)})`);
 });
 
+t('v21.349: intercalarSubcajasYUnidades, tarjeta interactiva SVG 3er nivel y texto aclaratorio en fila vacía', () => {
+  const { B } = montarEntorno();
+  const s2 = { folio: 'BUL-2026-000022', nivel: 'interior', n: 2, padreN: 1 };
+  const s1 = { folio: 'BUL-2026-000021', nivel: 'interior', n: 1, padreN: 1 };
+  const u2 = { folio: 'UNI-2026-000201', nivel: 'unidad', padre: s2.folio, n: 1 };
+  const u1b = { folio: 'UNI-2026-000102', nivel: 'unidad', padre: s1.folio, n: 2 };
+  const u1a = { folio: 'UNI-2026-000101', nivel: 'unidad', padre: s1.folio, n: 1 };
+  const ord = B.intercalarSubcajasYUnidades([s2, s1], [u2, u1b, u1a]);
+  assert.deepStrictEqual(ord.intercalados.map(x => x.folio), [
+    'BUL-2026-000021', 'UNI-2026-000101', 'UNI-2026-000102',
+    'BUL-2026-000022', 'UNI-2026-000201'
+  ]);
+  assert.deepStrictEqual(ord.subcajasOrdenadas.map(x => x.folio), ['BUL-2026-000021', 'BUL-2026-000022']);
+  assert.deepStrictEqual(ord.unidadesOrdenadas.map(x => x.folio), ['UNI-2026-000101', 'UNI-2026-000102', 'UNI-2026-000201']);
+
+  const cardOff = B.htmlTarjeta3erNivel({ idWrap: 'w3', idChk: 'c3', checked: false, unidades: 225 });
+  assert.ok(cardOff.includes('emp-card-3n') && cardOff.includes('3er nivel') && !cardOff.includes('3er nivel activo'));
+  assert.ok(cardOff.includes('Agrega 225 etiquetas individuales de 1 u. en 50×30 mm'));
+  assert.ok(cardOff.includes('emp-3n-master') && cardOff.includes('emp-3n-sub') && cardOff.includes('emp-3n-u1'));
+
+  const cardOn = B.htmlTarjeta3erNivel({ idWrap: 'w3', idChk: 'c3', checked: true, unidades: 225 });
+  assert.ok(cardOn.includes('is-on') && cardOn.includes('3er nivel activo'));
+
+  const vacia = B.subtituloInterioresModal({ maestras: [{ folio: 'BUL-2026-000001' }], intsPuros: [], unisActivas: [], usarSoloPend: [] });
+  assert.ok(/Editar desglose/i.test(vacia), `subtítulo vacío debe mencionar Editar desglose (${vacia})`);
+});
+
 (async () => {
   for (const [nombre, fn] of pruebas) {
     try { await fn(); ok++; console.log('OK   ' + nombre); }

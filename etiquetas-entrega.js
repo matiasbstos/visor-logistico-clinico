@@ -69,14 +69,16 @@
     };
     const fila = (l, k) => {
       const e = calcEmpaque(l.total, l.porCaja, l.subPor), rF = resumenFila(l);
+      const card3 = (B && B.htmlTarjeta3erNivel)
+        ? B.htmlTarjeta3erNivel({ dataWrap: 'data-3nw', dataChk: 'data-f="etqU"', checked: rF.conUni, oculto: !rF.permite3N, unidades: l.total, compacto: true })
+        : `<label class="bu-chk emp-chk-3n" data-3nw${rF.permite3N ? '' : ' hidden'}><input type="checkbox" data-f="etqU"${rF.conUni ? ' checked' : ''}> Etiquetar unidades (3er nivel)</label>`;
       return `<tr data-k="${Number(k)}">
-        <td><b>${esc(l.nombre)}</b><small>Lote ${esc(l.lote)}</small><span class="ee-res-lin" data-res>${rF.html}</span><small class="emp-warn-eq" data-warn${rF.warn ? '' : ' hidden'}>${esc(rF.warn)}</small><small class="emp-info-vol" data-vol${rF.vol ? '' : ' hidden'}>${esc(rF.vol)}</small></td>
+        <td><b>${esc(l.nombre)}</b><small>Lote ${esc(l.lote)}</small><span class="ee-res-lin" data-res>${rF.html}</span><small class="emp-warn-eq" data-warn${rF.warn ? '' : ' hidden'}>${esc(rF.warn)}</small><small class="emp-info-vol" data-vol${rF.vol ? '' : ' hidden'}>${esc(rF.vol)}</small>${card3}</td>
         <td><label class="ee-l"><span>Total u.</span><input type="number" min="1" inputmode="numeric" class="si-in" data-f="total" value="${num(l.total) || ''}"></label></td>
         <td><label class="ee-l"><span>Cajas</span><input type="number" min="0" inputmode="numeric" class="si-in" data-f="cajas" value="${e.cajas || ''}"></label></td>
         <td><label class="ee-l"><span>U. por caja</span><input type="number" min="1" inputmode="numeric" class="si-in" data-f="pc" value="${num(l.porCaja) || ''}"></label></td>
         <td><label class="ee-l"><span>U. por interior</span><input type="number" min="0" inputmode="numeric" class="si-in" data-f="sp" value="${num(l.subPor) || 0}"></label>
           <div class="emp-quick"><button type="button" class="emp-quick-btn${!(num(l.subPor) > 0) ? ' on' : ''}" data-q="0">Solo caja (0)</button><button type="button" class="emp-quick-btn${num(l.subPor) === 1 ? ' on' : ''}" data-q="1">1 por u. (1)</button></div>
-          <label class="bu-chk emp-chk-3n" data-3nw${rF.permite3N ? '' : ' hidden'}><input type="checkbox" data-f="etqU"${rF.conUni ? ' checked' : ''}> Etiquetar unidades (3er nivel)</label>
         </td>
         <td><label class="ee-l"><span>Interiores/caja</span><input type="number" min="0" inputmode="numeric" class="si-in" data-f="int" value="${e.interiores || ''}"></label></td>
       </tr>`;
@@ -105,8 +107,10 @@
           const rF = resumenFila(l);
           const re = tr.querySelector('[data-res]'), rw = tr.querySelector('[data-warn]'), rv = tr.querySelector('[data-vol]');
           const w3 = tr.querySelector('[data-3nw]'), c3 = g('etqU');
-          if (w3) w3.hidden = !rF.permite3N;
           if (!rF.permite3N && c3) { c3.checked = false; l.etiquetarUnidades = false; }
+          if (w3 && B && B.actualizarTarjeta3erNivel) {
+            B.actualizarTarjeta3erNivel(w3, { visible: rF.permite3N, checked: !!l.etiquetarUnidades, unidades: l.total });
+          } else if (w3) w3.hidden = !rF.permite3N;
           if (re) re.innerHTML = rF.html;   /* guardian-ok: resumenHtml escapa con esc()/Number() */
           if (rw) { rw.hidden = !rF.warn; rw.textContent = rF.warn; }
           if (rv) { rv.hidden = !rF.vol; rv.textContent = rF.vol; }

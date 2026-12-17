@@ -11,17 +11,44 @@
   const BASE_URL = 'https://localhost:9101';
   const STORAGE_KEY = 'sar-zebra-cfg';
   const TIMEOUT_LISTAR_MS = 6000;
-  const TIMEOUT_WRITE_MS = 8000;
+  const TIMEOUT_WRITE_MS = 10000;
+  const CHUNK_SIZE = 60;
 
   const CFG_DEF = {
     impresora100x60: '',
     impresora50x30: '',
     aliasPorUid: {},
     dpi: 203,
+    offset100x60: { x: 0, y: 0 },
+    offset50x30: { x: 0, y: 0 },
     offsetX: 0,
     offsetY: 0,
     modoSalida: 'zebra'
   };
+
+  function clampMm(v) {
+    const n = Number(v);
+    if (!Number.isFinite(n)) return 0;
+    const acotado = Math.max(-5, Math.min(5, n));
+    return Math.round(acotado * 2) / 2;   // paso 0.5 mm exacto
+  }
+  function normOffsetPar(par) {
+    const p = (par && typeof par === 'object') ? par : {};
+    return { x: clampMm(p.x), y: clampMm(p.y) };
+  }
+  /** Puro (v21.348): convierte el offset independiente (mm) de ese formato a dots exactos sin contaminar la otra impresora. */
+  function offsetDotsParaFormato(formato, cfg) {
+    const c = cfg || leerConfig();
+    const fmt = String(formato || '').trim().toLowerCase() === '50x30' ? '50x30' : '100x60';
+    const dpmm = Number(c.dpi) === 300 ? (300 / 25.4) : 8;
+    const par = fmt === '50x30' ? normOffsetPar(c.offset50x30) : normOffsetPar(c.offset100x60);
+    return {
+      offsetX: Math.round(par.x * dpmm),
+      offsetY: Math.round(par.y * dpmm),
+      mmX: par.x,
+      mmY: par.y
+    };
+  }
 
   let cacheDispositivos = new Map(); // uid -> objeto exacto devuelto por /available
   let ultimoEstado = null;
@@ -52,6 +79,8 @@
       impresora50x30: String(r.impresora50x30 || '').trim(),
       aliasPorUid: (r.aliasPorUid && typeof r.aliasPorUid === 'object') ? { ...r.aliasPorUid } : {},
       dpi: Number(r.dpi) === 300 ? 300 : 203,
+      offset100x60: normOffsetPar(r.offset100x60),
+      offset50x30: normOffsetPar(r.offset50x30),
       offsetX: Math.max(-120, Math.min(120, Math.round(Number(r.offsetX) || 0))),
       offsetY: Math.max(-120, Math.min(120, Math.round(Number(r.offsetY) || 0))),
       modoSalida: r.modoSalida === 'pdf' ? 'pdf' : 'zebra'
@@ -66,6 +95,8 @@
       impresora50x30: p.impresora50x30 !== undefined ? String(p.impresora50x30 || '').trim() : actual.impresora50x30,
       aliasPorUid: p.aliasPorUid !== undefined && p.aliasPorUid && typeof p.aliasPorUid === 'object' ? { ...p.aliasPorUid } : actual.aliasPorUid,
       dpi: p.dpi !== undefined ? (Number(p.dpi) === 300 ? 300 : 203) : actual.dpi,
+      offset100x60: p.offset100x60 !== undefined ? normOffsetPar(p.offset100x60) : actual.offset100x60,
+      offset50x30: p.offset50x30 !== undefined ? normOffsetPar(p.offset50x30) : actual.offset50x30,
       offsetX: p.offsetX !== undefined ? Math.max(-120, Math.min(120, Math.round(Number(p.offsetX) || 0))) : actual.offsetX,
       offsetY: p.offsetY !== undefined ? Math.max(-120, Math.min(120, Math.round(Number(p.offsetY) || 0))) : actual.offsetY,
       modoSalida: p.modoSalida !== undefined ? (p.modoSalida === 'pdf' ? 'pdf' : 'zebra') : actual.modoSalida
@@ -215,26 +246,29 @@
     const cfg = o.config || leerConfig();
     const fmt = Z.normalizarFormato(formato || '100x60');
     const alias = o.alias != null ? o.alias : aliasDe(uid, cfg);
+    const off = offsetDotsParaFormato(fmt, cfg);
     const zpl = Z.generarEtiquetaIdentificacion(uid, {
       formato: fmt,
       alias: alias || (fmt === '50x30' ? 'Zebra Pequeña 50x30' : 'Zebra Grande 100x60'),
       dpi: cfg.dpi,
-      offsetX: cfg.offsetX,
-      offsetY: cfg.offsetY
+      offsetX: off.offsetX,
+      offsetY: off.offsetY
     });
     return enviarZpl(uid, zpl, o);
   }
 
   /**
    * Enruta e imprime uno o varios trabajos de etiquetas hacia sus respectivas Zebras USB según formato (100x60 / 50x30).
+   * v21.348: agrupa por uid, envía impresoras con distinto uid EN PARALELO (Promise.all), encadena trabajos del mismo uid
+   * secuencialmente y particiona envíos grandes en bloques (chunks) de 60 etiquetas para no saturar el buffer USB de la ZD230.
    * trabajos: [{ id, etiqueta, bultos, formato, incluirBodega?, copias? }]
-   * Devuelve resultado granular { okTodos, exitosos, fallidos } para que el llamador marque IMPRESO solo sobre los exitosos.
    */
   async function imprimirLotesEnrutados(trabajos, opc) {
     const Z = zplMod();
     if (!Z) throw new Error('El generador ZPL (zebra-zpl.js) no está cargado.');
     const o = opc || {};
     const cfg = o.config || leerConfig();
+    const chunkSize = Math.max(1, Math.min(200, Math.floor(Number(o.chunkSize) || CHUNK_SIZE)));
     const lista = (Array.isArray(trabajos) ? trabajos : []).filter(t => t && Array.isArray(t.bultos) && t.bultos.length > 0);
     if (!lista.length) return { okTodos: true, exitosos: [], fallidos: [] };
 
@@ -255,6 +289,7 @@
 
     const exitosos = [];
     const fallidos = [];
+    const porUid = new Map();
 
     for (const tr of lista) {
       const fmt = Z.normalizarFormato(tr.formato);
@@ -268,21 +303,44 @@
         });
         continue;
       }
-      try {
-        const lote = Z.generarLote(tr.bultos, {
-          formato: fmt,
-          incluirBodega: !!tr.incluirBodega,
-          copias: tr.copias || 1,
-          dpi: cfg.dpi,
-          offsetX: cfg.offsetX,
-          offsetY: cfg.offsetY
-        });
-        await enviarZpl(uid, lote.zpl, { baseUrl: o.baseUrl, fetchFn: o.fetchFn, writeTimeoutMs: o.writeTimeoutMs });
-        exitosos.push({ ...tr, formato: fmt, uid, cantidad: lote.cantidad, bytes: lote.zpl.length });
-      } catch (e) {
-        fallidos.push({ ...tr, formato: fmt, uid, error: (e && e.message) || String(e) });
-      }
+      if (!porUid.has(uid)) porUid.set(uid, []);
+      porUid.get(uid).push({ ...tr, formato: fmt, uid });
     }
+
+    // Impresoras con distinto uid se ejecutan en paralelo; trabajos hacia el mismo uid van secuenciales y en chunks de 60
+    await Promise.all([...porUid.entries()].map(async ([uid, grupoTrabajos]) => {
+      for (const tr of grupoTrabajos) {
+        const off = offsetDotsParaFormato(tr.formato, cfg);
+        const totalB = tr.bultos.length;
+        const totalChunks = Math.ceil(totalB / chunkSize);
+        let bytesTot = 0, enviadas = 0;
+        try {
+          for (let ci = 0; ci < totalChunks; ci++) {
+            const slice = tr.bultos.slice(ci * chunkSize, (ci + 1) * chunkSize);
+            const lote = Z.generarLote(slice, {
+              formato: tr.formato,
+              incluirBodega: !!tr.incluirBodega,
+              copias: tr.copias || 1,
+              dpi: cfg.dpi,
+              offsetX: off.offsetX,
+              offsetY: off.offsetY
+            });
+            if (typeof o.onProgreso === 'function') {
+              o.onProgreso({ uid, trabajo: tr.etiqueta || tr.id, formato: tr.formato, chunk: ci + 1, chunkIdx: ci + 1, totalChunks, enviadas, total: totalB });
+            }
+            await enviarZpl(uid, lote.zpl, { baseUrl: o.baseUrl, fetchFn: o.fetchFn, writeTimeoutMs: o.writeTimeoutMs });
+            bytesTot += lote.zpl.length;
+            enviadas += slice.length;
+            if (typeof o.onProgreso === 'function') {
+              o.onProgreso({ uid, trabajo: tr.etiqueta || tr.id, formato: tr.formato, chunk: ci + 1, chunkIdx: ci + 1, totalChunks, enviadas, total: totalB, listo: true });
+            }
+          }
+          exitosos.push({ ...tr, cantidad: enviadas, bytes: bytesTot, chunks: totalChunks });
+        } catch (e) {
+          fallidos.push({ ...tr, error: (e && e.message) || String(e), enviadasParcial: enviadas });
+        }
+      }
+    }));
 
     return {
       okTodos: fallidos.length === 0,
@@ -301,7 +359,10 @@
     BASE_URL,
     STORAGE_KEY,
     TIMEOUT_LISTAR_MS,
+    CHUNK_SIZE,
     CFG_DEF,
+    clampMm,
+    offsetDotsParaFormato,
     leerConfig,
     guardarConfig,
     deduplicarImpresoras,

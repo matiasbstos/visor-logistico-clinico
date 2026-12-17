@@ -7210,8 +7210,9 @@ body[data-user-role="enfermero"] .solo-personal, body[data-user-role="transitori
 .reg-print-meta b { font-size: 13px; color: #0F172A; }
 .reg-print-meta small { font-size: 12px; color: #64748B; }
 .reg-print-opts { display: flex; flex-direction: column; gap: 8px; }
-.reg-print-opt { display: flex; gap: 10px; align-items: flex-start; padding: 10px 12px; background: #FFFFFF; border: 1px solid #CBD5E1; border-radius: var(--shape-card, 8px 8px 8px 0px); cursor: pointer; }
-.reg-print-opt span { display: flex; flex-direction: column; gap: 2px; font-size: 13px; color: #0F172A; }
+.reg-print-opt { display: flex; gap: 10px; align-items: center; padding: 10px 12px; background: #FFFFFF; border: 1px solid #CBD5E1; border-radius: var(--shape-card, 8px 8px 8px 0px); cursor: pointer; flex-wrap: wrap; }
+.reg-print-opt[hidden] { display: none !important; }
+.reg-print-opt > span { display: flex; flex-direction: column; gap: 2px; font-size: 13px; color: #0F172A; flex: 1 1 200px; min-width: 0; }
 .reg-print-opt small { font-size: 11.5px; color: #64748B; }
 .reg-print-opt--dis { opacity: 0.55; cursor: not-allowed; }
 .reg-print-sub { display: flex; gap: 8px; align-items: center; padding-left: 12px; font-size: 12px; color: #475569; }
@@ -8674,7 +8675,8 @@ button.btn-ver-reservas.exm-res-link:hover {
   align-items: end;
   margin: 10px 0 8px;
 }
-.bu-sel-fmt { width: auto; min-width: 112px; font-size: 12px; padding: 4px 8px; }
+.bu-sel-fmt { width: 198px !important; min-width: 198px; max-width: 100%; flex: 0 0 auto; font-size: 12px; padding: 5px 10px; box-sizing: border-box; }
+.bu-sel-fmt-fijo, .reg-print-opt > span.bu-sel-fmt-fijo { display: inline-flex; flex-direction: row; align-items: center; justify-content: center; flex: 0 0 198px; width: 198px; white-space: nowrap; font-size: 12px; font-weight: 700; color: #132c52; background: #eef2f9; border: 1px solid #cbd5e1; border-radius: 6px; padding: 5px 10px; box-sizing: border-box; }
 .bu-lp-card--50x30 {
   max-width: 280px;
   padding: 8px 10px;
@@ -8929,11 +8931,16 @@ button.btn-ver-reservas.exm-res-link:hover {
 .zb-est--warn { background: #fffbeb; border: 1px solid #fde68a; color: #78350f; }
 .zb-est small { display: block; font-size: 12px; margin-top: 2px; }
 .zb-cfg-sec { display: flex; flex-direction: column; gap: 10px; }
+.zb-cfg-card { display: flex; flex-direction: column; gap: 8px; padding: 10px; border: 1px solid #e2e8f0; border-radius: 8px; background: #f8fafc; }
+.zb-cfg-card .zb-cfg-row { padding: 0; border: 0; background: transparent; }
+.zb-cfg-off { display: grid; grid-template-columns: repeat(2, minmax(0, 140px)) minmax(0, 1fr); gap: 10px; align-items: end; padding-top: 8px; border-top: 1px dashed #cbd5e1; }
+.zb-cfg-off-hint { font-size: 11.5px; color: #475569; line-height: 1.35; padding-bottom: 6px; }
 .zb-cfg-row { display: grid; grid-template-columns: minmax(0, 1.3fr) minmax(0, 1fr) auto; gap: 10px; align-items: end; padding: 10px; border: 1px solid #e2e8f0; border-radius: 8px; background: #f8fafc; }
 .zb-btn-test { min-height: 38px; white-space: nowrap; }
 .zb-cfg-cal { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 10px; }
+.zb-cfg-cal--2 { grid-template-columns: repeat(2, minmax(0, 1fr)); }
 @media (max-width: 720px) {
-  .zb-cfg-row, .zb-cfg-cal { grid-template-columns: 1fr; }
+  .zb-cfg-row, .zb-cfg-cal, .zb-cfg-cal--2, .zb-cfg-off { grid-template-columns: 1fr; }
 }
 /* v21.347: Guías visuales SVG animadas de empaque + Editar desglose en modalSeleccionImpresion */
 .emp-col { display: flex; flex-direction: column; gap: 5px; }
@@ -9012,6 +9019,11 @@ button.btn-ver-reservas.exm-res-link:hover {
 .emp-guia--interior[data-emp-estado="cero"] .emp-st--cero { display: block; }
 .emp-guia--interior[data-emp-estado="uno"] .emp-st--uno { display: block; }
 .emp-guia--interior[data-emp-estado="grupo"] .emp-st--grupo { display: block; }
+.emp-guia--interior[data-emp-estado="3niveles"] .emp-st--3niveles { display: block; }
+.emp-chk-3n { display: flex; align-items: center; gap: 8px; margin-top: 8px; font-size: 12.5px; color: #132c52; font-weight: 600; cursor: pointer; }
+.emp-chk-3n[hidden] { display: none !important; }
+.emp-info-vol { margin-top: 6px; padding: 7px 10px; border-radius: 7px; background: #eff6ff; border: 1px solid #93c5fd; color: #1e3a8a; font-size: 12px; line-height: 1.4; }
+.emp-info-vol[hidden] { display: none !important; }
 @media (prefers-reduced-motion: reduce) {
   .emp-svg-box-1, .emp-svg-box-2, .emp-svg-box-3,
   .emp-svg-tag-1, .emp-svg-tag-2, .emp-svg-tag-3,

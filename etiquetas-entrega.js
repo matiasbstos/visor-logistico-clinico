@@ -59,20 +59,24 @@
     const filaYa = (x) => `<tr class="ee-ya"><td><b>${esc(x.linea.nombre)}</b><small>Lote ${esc(x.linea.lote)} · ${num(x.linea.total)} u.</small></td><td colspan="5">Ya tiene etiqueta (${esc(x.folios.slice(0, 3).join(', '))}${x.folios.length > 3 ? ` y ${x.folios.length - 3} más` : ''}): no se duplica.</td></tr>`;
     const resumenFila = (l) => {
       if (B && B.resumenEmpaqueExplicito) {
-        const rE = B.resumenEmpaqueExplicito({ total: l.total, porCaja: l.porCaja || l.total, uInterior: l.subPor || 0 });
-        return { html: rE.resumenHtml || '', warn: rE.avisoIgualCaja || '' };
+        const pcRef = num(l.porCaja) || num(l.total);
+        const permite3N = num(l.subPor) > 1 && num(l.subPor) < pcRef;
+        const conUni = permite3N && !!l.etiquetarUnidades;
+        const rE = B.resumenEmpaqueExplicito({ total: l.total, porCaja: pcRef, uInterior: l.subPor || 0, etiquetarUnidades: conUni });
+        return { html: rE.resumenHtml || '', warn: rE.avisoIgualCaja || '', vol: rE.avisoVolumen || '', permite3N, conUni };
       }
-      return { html: '', warn: '' };
+      return { html: '', warn: '', vol: '', permite3N: false, conUni: false };
     };
     const fila = (l, k) => {
       const e = calcEmpaque(l.total, l.porCaja, l.subPor), rF = resumenFila(l);
       return `<tr data-k="${Number(k)}">
-        <td><b>${esc(l.nombre)}</b><small>Lote ${esc(l.lote)}</small><span class="ee-res-lin" data-res>${rF.html}</span><small class="emp-warn-eq" data-warn${rF.warn ? '' : ' hidden'}>${esc(rF.warn)}</small></td>
+        <td><b>${esc(l.nombre)}</b><small>Lote ${esc(l.lote)}</small><span class="ee-res-lin" data-res>${rF.html}</span><small class="emp-warn-eq" data-warn${rF.warn ? '' : ' hidden'}>${esc(rF.warn)}</small><small class="emp-info-vol" data-vol${rF.vol ? '' : ' hidden'}>${esc(rF.vol)}</small></td>
         <td><label class="ee-l"><span>Total u.</span><input type="number" min="1" inputmode="numeric" class="si-in" data-f="total" value="${num(l.total) || ''}"></label></td>
         <td><label class="ee-l"><span>Cajas</span><input type="number" min="0" inputmode="numeric" class="si-in" data-f="cajas" value="${e.cajas || ''}"></label></td>
         <td><label class="ee-l"><span>U. por caja</span><input type="number" min="1" inputmode="numeric" class="si-in" data-f="pc" value="${num(l.porCaja) || ''}"></label></td>
         <td><label class="ee-l"><span>U. por interior</span><input type="number" min="0" inputmode="numeric" class="si-in" data-f="sp" value="${num(l.subPor) || 0}"></label>
           <div class="emp-quick"><button type="button" class="emp-quick-btn${!(num(l.subPor) > 0) ? ' on' : ''}" data-q="0">Solo caja (0)</button><button type="button" class="emp-quick-btn${num(l.subPor) === 1 ? ' on' : ''}" data-q="1">1 por u. (1)</button></div>
+          <label class="bu-chk emp-chk-3n" data-3nw${rF.permite3N ? '' : ' hidden'}><input type="checkbox" data-f="etqU"${rF.conUni ? ' checked' : ''}> Etiquetar unidades (3er nivel)</label>
         </td>
         <td><label class="ee-l"><span>Interiores/caja</span><input type="number" min="0" inputmode="numeric" class="si-in" data-f="int" value="${e.interiores || ''}"></label></td>
       </tr>`;
@@ -99,11 +103,15 @@
         const l = nuevas[+tr.dataset.k], g = (f) => tr.querySelector(`[data-f="${f}"]`);
         const pintarRes = () => {
           const rF = resumenFila(l);
-          const re = tr.querySelector('[data-res]'), rw = tr.querySelector('[data-warn]');
+          const re = tr.querySelector('[data-res]'), rw = tr.querySelector('[data-warn]'), rv = tr.querySelector('[data-vol]');
+          const w3 = tr.querySelector('[data-3nw]'), c3 = g('etqU');
+          if (w3) w3.hidden = !rF.permite3N;
+          if (!rF.permite3N && c3) { c3.checked = false; l.etiquetarUnidades = false; }
           if (re) re.innerHTML = rF.html;   /* guardian-ok: resumenHtml escapa con esc()/Number() */
           if (rw) { rw.hidden = !rF.warn; rw.textContent = rF.warn; }
+          if (rv) { rv.hidden = !rF.vol; rv.textContent = rF.vol; }
           tr.querySelectorAll('[data-q]').forEach(qb => qb.classList.toggle('on', Number(qb.dataset.q) === num(l.subPor)));
-          if (gIntGlobal && B && B.actualizarGuiaInterior) B.actualizarGuiaInterior(gIntGlobal, l.subPor);
+          if (gIntGlobal && B && B.actualizarGuiaInterior) B.actualizarGuiaInterior(gIntGlobal, l.subPor, !!l.etiquetarUnidades);
         };
         const al = (f) => { const v = Math.floor(num(g(f).value));
           if (f === 'total' && v > 0) { l.total = v; if (num(l.porCaja) > 0) g('cajas').value = calcEmpaque(l.total, l.porCaja).cajas || ''; }
@@ -115,10 +123,11 @@
           l.tieneSub = l.subPor > 0;
           pintarRes(); };
         ['total', 'cajas', 'pc', 'int', 'sp'].forEach(f => { const inp = g(f); if (inp) inp.addEventListener('input', () => al(f)); });
+        const c3i = g('etqU'); if (c3i) c3i.addEventListener('change', () => { l.etiquetarUnidades = c3i.checked; pintarRes(); });
         tr.querySelectorAll('[data-q]').forEach(qb => qb.addEventListener('click', () => { g('sp').value = qb.dataset.q; al('sp'); }));
       });
       ov.querySelector('#ee-si').onclick = () => {
-        nuevas.forEach(l => { if (!(num(l.porCaja) > 0)) l.porCaja = l.total; l.tieneSub = num(l.subPor) > 0; });
+        nuevas.forEach(l => { if (!(num(l.porCaja) > 0)) l.porCaja = l.total; l.tieneSub = num(l.subPor) > 0; l.etiquetarUnidades = !!(l.etiquetarUnidades && num(l.subPor) > 1 && num(l.subPor) < num(l.porCaja)); });
         ov.remove(); fin(B.etiquetar({ lineas: nuevas, encima: true, entrega: { tipo: ctx.tipo || '', doc: ctx.doc || '', origen: ctx.origen || '', destino: ctx.destino || '' } }));
       };
       if (!nuevas.length) toast('Etiquetas', 'Todo lo entregado ya tiene etiqueta: no se duplica.', 'info');

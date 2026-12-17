@@ -238,22 +238,30 @@
   }
   function datosEmpaqueActual() {
     if (empaqueActual === 'CERRADA') {
+      const pc = Math.max(0, Math.floor(num($('ing-u-caja') && $('ing-u-caja').value)));
+      const uI = Math.max(0, Math.floor(num($('ing-u-interior') && $('ing-u-interior').value)));
+      const conUni = uI > 1 && uI < pc && !!($('ing-etq-u') && $('ing-etq-u').checked);
       return {
         empaque: 'CERRADA',
         modo: 'cajas',
         cajas: Math.max(0, Math.floor(num($('ing-n-cajas') && $('ing-n-cajas').value))),
-        porCaja: Math.max(0, Math.floor(num($('ing-u-caja') && $('ing-u-caja').value))),
-        uInterior: Math.max(0, Math.floor(num($('ing-u-interior') && $('ing-u-interior').value))),
+        porCaja: pc,
+        uInterior: uI,
+        etiquetarUnidades: conUni,
         cantidad: 0,
         sueltas: 0
       };
     }
     if (empaqueActual === 'ABIERTA') {
+      const qA = Math.max(0, Math.floor(num($('movimiento-cantidad') && $('movimiento-cantidad').value)));
+      const uI = Math.max(0, Math.floor(num($('ing-u-interior') && $('ing-u-interior').value)));
+      const conUni = uI > 1 && uI < qA && !!($('ing-etq-u') && $('ing-etq-u').checked);
       return {
         empaque: 'ABIERTA',
         modo: 'unidades',
-        cantidad: Math.max(0, Math.floor(num($('movimiento-cantidad') && $('movimiento-cantidad').value))),
-        uInterior: Math.max(0, Math.floor(num($('ing-u-interior') && $('ing-u-interior').value))),
+        cantidad: qA,
+        uInterior: uI,
+        etiquetarUnidades: conUni,
         cajas: 1,
         porCaja: 0,
         sueltas: 0
@@ -265,6 +273,7 @@
       cantidad: Math.max(0, Math.floor(num($('movimiento-cantidad') && $('movimiento-cantidad').value))),
       generarEtiquetasSueltas: !!($('ing-sueltas-etq') && $('ing-sueltas-etq').checked),
       uInterior: 0,
+      etiquetarUnidades: false,
       cajas: 0,
       porCaja: 0,
       sueltas: 0
@@ -276,15 +285,20 @@
     put('ing-guia-cajas', B.htmlGuiaEmpaque('cajas'));
     put('ing-guia-pc', B.htmlGuiaEmpaque('porCaja'));
     put('ing-guia-cant', B.htmlGuiaEmpaque('porCaja'));
-    put('ing-guia-int', B.htmlGuiaEmpaque('interior', { id: 'ing-guia-int-svg', valor: num($('ing-u-interior') && $('ing-u-interior').value) }));
+    put('ing-guia-int', B.htmlGuiaEmpaque('interior', { id: 'ing-guia-int-svg', valor: num($('ing-u-interior') && $('ing-u-interior').value), conUnidades: !!($('ing-etq-u') && $('ing-etq-u').checked) }));
   }
   function actualizarPreviewEmpaque() {
     montarGuiasEmpaque();
-    const prev = $('ing-etq-preview'), av = $('ing-etq-aviso');
+    const prev = $('ing-etq-preview'), av = $('ing-etq-aviso'), vol = $('ing-etq-vol');
+    const uWrap = $('ing-etq-u-w'), uChk = $('ing-etq-u');
     const emp = datosEmpaqueActual();
+    const porCajaRef = empaqueActual === 'ABIERTA' ? emp.cantidad : emp.porCaja;
+    const permite3N = empaqueActual !== 'SUELTAS' && emp.uInterior > 1 && emp.uInterior < porCajaRef;
+    if (uWrap) uWrap.hidden = !permite3N;
+    if (!permite3N && uChk) { uChk.checked = false; emp.etiquetarUnidades = false; }
     const B = window.SAR_Bultos;
     const gInt = $('ing-guia-int-svg');
-    if (gInt && B && B.actualizarGuiaInterior) B.actualizarGuiaInterior(gInt, emp.uInterior);
+    if (gInt && B && B.actualizarGuiaInterior) B.actualizarGuiaInterior(gInt, emp.uInterior, !!emp.etiquetarUnidades);
     const b0 = $('ing-btn-int-0'), b1 = $('ing-btn-int-1');
     if (b0) b0.classList.toggle('on', emp.uInterior === 0);
     if (b1) b1.classList.toggle('on', emp.uInterior === 1);
@@ -295,22 +309,26 @@
         ? 'Indica cajas iguales y unidades por caja para ver el desglose'
         : 'Indica las unidades para ver el desglose';
       if (av) { av.hidden = true; av.textContent = ''; }
+      if (vol) { vol.hidden = true; vol.textContent = ''; }
       return;
     }
     if (empaqueActual !== 'SUELTAS' && B && B.resumenEmpaqueExplicito) {
       const rE = B.resumenEmpaqueExplicito({
         estadoCaja: empaqueActual,
         cajas: emp.cajas,
-        porCaja: empaqueActual === 'ABIERTA' ? emp.cantidad : emp.porCaja,
+        porCaja: porCajaRef,
         total: empaqueActual === 'ABIERTA' ? emp.cantidad : 0,
-        uInterior: emp.uInterior
+        uInterior: emp.uInterior,
+        etiquetarUnidades: !!emp.etiquetarUnidades
       });
-      prev.innerHTML = `${rE.resumenHtml} · Total: <b>${fmt(rE.totalUnidades)} u.</b>`;   /* guardian-ok: resumenHtml escapa con esc()/Number() */
+      prev.innerHTML = `${rE.resumenHtml} · Total stock: <b>${fmt(rE.totalUnidades)} u.</b>`;   /* guardian-ok: resumenHtml escapa con esc()/Number() */
       if (av) { av.hidden = !rE.avisoIgualCaja; av.textContent = rE.avisoIgualCaja; }
+      if (vol) { vol.hidden = !rE.avisoVolumen; vol.textContent = rE.avisoVolumen; }
       return;
     }
     prev.innerHTML = `<b>${esc(plan.resumenTexto)}</b> · Total: <b>${esc(fmt(plan.totalUnidades))} u.</b>`;
     if (av) { av.hidden = true; av.textContent = ''; }
+    if (vol) { vol.hidden = true; vol.textContent = ''; }
   }
 
   function controlAviso() {
@@ -377,6 +395,8 @@
     ['ingreso-insumo', 'movimiento-lote', 'movimiento-fechaVto', 'movimiento-cantidad', 'ing-u-caja', 'ing-venc-motivo', 'ing-reparo', 'movimiento-codigoMP', 'movimiento-talla-otra'].forEach(id => { const e = $(id); if (e) e.value = ''; });
     if ($('ing-n-cajas')) $('ing-n-cajas').value = '1';
     if ($('ing-u-interior')) $('ing-u-interior').value = '0';
+    if ($('ing-etq-u')) $('ing-etq-u').checked = false;
+    if ($('ing-etq-u-w')) $('ing-etq-u-w').hidden = true;
     if ($('ing-sueltas-etq')) $('ing-sueltas-etq').checked = false;
     $('movimiento-talla').value = ''; $('movimiento-talla-otra').hidden = true;
     if ($('ing-sin-lote')) { $('ing-sin-lote').checked = false; $('ing-sin-lote').dispatchEvent(new Event('change')); }
@@ -490,7 +510,8 @@
       interiores: bultos.interiores || [],
       unidades: bultos.unidades || [],
       preseleccionarPadre: !!(bultos.maestras && bultos.maestras.length),
-      preseleccionarInteriores: !!(bultos.interiores && bultos.interiores.length) || !!(bultos.unidades && bultos.unidades.length),
+      preseleccionarInteriores: !!(bultos.interiores && bultos.interiores.length),
+      preseleccionarUnidades: !!(bultos.unidades && bultos.unidades.length),
       textoGuardar: 'Solo guardar (imprimir después)'
     });
   }
@@ -659,6 +680,7 @@
     ['ing-n-cajas', 'ing-u-caja', 'ing-u-interior', 'movimiento-cantidad'].forEach(id => { const el = $(id); if (el) el.addEventListener('input', actualizarPreviewEmpaque); });
     if ($('ing-btn-int-0')) $('ing-btn-int-0').addEventListener('click', () => { if ($('ing-u-interior')) $('ing-u-interior').value = '0'; actualizarPreviewEmpaque(); });
     if ($('ing-btn-int-1')) $('ing-btn-int-1').addEventListener('click', () => { if ($('ing-u-interior')) $('ing-u-interior').value = '1'; actualizarPreviewEmpaque(); });
+    if ($('ing-etq-u')) $('ing-etq-u').addEventListener('change', actualizarPreviewEmpaque);
     if ($('ing-sueltas-etq')) $('ing-sueltas-etq').addEventListener('change', actualizarPreviewEmpaque);
     montarGuiasEmpaque();
 

@@ -101,18 +101,26 @@
     if (emp === 'CERRADA') {
       const nc = Math.max(1, Math.floor(num(l.cajas || 1)));
       const pc = Math.max(1, Math.floor(num(l.porCaja)));
-      const intPorCaja = uInt > 0 ? Math.ceil(pc / uInt) : 0;
+      const uIntEf = (uInt > 0 && uInt < pc) ? uInt : 0;
+      const intPorCaja = uIntEf > 0 ? Math.ceil(pc / uIntEf) : 0;
       const totInt = nc * intPorCaja;
+      const conUni = !!(l && l.etiquetarUnidades) && uIntEf > 1 && uIntEf < pc;
+      const etqU = conUni ? totalUnidades : 0;
       const txtCaja = nc === 1
         ? `1 Caja Principal (${pc} u. · Cerrada)`
         : `${nc} Cajas Principales (${pc} u. c/u · Cerradas)`;
-      const txtInt = totInt > 0 ? ` + ${totInt} Interior${totInt === 1 ? '' : 'es'} (${uInt} u. c/u)` : ' (solo Caja Principal)';
-      return { modoEmpaque: emp, totalUnidades, cajasPrincipales: nc, porCaja: pc, interioresPorCaja: intPorCaja, totalInteriores: totInt, etiquetasUnidad: 0, totalEtiquetas: nc + totInt, uInterior: uInt, resumenTexto: txtCaja + txtInt };
+      const txtInt = totInt > 0 ? ` + ${totInt} ${conUni ? 'Subcaja' : 'Interior'}${totInt === 1 ? '' : (conUni ? 's' : 'es')} (${uIntEf} u. c/u)` : ' (solo Caja Principal)';
+      const txtUni = etqU > 0 ? ` + ${etqU} Unidad${etqU === 1 ? '' : 'es'} (1 u.)` : '';
+      return { modoEmpaque: emp, totalUnidades, cajasPrincipales: nc, porCaja: pc, interioresPorCaja: intPorCaja, totalInteriores: totInt, etiquetasUnidad: etqU, etiquetarUnidades: conUni, totalEtiquetas: nc + totInt + etqU, uInterior: uIntEf, resumenTexto: txtCaja + txtInt + txtUni };
     }
     if (emp === 'ABIERTA') {
-      const totInt = uInt > 0 ? Math.ceil(totalUnidades / uInt) : 0;
-      const txtInt = totInt > 0 ? ` + ${totInt} Interior${totInt === 1 ? '' : 'es'} (${uInt} u. c/u)` : ' (solo Caja Principal)';
-      return { modoEmpaque: emp, totalUnidades, cajasPrincipales: 1, porCaja: totalUnidades, interioresPorCaja: totInt, totalInteriores: totInt, etiquetasUnidad: 0, totalEtiquetas: 1 + totInt, uInterior: uInt, resumenTexto: `1 Caja Principal (${totalUnidades} u. · Abierta)` + txtInt };
+      const uIntEf = (uInt > 0 && uInt < totalUnidades) ? uInt : 0;
+      const totInt = uIntEf > 0 ? Math.ceil(totalUnidades / uIntEf) : 0;
+      const conUni = !!(l && l.etiquetarUnidades) && uIntEf > 1 && uIntEf < totalUnidades;
+      const etqU = conUni ? totalUnidades : 0;
+      const txtInt = totInt > 0 ? ` + ${totInt} ${conUni ? 'Subcaja' : 'Interior'}${totInt === 1 ? '' : (conUni ? 's' : 'es')} (${uIntEf} u. c/u)` : ' (solo Caja Principal)';
+      const txtUni = etqU > 0 ? ` + ${etqU} Unidad${etqU === 1 ? '' : 'es'} (1 u.)` : '';
+      return { modoEmpaque: emp, totalUnidades, cajasPrincipales: 1, porCaja: totalUnidades, interioresPorCaja: totInt, totalInteriores: totInt, etiquetasUnidad: etqU, etiquetarUnidades: conUni, totalEtiquetas: 1 + totInt + etqU, uInterior: uIntEf, resumenTexto: `1 Caja Principal (${totalUnidades} u. · Abierta)` + txtInt + txtUni };
     }
     // SUELTAS
     const gen = l.generarEtiquetasSueltas === true;
@@ -136,11 +144,13 @@
       if (!(Math.floor(num(l.porCaja)) > 0)) e.push('Indica las unidades por caja (mayor que 0).');
       if (num(l.uInterior) < 0) e.push('Las unidades por etiqueta interior no pueden ser negativas.');
       const planE = planEtiquetasLinea(l);
-      if (planE.totalEtiquetas > 500) e.push(`Se generarían ${planE.totalEtiquetas} etiquetas para este producto (máx. 500 por línea). Aumenta las unidades por etiqueta interior o divide en más líneas.`);
+      const maxEtq = planE.etiquetarUnidades ? 1500 : 500;
+      if (planE.totalEtiquetas > maxEtq) e.push(`Se generarían ${planE.totalEtiquetas} etiquetas para este producto (máx. ${maxEtq} por línea). Aumenta las unidades por etiqueta interior o divide en más líneas.`);
     } else if (emp === 'ABIERTA') {
       if (num(l.uInterior) < 0) e.push('Las unidades por etiqueta interior no pueden ser negativas.');
       const planE = planEtiquetasLinea(l);
-      if (planE.totalEtiquetas > 500) e.push(`Se generarían ${planE.totalEtiquetas} etiquetas para este producto (máx. 500 por línea).`);
+      const maxEtq = planE.etiquetarUnidades ? 1500 : 500;
+      if (planE.totalEtiquetas > maxEtq) e.push(`Se generarían ${planE.totalEtiquetas} etiquetas para este producto (máx. ${maxEtq} por línea).`);
     } else if (emp === 'SUELTAS') {
       if (l.generarEtiquetasSueltas === true && q > MAX_ETQ_SUELTAS) e.push(`Para etiquetas de unidad sueltas el máximo es ${MAX_ETQ_SUELTAS} por línea (ingresa sin etiquetas o en cajas).`);
     } else if (l && l.modo === 'cajas' && (!(num(l.cajas) > 0) || !(num(l.porCaja) > 0))) {
@@ -377,10 +387,13 @@
     lineas.forEach(l => { const fi = fichas.get(l.k); const g = grupos.get(fi.id) || { id: fi.id, ref: ref('Insumos', fi.id), nueva: fi.nueva, fija: !!fi.fija, pareceControlado: fi.pareceControlado, motivo: fi.motivo || '', lineas: [] }; g.lineas.push(l); grupos.set(fi.id, g); });
     const conGtin = lineas.filter(l => l.gtin && /^\d{14}$/.test(String(l.gtin.gtin14 || '')));
     const idCat = (l) => l.codigoMP ? String(l.codigoMP).replace(/\D/g, '') : (slug(l.nombre) || 'manual');
+    const usarLotesBultos = totalFoliosBultos > 180 && !!(B && B.escribirBultosEnLotes);
+    let opsBultosPostTx = [];
     let res = { repetido: false, folio, movimientos: 0, fichas: [...grupos.keys()], unidades: lineas.reduce((t, l) => t + l.q, 0), bultos: { maestras: [], interiores: [], unidades: [], todos: [] } };
 
     await f.runTransaction(db, async (tx) => {
       res = { ...res, repetido: false, movimientos: 0, yaEstaban: [] };
+      opsBultosPostTx = [];
       // ===== LECTURAS =====
       const ya = new Set();   /* k de las líneas que ya quedaron grabadas en un intento anterior */
       if (rec.motivo !== 'devolucion') { for (const l of lineas) if ((await tx.get(marcaDe(l))).exists()) ya.add(l.k); if (ya.size === lineas.length) { res.repetido = true; return; } }
@@ -480,24 +493,29 @@
               for (let cIdx = 0; cIdx < nCajas; cIdx++) {
                 const folioPadre = tomarFolio('BUL');
                 const foliosHijos = Array.from({ length: pe.interioresPorCaja }, () => tomarFolio('BUL'));
+                const foliosUnidades = pe.etiquetarUnidades ? Array.from({ length: uPorCaja }, () => tomarFolio('UNI')) : [];
                 const grp = B.armarGrupoBultosCaja({
                   ...metaComun,
                   folioPadre,
                   foliosHijos,
+                  foliosUnidades,
                   estadoCaja,
                   n: cIdx + 1,
                   de: nCajas,
                   cantidadContada: uPorCaja,
                   porCajaRef: uPorCaja,
                   uInterior: pe.uInterior > 0 ? pe.uInterior : 1,
-                  generarInteriores: pe.uInterior > 0
+                  generarInteriores: pe.uInterior > 0,
+                  etiquetarUnidades: !!pe.etiquetarUnidades
                 });
                 grp.todos.forEach((bDoc) => {
                   bDoc.ingresoOpId = rec.opId;
-                  tx.set(ref('Contadores', 'bulto-' + bDoc.folio), bDoc);
+                  if (usarLotesBultos) opsBultosPostTx.push({ folio: bDoc.folio, data: bDoc });
+                  else tx.set(ref('Contadores', 'bulto-' + bDoc.folio), bDoc);
                 });
                 bultosCreados.maestras.push(grp.padre);
                 bultosCreados.interiores.push(...grp.interiores);
+                if (grp.unidades && grp.unidades.length) bultosCreados.unidades.push(...grp.unidades);
                 bultosCreados.todos.push(...grp.todos);
                 foliosLineaPrincipales.push(folioPadre);
               }
@@ -506,7 +524,8 @@
               const uDocs = B.armarUnidadesSueltas({ ...metaComun, folios: folsU });
               uDocs.forEach((uDoc) => {
                 uDoc.ingresoOpId = rec.opId;
-                tx.set(ref('Contadores', 'bulto-' + uDoc.folio), uDoc);
+                if (usarLotesBultos) opsBultosPostTx.push({ folio: uDoc.folio, data: uDoc });
+                else tx.set(ref('Contadores', 'bulto-' + uDoc.folio), uDoc);
               });
               bultosCreados.unidades.push(...uDocs);
               bultosCreados.todos.push(...uDocs);
@@ -577,6 +596,9 @@
       }
     });
     if (!res.repetido) {
+      if (usarLotesBultos && opsBultosPostTx.length && B && B.escribirBultosEnLotes) {
+        await B.escribirBultosEnLotes(f, db, opsBultosPostTx, 400);
+      }
       if (window.SAR_Bultos && window.SAR_Bultos.invalidarCacheBultos) window.SAR_Bultos.invalidarCacheBultos();
       /* todo producto ingresado queda en el catálogo (sin código del fabricante no hace falta leerlo; se mezcla) */
       for (const l of lineas.filter(x => !conGtin.includes(x))) { try { await f.setDoc(ref('Catalogo_Productos', idCat(l)), { descripcion: l.nombre, descripcion_lower: l.nombre.toLowerCase(), insumoName: l.nombre, codigoMP: l.codigoMP ? String(l.codigoMP).replace(/\D/g, '') : '', ...(l.codigoMP ? {} : { sinOrden: true, origen: 'INGRESO' }), ...(codSAR.get(l.nombre) ? { codigoSAR: codSAR.get(l.nombre) } : {}), actualizado: f.serverTimestamp() }, { merge: true }); } catch (e) { /* catálogo opcional */ } }

@@ -234,17 +234,45 @@
     await reubicarEtiqueta(b.folio, bodega, `${nota} (sin stock del lote en ${bodOrig || 'esa bodega'})`);
     return { movido: 0, faltaba: q };
   }
-  /** Solo la etiqueta (sin mover stock): cuando el stock ya está en `bodega` y la etiqueta decía otra. Queda en el historial de la caja (y de sus interiores). */
+  /** Solo la etiqueta (sin mover stock): cuando el stock ya está en `bodega` y la etiqueta decía otra. Propaga por BFS a subcajas y unidades internas (3 niveles). */
   async function reubicarEtiqueta(folio, bodega, nota) {
     const F = fs(), D = db(), ref = (fo) => F.doc(F.collection(D, 'Contadores'), 'bulto-' + fo), ahora = new Date().toISOString(), por = (window.firebaseAuth && window.firebaseAuth.currentUser && window.firebaseAuth.currentUser.email) || '';
+    // Descubrir descendientes por BFS (subcajas + unidades internas) fuera de la tx si superan el umbral seguro
+    const s0 = await F.getDoc(ref(folio));
+    if (!s0.exists()) throw new Error(folio + ' ya no existe.');
+    const x0 = s0.data(), bodOrig = x0.bodegaActual || x0.bodega || '';
+    const vistos = new Set([folio]);
+    const cola = Array.isArray(x0.hijos) ? x0.hijos.slice() : [];
+    const descDocs = [];
+    while (cola.length) {
+      const lote = cola.splice(0, 40).filter(h => h && !vistos.has(h));
+      lote.forEach(h => vistos.add(h));
+      const snaps = await Promise.all(lote.map(h => F.getDoc(ref(h)).catch(() => null)));
+      snaps.forEach(sx => {
+        if (!sx || !sx.exists()) return;
+        const dx = sx.data();
+        if ((dx.bodegaActual || dx.bodega || '') === bodOrig) {
+          descDocs.push(dx);
+          if (Array.isArray(dx.hijos)) dx.hijos.forEach(nh => { if (nh && !vistos.has(nh)) cola.push(nh); });
+        }
+      });
+    }
+    const fila = (d) => (Array.isArray(d.historial) ? d.historial : []).concat([{ accion: 'UBICACION', por, en: ahora, de: d.bodegaActual || d.bodega || '', a: bodega, nota: String(nota || 'Corrección de ubicación').slice(0, 200) }]).slice(-40);
+    const totalOps = 1 + descDocs.length;
+    if (totalOps > 180 && window.SAR_Bultos && typeof window.SAR_Bultos.escribirBultosEnLotes === 'function') {
+      const ops = [{ folio, data: { bodega, bodegaActual: bodega, ubicacionActual: null, historial: fila(x0), actualizado: ahora }, merge: true }]
+        .concat(descDocs.map(dx => ({ folio: dx.folio, data: { bodega, bodegaActual: bodega, ubicacionActual: null, historial: fila(dx), actualizado: ahora }, merge: true })));
+      await window.SAR_Bultos.escribirBultosEnLotes(F, D, ops, 400);
+      return;
+    }
     await F.runTransaction(D, async (tx) => {
       const s = await tx.get(ref(folio)); if (!s.exists()) throw new Error(folio + ' ya no existe.');
-      const x = s.data(), hijos = Array.isArray(x.hijos) ? x.hijos : [], sh = [];
-      for (const h of hijos) { const sx = await tx.get(ref(h)); if (sx.exists() && (sx.data().bodegaActual || sx.data().bodega) === (x.bodegaActual || x.bodega)) sh.push(sx); }
-      const fila = (d) => (Array.isArray(d.historial) ? d.historial : []).concat([{ accion: 'UBICACION', por, en: ahora, de: d.bodegaActual || d.bodega || '', a: bodega, nota: String(nota || 'Corrección de ubicación').slice(0, 200) }]).slice(-40);
+      const x = s.data(), sh = [];
+      for (const dx of descDocs) { const sx = await tx.get(ref(dx.folio)); if (sx.exists() && (sx.data().bodegaActual || sx.data().bodega || '') === (x.bodegaActual || x.bodega || '')) sh.push(sx); }
       tx.set(ref(folio), { bodega, bodegaActual: bodega, ubicacionActual: null, historial: fila(x), actualizado: ahora }, { merge: true });
       sh.forEach(sx => tx.set(ref(sx.data().folio), { bodega, bodegaActual: bodega, ubicacionActual: null, historial: fila(sx.data()), actualizado: ahora }, { merge: true }));
     });
+    if (window.SAR_Bultos && window.SAR_Bultos.invalidarCacheBultos) window.SAR_Bultos.invalidarCacheBultos();
   }
 
   // ---------------- interpretar lo leído ----------------

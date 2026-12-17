@@ -263,6 +263,107 @@ t('manejo de error parcial en tanda mixta: separa exitosos de fallidos y sin con
   assert.ok(/localhost:9101/.test(rOff.motivo) && /localhost:9101\/available/.test(rOff.ayuda));
 });
 
+t('v21.348: 50x30 mm corrige margen izquierdo >= 24 dots (^PW400^LL240), muestra Va dentro de subcaja en 3er nivel y 100x60 es invariante ante offset50x30', async () => {
+  // 1) Margen izquierdo del logo en 50x30 (producto e identificación) >= 24 dots a 203 dpi
+  const u3 = bultoBase({
+    folio: 'UNI-2026-009100',
+    nivel: 'unidad',
+    enCaja: true,
+    padre: 'BUL-2026-009002',
+    abuelo: 'BUL-2026-009001',
+    n: 1,
+    de: 25,
+    contenido: 1,
+    inicial: 1
+  });
+  const r50 = Z.generarEtiqueta(u3, { formato: '50x30', dpi: 203 });
+  assert.ok(r50.zpl.includes('^PW400') && r50.zpl.includes('^LL240'));
+  assert.ok(r50.zpl.includes('^FO26,'), `logo 50x30 arranca en >= 24 dots (encontrado en: ${r50.zpl.slice(0, 220)})`);
+  assert.ok(r50.zpl.includes('Va dentro de BUL-2026-009002'), 'unidad 3er nivel muestra Va dentro de <subcaja>');
+  assert.ok(r50.quietZoneDots >= 28, `quiet zone 50x30 >= 28 dots (${r50.quietZoneDots})`);
+
+  const id50 = Z.generarEtiquetaIdentificacion('d5n260100318', { formato: '50x30', alias: 'Zebra Pequeña', dpi: 203 });
+  assert.ok(id50.includes('^PW400') && id50.includes('^LL240'));
+  assert.ok(id50.includes('^FO26,'), 'etiqueta ID 50x30 también respeta margen >= 24 dots');
+
+  // 2) Aislamiento estricto: cambiar offset50x30 NO cambia ni un byte el ZPL de 100x60
+  const enviosBase = [];
+  const enviosCal = [];
+  const mockFetch = (sink) => async (url, init) => {
+    if (url.endsWith('/available')) return { ok: true, status: 200, json: async () => ({ printer: [DEVICE_100, DEVICE_50] }) };
+    sink.push(JSON.parse(init.body));
+    return { ok: true, status: 200, text: async () => '' };
+  };
+  const m1 = bultoBase({ folio: 'BUL-2026-009001' });
+
+  ZP.limpiarCache(); localStorage.clear();
+  ZP.guardarConfig({ impresora100x60: 'd5n260100298', impresora50x30: 'd5n260100318', dpi: 203, offset100x60: { x: 0, y: 0 }, offset50x30: { x: 0, y: 0 } });
+  await ZP.imprimirLotesEnrutados([
+    { id: 'm', etiqueta: 'Caja Principal', bultos: [m1], formato: '100x60' },
+    { id: 'u', etiqueta: 'Unidades', bultos: [u3], formato: '50x30' }
+  ], { fetchFn: mockFetch(enviosBase), refrescar: true });
+
+  ZP.limpiarCache();
+  ZP.guardarConfig({ offset50x30: { x: 2.5, y: 1 } }); // +20 dots X, +8 dots Y solo en 50x30
+  await ZP.imprimirLotesEnrutados([
+    { id: 'm', etiqueta: 'Caja Principal', bultos: [m1], formato: '100x60' },
+    { id: 'u', etiqueta: 'Unidades', bultos: [u3], formato: '50x30' }
+  ], { fetchFn: mockFetch(enviosCal), refrescar: true });
+
+  const z100Base = enviosBase.find(e => e.device.uid === 'd5n260100298').data;
+  const z100Cal = enviosCal.find(e => e.device.uid === 'd5n260100298').data;
+  const z50Base = enviosBase.find(e => e.device.uid === 'd5n260100318').data;
+  const z50Cal = enviosCal.find(e => e.device.uid === 'd5n260100318').data;
+
+  assert.strictEqual(z100Cal, z100Base, '100x60 ZPL debe ser idéntico byte a byte al cambiar offset50x30');
+  assert.notStrictEqual(z50Cal, z50Base, '50x30 ZPL debe aplicar el offset50x30');
+  assert.ok(z50Cal.includes('^LH20,8'), 'offset50x30 (2.5mm, 1mm) a 203 dpi emite ^LH20,8');
+
+  // También se aplica en imprimirPrueba('50x30') sin afectar imprimirPrueba('100x60')
+  const envPruebas = [];
+  await ZP.imprimirPrueba('d5n260100318', '50x30', { fetchFn: mockFetch(envPruebas), refrescar: true });
+  await ZP.imprimirPrueba('d5n260100298', '100x60', { fetchFn: mockFetch(envPruebas), refrescar: true });
+  assert.ok(envPruebas[0].data.includes('^LH20,8'), 'imprimirPrueba(50x30) aplica offset50x30');
+  assert.ok(!envPruebas[1].data.includes('^LH20,8'), 'imprimirPrueba(100x60) no recibe offset50x30');
+});
+
+t('v21.348: envío paralelo entre uids distintos y chunking secuencial de 60 etiquetas (225 → 4 bloques) con onProgreso', async () => {
+  ZP.limpiarCache(); localStorage.clear();
+  ZP.guardarConfig({ impresora100x60: 'd5n260100298', impresora50x30: 'd5n260100318', dpi: 203 });
+
+  const m1 = bultoBase({ folio: 'BUL-2026-009500' });
+  const sub9 = Array.from({ length: 9 }, (_, i) => bultoBase({ folio: `BUL-2026-0095${String(i + 1).padStart(2, '0')}`, nivel: 'interior', padre: m1.folio, n: i + 1, de: 9, contenido: 25, inicial: 25 }));
+  const uni225 = Array.from({ length: 225 }, (_, i) => bultoBase({ folio: `UNI-2026-00${String(1001 + i).padStart(4, '0')}`, nivel: 'unidad', enCaja: true, padre: sub9[i % 9].folio, abuelo: m1.folio, contenido: 1, inicial: 1 }));
+
+  let enVuelo = 0, maxEnVuelo = 0;
+  const writesPorUid = { d5n260100298: [], d5n260100318: [] };
+  const fetchMock = async (url, init) => {
+    if (url.endsWith('/available')) return { ok: true, status: 200, json: async () => ({ printer: [DEVICE_100, DEVICE_50] }) };
+    const body = JSON.parse(init.body);
+    enVuelo++;
+    if (enVuelo > maxEnVuelo) maxEnVuelo = enVuelo;
+    await new Promise(r => setTimeout(r, 5));
+    enVuelo--;
+    const nEtq = (body.data.match(/\^XA/g) || []).length;
+    writesPorUid[body.device.uid].push(nEtq);
+    return { ok: true, status: 200, text: async () => '' };
+  };
+
+  const progresos = [];
+  const res = await ZP.imprimirLotesEnrutados([
+    { id: 'maestras', etiqueta: 'Caja Principal', bultos: [m1], formato: '100x60' },
+    { id: 'interiores', etiqueta: 'Subcajas', bultos: sub9, formato: '100x60' },
+    { id: 'unidades', etiqueta: 'Unidades', bultos: uni225, formato: '50x30' }
+  ], { fetchFn: fetchMock, refrescar: true, onProgreso: (p) => progresos.push(p) });
+
+  assert.strictEqual(res.okTodos, true);
+  assert.strictEqual(res.exitosos.length, 3);
+  assert.ok(maxEnVuelo >= 2, `las 2 Zebras deben recibir envíos en paralelo (maxEnVuelo=${maxEnVuelo})`);
+  assert.deepStrictEqual(writesPorUid.d5n260100298, [1, 9], 'Zebra 100x60 recibe 1 Master + 9 Subcajas secuencialmente');
+  assert.deepStrictEqual(writesPorUid.d5n260100318, [60, 60, 60, 45], 'Zebra 50x30 divide 225 etiquetas en bloques de 60+60+60+45');
+  assert.strictEqual(progresos.filter(p => p.uid === 'd5n260100318' && p.listo).length, 4, 'onProgreso reporta los 4 bloques completados de 50x30');
+});
+
 (async () => {
   for (const [nombre, fn] of pruebas) {
     try { await fn(); ok++; console.log('OK   ' + nombre); }

@@ -26,6 +26,22 @@ function crearFirestore() {
       return { forEach: (fn) => out.forEach(fn), size: out.length, docs: out };
     },
     serverTimestamp: () => new Date().toISOString(),
+    writeBatch: () => {
+      const ops = [];
+      const b = {
+        set: (r, d, o) => { ops.push(['set', r, d, o]); return b; },
+        update: (r, d) => { ops.push(['update', r, d]); return b; },
+        delete: (r) => { ops.push(['delete', r]); return b; },
+        commit: async () => {
+          await pausa();
+          ops.forEach(([m, r, d, o]) => {
+            if (m === 'delete') datos.delete(ruta(r));
+            else escribir(r, d, m === 'update' ? { merge: true } : o);
+          });
+        }
+      };
+      return b;
+    },
     runTransaction: async (_db, fn) => {
       for (let intento = 0; intento < 10; intento++) {
         const leidas = new Map(), pend = [];

@@ -120,10 +120,15 @@
   }
   function sumarBultosActivosLote(bultos, filtro) {
     const candidatos = bultosActivosLote(bultos, filtro);
-    const padresActivos = new Set(candidatos.filter(b => b.nivel !== 'interior').map(b => b.folio));
+    const activosPorFolio = new Set(candidatos.map(b => b.folio));
+    const padresActivos = new Set(candidatos.filter(b => b.nivel !== 'interior' && b.nivel !== 'unidad').map(b => b.folio));
     let sumaUnidades = 0, interioresHuerfanos = 0;
     candidatos.forEach(b => {
-      if (b.nivel !== 'interior') {
+      if (b.enCaja === true) return;
+      if (b.nivel === 'unidad') {
+        if ((b.padre && activosPorFolio.has(b.padre)) || (b.abuelo && activosPorFolio.has(b.abuelo))) return;
+        sumaUnidades += ent(b.contenido);
+      } else if (b.nivel !== 'interior') {
         sumaUnidades += ent(b.contenido);
       } else if (!b.padre || !padresActivos.has(b.padre)) {
         sumaUnidades += ent(b.contenido);
@@ -571,11 +576,13 @@
                     <button type="button" class="emp-quick-btn on" id="reg-btn-int-1">1 por unidad (1)</button>
                   </div>
                   <small class="emp-ejemplo">Ej.: <code>1</code> = 1 etiqueta por unidad · <code>0</code> = solo caja grande</small>
+                  <label class="bu-chk emp-chk-3n" id="reg-etq-u-w" hidden><input type="checkbox" id="reg-etq-u"> Etiquetar también cada unidad dentro de las subcajas (3er nivel)</label>
                 </div>
                 <div class="form-group">
                   <label class="form-label">ETIQUETAS A GENERAR EN SISTEMA</label>
                   <div id="reg-etq-preview" class="reg-etq-preview">1 Caja Principal + — Interiores</div>
                   <div id="reg-etq-aviso" class="emp-warn-eq" hidden></div>
+                  <div id="reg-etq-vol" class="emp-info-vol" hidden></div>
                   <small class="reg-field-hint">Al guardar podrás elegir cuáles imprimir ahora y editar el desglose si hace falta.</small>
                 </div>
               </div>
@@ -894,6 +901,9 @@
     ['reg-insumo', 'reg-lote', 'reg-vence', 'reg-cantidad', 'reg-obs', 'reg-oc', 'reg-proveedor', 'reg-codigoMP', 'reg-tipoCompra', 'reg-talla-otra'].forEach(id => { const el = $(id); if (el) { el.value = ''; el.disabled = false; } });
     ['reg-sin-lote', 'reg-sin-vence'].forEach(id => { const el = $(id); if (el) el.checked = false; });
     if ($('reg-u-interior')) $('reg-u-interior').value = '1';
+    if ($('reg-etq-u')) $('reg-etq-u').checked = false;
+    if ($('reg-etq-u-w')) $('reg-etq-u-w').hidden = true;
+    if ($('reg-etq-vol')) { $('reg-etq-vol').hidden = true; $('reg-etq-vol').textContent = ''; }
     if ($('reg-talla')) $('reg-talla').value = '';
     if ($('reg-talla-otra')) $('reg-talla-otra').hidden = true;
     if ($('reg-tipoInsumo')) $('reg-tipoInsumo').value = 'medico';
@@ -956,13 +966,17 @@
       categoria, vence, proveedor, bodega, oc
     });
     // Unidades sueltas: una etiqueta de UNIDAD por unidad y sin Caja Principal; uInterior === 0: solo caja principal
+    const uIntEf = (estadoCajaFisica !== 'SUELTA' && uInterior > 0 && uInterior < cantidadContada) ? uInterior : 0;
     const nInteriores = cantidadContada > 0
-      ? (estadoCajaFisica === 'SUELTA' ? cantidadContada : (uInterior > 0 ? Math.ceil(cantidadContada / uInterior) : 0))
+      ? (estadoCajaFisica === 'SUELTA' ? cantidadContada : (uIntEf > 0 ? Math.ceil(cantidadContada / uIntEf) : 0))
       : 0;
+    const permite3N = estadoCajaFisica !== 'SUELTA' && uIntEf > 1 && uIntEf < cantidadContada;
+    const etiquetarUnidades = permite3N && !!($('reg-etq-u') && $('reg-etq-u').checked);
+    const nUnidades3N = etiquetarUnidades ? cantidadContada : 0;
 
     return {
       nom, lote, vence, categoria, proveedor, bodega, bodegaId, oc,
-      cantidadContada, uInterior, nInteriores,
+      cantidadContada, uInterior, uIntEf, nInteriores, permite3N, etiquetarUnidades, nUnidades3N,
       info, loteEnBodActual, loteEnBodOrigen,
       cambioBodegaConPendiente, modoBodega,
       estadoReferencia,
@@ -1044,33 +1058,40 @@
       }
     }
 
-    // 4. Vista previa de etiquetas (Caja Principal + Interiores) + guía SVG reactiva y aviso uInterior === caja
+    // 4. Vista previa de etiquetas (Caja Principal + Interiores + 3er nivel opcional) + guía SVG reactiva y aviso uInterior === caja
     const B = window.SAR_Bultos;
+    const uWrap = $('reg-etq-u-w'), uChk = $('reg-etq-u');
+    if (uWrap) uWrap.hidden = !ctx.permite3N;
+    if (!ctx.permite3N && uChk) uChk.checked = false;
     const gInt = $('reg-guia-int-svg');
-    if (gInt && B && B.actualizarGuiaInterior) B.actualizarGuiaInterior(gInt, ctx.uInterior);
+    if (gInt && B && B.actualizarGuiaInterior) B.actualizarGuiaInterior(gInt, ctx.uInterior, ctx.etiquetarUnidades);
     const b0 = $('reg-btn-int-0'), b1 = $('reg-btn-int-1');
     if (b0) b0.classList.toggle('on', ctx.uInterior === 0);
     if (b1) b1.classList.toggle('on', ctx.uInterior === 1);
-    const etqPrev = $('reg-etq-preview'), etqAv = $('reg-etq-aviso');
+    const etqPrev = $('reg-etq-preview'), etqAv = $('reg-etq-aviso'), etqVol = $('reg-etq-vol');
     if (etqPrev) {
       if (ctx.cantidadContada > 0 && estadoCajaFisica === 'SUELTA') {
         etqPrev.innerHTML = `<b>${num(ctx.cantidadContada)} etiqueta${ctx.cantidadContada === 1 ? '' : 's'} de UNIDAD</b> (1 u. c/u · sin caja)`;
         etqPrev.classList.toggle('reg-etq-preview--warn', ctx.nInteriores > MAX_INTERIORES);
         if (etqAv) { etqAv.hidden = true; etqAv.textContent = ''; }
+        if (etqVol) { etqVol.hidden = true; etqVol.textContent = ''; }
       } else if (ctx.cantidadContada > 0) {
         if (B && B.resumenEmpaqueExplicito) {
-          const rE = B.resumenEmpaqueExplicito({ estadoCaja: estadoCajaFisica === 'ABIERTA' ? 'ABIERTA' : 'CERRADA', cajas: 1, porCaja: ctx.cantidadContada, total: ctx.cantidadContada, uInterior: ctx.uInterior });
+          const rE = B.resumenEmpaqueExplicito({ estadoCaja: estadoCajaFisica === 'ABIERTA' ? 'ABIERTA' : 'CERRADA', cajas: 1, porCaja: ctx.cantidadContada, total: ctx.cantidadContada, uInterior: ctx.uInterior, etiquetarUnidades: ctx.etiquetarUnidades });
           etqPrev.innerHTML = `${rE.resumenHtml} (${estadoCajaFisica === 'ABIERTA' ? 'Abierta' : 'Cerrada'})`;   /* guardian-ok: resumenHtml escapa con esc()/Number() */
           if (etqAv) { etqAv.hidden = !rE.avisoIgualCaja; etqAv.textContent = rE.avisoIgualCaja; }
+          if (etqVol) { etqVol.hidden = !rE.avisoVolumen; etqVol.textContent = rE.avisoVolumen; }
         } else {
           etqPrev.innerHTML = `<b>1 Caja Principal</b> (${num(ctx.cantidadContada)} u. · ${estadoCajaFisica === 'ABIERTA' ? 'Abierta' : 'Cerrada'})${ctx.nInteriores > 0 ? ` + <b>${num(ctx.nInteriores)} Interiores</b> (${num(ctx.uInterior)} u. c/u)` : ' (sin etiquetas pequeñas)'}`;
           if (etqAv) { etqAv.hidden = true; etqAv.textContent = ''; }
+          if (etqVol) { etqVol.hidden = true; etqVol.textContent = ''; }
         }
         etqPrev.classList.toggle('reg-etq-preview--warn', ctx.nInteriores > MAX_INTERIORES);
       } else {
         etqPrev.textContent = '1 Caja Principal + — Interiores (ingresa cantidad contada)';
         etqPrev.classList.remove('reg-etq-preview--warn');
         if (etqAv) { etqAv.hidden = true; etqAv.textContent = ''; }
+        if (etqVol) { etqVol.hidden = true; etqVol.textContent = ''; }
       }
     }
 
@@ -1211,6 +1232,7 @@
 
     if ($('reg-btn-int-0')) $('reg-btn-int-0').onclick = () => { if ($('reg-u-interior')) $('reg-u-interior').value = '0'; actualizarPanelesEstadoYRectificacion(); };
     if ($('reg-btn-int-1')) $('reg-btn-int-1').onclick = () => { if ($('reg-u-interior')) $('reg-u-interior').value = '1'; actualizarPanelesEstadoYRectificacion(); };
+    if ($('reg-etq-u')) $('reg-etq-u').addEventListener('change', actualizarPanelesEstadoYRectificacion);
     ['reg-cantidad', 'reg-u-interior', 'reg-categoria', 'reg-proveedor', 'reg-bodega', 'reg-oc', 'reg-tipoInsumo', 'reg-codigoMP', 'reg-tipoCompra', 'reg-obs'].forEach(id => {
       const el = $(id);
       if (!el) return;
@@ -1345,13 +1367,17 @@
         `Este lote ya tiene ${sumPrev} u. etiquetadas (${txtF}). ¿Es stock adicional (+${excPrev} u.)?`))) return;
       }
 
-      // 4. Folios BUL (1 Caja Principal + N Interiores). El folio REG se toma DENTRO de la transacción (SAR_Folio.leer/escribir).
+      // 4. Folios BUL (1 Caja Principal + N Interiores + M Unidades internas opcionales). El folio REG se toma DENTRO de la transacción (SAR_Folio.leer/escribir).
       const sueltas = estadoCajaFisica === 'SUELTA';   // unidades sin caja: solo etiquetas UNI (mismo contador que BUL)
-      const totalFoliosBul = (sueltas ? 0 : 1) + ctxFresco.nInteriores;
+      const nUni3N = (!sueltas && ctxFresco.etiquetarUnidades) ? ctxFresco.nUnidades3N : 0;
+      const totalFoliosBul = (sueltas ? 0 : 1) + ctxFresco.nInteriores + nUni3N;
       const { anio, ini } = await B.reservarFolios(totalFoliosBul);
-      const folBul = (k) => `${sueltas ? 'UNI' : 'BUL'}-${anio}-${String(ini + k).padStart(6, '0')}`;
-      const folioPadre = sueltas ? '' : folBul(0);
+      const folBul = (k, pref) => `${pref || (sueltas ? 'UNI' : 'BUL')}-${anio}-${String(ini + k).padStart(6, '0')}`;
+      const folioPadre = sueltas ? '' : folBul(0, 'BUL');
       const foliosHijos = Array.from({ length: ctxFresco.nInteriores }, (_, idx) => folBul(idx + (sueltas ? 0 : 1)));
+      const foliosUnidades = nUni3N > 0 ? Array.from({ length: nUni3N }, (_, idx) => folBul(1 + ctxFresco.nInteriores + idx, 'UNI')) : [];
+      const usarLotesBultos = totalFoliosBul > 180 && !!(B && B.escribirBultosEnLotes);
+      let opsBultosPostTx = [];
 
       let codigoSAR = window.SAR_CodigoSAR ? await window.SAR_CodigoSAR.asignar(ctxFresco.nom).catch(() => '') : '';
       const codigoLote = window.SAR_CodigoSAR ? await window.SAR_CodigoSAR.asignarLote(ctxFresco.nom, ctxFresco.lote, ctxFresco.vence).catch(() => '') : '';
@@ -1480,18 +1506,23 @@
           });
         }
 
-        // 5. Caja Principal (1) + Etiquetas Interiores (N) con el motor SAR_Bultos
-        const grupo = sueltas ? { padre: null, interiores: [], todos: B.armarUnidadesSueltas({
-          folios: foliosHijos, nombre: ctxFresco.nom, insumoId: insumoDestinoId, codigoMP, bodega: ctxFresco.bodega, lote: ctxFresco.lote, vence: ctxFresco.vence,
+        // 5. Caja Principal (1) + Etiquetas Interiores (N) + Unidades internas opcionales (M) con el motor SAR_Bultos
+        opsBultosPostTx = [];
+        const grupo = sueltas ? { padre: null, interiores: [], unidades: [], todos: B.armarUnidadesSueltas({
+          folios: foliosHijos, nombre: ctxFresco.nom, insumoId: insumoDestinoId, codigoSAR, codigoMP, bodega: ctxFresco.bodega, lote: ctxFresco.lote, vence: ctxFresco.vence,
           proveedor: ctxFresco.proveedor, oc: ctxFresco.oc, rec: folioReg, fechaRecepcion: hoyISO(), origen: 'regularizacion', regularizacionId: folioReg, ahora: ahoraISO, usuario: userEmail
         }) } : B.armarGrupoBultosCaja({
-          folioPadre, foliosHijos, estadoCaja: estadoCajaFisica, nombre: ctxFresco.nom, insumoId: insumoDestinoId, codigoMP,
+          folioPadre, foliosHijos, foliosUnidades, estadoCaja: estadoCajaFisica, nombre: ctxFresco.nom, insumoId: insumoDestinoId, codigoSAR, codigoMP,
           bodega: ctxFresco.bodega, lote: ctxFresco.lote, vence: ctxFresco.vence, proveedor: ctxFresco.proveedor, oc: ctxFresco.oc,
-          rec: folioReg, fechaRecepcion: hoyISO(), cantidadContada: ctxFresco.cantidad_contada, uInterior: ctxFresco.uInterior || 1,
-          generarInteriores: ctxFresco.uInterior > 0,
+          rec: folioReg, fechaRecepcion: hoyISO(), cantidadContada: ctxFresco.cantidad_contada, uInterior: ctxFresco.uIntEf || 1,
+          generarInteriores: ctxFresco.uIntEf > 0, etiquetarUnidades: !!ctxFresco.etiquetarUnidades,
           origen: 'regularizacion', regularizacionId: folioReg, ahora: ahoraISO, usuario: userEmail
         });
-        grupo.todos.forEach(bDoc => tx.set(F.doc(F.collection(D, 'Contadores'), 'bulto-' + bDoc.folio), bDoc));
+        if (usarLotesBultos) {
+          opsBultosPostTx = grupo.todos.map(bDoc => ({ folio: bDoc.folio, data: bDoc }));
+        } else {
+          grupo.todos.forEach(bDoc => tx.set(F.doc(F.collection(D, 'Contadores'), 'bulto-' + bDoc.folio), bDoc));
+        }
 
         // 6. Movimiento REGULARIZACION por el registro único (SAR_Mov), separado de los ingresos por OC
         const mov = armarMovRegularizacion({
@@ -1512,7 +1543,7 @@
           cantidad_contada: re.cantidad_contada, cantidad_ratificada: re.cantidad_ratificada, cantidad_excedente: re.cantidad_excedente,
           modoBodega: reubica ? 'reubicar' : (ctxFresco.modoBodega === 'reubicar' ? 'misma' : ctxFresco.modoBodega),
           ...(reubica ? { bodegaOrigenReubicacion: ctxFresco.loteEnBodOrigen.bodega, insumoOrigenReubicacionId: ctxFresco.loteEnBodOrigen.insumoId } : {}),
-          rectificaciones: ctxFresco.rectificaciones, bultoPadre: folioPadre, bultosInteriores: foliosHijos, ...(sueltas ? { unidadesSueltas: true } : {})
+          rectificaciones: ctxFresco.rectificaciones, bultoPadre: folioPadre, bultosInteriores: foliosHijos, ...(foliosUnidades.length ? { bultosUnidades: foliosUnidades } : {}), ...(sueltas ? { unidadesSueltas: true } : {})
         });
         tx.set(opRef, { tipo: 'regop', op: opId, folio: folioReg, creadoEnISO: ahoraISO, creadoPor: userEmail, nombre: ctxFresco.nom, lote: ctxFresco.lote,
           cantidad_ratificada: re.cantidad_ratificada, cantidad_excedente: re.cantidad_excedente, bultoPadre: folioPadre });
@@ -1524,6 +1555,9 @@
         return;
       }
       const folioReg = r.folioReg, grupoBultos = r.grupo;
+      if (usarLotesBultos && opsBultosPostTx.length && B && B.escribirBultosEnLotes) {
+        await B.escribirBultosEnLotes(F, D, opsBultosPostTx, 400);
+      }
       if (window.SAR_Bultos && window.SAR_Bultos.invalidarCacheBultos) window.SAR_Bultos.invalidarCacheBultos();
       ctxFresco.cantidad_ratificada = r.re.cantidad_ratificada;
       ctxFresco.cantidad_excedente = r.re.cantidad_excedente;
@@ -1558,9 +1592,11 @@
         await B.modalSeleccionImpresion({
           padre: grupoBultos.padre,
           interiores: grupoBultos.interiores,
+          unidades: grupoBultos.unidades || [],
           titulo: `Regularización ${folioReg} · Imprimir etiquetas`,
           preseleccionarPadre: true,
           preseleccionarInteriores: false,
+          preseleccionarUnidades: !!(grupoBultos.unidades && grupoBultos.unidades.length),
           textoGuardar: 'Solo guardar (imprimir después)',
           alCerrar: async (resImp) => {
             if (resImp && resImp.impreso) {
@@ -1595,14 +1631,20 @@
     if (!padreSnap.exists()) { toast('Bulto no encontrado', `No existe ${reg.bultoPadre}.`, 'warning'); return; }
     const padre = padreSnap.data();
     const foliosH = Array.isArray(reg.bultosInteriores) ? reg.bultosInteriores : (Array.isArray(padre.hijos) ? padre.hijos : []);
-    const interiores = await Promise.all(foliosH.map(fo => F.getDoc(F.doc(F.collection(D, 'Contadores'), 'bulto-' + fo)).then(s => s.exists() ? s.data() : null)));
+    const foliosU = Array.isArray(reg.bultosUnidades) ? reg.bultosUnidades : [];
+    const [interiores, unidades] = await Promise.all([
+      Promise.all(foliosH.map(fo => F.getDoc(F.doc(F.collection(D, 'Contadores'), 'bulto-' + fo)).then(s => s.exists() ? s.data() : null))),
+      Promise.all(foliosU.map(fo => F.getDoc(F.doc(F.collection(D, 'Contadores'), 'bulto-' + fo)).then(s => s.exists() ? s.data() : null)))
+    ]);
     await B.modalSeleccionImpresion({
       padre,
       interiores: interiores.filter(Boolean),
+      unidades: unidades.filter(Boolean),
       titulo: `Etiquetas de ${reg.folio} · ${reg.bultoPadre}`,
       textoGuardar: 'Cerrar',
       preseleccionarPadre: !B.esImpresa(padre),
       preseleccionarInteriores: true,
+      preseleccionarUnidades: unidades.filter(Boolean).length > 0,
       alCerrar: async (res) => {
         if (res && res.impreso) { await recargarDatos(); pintarRecientes(); }
       }
@@ -1696,9 +1738,19 @@
       // 4. Regularización ANULADA + movimiento inverso inmutable (SAR_Mov)
       tx.set(regRef, { estado: 'ANULADA', anuladaEn: ahoraISO, anuladaPor: userEmail }, { merge: true });
       window.SAR_Mov.registrar(tx, { ...armarMovAnulacion(reg, rev, userEmail), ...(bajadas.length ? { ubicaciones: bajadas } : {}), ref: F.doc(F.collection(D, 'Historial_Movimientos'), 'anul-' + folioReg) }, { f: F, db: D });
-      return { exc: ent(reg.cantidad_excedente) };
+      return { exc: ent(reg.cantidad_excedente), unidades3N: Array.isArray(reg.bultosUnidades) ? reg.bultosUnidades : [] };
     }).catch(e => { toast('No se pudo anular', (e && e.message) || String(e), 'warning'); return null; });
     if (!res) return;
+    if (res.unidades3N && res.unidades3N.length && window.SAR_Bultos && window.SAR_Bultos.escribirBultosEnLotes) {
+      try {
+        await window.SAR_Bultos.escribirBultosEnLotes(F, D, res.unidades3N.map(fo => ({
+          folio: fo, merge: true,
+          data: { estado: 'ANULADA', anulado: true, contenido: 0, anuladaEn: ahoraISO, anuladaPor: userEmail, actualizado: ahoraISO }
+        })), 400);
+      } catch (e) { console.warn('[Regularización] no se pudieron anular unidades internas 3N:', e); }
+    } else if (window.SAR_Bultos && window.SAR_Bultos.invalidarCacheBultos) {
+      window.SAR_Bultos.invalidarCacheBultos();
+    }
     toast('Regularización anulada', `${folioReg} anulada · se revirtieron únicamente ${res.exc} u. de excedente.`, 'success');
     try { await recargarDatos(); await sincronizarProductoYLote('lote'); pintarRecientes(); }
     catch (e) { console.warn('[Regularización] anulada, pero no se pudo refrescar la pantalla:', e); }

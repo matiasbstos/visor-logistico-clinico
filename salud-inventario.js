@@ -388,6 +388,8 @@
         });
       }
 
+      // v21.348: solo las cajas maestras (nivel 1) acumulan en acumLote para evitar doble/triple conteo con subcajas ('interior') o unidades internas (enCaja)
+      if (b.nivel === 'interior' || b.nivel === 'unidad' || b.enCaja === true) return;
       const k = `${insVig.id}|${lote}`;
       if (!acumLote.has(k)) acumLote.set(k, { ins: insVig, lote, total: 0, folios: [] });
       const g = acumLote.get(k);

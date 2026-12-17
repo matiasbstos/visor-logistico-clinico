@@ -246,7 +246,7 @@
     // Detalle derecho junto a cantidad grande
     let det1 = '', det2 = '';
     if (unidad) {
-      det1 = padreFol ? `De ${padreFol}` : 'Unidad suelta (sin caja)';
+      det1 = padreFol ? (b && b.enCaja ? `Va dentro de ${padreFol}` : `De ${padreFol}`) : 'Unidad suelta (sin caja)';
       det2 = (fIng ? `Emitida ${fIng}` : '') + (bodImp ? (fIng ? ' · ' : '') + bodImp : '');
     } else if (interior) {
       det1 = `Va dentro de ${padreFol || 'caja madre'}${abierta ? ' (abierta)' : ''}`;
@@ -365,7 +365,7 @@
       ? `S/L${fIng ? ' · ' + fIng : ''}${bodImp ? ' · ' + bodImp : ''}`
       : `Lote ${lote}${bodImp ? ' · ' + bodImp : ''}`;
     const derMeta = vence ? `Vto ${vence}` : 'Sin vto';
-    const subInt = interior && padreFol ? `Va dentro de ${padreFol}` : '';
+    const subInt = (interior || unidad) && padreFol ? `Va dentro de ${padreFol}` : '';
 
     // Code 128 a ancho completo respetando quiet zone >= 28 dots (3.5 mm a 203 dpi) a ambos lados
     const modEst = estimarModulosCode128(folio);
@@ -377,29 +377,35 @@
     const qzReal = Math.min(xBar, dim.pw - (xBar + anchoBar));
     const hBar = sc(8.2);
 
-    // Logo monocromo compacto (24×24 dots a 203 dpi = 3×3 mm) en banda superior izquierda
+    // Logo monocromo compacto (24×24 dots a 203 dpi = 3×3 mm) con margen izquierdo seguro >= 26 dots (3.2 mm) y simetría derecha
     const logoC = logoGFA(dpi, true);
+    const lhX = offX > 0 ? offX : 0;
+    const lhY = offY > 0 ? offY : 0;
+    const lsNeg = offX < 0 ? offX : 0;
+    const ltNeg = offY < 0 ? offY : 0;
+    const xMargen = sc(3.2);   // 26 dots a 203 dpi (simétrico con borde derecho en 400 dots)
+    const wUtil = sc(43.6);    // 349 dots (26 + 349 = 375, margen derecho 25 dots)
 
     const lineas = [
       '^XA',
       '^CI28',
       `^PW${dim.pw}`,
       `^LL${dim.ll}`,
-      '^LH0,0',
-      `^LS${offX}`,
-      `^LT${offY}`,
-      // Cabecera compacta: logo ^GFA + codigoSAR/BULTO desplazado en X + cantidad/índice derecha
-      `^FO${sc(1.6)},${sc(0.7)}${logoC.gfa}^FS`,
-      `^FO${sc(5.4)},${sc(1.1)}^A0N,${sc(2.5)},${sc(2.5)}^FB${sc(20.0)},1,0,L,0^FD${limpiarZPL(cabIzq, 16)}^FS`,
-      `^FO${sc(25.5)},${sc(1.1)}^A0N,${sc(2.5)},${sc(2.5)}^FB${sc(22.7)},1,0,R,0^FD${limpiarZPL(cabDer, 20)}^FS`,
-      `^FO${sc(1.6)},${sc(4.4)}^GB${sc(46.8)},${sc(0.3)},${sc(0.3)}^FS`,
+      `^LH${lhX},${lhY}`,
+      `^LS${lsNeg}`,
+      `^LT${ltNeg}`,
+      // Cabecera compacta centrada dentro del área útil (3.2 mm a cada lado)
+      `^FO${xMargen},${sc(0.9)}${logoC.gfa}^FS`,
+      `^FO${sc(7.0)},${sc(1.2)}^A0N,${sc(2.4)},${sc(2.4)}^FB${sc(17.6)},1,0,L,0^FD${limpiarZPL(cabIzq, 16)}^FS`,
+      `^FO${sc(24.8)},${sc(1.2)}^A0N,${sc(2.4)},${sc(2.4)}^FB${sc(22.0)},1,0,R,0^FD${limpiarZPL(cabDer, 20)}^FS`,
+      `^FO${xMargen},${sc(4.5)}^GB${wUtil},${sc(0.3)},${sc(0.3)}^FS`,
       // Producto (máx 2 líneas)
-      `^FO${sc(1.8)},${sc(5.2)}^A0N,${sc(2.6)},${sc(2.6)}^FB${sc(46.4)},2,${sc(0.2)},L,0^FD${nombre}^FS`,
+      `^FO${xMargen},${sc(5.3)}^A0N,${sc(2.5)},${sc(2.5)}^FB${wUtil},2,${sc(0.2)},L,0^FD${nombre}^FS`,
       // Lote + Vencimiento
-      `^FO${sc(1.8)},${sc(11.4)}^A0N,${sc(2.2)},${sc(2.2)}^FB${sc(29)},1,0,L,0^FD${limpiarZPL(izqMeta, 26)}^FS`,
-      `^FO${sc(31)},${sc(11.4)}^A0N,${sc(2.2)},${sc(2.2)}^FB${sc(17.2)},1,0,R,0^FD${limpiarZPL(derMeta, 16)}^FS`,
-      // Vínculo a caja madre si es interior
-      subInt ? `^FO${sc(1.8)},${sc(14.0)}^A0N,${sc(2.0)},${sc(2.0)}^FB${sc(46.4)},1,0,L,0^FD${limpiarZPL(subInt, 34)}^FS` : '',
+      `^FO${xMargen},${sc(11.4)}^A0N,${sc(2.2)},${sc(2.2)}^FB${sc(27.0)},1,0,L,0^FD${limpiarZPL(izqMeta, 24)}^FS`,
+      `^FO${sc(30.4)},${sc(11.4)}^A0N,${sc(2.2)},${sc(2.2)}^FB${sc(16.4)},1,0,R,0^FD${limpiarZPL(derMeta, 15)}^FS`,
+      // Vínculo a caja madre (Subcaja -> Master o Unidad interna -> Subcaja)
+      subInt ? `^FO${xMargen},${sc(14.0)}^A0N,${sc(2.0)},${sc(2.0)}^FB${wUtil},1,0,L,0^FD${limpiarZPL(subInt, 32)}^FS` : '',
       // Code 128 nativo (sin QR)
       `^FO${xBar},${sc(16.6)}^BY${by},2,${hBar}^BCN,${hBar},N,N,N,A^FD${folio}^FS`,
       `^FO0,${sc(25.8)}^A0N,${sc(2.5)},${sc(2.5)}^FB${dim.pw},1,0,C,0^FD${folio}^FS`,
@@ -461,20 +467,26 @@
       const modEst = estimarModulosCode128(uidLimpio);
       const by = Math.max(1, Math.min(2, Math.floor((dim.pw - 2 * dim.quietZoneMinDots) / modEst)));
       const xBar = Math.max(dim.quietZoneMinDots, Math.floor((dim.pw - modEst * by) / 2));
+      const lhX = offX > 0 ? offX : 0;
+      const lhY = offY > 0 ? offY : 0;
+      const lsNeg = offX < 0 ? offX : 0;
+      const ltNeg = offY < 0 ? offY : 0;
+      const xMargen = sc(3.2);   // 26 dots a 203 dpi (margen izquierdo seguro simétrico)
+      const wUtil = sc(43.6);    // 349 dots
       return [
         '^XA',
         '^CI28',
         `^PW${dim.pw}`,
         `^LL${dim.ll}`,
-        '^LH0,0',
-        `^LS${offX}`,
-        `^LT${offY}`,
-        `^FO${sc(1.6)},${sc(0.8)}${logoC.gfa}^FS`,
-        `^FO${sc(5.4)},${sc(1.2)}^A0N,${sc(2.5)},${sc(2.5)}^FB${sc(42.8)},1,0,L,0^FD${modeloTxt}^FS`,
-        `^FO${sc(1.6)},${sc(4.5)}^GB${sc(46.8)},${sc(0.3)},${sc(0.3)}^FS`,
-        `^FO${sc(2)},${sc(5.3)}^A0N,${sc(3.0)},${sc(3.0)}^FB${sc(46)},1,0,C,0^FD${rolloTxt}^FS`,
-        `^FO${sc(2)},${sc(9.2)}^A0N,${sc(2.4)},${sc(2.4)}^FB${sc(46)},1,0,C,0^FD${alias}^FS`,
-        `^FO${sc(2)},${sc(12.2)}^A0N,${sc(2.4)},${sc(2.4)}^FB${sc(46)},1,0,C,0^FDS/N: ${uidLimpio}^FS`,
+        `^LH${lhX},${lhY}`,
+        `^LS${lsNeg}`,
+        `^LT${ltNeg}`,
+        `^FO${xMargen},${sc(0.9)}${logoC.gfa}^FS`,
+        `^FO${sc(7.0)},${sc(1.3)}^A0N,${sc(2.4)},${sc(2.4)}^FB${sc(39.8)},1,0,L,0^FD${modeloTxt}^FS`,
+        `^FO${xMargen},${sc(4.5)}^GB${wUtil},${sc(0.3)},${sc(0.3)}^FS`,
+        `^FO${xMargen},${sc(5.3)}^A0N,${sc(2.9)},${sc(2.9)}^FB${wUtil},1,0,C,0^FD${rolloTxt}^FS`,
+        `^FO${xMargen},${sc(9.2)}^A0N,${sc(2.4)},${sc(2.4)}^FB${wUtil},1,0,C,0^FD${alias}^FS`,
+        `^FO${xMargen},${sc(12.2)}^A0N,${sc(2.4)},${sc(2.4)}^FB${wUtil},1,0,C,0^FDS/N: ${uidLimpio}^FS`,
         `^FO${xBar},${sc(16.0)}^BY${by},2,${sc(7.5)}^BCN,${sc(7.5)},N,N,N,A^FD${uidLimpio}^FS`,
         `^FO0,${sc(25.2)}^A0N,${sc(2.2)},${sc(2.2)}^FB${dim.pw},1,0,C,0^FDVISOR LOGISTICO SAR^FS`,
         '^PQ1,0,1,Y',

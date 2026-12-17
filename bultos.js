@@ -64,7 +64,8 @@
     const arr = Array.isArray(lista) ? lista.filter(Boolean) : [];
     return {
       maestras: arr.filter(b => !esInteriorOUnidad(b)),
-      interiores: arr.filter(b => esInteriorOUnidad(b))
+      interiores: arr.filter(b => b.nivel === 'interior'),
+      unidades: arr.filter(esUnidad)
     };
   }
   const C128_LOCAL = ["212222","222122","222221","121223","121322","131222","122213","122312","132212","221213","221312","231212","112232","122132","122231","113222","123122","123221","223211","221132","221231","213212","223112","312131","311222","321122","321221","312212","322112","322211","212123","212321","232121","111323","131123","131321","112313","132113","132311","211313","231113","231311","112133","112331","132131","113123","113321","133121","313121","211331","231131","213113","213311","213131","311123","311321","331121","312113","312311","332111","314111","221411","431111","111224","111422","121124","121421","141122","141221","112214","112412","122114","122411","142112","142211","241211","221114","413111","241112","134111","111242","121142","121241","114212","124112","124211","411212","421112","421211","212141","214121","412121","111143","111341","131141","114113","114311","411113","411311","113141","114131","311141","411131","211412","211214","211232","2331112"];
@@ -323,7 +324,7 @@
       /* Bloque 4 LPN: bodega actual desactivada por defecto; solo se imprime si opc.incluirBodega (o b.incluirBodega) es true */
       const bodImp = (incBod || b.incluirBodega === true) ? bodegaActualDe(b) : '';
       const det = unidad
-        ? [b.padre ? `de ${b.padre}${num(b.padreDe) ? ` · caja ${num(b.padreN)}/${num(b.padreDe)}` : ''}` : 'Unidad suelta (sin caja)', `Emitida ${fechaCL(String(b.creadoEn || b.en || '').slice(0, 10))}${bodImp ? ' · ' + bodImp : ''}`]
+        ? [b.padre ? `${b.enCaja ? 'Va dentro de' : 'de'} ${b.padre}${num(b.padreDe) ? ` · ${b.enCaja ? 'subcaja' : 'caja'} ${num(b.padreN)}/${num(b.padreDe)}` : ''}` : 'Unidad suelta (sin caja)', `Emitida ${fechaCL(String(b.creadoEn || b.en || '').slice(0, 10))}${bodImp ? ' · ' + bodImp : ''}`]
         : interior
         ? [`Va dentro de ${b.padre || 'la caja grande'}${b.estado === 'ABIERTA' ? ' (abierta)' : ''}`, bodImp || `Caja interior ${num(b.n)} de ${num(b.de)}`]
         : [b.estructuraTexto ? `= ${b.estructuraTexto}` : (b.subcajas ? `= ${num(b.subcajas)} cajas interiores × ${num(b.porSubcaja)} u.` : `${num(b.porCaja)} u. por caja · ${num(b.de)} caja${num(b.de) === 1 ? '' : 's'}`), `Total en cajas: ${num(b.totalGrupo)} u.${bodImp ? ' · ' + bodImp : ''}`];
@@ -361,13 +362,20 @@
   function planCajas(g) {
     const cajas = num(g.cajas) > 0 ? repartirEnCajas(g.total, g.cajas) : repartirCajas(g.total, g.porCaja), sub = Math.floor(num(g.subPor));
     const permEq = !!(g && g.permitirSubIgualCaja);
-    return cajas.map(q => ({ q, hijos: sub > 0 && (permEq ? sub <= q : sub < q) ? repartirCajas(q, sub) : [] }));
+    const conUni = !!(g && g.etiquetarUnidades) && sub > 1;
+    return cajas.map(q => {
+      const hijos = sub > 0 && (permEq ? sub <= q : sub < q) ? repartirCajas(q, sub) : [];
+      const unidadesPorHijo = (conUni && hijos.length && sub < q) ? hijos.slice() : [];
+      return { q, hijos, unidadesPorHijo };
+    });
   }
 
-  // ---------------- guías visuales SVG animadas de empaque y resumen explícito (v21.347) ----------------
+  // ---------------- guías visuales SVG animadas de empaque y resumen explícito (v21.347 + 3 niveles v21.348) ----------------
   /** Puro: estado reactivo del diagrama SVG para «Unidades por etiqueta interior». */
-  function estadoGuiaInterior(uInterior) {
+  function estadoGuiaInterior(uInterior, etiquetarUnidades, porCaja) {
     const u = Math.floor(num(uInterior));
+    const pc = Math.floor(num(porCaja));
+    if (etiquetarUnidades && u > 1 && (!(pc > 0) || u < pc)) return '3niveles';
     if (u <= 0) return 'cero';
     if (u === 1) return 'uno';
     return 'grupo';
@@ -411,7 +419,7 @@
         `<rect class="emp-svg-in" x="83" y="29" width="14" height="10" rx="2" fill="#dbeafe" stroke="#2563eb" stroke-width="1.2"/>` +
         `</svg></div>`;
     }
-    const est = estadoGuiaInterior(o.valor != null ? o.valor : 0);
+    const est = estadoGuiaInterior(o.valor != null ? o.valor : 0, !!o.etiquetarUnidades, o.porCaja);
     return `<div class="emp-guia emp-guia--interior"${idAttr} data-emp-estado="${esc(est)}" aria-hidden="true">` +
       `<svg class="emp-st emp-st--cero" viewBox="0 0 132 48" fill="none" xmlns="http://www.w3.org/2000/svg">` +
       `<rect x="34" y="8" width="64" height="34" rx="3.5" fill="#ffffff" stroke="#132c52" stroke-width="1.6"/>` +
@@ -441,16 +449,27 @@
       `<rect x="91.5" y="24" width="13" height="14" rx="2" fill="#ffffff" stroke="#132c52" stroke-width="1.2"/>` +
       `<rect x="107" y="24" width="13" height="14" rx="2" fill="#ffffff" stroke="#132c52" stroke-width="1.2"/>` +
       `<rect class="emp-svg-grp-2" x="85" y="6" width="26" height="10" rx="1.8" fill="#dbeafe" stroke="#64748b" stroke-width="1.2"/><line x1="98" y1="16" x2="98" y2="20" stroke="#2563eb" stroke-width="1.2"/>` +
+      `</svg>` +
+      `<svg class="emp-st emp-st--3niveles" viewBox="0 0 132 48" fill="none" xmlns="http://www.w3.org/2000/svg">` +
+      `<rect x="6" y="13" width="56" height="31" rx="3" fill="#f8fafc" stroke="#132c52" stroke-width="1.4"/>` +
+      `<rect class="emp-svg-grp-1" x="19" y="3" width="30" height="8" rx="1.5" fill="#dbeafe" stroke="#2563eb" stroke-width="1.1"/><line x1="34" y1="11" x2="34" y2="13" stroke="#2563eb" stroke-width="1.1"/>` +
+      `<rect x="11" y="27" width="13" height="13" rx="1.8" fill="#ffffff" stroke="#132c52" stroke-width="1.1"/><rect class="emp-svg-m-1" x="12" y="18" width="11" height="6" rx="1" fill="#dbeafe" stroke="#64748b" stroke-width="1"/>` +
+      `<rect x="27.5" y="27" width="13" height="13" rx="1.8" fill="#ffffff" stroke="#132c52" stroke-width="1.1"/><rect class="emp-svg-m-2" x="28.5" y="18" width="11" height="6" rx="1" fill="#dbeafe" stroke="#64748b" stroke-width="1"/>` +
+      `<rect x="44" y="27" width="13" height="13" rx="1.8" fill="#ffffff" stroke="#132c52" stroke-width="1.1"/><rect class="emp-svg-m-3" x="45" y="18" width="11" height="6" rx="1" fill="#dbeafe" stroke="#64748b" stroke-width="1"/>` +
+      `<rect x="70" y="13" width="56" height="31" rx="3" fill="#f8fafc" stroke="#132c52" stroke-width="1.4"/>` +
+      `<rect class="emp-svg-grp-2" x="83" y="3" width="30" height="8" rx="1.5" fill="#dbeafe" stroke="#2563eb" stroke-width="1.1"/><line x1="98" y1="11" x2="98" y2="13" stroke="#2563eb" stroke-width="1.1"/>` +
+      `<rect x="75" y="27" width="13" height="13" rx="1.8" fill="#ffffff" stroke="#132c52" stroke-width="1.1"/><rect class="emp-svg-m-2" x="76" y="18" width="11" height="6" rx="1" fill="#dbeafe" stroke="#64748b" stroke-width="1"/>` +
+      `<rect x="91.5" y="27" width="13" height="13" rx="1.8" fill="#ffffff" stroke="#132c52" stroke-width="1.1"/><rect class="emp-svg-m-3" x="92.5" y="18" width="11" height="6" rx="1" fill="#dbeafe" stroke="#64748b" stroke-width="1"/>` +
+      `<rect x="108" y="27" width="13" height="13" rx="1.8" fill="#ffffff" stroke="#132c52" stroke-width="1.1"/><rect class="emp-svg-m-4" x="109" y="18" width="11" height="6" rx="1" fill="#dbeafe" stroke="#64748b" stroke-width="1"/>` +
       `</svg></div>`;
   }
   /** Actualiza en vivo la clase/estado del SVG de «Unidades por etiqueta interior». */
-  function actualizarGuiaInterior(el, valor) {
-    if (!el) return estadoGuiaInterior(valor);
-    const est = estadoGuiaInterior(valor);
-    el.setAttribute('data-emp-estado', est);
+  function actualizarGuiaInterior(el, valor, etiquetarUnidades, porCaja) {
+    const est = estadoGuiaInterior(valor, etiquetarUnidades, porCaja);
+    if (el) el.setAttribute('data-emp-estado', est);
     return est;
   }
-  /** Puro: resumen explícito en negrita + aviso preventivo cuando unidadesPorInterior === unidadesPorCaja. */
+  /** Puro: resumen explícito en negrita (2 y 3 niveles), aviso si interior>=caja y aviso suave si totalEtiquetas > 300. */
   function resumenEmpaqueExplicito(opc) {
     const o = opc || {};
     const uInt = Math.max(0, Math.floor(num(o.uInterior)));
@@ -478,24 +497,40 @@
       }
     }
     if (!cajas.length || !(total > 0)) {
-      return { totalUnidades: 0, nMaestras: 0, nInteriores: 0, totalEtiquetas: 0, cajas: [], resumenTexto: '', resumenHtml: '', avisoIgualCaja: '' };
+      return { totalUnidades: 0, nMaestras: 0, nInteriores: 0, nUnidades: 0, totalEtiquetas: 0, puede3erNivel: false, etiquetarUnidades: false, cajas: [], resumenTexto: '', resumenHtml: '', avisoIgualCaja: '', avisoVolumen: '' };
     }
     const nM = cajas.length;
     const iguales = cajas.every(q => q === cajas[0]);
     const interioresPorCaja = uInt > 0 ? cajas.map(q => repartirCajas(q, uInt).length) : cajas.map(() => 0);
     const nI = interioresPorCaja.reduce((s, x) => s + x, 0);
-    const descGrandes = iguales
-      ? `${nM} grande${nM === 1 ? '' : 's'} de ${cajas[0]} u.`
-      : `${nM} grandes (${nM - 1} de ${cajas[0]} u. + 1 de ${cajas[nM - 1]} u.)`;
-    const descPeq = nI > 0
-      ? ` + ${nI} pequeña${nI === 1 ? '' : 's'} de ${uInt} u.`
-      : ' (sin etiquetas pequeñas)';
-    const resumenTexto = `${descGrandes}${descPeq}`;
-    const resumenHtml = `<b>${esc(descGrandes)}${nI > 0 ? ` + ${Number(nI)} pequeña${nI === 1 ? '' : 's'} de ${Number(uInt)} u.` : ' (sin etiquetas pequeñas)'}</b>`;
+    const puede3erNivel = uInt > 1 && porCajaRef > 0 && uInt < porCajaRef;
+    const etiquetarUnidades = !!(o.etiquetarUnidades && puede3erNivel);
+    const nUnidades = etiquetarUnidades ? total : 0;
+    const totalEtiquetas = nM + nI + nUnidades;
+    const uRealPeq = uInt > 0 && porCajaRef > 0 ? Math.min(uInt, porCajaRef) : uInt;
+
+    let resumenTexto = '', resumenHtml = '';
+    if (etiquetarUnidades) {
+      const descM = iguales ? `${nM} grande${nM === 1 ? '' : 's'} (${cajas[0]} u.)` : `${nM} grandes (${nM - 1} de ${cajas[0]} u. + 1 de ${cajas[nM - 1]} u.)`;
+      resumenTexto = `${descM} + ${nI} subcaja${nI === 1 ? '' : 's'} (${uRealPeq} u.) + ${nUnidades} unidad${nUnidades === 1 ? '' : 'es'} (1 u.) · Total: ${totalEtiquetas} etiquetas`;
+      resumenHtml = `<b>${esc(descM)} + ${Number(nI)} subcaja${nI === 1 ? '' : 's'} (${Number(uRealPeq)} u.) + ${Number(nUnidades)} unidad${nUnidades === 1 ? '' : 'es'} (1 u.)</b> · Total: <b>${Number(totalEtiquetas)} etiquetas</b>`;
+    } else {
+      const descGrandes = iguales
+        ? `${nM} grande${nM === 1 ? '' : 's'} de ${cajas[0]} u.`
+        : `${nM} grandes (${nM - 1} de ${cajas[0]} u. + 1 de ${cajas[nM - 1]} u.)`;
+      const descPeq = nI > 0
+        ? ` + ${nI} pequeña${nI === 1 ? '' : 's'} de ${uRealPeq} u.`
+        : ' (sin etiquetas pequeñas)';
+      resumenTexto = `${descGrandes}${descPeq}`;
+      resumenHtml = `<b>${esc(descGrandes)}${nI > 0 ? ` + ${Number(nI)} pequeña${nI === 1 ? '' : 's'} de ${Number(uRealPeq)} u.` : ' (sin etiquetas pequeñas)'}</b>`;
+    }
     const avisoIgualCaja = (uInt > 0 && porCajaRef > 0 && uInt >= porCajaRef)
-      ? `Atención: «Unidades por etiqueta interior» (${uInt}) es ${uInt === porCajaRef ? 'igual' : 'mayor o igual'} a «Unidades por caja» (${porCajaRef}), por lo que se generará solo 1 etiqueta pequeña por caja. Si necesitas 1 por cada unidad, usa «1 por unidad (1)».`
+      ? `Atención: «Unidades por etiqueta interior» (${uInt}) es ${uInt === porCajaRef ? 'igual' : 'mayor'} a «Unidades por caja» (${porCajaRef}), por lo que se generará solo 1 etiqueta pequeña por caja (${uRealPeq} u.). Si necesitas 1 por cada unidad, usa «1 por unidad (1)».`
       : '';
-    return { totalUnidades: total, nMaestras: nM, nInteriores: nI, totalEtiquetas: nM + nI, cajas, porCajaRef, uInterior: uInt, resumenTexto, resumenHtml, avisoIgualCaja };
+    const avisoVolumen = totalEtiquetas > 300
+      ? `Aviso informativo: esta configuración generará ${totalEtiquetas} etiquetas. Verifica que el rollo tenga suficiente papel; la impresión Zebra se enviará automáticamente en bloques de 60 etiquetas.`
+      : '';
+    return { totalUnidades: total, nMaestras: nM, nInteriores: nI, nUnidades, totalEtiquetas, puede3erNivel, etiquetarUnidades, cajas, porCajaRef, uInterior: uInt, resumenTexto, resumenHtml, avisoIgualCaja, avisoVolumen };
   }
   /** Puro: preselecciona 50×30 mm en Etiquetas Interiores si existe una Zebra 50×30 configurada en sar-zebra-cfg. */
   function formatoInteriorPorDefecto(formatoSolicitado, cfgZebra) {
@@ -503,7 +538,7 @@
     if (cfg && String(cfg.impresora50x30 || '').trim()) return '50x30';
     return normalizarFormato(formatoSolicitado || '100x60');
   }
-  /** Puro: calcula plan con total fijo bloqueado (para «Editar desglose» sin alterar stock). */
+  /** Puro: calcula plan con total fijo bloqueado (2 o 3 niveles, para «Editar desglose» sin alterar stock). */
   function calcularPlanDesgloseFijo(totalFijo, opc) {
     const o = opc || {};
     const tot = Math.max(0, Math.floor(num(totalFijo)));
@@ -521,17 +556,25 @@
     } else {
       return { ok: false, error: 'Indica la cantidad de cajas o las unidades por caja.' };
     }
-    const plan = cajas.map(q => ({ q, hijos: uInt > 0 ? repartirCajas(q, uInt) : [] }));
+    const pcMax = Math.max(...cajas);
+    const puede3 = uInt > 1 && uInt < pcMax;
+    const conUni = !!(o.etiquetarUnidades && puede3);
+    const plan = cajas.map(q => {
+      const hijos = uInt > 0 ? repartirCajas(q, uInt) : [];
+      const unidadesPorHijo = (conUni && hijos.length && uInt < q) ? hijos.slice() : [];
+      return { q, hijos, unidadesPorHijo };
+    });
     const nM = plan.length;
     const nI = plan.reduce((s, p) => s + p.hijos.length, 0);
-    const totalEtq = nM + nI;
+    const nU = plan.reduce((s, p) => s + p.unidadesPorHijo.reduce((a, b) => a + b, 0), 0);
+    const totalEtq = nM + nI + nU;
     const suma = cajas.reduce((s, q) => s + q, 0);
     if (suma !== tot) return { ok: false, error: 'El desglose no suma el total fijo de la tanda.' };
     if (nM > 300) return { ok: false, error: 'Demasiadas cajas maestras (máx. 300).' };
-    if (totalEtq > 600) return { ok: false, error: `Se generarían ${totalEtq} etiquetas (máx. 600). Aumenta «Unidades por etiqueta interior».` };
-    const pcMax = Math.max(...cajas);
-    const res = resumenEmpaqueExplicito({ total: tot, cajas: nM, porCaja: pcMax, uInterior: uInt });
-    return { ok: true, total: tot, cajas: nM, porCaja: pcMax, uInterior: uInt, plan, nMaestras: nM, nInteriores: nI, totalEtiquetas: totalEtq, resumen: res };
+    const topeEtq = conUni ? 1500 : 600;
+    if (totalEtq > topeEtq) return { ok: false, error: `Se generarían ${totalEtq} etiquetas (máx. ${topeEtq}). Aumenta «Unidades por etiqueta interior» o desactiva el 3er nivel.` };
+    const res = resumenEmpaqueExplicito({ total: tot, cajas: nM, porCaja: pcMax, uInterior: uInt, etiquetarUnidades: conUni });
+    return { ok: true, total: tot, cajas: nM, porCaja: pcMax, uInterior: uInt, etiquetarUnidades: conUni, puede3erNivel: puede3, plan, nMaestras: nM, nInteriores: nI, nUnidades: nU, totalEtiquetas: totalEtq, resumen: res };
   }
   /* v21.247: etiquetas sin internet. El folio va impreso y lo lee la pistola (10 dígitos), así que no puede ser provisional:
      con internet cada equipo reserva un tramo de folios BUL (60) del mismo contador; sin internet usa los de su tramo.
@@ -603,6 +646,8 @@
       ...(g.origen ? { origen: g.origen } : {}),
       ...(g.regularizacionId ? { regularizacionId: g.regularizacionId } : {})
     };
+    const conUni = !!(g.etiquetarUnidades && foliosHijos.length && uInt > 1 && uInt < cant);
+    const foliosUniAll = Array.isArray(g.foliosUnidades) ? g.foliosUnidades.slice() : [];
     const padre = {
       ...comun,
       folio: folioPadre,
@@ -613,24 +658,54 @@
       inicial: cant,
       porCaja: num(g.porCajaRef) > 0 ? Math.floor(num(g.porCajaRef)) : cant,
       totalGrupo: cant,
-      ...(foliosHijos.length ? { hijos: foliosHijos, subcajas: foliosHijos.length, porSubcaja: uInt } : {})
+      ...(foliosHijos.length ? { hijos: foliosHijos, subcajas: foliosHijos.length, porSubcaja: uInt } : {}),
+      ...(conUni && foliosUniAll.length ? { conUnidadesInternas: true } : {})
     };
-    const interiores = foliosHijos.map((fh, j) => ({
-      ...comun,
-      folio: fh,
-      nivel: 'interior',
-      estado: partesInt[j] < uInt ? 'ABIERTA' : 'CERRADA',
-      padre: folioPadre,
-      padreN: padre.n,
-      padreDe: padre.de,
-      n: j + 1,
-      de: foliosHijos.length,
-      contenido: partesInt[j],
-      inicial: partesInt[j],
-      porCaja: uInt,
-      totalGrupo: cant
-    }));
-    return { padre, interiores, todos: [padre, ...interiores] };
+    let uCursor = 0;
+    const unidades = [];
+    const interiores = foliosHijos.map((fh, j) => {
+      const qSub = partesInt[j];
+      const folsU = (conUni && foliosUniAll.length) ? foliosUniAll.slice(uCursor, uCursor + qSub) : [];
+      uCursor += folsU.length;
+      if (folsU.length) {
+        folsU.forEach((fu, uIdx) => {
+          unidades.push({
+            ...comun,
+            folio: fu,
+            nivel: 'unidad',
+            enCaja: true,
+            estado: 'ETIQUETADA',
+            padre: fh,
+            abuelo: folioPadre,
+            padreN: j + 1,
+            padreDe: foliosHijos.length,
+            n: uIdx + 1,
+            de: qSub,
+            contenido: 1,
+            inicial: 1,
+            porCaja: 1,
+            totalGrupo: cant
+          });
+        });
+      }
+      return {
+        ...comun,
+        folio: fh,
+        nivel: 'interior',
+        estado: qSub < uInt ? 'ABIERTA' : 'CERRADA',
+        padre: folioPadre,
+        padreN: padre.n,
+        padreDe: padre.de,
+        n: j + 1,
+        de: foliosHijos.length,
+        contenido: qSub,
+        inicial: qSub,
+        porCaja: uInt,
+        totalGrupo: cant,
+        ...(folsU.length ? { hijos: folsU, subcajas: folsU.length, porSubcaja: 1, conUnidadesInternas: true } : {})
+      };
+    });
+    return { padre, interiores, unidades, todos: [padre, ...interiores, ...unidades] };
   }
   /** Puro (v21.288): N etiquetas de UNIDAD para productos sueltos, sin caja (Regularización «Unidades sueltas»). Mismo formato que la
    *  UNI que se saca de una caja (nivel 'unidad', 1 u. cada una), pero sin `padre` y con `suelta: true`. */
@@ -652,23 +727,99 @@
       || (nombre && lista.find(x => x && norm(x.name) === norm(nombre) && codigoSARValido(x.codigoSAR)));
     return hit ? codigoSARValido(hit.codigoSAR) : '';
   }
+  /** v21.348: escribe operaciones sobre Contadores/bulto-<folio> en writeBatch secuenciales de hasta 400 ops (supera límite de 500 por tx). */
+  async function escribirBultosEnLotes(F, D, operaciones, tamLote) {
+    const f = F || fs(), dbx = D || db(), ops = Array.isArray(operaciones) ? operaciones.filter(Boolean) : [];
+    if (!ops.length) return { lotes: 0, operaciones: 0 };
+    const tam = Math.max(1, Math.min(400, Math.floor(num(tamLote) || 400)));
+    const colC = f.collection(dbx, 'Contadores');
+    let lotes = 0;
+    if (typeof f.writeBatch === 'function') {
+      for (let i = 0; i < ops.length; i += tam) {
+        const chunk = ops.slice(i, i + tam);
+        const batch = f.writeBatch(dbx);
+        chunk.forEach(op => {
+          const rf = f.doc(colC, 'bulto-' + op.folio);
+          if (op.merge) batch.set(rf, op.data, { merge: true });
+          else batch.set(rf, op.data);
+        });
+        await batch.commit();
+        lotes++;
+      }
+    } else {
+      for (let i = 0; i < ops.length; i += 40) {
+        const chunk = ops.slice(i, i + 40);
+        await Promise.all(chunk.map(op => f.setDoc(f.doc(colC, 'bulto-' + op.folio), op.data, op.merge ? { merge: true } : undefined)));
+        lotes++;
+      }
+    }
+    invalidarCacheBultos();
+    return { lotes, operaciones: ops.length };
+  }
+  /** v21.348: descubre recursivamente por BFS todos los descendientes (subcajas y unidades internas) de los folios indicados. */
+  async function descubrirDescendientesBFS(foliosBase) {
+    const vistos = new Set();
+    const docsMap = new Map();
+    const cola = [];
+    (Array.isArray(foliosBase) ? foliosBase : [foliosBase]).forEach(x => {
+      const fo = String(x || '').trim();
+      if (fo && !vistos.has(fo)) { vistos.add(fo); cola.push(fo); }
+    });
+    while (cola.length) {
+      const lote = cola.splice(0, 40);
+      const leidos = await Promise.all(lote.map(fo => leer(fo).catch(() => null)));
+      leidos.forEach((b, idx) => {
+        const fo = lote[idx];
+        if (!b) return;
+        docsMap.set(fo, b);
+        if (Array.isArray(b.hijos)) {
+          b.hijos.forEach(h => {
+            const hf = String(h || '').trim();
+            if (hf && !vistos.has(hf)) { vistos.add(hf); cola.push(hf); }
+          });
+        }
+      });
+    }
+    return { folios: [...vistos], docsMap };
+  }
+
   async function crear(g) {
     const plan = planCajas(g), cajas = plan.map(p => p.q); if (!cajas.length) throw new Error('Indica el total de unidades y cuántas cajas son (o cuántas vienen por caja).');
-    const nFol = plan.reduce((t, p) => t + 1 + p.hijos.length, 0);
+    const nFol = plan.reduce((t, p) => t + 1 + p.hijos.length + (p.unidadesPorHijo || []).reduce((s, u) => s + u, 0), 0);
+    const conUni = plan.some(p => p.unidadesPorHijo && p.unidadesPorHijo.length > 0);
+    const topeFol = conUni ? 1500 : 600;
     if (cajas.length > 300) throw new Error('Son más de 300 cajas: revisa las unidades por caja.');
-    if (nFol > 600) throw new Error(`Serían ${nFol} etiquetas (cajas grandes + interiores): revisa las unidades por caja interior.`);
+    if (nFol > topeFol) throw new Error(`Serían ${nFol} etiquetas (máx. ${topeFol}): revisa las unidades por caja interior.`);
     const f = fs(), { anio, ini, enLinea } = await reservarFolios(nFol);
-    const ahora = new Date().toISOString(), fol = (k) => `BUL-${anio}-${String(ini + k).padStart(6, '0')}`, grupo = fol(0);
+    const ahora = new Date().toISOString();
+    const folBul = (k) => `BUL-${anio}-${String(ini + k).padStart(6, '0')}`;
+    const folUni = (k) => `UNI-${anio}-${String(ini + k).padStart(6, '0')}`;
+    const grupo = folBul(0);
     const bodVal = g.bodega || '', sar = codigoSARValido(g.codigoSAR) || buscarCodigoSAR(g.insumoId, g.nombre);
     const comun = { tipo: 'bulto', grupo, estado: 'CERRADA', nombre: g.nombre, insumoId: g.insumoId || '', codigoSAR: sar, codigoMP: g.codigoMP || '', bodega: bodVal, bodegaActual: bodegaActualDe(g) || bodVal, ubicacionActual: normUbic(g.ubicacionActual), lote: g.lote || 'S/L', vence: g.vence || '', proveedor: g.proveedor || '', oc: g.oc || '', rec: g.rec || '', fechaRecepcion: g.fechaRecepcion || hoyISO(), creadoEn: ahora, creadoPor: usuario(), impresiones: 0, historial: [{ accion: 'CREADO', por: usuario(), en: ahora }], ...(g.origen ? { origen: g.origen } : {}) };
     const lista = []; let k = 0;
     const porCaja = num(g.cajas) > 0 ? Math.max(...cajas) : num(g.porCaja), totalGrupo = cajas.reduce((s, x) => s + x, 0);
     plan.forEach((p, i) => {
-      const fp = fol(k++), hijos = p.hijos.map(() => fol(k++));
-      lista.push({ ...comun, folio: fp, n: i + 1, de: cajas.length, contenido: p.q, inicial: p.q, porCaja, totalGrupo, ...(hijos.length ? { hijos, subcajas: hijos.length, porSubcaja: Math.floor(num(g.subPor)) } : {}) });
-      p.hijos.forEach((q, j) => lista.push({ ...comun, folio: hijos[j], nivel: 'interior', padre: fp, padreN: i + 1, padreDe: cajas.length, n: j + 1, de: hijos.length, contenido: q, inicial: q, porCaja: Math.floor(num(g.subPor)), totalGrupo }));
+      const fp = folBul(k++);
+      const hijos = p.hijos.map(() => folBul(k++));
+      const tieneUniCaja = Array.isArray(p.unidadesPorHijo) && p.unidadesPorHijo.length > 0;
+      lista.push({ ...comun, folio: fp, n: i + 1, de: cajas.length, contenido: p.q, inicial: p.q, porCaja, totalGrupo, ...(hijos.length ? { hijos, subcajas: hijos.length, porSubcaja: Math.floor(num(g.subPor)) } : {}), ...(tieneUniCaja ? { conUnidadesInternas: true } : {}) });
+      p.hijos.forEach((q, j) => {
+        const qU = tieneUniCaja ? num(p.unidadesPorHijo[j]) : 0;
+        const folsU = qU > 0 ? Array.from({ length: qU }, () => folUni(k++)) : [];
+        lista.push({ ...comun, folio: hijos[j], nivel: 'interior', padre: fp, padreN: i + 1, padreDe: cajas.length, n: j + 1, de: hijos.length, contenido: q, inicial: q, porCaja: Math.floor(num(g.subPor)), totalGrupo, ...(folsU.length ? { hijos: folsU, subcajas: folsU.length, porSubcaja: 1, conUnidadesInternas: true } : {}) });
+        folsU.forEach((fu, uIdx) => {
+          lista.push({ ...comun, folio: fu, nivel: 'unidad', enCaja: true, estado: 'ETIQUETADA', padre: hijos[j], abuelo: fp, padreN: j + 1, padreDe: hijos.length, n: uIdx + 1, de: qU, contenido: 1, inicial: 1, porCaja: 1, totalGrupo });
+        });
+      });
     });
-    if (enLinea) { for (const b of lista) await f.setDoc(ref(b.folio), b); }
+    if (enLinea) {
+      if (lista.length > 180) {
+        await escribirBultosEnLotes(f, db(), lista.map(b => ({ folio: b.folio, data: b })), 400);
+      } else {
+        for (const b of lista) await f.setDoc(ref(b.folio), b);
+      }
+    }
     else { lista.forEach(b => { b.sinConexion = true; f.setDoc(ref(b.folio), b).catch(e => console.warn('[Bultos] se subirá al volver internet', b.folio, e)); }); }   /* sin internet: no se espera al servidor; la copia local la sube sola */
     invalidarCacheBultos();
     try { sessionStorage.removeItem('etq-pend'); } catch (e) { /* sin almacenamiento */ }
@@ -1014,7 +1165,7 @@
           <div class="bu-lp-top"><span class="bu-lp-brand">${logoMiniSVG(13)}<b>${esc(sar || (esUni ? 'UNIDAD' : 'BULTO'))}</b></span><span>${esc(cantTxt)}</span></div>
           <div class="bu-lp-nom bu-lp-nom--2l">${esc(String(sel.nombre).toUpperCase())}</div>
           <div class="bu-lp-meta"><span>${esSL ? 'S/L' + (fRec ? ' · ' + esc(fRec) : '') : 'Lote ' + esc(loteTxt)}${incBod && bod ? ' · ' + esc(bod) : ''}</span><span>Vto ${sel.vence ? esc(fechaCL(sel.vence)) : '—'}</span></div>
-          ${esInt && sel.padre ? `<div class="bu-lp-subint">Va dentro de ${esc(sel.padre)}</div>` : ''}
+          ${(esInt || (esUni && sel.enCaja)) && sel.padre ? `<div class="bu-lp-subint">Va dentro de ${esc(sel.padre)}</div>` : ''}
           <div class="bu-lp-bar bu-lp-bar--50x30">${svg}<small>${esc(code)}</small></div>
         </div>
       </div>`;
@@ -1029,7 +1180,7 @@
         <div class="bu-lp-top"><span class="bu-lp-brand">${logoMiniSVG(15)}<b>${esc(sar || 'VISOR LOGÍSTICO SAR')}</b></span><span class="bu-lp-rec">RECIBIDO ${esc(fRec)}</span><span>${esc(derTop)}${incBod && bod ? ' · ' + esc(bod) : ''}</span></div>
         <div class="bu-lp-nom">${esc(String(sel.nombre).toUpperCase())}</div>
         <div class="bu-lp-meta"><span>${esSL ? 'LOTE S/L · ING ' + esc(fRec) : 'LOTE ' + esc(loteTxt)}</span><span>VENCE ${sel.vence ? esc(fechaCL(sel.vence)) : '—'}</span></div>
-        ${esInt && sel.padre ? `<div class="bu-lp-subint">Va dentro de ${esc(sel.padre)} · INT ${num(sel.n) || 1}/${num(sel.de) || 1}</div>` : ''}
+        ${esInt && sel.padre ? `<div class="bu-lp-subint">Va dentro de ${esc(sel.padre)} · INT ${num(sel.n) || 1}/${num(sel.de) || 1}</div>` : (esUni && sel.enCaja && sel.padre ? `<div class="bu-lp-subint">Va dentro de ${esc(sel.padre)} · UNI ${num(sel.n) || 1}/${num(sel.de) || 1}</div>` : '')}
         ${lineaOrigen(sel) ? `<div class="bu-lp-org">${esc(lineaOrigen(sel))}</div>` : ''}
         <div class="bu-lp-foot-row"><div class="bu-lp-bar">${svg}<small>${esc(code)}</small></div>${qrHtml}</div>
       </div>
@@ -1141,7 +1292,7 @@
     return res;
   }
 
-  /** v21.340: anula uno o más bultos (y sus interiores) marcando estado: 'ANULADO' en Contadores sin tocar Insumos ni Historial_Movimientos. */
+  /** v21.340 / v21.348: anula uno o más bultos y TODOS sus descendientes por BFS (subcajas + unidades internas) sin tocar Insumos ni Historial_Movimientos. */
   async function anularBultos(folios, opc) {
     const o = opc || {}, f = fs(), D = db();
     const baseFolios = [...new Set((Array.isArray(folios) ? folios : [folios]).map(x => String(x || '').trim()).filter(Boolean))];
@@ -1149,15 +1300,30 @@
     const motivo = String(o.motivo || 'Etiqueta mal generada').trim().slice(0, 180);
     const reemplazadoPor = String(o.reemplazadoPor || '').trim();
 
-    // Descubrir hijos fuera de la transacción para leer todo antes de escribir
-    const todosSet = new Set(baseFolios);
-    const prelim = await Promise.all(baseFolios.map(fo => leer(fo).catch(() => null)));
-    prelim.forEach(b => { if (b && Array.isArray(b.hijos)) b.hijos.forEach(h => { if (h) todosSet.add(String(h).trim()); }); });
-    const lista = [...todosSet];
+    const { folios: lista, docsMap } = await descubrirDescendientesBFS(baseFolios);
+    const ahora = new Date().toISOString(), por = usuario();
+
+    // Supera umbral seguro de tx (> 180): escribir en writeBatch secuenciales de 400 (no toca stock ni historial)
+    if (lista.length > 180) {
+      const ops = [], anulados = [];
+      lista.forEach(fo => {
+        const b = docsMap.get(fo);
+        if (!b || anulado(b)) return;
+        const hist = (Array.isArray(b.historial) ? b.historial : []).concat([{ accion: 'ANULADO', por, en: ahora, motivo, ...(reemplazadoPor ? { reemplazadoPor } : {}) }]).slice(-40);
+        const upd = {
+          estado: 'ANULADO', anulado: true, anuladoPor: por, anuladoEn: ahora,
+          motivoAnulacion: motivo, ...(reemplazadoPor ? { reemplazadoPor } : {}),
+          actualizado: ahora, historial: hist
+        };
+        ops.push({ folio: b.folio || fo, data: upd, merge: true });
+        anulados.push({ ...b, ...upd });
+      });
+      await escribirBultosEnLotes(f, D, ops, 400);
+      return { anulados, cantidad: anulados.length, motivo, reemplazadoPor };
+    }
 
     const res = await f.runTransaction(D, async (tx) => {
       const snaps = await Promise.all(lista.map(fo => tx.get(ref(fo))));
-      const ahora = new Date().toISOString(), por = usuario();
       const anulados = [];
       snaps.forEach((sn, idx) => {
         if (!sn.exists()) return;
@@ -1184,33 +1350,28 @@
     return res;
   }
 
-  /** v21.340: operación atómica que anula la tanda anterior (ANULADO + reemplazadoPor) y crea la nueva tanda (reemplazaA) sin tocar Insumos. */
+  /** v21.340 / v21.348: anula tanda anterior (BFS recursivo) y crea la nueva (2 o 3 niveles) sin tocar Insumos; usa writeBatch en bloques de 400 cuando > 180 ops. */
   async function reemplazarTanda(foliosAnteriores, datosNuevaTanda, opc) {
     const o = opc || {}, f = fs(), D = db(), g = datosNuevaTanda || {};
     const prevBase = [...new Set((Array.isArray(foliosAnteriores) ? foliosAnteriores : [foliosAnteriores]).map(x => String(x || '').trim()).filter(Boolean))];
     if (!prevBase.length) throw new Error('Indica la etiqueta o tanda anterior a reemplazar.');
     const plan = planCajas(g), cajas = plan.map(p => p.q);
     if (!cajas.length) throw new Error('Indica el total de unidades y las unidades por caja para la nueva tanda.');
-    const nFol = plan.reduce((t, p) => t + 1 + p.hijos.length, 0);
-    if (cajas.length > 300 || nFol > 600) throw new Error('Demasiadas etiquetas para el reemplazo: revisa las unidades por caja.');
+    const conUni = plan.some(p => p.unidadesPorHijo && p.unidadesPorHijo.length > 0);
+    const nFol = plan.reduce((t, p) => t + 1 + p.hijos.length + (p.unidadesPorHijo || []).reduce((s, u) => s + u, 0), 0);
+    const topeFol = conUni ? 1500 : 600;
+    if (cajas.length > 300 || nFol > topeFol) throw new Error(`Demasiadas etiquetas para el reemplazo (${nFol}, máx. ${topeFol}): revisa las unidades por caja.`);
     const motivo = String(o.motivo || 'Reetiquetado por corrección de presentación').trim().slice(0, 180);
 
-    const prevSet = new Set(prevBase);
-    const prelim = await Promise.all(prevBase.map(fo => leer(fo).catch(() => null)));
-    prelim.forEach(b => { if (b && Array.isArray(b.hijos)) b.hijos.forEach(h => { if (h) prevSet.add(String(h).trim()); }); });
-    const prevLista = [...prevSet];
-    const prevRef = prelim.find(b => b && !anulado(b)) || prelim.find(Boolean) || {};
-    if (prevLista.length + nFol > 480) {
-      throw new Error(`El reemplazo requiere ${prevLista.length + nFol} escrituras en una transacción (máx. 480). Aumenta «Unidades por etiqueta interior» o divide el lote.`);
-    }
+    const { folios: prevLista, docsMap: prevDocsMap } = await descubrirDescendientesBFS(prevBase);
+    const prevRef = [...prevDocsMap.values()].find(b => b && !anulado(b)) || [...prevDocsMap.values()][0] || {};
 
     const { anio, ini } = await reservarFolios(nFol);
-    const fol = (k) => `BUL-${anio}-${String(ini + k).padStart(6, '0')}`;
-    const nuevoGrupo = fol(0);
+    const folBul = (k) => `BUL-${anio}-${String(ini + k).padStart(6, '0')}`;
+    const folUni = (k) => `UNI-${anio}-${String(ini + k).padStart(6, '0')}`;
+    const nuevoGrupo = folBul(0);
 
-    const res = await f.runTransaction(D, async (tx) => {
-      const snaps = await Promise.all(prevLista.map(fo => tx.get(ref(fo))));
-      const ahora = new Date().toISOString(), por = usuario();
+    const armarNuevos = (ahora, por) => {
       const bodVal = g.bodega || prevRef.bodega || '', sar = codigoSARValido(g.codigoSAR || prevRef.codigoSAR) || buscarCodigoSAR(g.insumoId || prevRef.insumoId, g.nombre || prevRef.nombre);
       const porCaja = num(g.cajas) > 0 ? Math.max(...cajas) : num(g.porCaja);
       const totalGrupo = cajas.reduce((s, x) => s + x, 0);
@@ -1237,10 +1398,45 @@
       };
       const nuevos = []; let k = 0;
       plan.forEach((p, i) => {
-        const fp = fol(k++), hijos = p.hijos.map(() => fol(k++));
-        nuevos.push({ ...comun, folio: fp, n: i + 1, de: cajas.length, contenido: p.q, inicial: p.q, porCaja, totalGrupo, ...(hijos.length ? { hijos, subcajas: hijos.length, porSubcaja: Math.floor(num(g.subPor)) } : {}) });
-        p.hijos.forEach((q, j) => nuevos.push({ ...comun, folio: hijos[j], nivel: 'interior', padre: fp, padreN: i + 1, padreDe: cajas.length, n: j + 1, de: hijos.length, contenido: q, inicial: q, porCaja: Math.floor(num(g.subPor)), totalGrupo }));
+        const fp = folBul(k++);
+        const hijos = p.hijos.map(() => folBul(k++));
+        const tieneUniCaja = Array.isArray(p.unidadesPorHijo) && p.unidadesPorHijo.length > 0;
+        nuevos.push({ ...comun, folio: fp, n: i + 1, de: cajas.length, contenido: p.q, inicial: p.q, porCaja, totalGrupo, ...(hijos.length ? { hijos, subcajas: hijos.length, porSubcaja: Math.floor(num(g.subPor)) } : {}), ...(tieneUniCaja ? { conUnidadesInternas: true } : {}) });
+        p.hijos.forEach((q, j) => {
+          const qU = tieneUniCaja ? num(p.unidadesPorHijo[j]) : 0;
+          const folsU = qU > 0 ? Array.from({ length: qU }, () => folUni(k++)) : [];
+          nuevos.push({ ...comun, folio: hijos[j], nivel: 'interior', padre: fp, padreN: i + 1, padreDe: cajas.length, n: j + 1, de: hijos.length, contenido: q, inicial: q, porCaja: Math.floor(num(g.subPor)), totalGrupo, ...(folsU.length ? { hijos: folsU, subcajas: folsU.length, porSubcaja: 1, conUnidadesInternas: true } : {}) });
+          folsU.forEach((fu, uIdx) => {
+            nuevos.push({ ...comun, folio: fu, nivel: 'unidad', enCaja: true, estado: 'ETIQUETADA', padre: hijos[j], abuelo: fp, padreN: j + 1, padreDe: hijos.length, n: uIdx + 1, de: qU, contenido: 1, inicial: 1, porCaja: 1, totalGrupo });
+          });
+        });
       });
+      return nuevos;
+    };
+
+    // Supera umbral seguro de tx (> 180 escrituras): ejecutar en writeBatch secuenciales de 400 ops (no toca Insumos)
+    if (prevLista.length + nFol > 180) {
+      const ahora = new Date().toISOString(), por = usuario();
+      const nuevos = armarNuevos(ahora, por);
+      const ops = [], anulados = [];
+      prevLista.forEach(fo => {
+        const b = prevDocsMap.get(fo);
+        if (!b || anulado(b)) return;
+        const fReal = b.folio || fo;
+        const hist = (Array.isArray(b.historial) ? b.historial : []).concat([{ accion: 'ANULADO', por, en: ahora, motivo, reemplazadoPor: nuevoGrupo }]).slice(-40);
+        ops.push({ folio: fReal, data: { estado: 'ANULADO', anulado: true, anuladoPor: por, anuladoEn: ahora, motivoAnulacion: motivo, reemplazadoPor: nuevoGrupo, actualizado: ahora, historial: hist }, merge: true });
+        anulados.push(fReal);
+      });
+      nuevos.forEach(nb => ops.push({ folio: nb.folio, data: nb, merge: false }));
+      const batchRes = await escribirBultosEnLotes(f, D, ops, 400);
+      try { sessionStorage.removeItem('etq-pend'); } catch (e) { /* sin almacenamiento */ }
+      return { anulados, nuevos, nuevoGrupo, porLotes: true, lotes: batchRes.lotes };
+    }
+
+    const res = await f.runTransaction(D, async (tx) => {
+      const snaps = await Promise.all(prevLista.map(fo => tx.get(ref(fo))));
+      const ahora = new Date().toISOString(), por = usuario();
+      const nuevos = armarNuevos(ahora, por);
       const anulados = [];
       snaps.forEach((sn, idx) => {
         if (!sn.exists()) return;
@@ -1259,19 +1455,19 @@
     return res;
   }
 
-  /** v21.347: edita el desglose físico (cajas / u. por caja / u. por interior) manteniendo BLOQUEADO el total de unidades de la tanda.
-   *  Anula atómicamente los folios previos y crea los nuevos preservando ingresoOpId, regularizacionId, oc, lote, vence, proveedor, bodegaActual, fechaIngreso y origen. */
+  /** v21.347 / v21.348: edita el desglose físico (2 o 3 niveles) manteniendo BLOQUEADO el total de unidades de la tanda. */
   async function editarDesgloseTanda(maestrasActuales, intsActuales, opc) {
     const o = opc || {};
     const ms = (Array.isArray(maestrasActuales) ? maestrasActuales : []).filter(b => b && !anulado(b) && b.nivel !== 'interior' && !esUnidad(b));
     if (!ms.length) throw new Error('No hay cajas maestras activas para editar el desglose.');
     const totalFijo = ms.reduce((s, b) => s + num(b.contenido), 0);
-    const calc = calcularPlanDesgloseFijo(totalFijo, { cajas: o.cajas, porCaja: o.porCaja, uInterior: o.uInterior, prioridad: o.prioridad });
+    const calc = calcularPlanDesgloseFijo(totalFijo, { cajas: o.cajas, porCaja: o.porCaja, uInterior: o.uInterior, prioridad: o.prioridad, etiquetarUnidades: !!o.etiquetarUnidades });
     if (!calc.ok) throw new Error(calc.error);
     const ref0 = ms[0];
     const foliosPrev = [...new Set([
       ...ms.map(b => b.folio),
-      ...(Array.isArray(intsActuales) ? intsActuales : []).filter(h => h && !anulado(h)).map(h => h.folio)
+      ...(Array.isArray(intsActuales) ? intsActuales : []).filter(h => h && !anulado(h)).map(h => h.folio),
+      ...(Array.isArray(o.unidadesActuales) ? o.unidadesActuales : []).filter(u => u && !anulado(u)).map(u => u.folio)
     ].filter(Boolean))];
     const datosNueva = {
       nombre: ref0.nombre || '',
@@ -1297,12 +1493,14 @@
       cajas: calc.cajas,
       porCaja: calc.porCaja,
       subPor: calc.uInterior,
+      etiquetarUnidades: !!calc.etiquetarUnidades,
       permitirSubIgualCaja: true
     };
     const r = await reemplazarTanda(foliosPrev, datosNueva, { motivo: o.motivo || 'Edición de desglose de empaque' });
     const nuevasMaestras = r.nuevos.filter(b => b.nivel !== 'interior' && !esUnidad(b));
     const nuevosInteriores = r.nuevos.filter(b => b.nivel === 'interior');
-    return { ...r, maestras: nuevasMaestras, interiores: nuevosInteriores, totalUnidades: totalFijo, plan: calc };
+    const nuevasUnidades = r.nuevos.filter(esUnidad);
+    return { ...r, maestras: nuevasMaestras, interiores: nuevosInteriores, unidades: nuevasUnidades, totalUnidades: totalFijo, plan: calc };
   }
 
   /** Modal para agregar etiquetas internas (50×30 mm) a un bulto maestro existente sin duplicar folio maestro. */
@@ -1431,20 +1629,21 @@
     const imprimirPostCreacion = async (l, selActual) => {
       if (!l || !l.length) return;
       const div = dividirPorFormato(l);
-      const soloUni = !div.maestras.length && div.interiores.length > 0 && div.interiores.every(esUnidad);
       const rMod = await modalSeleccionImpresion({
-        titulo: div.maestras.length && div.interiores.length
-          ? `${l.length} etiquetas creadas (cajas maestras + internas)`
+        titulo: div.maestras.length && (div.interiores.length || div.unidades.length)
+          ? `${l.length} etiquetas creadas (${div.unidades.length ? '3 niveles' : 'cajas maestras + internas'})`
           : `${l.length} etiqueta${l.length === 1 ? '' : 's'} creada${l.length === 1 ? '' : 's'}`,
         padre: div.maestras[0] || null,
         maestras: div.maestras,
-        interiores: soloUni ? [] : div.interiores,
-        unidades: soloUni ? div.interiores : [],
-        formatoMaestra: normalizarFormato(selActual.formato || '100x60'),
+        interiores: div.interiores,
+        unidades: div.unidades,
+        formatoMaestra: '100x60',
         formatoInterior: formatoInteriorPorDefecto(selActual.formato || '100x60'),
+        formatoUnidad: '50x30',
         incluirBodega: !!selActual.incluirBodega,
         preseleccionarPadre: div.maestras.length > 0,
-        preseleccionarInteriores: soloUni || div.interiores.length > 0
+        preseleccionarInteriores: div.interiores.length > 0,
+        preseleccionarUnidades: div.unidades.length > 0
       });
       if (rMod && rMod.impreso && selActual._ingresoKey) marcarIngresoImpreso(selActual._ingresoKey);
       if (ultCtrl) ultCtrl.refrescar();
@@ -1458,9 +1657,9 @@
       if (conteo && !totalManual) sel.total = totalDe();
       const enCajas = Math.max(0, num(sel.total) - (conteo ? num(sel.sueltas) : 0));
       const uIntSel = sel.tieneSub ? Math.max(0, Math.floor(num(sel.subPor))) : 0;
-      const plan = planCajas({ total: enCajas, porCaja: sel.porCaja, subPor: uIntSel, permitirSubIgualCaja: true });
-      const nG = plan.length, nI = plan.reduce((t, x) => t + x.hijos.length, 0);
-      const resEmp = resumenEmpaqueExplicito({ total: enCajas, cajas: conteo ? sel.cajas : nG, porCaja: sel.porCaja, uInterior: uIntSel });
+      const resEmp = resumenEmpaqueExplicito({ total: enCajas, cajas: conteo ? sel.cajas : 0, porCaja: sel.porCaja, uInterior: uIntSel, etiquetarUnidades: !!sel.etiquetarUnidades });
+      const plan = planCajas({ total: enCajas, porCaja: sel.porCaja, subPor: uIntSel, permitirSubIgualCaja: true, etiquetarUnidades: resEmp.etiquetarUnidades });
+      const nG = plan.length;
       const dif = conteo && sel.sistema != null && sel.insumoId ? num(sel.total) - num(sel.sistema) - num(sel.reservado) : null;
       const fmtSel = normalizarFormato(sel.formato || formatoPreferido());
       formHost.innerHTML = `${p.agregar ? `<p class="si-v">Etiquetas nuevas para la ${sel.oc ? 'OC <b>' + esc(sel.oc) + '</b>' : 'misma recepción'}${sel.rec ? ' (' + esc(sel.rec) + ')' : ''}: escribe el <b>lote y vencimiento</b> de estas cajas.</p>` : ''}${p.entrega && !conteo ? `<p class="si-v bu-entrega">Entrega <b>${esc(p.entrega.doc || '')}</b>${p.entrega.origen || p.entrega.destino ? ` · ${esc(p.entrega.origen || '—')} → ${esc(p.entrega.destino || '—')}` : ''}. Revisa y corrige antes de imprimir: <b>el stock no cambia aquí</b>. Si corriges el lote o el vencimiento, se corrige también en Existencias (sin cambiar la cantidad).</p>` : ''}${conteo ? '<p class="si-v">Para productos que <b>ya están en el sistema</b> y no tienen etiqueta: cuenta lo que hay, compara con el sistema y crea las etiquetas. No es un ingreso nuevo.</p>' : ''}
@@ -1485,7 +1684,7 @@
             <small class="emp-ejemplo">${sug && !sel.tieneSub && num(sel.porCaja) === sug ? 'Sugerido por descripción (caja x ' + num(sug) + ') · ' : ''}${/* guardian-ok: texto estático */ ejemploGuiaEmpaque('porCaja')}</small>
           </div>
           <div class="emp-col">
-            ${/* guardian-ok: htmlGuiaEmpaque genera SVG estático escapado */ htmlGuiaEmpaque('interior', { id: 'bu-guia-int', valor: uIntSel })}
+            ${/* guardian-ok: htmlGuiaEmpaque genera SVG estático escapado */ htmlGuiaEmpaque('interior', { id: 'bu-guia-int', valor: uIntSel, etiquetarUnidades: resEmp.etiquetarUnidades, porCaja: sel.porCaja })}
             <label class="bu-l">Unidades por etiqueta interior<input id="bu-sp" type="number" min="0" class="si-in" value="${Number(uIntSel)}" inputmode="numeric"></label>
             <div class="emp-quick">
               <button type="button" class="emp-quick-btn${uIntSel === 0 ? ' on' : ''}" id="bu-sp-q0">Solo caja (0)</button>
@@ -1494,7 +1693,9 @@
             <small class="emp-ejemplo">${/* guardian-ok: texto estático */ ejemploGuiaEmpaque('interior')}</small>
           </div>
         </div>
+        <label class="bu-chk emp-chk-3n" id="bu-etq-u-w"${resEmp.puede3erNivel ? '' : ' hidden'}><input type="checkbox" id="bu-etq-u"${resEmp.etiquetarUnidades ? ' checked' : ''}> Etiquetar también cada unidad dentro de las subcajas (3er nivel)</label>
         <div id="bu-eq-warn" class="emp-warn-eq"${resEmp.avisoIgualCaja ? '' : ' hidden'}>${esc(resEmp.avisoIgualCaja)}</div>
+        <div id="bu-vol-warn" class="emp-info-vol"${resEmp.avisoVolumen ? '' : ' hidden'}>${esc(resEmp.avisoVolumen)}</div>
         ${conteo ? `<div class="bu-g3" style="margin-top:8px;"><label class="bu-l">Unidades sueltas (sin caja)<input id="bu-sue" type="number" min="0" class="si-in" value="${num(sel.sueltas) || ''}" inputmode="numeric"><small>No llevan etiqueta.</small></label></div>` : ''}
         ${conteo ? `<div class="bu-g3"><label class="bu-l">Total contado (u.)<input id="bu-total" type="number" min="0" class="si-in" value="${num(sel.total) || ''}" inputmode="numeric"><small>${totalManual ? 'Escrito a mano. <button type="button" class="bu-lnk" id="bu-recalc">Volver a calcular</button>' : 'Se calcula solo: cajas × unidades + sueltas. Corrígelo si una caja no está completa.'}</small></label>
           <div class="bu-l"><span>En el sistema (este lote)</span><b class="bu-cifra" id="bu-sis">${sel.sistema == null ? '—' : num(sel.sistema) + num(sel.reservado)}</b>${sel.reservado ? `<small>Incluye ${num(sel.reservado)} reservadas para actas (siguen en el estante).</small>` : ''}${sel.deuda ? `<small>Deuda del producto: ${num(sel.deuda)} u. (si sobra, se salda y el stock queda igual a lo contado).</small>` : ''}${sel.etiquetadas && sel.etiquetadas.n ? `<small class="bu-av">Este lote ya tiene ${Number(sel.etiquetadas.n)} caja(s) etiquetada(s) con ${num(sel.etiquetadas.u)} u.: cuéntalas igual, pero no les crees etiqueta otra vez.</small>` : ''}</div>
@@ -1511,13 +1712,15 @@
           <label class="bu-chk" style="align-self:end;margin-bottom:6px;"><input type="checkbox" id="bu-inc-bod"${sel.incluirBodega ? ' checked' : ''}> Incluir bodega actual en etiqueta (solo informativo)</label>
         </div>
         <div id="bu-lp-live">${/* guardian-ok: htmlVistaPreviaEtiqueta escapa todos los textos con esc() */ htmlVistaPreviaEtiqueta(sel, { formato: fmtSel })}</div>
-        <div class="bu-prev" id="bu-prevt">${nG ? `${/* guardian-ok: resumenHtml escapa con esc()/Number() */ resEmp.resumenHtml} · Total: <b>${num(enCajas)} u.</b>${conteo && num(sel.sueltas) ? ` + ${num(sel.sueltas)} sueltas` : ''}` : (conteo ? 'Indica las cajas y las unidades por caja (o el total contado).' : 'Indica el total y las unidades por caja.')}</div>
+        <div class="bu-prev" id="bu-prevt">${nG ? `${/* guardian-ok: resumenHtml escapa con esc()/Number() */ resEmp.resumenHtml}${resEmp.etiquetarUnidades ? '' : ` · Total: <b>${num(enCajas)} u.</b>`}${conteo && num(sel.sueltas) ? ` + ${num(sel.sueltas)} sueltas` : ''}` : (conteo ? 'Indica las cajas y las unidades por caja (o el total contado).' : 'Indica el total y las unidades por caja.')}</div>
         <div class="fp-facc"><button type="button" class="btn btn-primary" id="bu-gen"${(nG || (conteo && num(sel.total) > 0)) ? '' : ' disabled'}><i class="ph-bold ph-${conteo ? 'check-circle' : 'tag'}"></i> ${conteo ? (nG ? 'Registrar conteo y crear etiquetas' : 'Registrar conteo') : 'Crear etiquetas'}</button></div>`;
       const v = (id) => (formHost.querySelector('#' + id) || {}).value;
       const leer2 = () => { if (formHost.querySelector('#bu-nomf')) sel.nombre = v('bu-nomf'); sel.lote = v('bu-lote'); sel.vence = v('bu-vence'); sel.bodega = v('bu-bod'); sel.porCaja = num(v('bu-pc')); sel.proveedor = v('bu-prov'); sel.oc = v('bu-oc'); sel.fechaRecepcion = v('bu-fr');
         if (formHost.querySelector('#bu-fmt')) sel.formato = normalizarFormato(v('bu-fmt'));
         const spVal = Math.max(0, Math.floor(num(v('bu-sp'))));
         sel.subPor = spVal; sel.tieneSub = spVal > 0;
+        const c3 = formHost.querySelector('#bu-etq-u');
+        sel.etiquetarUnidades = !!(c3 && c3.checked && spVal > 1 && spVal < num(sel.porCaja));
         if (conteo) { sel.cajas = num(v('bu-cajas')); sel.sueltas = num(v('bu-sue')); } else sel.total = num(v('bu-total')); };
       const actPrev = () => {
         const lp = formHost.querySelector('#bu-lp-live'); if (lp) lp.innerHTML = htmlVistaPreviaEtiqueta(sel, { formato: sel.formato });
@@ -1531,11 +1734,15 @@
       const vivo = () => {
         if (conteo && !totalManual) { sel.total = totalDe(); const et = formHost.querySelector('#bu-total'); if (et) et.value = sel.total || ''; }
         const enC = Math.max(0, num(sel.total) - (conteo ? num(sel.sueltas) : 0)), spV = sel.tieneSub ? Math.max(0, Math.floor(num(sel.subPor))) : 0;
-        const pl = planCajas({ total: enC, porCaja: sel.porCaja, subPor: spV, permitirSubIgualCaja: true }), g = pl.length;
-        const rE = resumenEmpaqueExplicito({ total: enC, cajas: conteo ? sel.cajas : g, porCaja: sel.porCaja, uInterior: spV });
-        const pv = formHost.querySelector('#bu-prevt'); if (pv) pv.innerHTML = g ? `${rE.resumenHtml} · Total: <b>${num(enC)} u.</b>${conteo && num(sel.sueltas) ? ` + ${num(sel.sueltas)} sueltas` : ''}` : 'Indica las cajas y las unidades por caja.';   /* guardian-ok: rE.resumenHtml escapa con esc()/Number() */
-        const gEl = formHost.querySelector('#bu-guia-int'); if (gEl) actualizarGuiaInterior(gEl, spV);
+        const rE = resumenEmpaqueExplicito({ total: enC, cajas: conteo ? sel.cajas : 0, porCaja: sel.porCaja, uInterior: spV, etiquetarUnidades: !!sel.etiquetarUnidades });
+        const c3w = formHost.querySelector('#bu-etq-u-w'), c3 = formHost.querySelector('#bu-etq-u');
+        if (c3w) c3w.hidden = !rE.puede3erNivel;
+        if (!rE.puede3erNivel && c3) { c3.checked = false; sel.etiquetarUnidades = false; }
+        const pl = planCajas({ total: enC, porCaja: sel.porCaja, subPor: spV, permitirSubIgualCaja: true, etiquetarUnidades: rE.etiquetarUnidades }), g = pl.length;
+        const pv = formHost.querySelector('#bu-prevt'); if (pv) pv.innerHTML = g ? `${rE.resumenHtml}${rE.etiquetarUnidades ? '' : ` · Total: <b>${num(enC)} u.</b>`}${conteo && num(sel.sueltas) ? ` + ${num(sel.sueltas)} sueltas` : ''}` : 'Indica las cajas y las unidades por caja.';   /* guardian-ok: rE.resumenHtml escapa con esc()/Number() */
+        const gEl = formHost.querySelector('#bu-guia-int'); if (gEl) actualizarGuiaInterior(gEl, spV, rE.etiquetarUnidades, sel.porCaja);
         const wEl = formHost.querySelector('#bu-eq-warn'); if (wEl) { wEl.hidden = !rE.avisoIgualCaja; wEl.textContent = rE.avisoIgualCaja; }
+        const vEl = formHost.querySelector('#bu-vol-warn'); if (vEl) { vEl.hidden = !rE.avisoVolumen; vEl.textContent = rE.avisoVolumen; }
         const q0 = formHost.querySelector('#bu-sp-q0'), q1 = formHost.querySelector('#bu-sp-q1');
         if (q0) q0.classList.toggle('on', spV === 0);
         if (q1) q1.classList.toggle('on', spV === 1);
@@ -1545,9 +1752,10 @@
         actPrev();
       };
       ['bu-nomf', 'bu-pc', 'bu-sp', 'bu-sue', 'bu-lote', 'bu-vence', 'bu-bod', 'bu-fr'].concat(conteo ? ['bu-cajas'] : ['bu-total']).forEach(id => { const e = formHost.querySelector('#' + id); if (e) e.oninput = () => { leer2(); vivo(); }; });
-      const bq0 = formHost.querySelector('#bu-sp-q0'), bq1 = formHost.querySelector('#bu-sp-q1'), iSp = formHost.querySelector('#bu-sp');
-      if (bq0 && iSp) bq0.onclick = () => { iSp.value = '0'; leer2(); vivo(); };
-      if (bq1 && iSp) bq1.onclick = () => { iSp.value = '1'; leer2(); vivo(); };
+      const bq0 = formHost.querySelector('#bu-sp-q0'), bq1 = formHost.querySelector('#bu-sp-q1'), iSp = formHost.querySelector('#bu-sp'), i3n = formHost.querySelector('#bu-etq-u');
+      if (bq0 && iSp) bq0.onclick = () => { iSp.value = '0'; if (i3n) i3n.checked = false; leer2(); vivo(); };
+      if (bq1 && iSp) bq1.onclick = () => { iSp.value = '1'; if (i3n) i3n.checked = false; leer2(); vivo(); };
+      if (i3n) i3n.onchange = () => { leer2(); vivo(); };
       if (!conteo) {
         const elLote = formHost.querySelector('#bu-lote'); if (elLote) elLote.onchange = () => { leer2(); refrescarAvisoDup(false); };
         const elBod = formHost.querySelector('#bu-bod'); if (elBod) elBod.onchange = () => { leer2(); refrescarAvisoDup(false); };
@@ -1586,15 +1794,16 @@
             if (!sel.insumoId) throw new Error('Elige el producto y lote desde la lista (debe existir en el sistema).');
             const dif = num(sel.total) - num(sel.sistema) - num(sel.reservado), P0 = window.SAR_Progreso;
             /* primero se valida que las etiquetas se puedan crear (si no, el ajuste quedaría hecho sin etiquetas) */
-            const enC0 = Math.max(0, num(sel.total) - num(sel.sueltas)), g0 = { total: enC0, porCaja: sel.porCaja, cajas: num(sel.porCaja) > 0 ? 0 : sel.cajas, subPor: sel.tieneSub ? sel.subPor : 0, permitirSubIgualCaja: true }, pl0 = enC0 > 0 ? planCajas(g0) : [];
+            const enC0 = Math.max(0, num(sel.total) - num(sel.sueltas)), g0 = { total: enC0, porCaja: sel.porCaja, cajas: num(sel.porCaja) > 0 ? 0 : sel.cajas, subPor: sel.tieneSub ? sel.subPor : 0, permitirSubIgualCaja: true, etiquetarUnidades: !!sel.etiquetarUnidades }, pl0 = enC0 > 0 ? planCajas(g0) : [];
             if (enC0 > 0 && !pl0.length) throw new Error('Indica las unidades por caja grande (o cuántas cajas son).');
-            if (pl0.length > 300 || pl0.reduce((t, x) => t + 1 + x.hijos.length, 0) > 600) throw new Error('Serían demasiadas etiquetas: revisa las unidades por caja.');
+            const totFol0 = pl0.reduce((t, x) => t + 1 + x.hijos.length + (x.unidadesPorHijo || []).reduce((a, u) => a + u, 0), 0);
+            if (pl0.length > 300 || totFol0 > (sel.etiquetarUnidades ? 1500 : 600)) throw new Error('Serían demasiadas etiquetas: revisa las unidades por caja.');
             if (dif !== 0 && P0 && P0.confirmar && !(await P0.confirmar({ titulo: dif > 0 ? `¿Sumar ${dif} u. al stock?` : `¿Descontar ${-dif} u. (faltante)?`, texto: `<b>${esc(sel.nombre)}</b> · lote ${esc(sel.lote || 'S/L')}: sistema <b>${num(sel.sistema) + num(sel.reservado)}</b>, contado <b>${num(sel.total)}</b>.`, lineas: [esSuper ? `Se ${dif > 0 ? 'suman' : 'descuentan'} ${Math.abs(dif)} u. ${dif > 0 ? 'al' : 'del'} lote con un ajuste por conteo (código AJU).` : `Queda una solicitud de ajuste por ${dif > 0 ? '+' : ''}${dif} u. para el superadministrador.`, ...(dif < 0 ? ['Antes de confirmar un faltante, vuelve a contar ese lote.'] : [])], si: esSuper ? (dif > 0 ? 'Sumar y seguir' : 'Descontar y seguir') : 'Enviar solicitud y seguir', no: 'Revisar' }))) { btn.disabled = false; return; }
             msgConteo = await registrarConteo(sel);
           }
           const enC = Math.max(0, num(sel.total) - (conteo ? num(sel.sueltas) : 0));
           let l = [];
-          const gC = { ...sel, total: enC, subPor: sel.tieneSub ? sel.subPor : 0, permitirSubIgualCaja: true, cajas: conteo && !(num(sel.porCaja) > 0) ? sel.cajas : 0, origen: conteo ? 'conteo' : (p.entrega ? 'entrega' : (sel.rec ? 'recepcion' : 'manual')) };
+          const gC = { ...sel, total: enC, subPor: sel.tieneSub ? sel.subPor : 0, permitirSubIgualCaja: true, etiquetarUnidades: !!sel.etiquetarUnidades, cajas: conteo && !(num(sel.porCaja) > 0) ? sel.cajas : 0, origen: conteo ? 'conteo' : (p.entrega ? 'entrega' : (sel.rec ? 'recepcion' : 'manual')) };
           /* v21.340: si ya existe tanda activa para (producto, lote, bodega), evitar crear segunda tanda duplicada */
           if (enC > 0 && !conteo && !p.agregar && !p.entrega) {
             const tandasPrev = buscarTandasActivas(sel, await cargarActivos(true));
@@ -1727,8 +1936,15 @@
     todos.forEach(b => { if (b.folio) porFolio.set(String(b.folio), b); });
     const grupos = new Map();
     todos.forEach(b => {
-      const p = (b.nivel === 'interior' && b.padre && porFolio.get(String(b.padre))) || null;
-      const refB = p || b;
+      // Resolver ancestro raíz (Master) para agrupar Subcajas y Unidades internas en la misma tanda
+      let refB = b;
+      const vistosR = new Set([String(b.folio || '')]);
+      while (refB && (refB.nivel === 'interior' || (esUnidad(refB) && refB.enCaja)) && (refB.abuelo || refB.padre)) {
+        const nextF = String(refB.abuelo || refB.padre || '');
+        if (!nextF || vistosR.has(nextF) || !porFolio.has(nextF)) break;
+        vistosR.add(nextF);
+        refB = porFolio.get(nextF);
+      }
       const esAnul = anulado(b);
       const origenKey = refB.ingresoOpId
         ? 'ing:' + String(refB.ingresoOpId)
@@ -2115,40 +2331,121 @@
   async function leerCajasTx(tx, F, D, cajas, opc) {
     const o = opc || {}, rf = (fo) => F.doc(D, 'Contadores', 'bulto-' + fo), mapa = new Map();
     const traer = async (fo) => { if (!fo || mapa.has(fo)) return mapa.get(fo); const sn = await tx.get(rf(fo)); const d = sn.exists() ? { ...sn.data() } : null; mapa.set(fo, d); return d; };
+    const traerAncestros = async (b) => {
+      const vis = new Set([b && b.folio]);
+      let cur = b && b.padre;
+      while (cur && !vis.has(cur)) {
+        vis.add(cur);
+        const pa = await traer(cur);
+        cur = pa && pa.padre;
+      }
+    };
+    const traerDescendientesBFS = async (b) => {
+      const vis = new Set([b && b.folio]);
+      const cola = Array.isArray(b && b.hijos) ? b.hijos.slice() : [];
+      while (cola.length) {
+        const h = cola.shift();
+        if (!h || vis.has(h)) continue;
+        vis.add(h);
+        const hd = await traer(h);
+        if (hd && Array.isArray(hd.hijos)) hd.hijos.forEach(nh => { if (nh && !vis.has(nh)) cola.push(nh); });
+      }
+    };
+    const ancestrosEnMapa = (b) => {
+      const out = [], vis = new Set([b && b.folio]);
+      let cur = b && b.padre;
+      while (cur && !vis.has(cur)) {
+        vis.add(cur);
+        const pa = mapa.get(cur);
+        if (!pa) break;
+        out.push(cur);
+        cur = pa.padre;
+      }
+      return out;
+    };
+    const descendientesEnMapa = (b) => {
+      const out = [], vis = new Set([b && b.folio]);
+      const cola = Array.isArray(b && b.hijos) ? b.hijos.slice() : [];
+      while (cola.length) {
+        const h = cola.shift();
+        if (!h || vis.has(h)) continue;
+        vis.add(h);
+        const hd = mapa.get(h);
+        if (!hd) continue;
+        out.push(h);
+        if (Array.isArray(hd.hijos)) hd.hijos.forEach(nh => { if (nh && !vis.has(nh)) cola.push(nh); });
+      }
+      return out;
+    };
     const plan = [];
-    for (const c of (cajas || [])) { const b = await traer(c.folio); if (!b || esTag(b)) continue; if (anulado(b)) throw new Error(mensajeAnulado(b)); const q = Math.max(0, Math.floor(num(c.qty))); if (!q) continue;
-      if (esUnidad(b)) { if (q > 1) throw new Error(`${b.folio} es una unidad etiquetada: sale de a 1.`); if (['ENTREGADA', 'VACIA'].includes(b.estado)) throw new Error(`${b.folio} ya salió (${b.estado === 'ENTREGADA' ? 'entregada' : 'vacía'}).`); plan.push({ b, q: 1, entera: true, unidad: true }); continue; }   /* v21.281: no toca su caja madre (ya se restó al sacarla) */
+    for (const c of (cajas || [])) {
+      const b = await traer(c.folio); if (!b || esTag(b)) continue; if (anulado(b)) throw new Error(mensajeAnulado(b)); const q = Math.max(0, Math.floor(num(c.qty))); if (!q) continue;
+      if (esUnidad(b)) {
+        if (q > 1) throw new Error(`${b.folio} es una unidad etiquetada: sale de a 1.`);
+        if (['ENTREGADA', 'VACIA'].includes(b.estado)) throw new Error(`${b.folio} ya salió (${b.estado === 'ENTREGADA' ? 'entregada' : 'vacía'}).`);
+        if (b.enCaja === true && b.padre) await traerAncestros(b);
+        plan.push({ b, q: 1, entera: true, unidad: true, enCaja: b.enCaja === true });
+        continue;
+      }
       const entera = q >= num(b.contenido) && num(b.contenido) > 0;
-      if (b.nivel === 'interior' && b.padre) await traer(b.padre);
-      if (Array.isArray(b.hijos) && entera) for (const h of b.hijos) await traer(h);
-      plan.push({ b, q, entera }); }
-    /* una caja pequeña y su caja grande en el mismo movimiento contarían dos veces la misma mercadería */
-    if (!o.soloTraslado) { const fs2 = new Set(plan.map(x => x.b.folio)); if (plan.some(x => !x.unidad && x.b.padre && fs2.has(x.b.padre))) throw new Error('Se eligió una caja grande y también una de sus cajas pequeñas: quita una de las dos.'); }
+      if (b.padre) await traerAncestros(b);
+      if (Array.isArray(b.hijos) && entera) await traerDescendientesBFS(b);
+      plan.push({ b, q, entera, unidad: false, enCaja: false });
+    }
+    /* anti-doble-escaneo en toda la cadena de ancestros (Master+Subcaja, Subcaja+Unidad, Master+Unidad) */
+    if (!o.soloTraslado) {
+      const fs2 = new Set(plan.map(x => x.b.folio));
+      for (const x of plan) {
+        if (x.unidad && !x.enCaja) continue;
+        const ancs = ancestrosEnMapa(x.b);
+        if (x.b.abuelo && !ancs.includes(x.b.abuelo)) ancs.push(x.b.abuelo);
+        if (ancs.some(a => fs2.has(a))) throw new Error('Se eligió una caja y también uno de sus contenidos (subcaja o unidad): quita uno de los dos.');
+      }
+    }
     return (extra) => {
       const ex = extra || {}, refFinal = ex.ref || o.ref || '', destInsumoId = ex.destinoInsumoId || o.destinoInsumoId || '';
       const ubicDestFinal = ex.ubicacionDestino !== undefined ? normUbic(ex.ubicacionDestino) : (o.ubicacionDestino !== undefined ? normUbic(o.ubicacionDestino) : null);
       const ahora = new Date().toISOString(), por = usuario(), cambios = new Map();
       const mod = (b, campos, accion, det) => { const prev = cambios.get(b.folio) || { ...b }; Object.assign(prev, campos); prev.historial = (prev.historial || b.historial || []).concat([{ accion, por, en: ahora, ...det }]).slice(-40); prev.actualizado = ahora; cambios.set(b.folio, prev); return prev; };
       const actual = (fo) => cambios.get(fo) || mapa.get(fo);
+      const descontarAncestros = (b0, sale, origenFol) => {
+        const vis = new Set([b0.folio]);
+        let cur = b0.padre;
+        while (cur && !vis.has(cur)) {
+          vis.add(cur);
+          const pa = actual(cur);
+          if (!pa || anulado(pa)) break;
+          const r = Math.max(0, num(pa.contenido) - sale);
+          mod(pa, { contenido: r, estado: r > 0 ? 'ABIERTA' : 'VACIA' }, 'SALIDA', { qty: sale, ref: refFinal, porInterior: origenFol });
+          cur = pa.padre;
+        }
+      };
       if (o.soloTraslado) {
         plan.forEach(({ b: b0 }) => {
           const b = actual(b0.folio), ubDe = ubicacionActualDe(b);
           if (b.bodega === 'En tránsito' && esUnidad(b)) { mod(b, { bodega: o.destino, bodegaActual: o.destino, ubicacionActual: ubicDestFinal, ...(destInsumoId ? { insumoId: destInsumoId } : {}) }, 'TRASLADO', { ref: refFinal, de: 'En tránsito', a: o.destino, ubicacionDe: ubDe, ubicacionA: ubicDestFinal, recibido: true }); return; }
           if (b.bodega === 'En tránsito') {
             mod(b, { bodega: o.destino, bodegaActual: o.destino, ubicacionActual: ubicDestFinal, ...(destInsumoId ? { insumoId: destInsumoId } : {}) }, 'TRASLADO', { ref: refFinal, de: 'En tránsito', a: o.destino, ubicacionDe: ubDe, ubicacionA: ubicDestFinal, recibido: true });
-            (b.hijos || []).forEach(h => { const hb = actual(h); if (hb && hb.bodega === 'En tránsito') mod(hb, { bodega: o.destino, bodegaActual: o.destino, ubicacionActual: ubicDestFinal, ...(destInsumoId ? { insumoId: destInsumoId } : {}) }, 'TRASLADO', { ref: refFinal, de: 'En tránsito', a: o.destino, ubicacionDe: ubicacionActualDe(hb), ubicacionA: ubicDestFinal, recibido: true }); });
+            descendientesEnMapa(b).forEach(h => {
+              const hb = actual(h);
+              if (hb && hb.bodega === 'En tránsito') mod(hb, { bodega: o.destino, bodegaActual: o.destino, ubicacionActual: ubicDestFinal, ...(destInsumoId ? { insumoId: destInsumoId } : {}) }, 'TRASLADO', { ref: refFinal, de: 'En tránsito', a: o.destino, ubicacionDe: ubicacionActualDe(hb), ubicacionA: ubicDestFinal, recibido: true });
+            });
           }
         });
         cambios.forEach((x, fo) => tx.set(rf(fo), x, { merge: true })); if (cambios.size) invalidarCacheBultos(); return;
       }   /* recepción de una reposición: la caja llega a su bodega */
-      /* v21.289 + Bloque 4 LPN: directo = transferencia/ubicación inmediata (actualiza bodegaActual, ubicacionActual e insumoId destino solo en traspaso completo) */
+      /* v21.289 + Bloque 4 LPN + v21.348 (3 niveles recursivos) */
       const enViaje = o.directo ? o.destino : 'En tránsito', camino = o.directo ? { recibido: true } : { enCamino: true };
       const ubDestAplicada = o.directo ? ubicDestFinal : null;
-      plan.forEach(({ b: b0, q, entera, unidad }) => {
+      plan.forEach(({ b: b0, q, entera, unidad, enCaja }) => {
         if (unidad) {
           const u = actual(b0.folio), bodDeU = bodegaActualDe(u), ubDeU = ubicacionActualDe(u);
-          if (o.destino) mod(u, { bodega: enViaje, bodegaActual: enViaje, ubicacionActual: ubDestAplicada, ...(o.directo && destInsumoId ? { insumoId: destInsumoId } : {}) }, 'TRASLADO', { qty: 1, ref: refFinal, de: bodDeU, a: o.destino, ubicacionDe: ubDeU, ubicacionA: ubDestAplicada, ...camino });
-          else mod(u, { contenido: 0, estado: 'ENTREGADA' }, 'SALIDA', { qty: 1, ref: refFinal });
+          if (o.destino) {
+            mod(u, { bodega: enViaje, bodegaActual: enViaje, ubicacionActual: ubDestAplicada, ...(o.directo && destInsumoId ? { insumoId: destInsumoId } : {}), ...(enCaja && u.padre ? { padre: null, padreAntes: u.padre, enCaja: false } : {}) }, 'TRASLADO', { qty: 1, ref: refFinal, de: bodDeU, a: o.destino, ubicacionDe: ubDeU, ubicacionA: ubDestAplicada, ...camino });
+          } else {
+            mod(u, { contenido: 0, estado: 'ENTREGADA' }, 'SALIDA', { qty: 1, ref: refFinal });
+          }
+          if (enCaja && b0.padre) descontarAncestros(b0, 1, b0.folio);
           return;
         }
         const b = actual(b0.folio), tiene = num(b.contenido), sale = Math.min(q, tiene), bodDe = bodegaActualDe(b), ubDe = ubicacionActualDe(b);
@@ -2159,14 +2456,18 @@
           /* Traspaso o salida parcial: mantiene bodegaActual, ubicacionActual e insumoId en origen */
           mod(b, { contenido: tiene - sale, estado: tiene - sale > 0 ? 'ABIERTA' : 'VACIA', ...(bodDe ? { bodegaActual: bodDe } : {}) }, 'SALIDA', { ...det, parcial: true, ...(o.destino ? { de: bodDe, destino: o.destino } : {}) });
         }
-        if (b.nivel === 'interior' && b.padre && actual(b.padre)) { const pa = actual(b.padre), r = Math.max(0, num(pa.contenido) - sale); mod(pa, { contenido: r, estado: r > 0 ? 'ABIERTA' : 'VACIA' }, 'SALIDA', { qty: sale, ref: refFinal, porInterior: b.folio }); }
-        if (Array.isArray(b.hijos) && entera) b.hijos.forEach(h => {
-          const hb = actual(h);
-          if (hb && hb.estado !== 'VACIA') {
-            if (o.destino) mod(hb, { bodega: enViaje, bodegaActual: enViaje, ubicacionActual: ubDestAplicada, ...(o.directo && destInsumoId ? { insumoId: destInsumoId } : {}) }, 'TRASLADO', { ref: refFinal, de: bodegaActualDe(hb) || bodDe, a: o.destino, ubicacionDe: ubicacionActualDe(hb) || ubDe, ubicacionA: ubDestAplicada, enCajaGrande: b.folio, ...camino });
-            else mod(hb, { contenido: 0, estado: 'VACIA' }, 'SALIDA', { ref: refFinal, enCajaGrande: b.folio });
-          }
-        });
+        if (b0.padre) descontarAncestros(b0, sale, b0.folio);
+        if (entera) {
+          descendientesEnMapa(b0).forEach(h => {
+            const hb = actual(h);
+            if (!hb || anulado(hb) || ['VACIA', 'ENTREGADA'].includes(hb.estado)) return;
+            if (o.destino) {
+              mod(hb, { bodega: enViaje, bodegaActual: enViaje, ubicacionActual: ubDestAplicada, ...(o.directo && destInsumoId ? { insumoId: destInsumoId } : {}) }, 'TRASLADO', { ref: refFinal, de: bodegaActualDe(hb) || bodDe, a: o.destino, ubicacionDe: ubicacionActualDe(hb) || ubDe, ubicacionA: ubDestAplicada, enCajaGrande: b.folio, ...camino });
+            } else {
+              mod(hb, { contenido: 0, estado: esUnidad(hb) ? 'ENTREGADA' : 'VACIA' }, 'SALIDA', { ref: refFinal, enCajaGrande: b.folio });
+            }
+          });
+        }
       });
       cambios.forEach((x, fo) => tx.set(rf(fo), x, { merge: true }));
       if (cambios.size) invalidarCacheBultos();
@@ -2247,6 +2548,15 @@
                 const qh = th - bh;
                 mod(h, { contenido: qh, estado: qh > 0 ? 'ABIERTA' : 'VACIA' }, { qty: bh, quedan: qh, contenido: qh, ref: o.ref || '', enCajaGrande: b.folio });
                 excH -= bh;
+                if (Array.isArray(h.hijos) && h.hijos.length) {
+                  const uAct = h.hijos.map(actual).filter(u => u && esUnidad(u) && !anulado(u) && !['VACIA', 'ENTREGADA'].includes(u.estado) && num(u.contenido) > 0);
+                  let excU = uAct.length - qh;
+                  for (const u0 of uAct) {
+                    if (excU <= 0) break;
+                    mod(actual(u0.folio), { contenido: 0, estado: 'ENTREGADA' }, { qty: 1, quedan: 0, contenido: 0, ref: o.ref || '', enCajaGrande: h.folio });
+                    excU--;
+                  }
+                }
               }
             }
           }
@@ -2257,14 +2567,22 @@
       return tocados;
     };
   }
-  /** v21.243: salida desde una caja pistoleada (p. ej. al despachar una solicitud): baja su contenido y lo deja en el historial.
-   *  Caja interior → baja también la caja grande (y la marca abierta). Caja grande con `cajasChicas` → esas interiores salen enteras (VACIA en la caja). */
-  async function sacar(folio, qty, ref, cajasChicas) {
+  /** v21.243 / v21.348: salida desde una caja pistoleada; propaga recursivamente hacia ancestros (Subcaja -> Master) y descendientes. */
+  async function sacar(folio, qty, refDoc, cajasChicas) {
     const b = await leer(folio); if (!b) throw new Error(folio + ' no existe.'); if (esTag(b)) throw new Error(avisoTag(folio)); if (esUnidad(b)) throw new Error(`${folio} es una unidad etiquetada, no una caja.`); if (anulado(b)) throw new Error(folio + ' fue anulada y no tiene stock activo.'); const q = Math.max(0, Math.floor(num(qty))); if (!q) return b;
     const baja = (x, n) => { const r = Math.max(0, num(x.contenido) - n); return { contenido: r, estado: r > 0 ? 'ABIERTA' : 'VACIA' }; };
-    await guardar(b, (x) => baja(x, q), 'SALIDA', { qty: q, ref: ref || '' });
-    if (b.nivel === 'interior' && b.padre) { const pa = await leer(b.padre); if (pa) await guardar(pa, (x) => baja(x, q), 'SALIDA', { qty: q, ref: ref || '', porInterior: folio }); }
-    else if (Array.isArray(b.hijos) && num(cajasChicas) > 0) { let k = 0; for (const h of b.hijos) { if (k >= num(cajasChicas)) break; const hb = await leer(h); if (hb && hb.estado !== 'VACIA') { await guardar(hb, { contenido: 0, estado: 'VACIA' }, 'SALIDA', { qty: num(hb.contenido), ref: ref || '', enCajaGrande: folio }); k++; } } }
+    await guardar(b, (x) => baja(x, q), 'SALIDA', { qty: q, ref: refDoc || '' });
+    // Propagación recursiva hacia arriba (Subcaja -> Master -> ...)
+    const visAnc = new Set([folio]);
+    let curP = b.padre;
+    while (curP && !visAnc.has(curP)) {
+      visAnc.add(curP);
+      const pa = await leer(curP);
+      if (!pa) break;
+      await guardar(pa, (x) => baja(x, q), 'SALIDA', { qty: q, ref: refDoc || '', porInterior: folio });
+      curP = pa.padre;
+    }
+    if (!b.padre && Array.isArray(b.hijos) && num(cajasChicas) > 0) { let k = 0; for (const h of b.hijos) { if (k >= num(cajasChicas)) break; const hb = await leer(h); if (hb && hb.estado !== 'VACIA') { await guardar(hb, { contenido: 0, estado: 'VACIA' }, 'SALIDA', { qty: num(hb.contenido), ref: refDoc || '', enCajaGrande: folio }); k++; } } }
     return b;
   }
   // ---------------- sacar unidades de una caja (v21.281) ----------------
@@ -2350,13 +2668,23 @@
       const sB = await tx.get(ref(folio)), b = sB.exists() ? { ...sB.data() } : null;
       let ins = null; if (b && b.insumoId) { const sI = await tx.get(f.doc(f.collection(D, 'Insumos'), b.insumoId)); ins = sI.exists() ? sI.data() : null; }
       const mal = rechazoSacar(b, q, ins); if (mal) throw new Error(mal);
-      let pa = null; if (b.nivel === 'interior' && b.padre) { const sP = await tx.get(ref(b.padre)); pa = sP.exists() ? { ...sP.data() } : null; }
+      const ancestros = [];
+      const visAnc = new Set([folio]);
+      let curP = b && b.padre;
+      while (curP && !visAnc.has(curP)) {
+        visAnc.add(curP);
+        const sP = await tx.get(ref(curP));
+        if (!sP.exists()) break;
+        const paDoc = { ...sP.data(), folio: curP };
+        ancestros.push(paDoc);
+        curP = paDoc.padre;
+      }
       const ahora = new Date().toISOString(), por = usuario(), tenia = num(b.contenido), quedan = tenia - q, emit = num(b.unidadesEmitidas);
       const filas = [];
       if (b.estado === 'CERRADA') filas.push(filaEvento(b, 'ABIERTA', { qty: 0, quedan: tenia }, por, ahora));
       filas.push(filaEvento(b, 'SACA', { qty: q, quedan, unis: folios, motivo: o.motivo }, por, ahora));
       tx.set(ref(folio), { contenido: quedan, estado: quedan > 0 ? 'ABIERTA' : 'VACIA', ...(b.abiertaEn && b.estado !== 'CERRADA' ? {} : { abiertaEn: ahora, abiertaPor: por }), unidadesEmitidas: emit + q, historial: (b.historial || []).concat(filas).slice(-40), actualizado: ahora }, { merge: true });
-      if (pa) { const rp = Math.max(0, num(pa.contenido) - q); tx.set(ref(b.padre), { contenido: rp, estado: rp > 0 ? 'ABIERTA' : 'VACIA', ...(pa.abiertaEn && pa.estado !== 'CERRADA' ? {} : { abiertaEn: ahora, abiertaPor: por }), unidadesEmitidas: num(pa.unidadesEmitidas) + q, historial: (pa.historial || []).concat([filaEvento(pa, 'SACA', { qty: q, quedan: rp, unis: folios, porInterior: folio }, por, ahora)]).slice(-40), actualizado: ahora }, { merge: true }); }   /* sin evbulto propio: el evento ya está en el de la caja interior */
+      ancestros.forEach(pa => { const rp = Math.max(0, num(pa.contenido) - q); tx.set(ref(pa.folio), { contenido: rp, estado: rp > 0 ? 'ABIERTA' : 'VACIA', ...(pa.abiertaEn && pa.estado !== 'CERRADA' ? {} : { abiertaEn: ahora, abiertaPor: por }), unidadesEmitidas: num(pa.unidadesEmitidas) + q, historial: (pa.historial || []).concat([filaEvento(pa, 'SACA', { qty: q, quedan: rp, unis: folios, porInterior: folio }, por, ahora)]).slice(-40), actualizado: ahora }, { merge: true }); });   /* sin evbulto propio: el evento ya está en la caja origen */
       const unis = folios.map((fo, k) => armarUnidad(b, fo, emit + k + 1, por, ahora)); unis.forEach(u => tx.set(ref(u.folio), u));
       if (filas.length > 1) tx.set(rA, docEvento(b, filas[0]));
       tx.set(rE, docEvento(b, filas[filas.length - 1]));
@@ -2540,9 +2868,10 @@
         if (b.estado === 'VACIA') { res.innerHTML = fichaBulto(b) + '<p class="si-v">Esta caja figura vacía: no suma. Si tiene producto, ábrela desde «Escanear bulto».</p>'; return; }
         /* v21.238: niveles. Caja grande cerrada = todo su contenido (sus interiores quedan contadas); si la caja grande está abierta,
            se pistolean sus cajas interiores y se pregunta solo por las unidades sueltas dentro de ella. Pistolear una interior marca abierta su caja grande. */
-        if (b.nivel === 'interior' && b.padre) {
-          if (grandesCerradas.has(b.padre)) { res.innerHTML = `<p class="si-v">${esc(folio)} va dentro de ${esc(b.padre)}, que ya se contó cerrada: no se suma dos veces.</p>`; return; }
-          abiertosPadre.add(b.padre);
+        if (b.nivel === 'interior' && (b.padre || b.abuelo)) {
+          if ((b.padre && grandesCerradas.has(b.padre)) || (b.abuelo && grandesCerradas.has(b.abuelo))) { res.innerHTML = `<p class="si-v">${esc(folio)} va dentro de ${esc(b.padre || b.abuelo)}, que ya se contó cerrada: no se suma dos veces.</p>`; return; }
+          if (b.padre) abiertosPadre.add(b.padre);
+          if (b.abuelo) abiertosPadre.add(b.abuelo);
           abrirPadre(b);
         }
         const grande = Array.isArray(b.hijos) && b.hijos.length;
@@ -2709,27 +3038,43 @@
       const u50 = cfg.impresora50x30;
       const al100 = u100 ? (ZP.aliasDe(u100, cfg) || 'Zebra Grande 100x60') : '';
       const al50 = u50 ? (ZP.aliasDe(u50, cfg) || 'Zebra Pequeña 50x30') : '';
+      const off100 = cfg.offset100x60 || { x: 0, y: 0 };
+      const off50 = cfg.offset50x30 || { x: 0, y: 0 };
 
       host.innerHTML = `<div class="zb-cfg-box">
         ${bannerEst}<!-- guardian-ok: bannerEst escapa todos los campos con esc() y Number() -->
         <div class="zb-cfg-sec">
-          <div class="zb-cfg-row">
-            <label class="bu-l">Zebra Grande (100 × 60 mm)
-              <select id="zb-sel-100" class="si-in">${opciones(u100)}<!-- guardian-ok: opciones escapa todo con esc() --></select>
-            </label>
-            <label class="bu-l">Alias identificador
-              <input type="text" id="zb-al-100" class="si-in" maxlength="36" placeholder="Ej.: Zebra Grande 100x60" value="${esc(al100)}" autocomplete="off">
-            </label>
-            <button type="button" class="btn btn-secondary btn-sm zb-btn-test" id="zb-test-100"${u100 ? '' : ' disabled'}>Imprimir prueba / ID</button>
+          <div class="zb-cfg-card">
+            <div class="zb-cfg-row">
+              <label class="bu-l">Zebra Grande (100 × 60 mm)
+                <select id="zb-sel-100" class="si-in">${opciones(u100)}<!-- guardian-ok: opciones escapa todo con esc() --></select>
+              </label>
+              <label class="bu-l">Alias identificador
+                <input type="text" id="zb-al-100" class="si-in" maxlength="36" placeholder="Ej.: Zebra Grande 100x60" value="${esc(al100)}" autocomplete="off">
+              </label>
+              <button type="button" class="btn btn-secondary btn-sm zb-btn-test" id="zb-test-100"${u100 ? '' : ' disabled'}>Imprimir prueba / ID</button>
+            </div>
+            <div class="zb-cfg-off">
+              <label class="bu-l">Ajuste X 100×60 (mm)<input type="number" id="zb-offx-100" class="si-in" min="-5" max="5" step="0.5" value="${Number(off100.x || 0)}"></label>
+              <label class="bu-l">Ajuste Y 100×60 (mm)<input type="number" id="zb-offy-100" class="si-in" min="-5" max="5" step="0.5" value="${Number(off100.y || 0)}"></label>
+              <small class="zb-cfg-off-hint">Solo aplica a esta impresora 100×60 (-5 a +5 mm, paso 0.5).</small>
+            </div>
           </div>
-          <div class="zb-cfg-row">
-            <label class="bu-l">Zebra Pequeña (50 × 30 mm)
-              <select id="zb-sel-50" class="si-in">${opciones(u50)}<!-- guardian-ok: opciones escapa todo con esc() --></select>
-            </label>
-            <label class="bu-l">Alias identificador
-              <input type="text" id="zb-al-50" class="si-in" maxlength="36" placeholder="Ej.: Zebra Pequeña 50x30" value="${esc(al50)}" autocomplete="off">
-            </label>
-            <button type="button" class="btn btn-secondary btn-sm zb-btn-test" id="zb-test-50"${u50 ? '' : ' disabled'}>Imprimir prueba / ID</button>
+          <div class="zb-cfg-card">
+            <div class="zb-cfg-row">
+              <label class="bu-l">Zebra Pequeña (50 × 30 mm)
+                <select id="zb-sel-50" class="si-in">${opciones(u50)}<!-- guardian-ok: opciones escapa todo con esc() --></select>
+              </label>
+              <label class="bu-l">Alias identificador
+                <input type="text" id="zb-al-50" class="si-in" maxlength="36" placeholder="Ej.: Zebra Pequeña 50x30" value="${esc(al50)}" autocomplete="off">
+              </label>
+              <button type="button" class="btn btn-secondary btn-sm zb-btn-test" id="zb-test-50"${u50 ? '' : ' disabled'}>Imprimir prueba / ID</button>
+            </div>
+            <div class="zb-cfg-off">
+              <label class="bu-l">Ajuste X 50×30 (mm)<input type="number" id="zb-offx-50" class="si-in" min="-5" max="5" step="0.5" value="${Number(off50.x || 0)}"></label>
+              <label class="bu-l">Ajuste Y 50×30 (mm)<input type="number" id="zb-offy-50" class="si-in" min="-5" max="5" step="0.5" value="${Number(off50.y || 0)}"></label>
+              <small class="zb-cfg-off-hint">Solo aplica a esta impresora 50×30 (+X mueve a la derecha, sin afectar la 100×60).</small>
+            </div>
           </div>
         </div>
         <div class="zb-cfg-cal">
@@ -2739,14 +3084,8 @@
               <option value="300"${cfg.dpi === 300 ? ' selected' : ''}>300 dpi</option>
             </select>
           </label>
-          <label class="bu-l">Ajuste X (dots)
-            <input type="number" id="zb-offx" class="si-in" min="-120" max="120" step="1" value="${Number(cfg.offsetX)}">
-          </label>
-          <label class="bu-l">Ajuste Y (dots)
-            <input type="number" id="zb-offy" class="si-in" min="-120" max="120" step="1" value="${Number(cfg.offsetY)}">
-          </label>
         </div>
-        <p class="si-v" style="margin:6px 0 0;">Estas preferencias se guardan solo en este computador. En tandas mixtas (100×60 + 50×30) Visor envía cada tamaño automáticamente a su impresora.</p>
+        <p class="si-v" style="margin:6px 0 0;">Estas preferencias se guardan solo en este computador. Cada impresora mantiene su propia calibración X/Y y en tandas mixtas Visor envía ambas en paralelo.</p>
         <div class="fp-facc" style="display:flex;gap:8px;justify-content:flex-end;margin-top:14px;">
           <button type="button" class="btn btn-secondary" id="zb-cerrar">Cerrar</button>
           <button type="button" class="btn btn-primary" id="zb-guardar">Guardar configuración</button>
@@ -2766,8 +3105,14 @@
           impresora50x30: s50,
           aliasPorUid: aliasMap,
           dpi: Number((host.querySelector('#zb-dpi') || {}).value || 203),
-          offsetX: Number((host.querySelector('#zb-offx') || {}).value || 0),
-          offsetY: Number((host.querySelector('#zb-offy') || {}).value || 0)
+          offset100x60: {
+            x: Number((host.querySelector('#zb-offx-100') || {}).value || 0),
+            y: Number((host.querySelector('#zb-offy-100') || {}).value || 0)
+          },
+          offset50x30: {
+            x: Number((host.querySelector('#zb-offx-50') || {}).value || 0),
+            y: Number((host.querySelector('#zb-offy-50') || {}).value || 0)
+          }
         };
       };
 
@@ -2839,33 +3184,39 @@
     const derivarEstado = () => {
       padre = maestras[0] || padre || null;
       const intsPuros = intsTodos.filter(h => h && !anulado(h) && h.estado !== 'VACIA' && num(h.contenido) > 0);
-      const unisActivas = unisTodos.filter(u => u && !anulado(u) && u.estado !== 'VACIA');
+      const unisActivas = unisTodos.filter(u => u && !anulado(u) && u.estado !== 'VACIA' && u.estado !== 'ENTREGADA');
+      const intsPend = intsPuros.filter(h => !esImpresa(h));
+      const unisPend = unisActivas.filter(u => !esImpresa(u));
+      const intsUso = o.soloPendientes ? intsPend : intsPuros;
+      const unisUso = o.soloPendientes ? unisPend : unisActivas;
       const intsActivos = [...intsPuros, ...unisActivas];
-      const intsPend = intsActivos.filter(h => !esImpresa(h));
-      const usarSoloPend = o.soloPendientes ? intsPend : intsActivos;
       const soloUnidades = !maestras.length && !intsPuros.length && unisActivas.length > 0;
       const refMeta = padre || maestras[0] || unisActivas[0] || intsPuros[0] || {};
       const padreImp = maestras.some(esImpresa);
       const totalUnidades = maestras.reduce((s, b) => s + num(b && b.contenido), 0);
-      const tituloInt = soloUnidades
-        ? `Etiquetas de Unidad (${Number(usarSoloPend.length)})`
-        : (unisActivas.length && intsPuros.length
-          ? `Etiquetas Interiores y de Unidad (${Number(usarSoloPend.length)})`
-          : (unisActivas.length ? `Etiquetas de Unidad (${Number(usarSoloPend.length)})` : `Etiquetas Interiores / Contenido (${Number(usarSoloPend.length)})`));
-      const descInt = subtituloInterioresModal({ maestras, padre, intsPuros, unisActivas, intsPend, intsActivos, usarSoloPend });
-      return { intsPuros, unisActivas, intsActivos, intsPend, usarSoloPend, soloUnidades, refMeta, padreImp, totalUnidades, tituloInt, descInt };
+      const tituloInt = `Etiquetas Interiores / Subcajas (${Number(intsUso.length)})`;
+      const descInt = subtituloInterioresModal({ maestras, padre, intsPuros, unisActivas: [], intsPend, intsActivos: intsPuros, usarSoloPend: intsUso });
+      const tituloUni = `Etiquetas de Unidad (${Number(unisUso.length)})`;
+      const hayUniEnCaja = unisActivas.some(u => u && u.enCaja);
+      const descUni = !unisUso.length
+        ? 'Sin etiquetas de unidad activas'
+        : (hayUniEnCaja
+          ? `${Number(unisUso.length)} unidad${unisUso.length === 1 ? '' : 'es'} interna${unisUso.length === 1 ? '' : 's'} («Va dentro de» su subcaja)${unisPend.length && unisPend.length < unisActivas.length ? ` · ${Number(unisPend.length)} sin imprimir` : ''}`
+          : `${Number(unisUso.length)} etiqueta${unisUso.length === 1 ? '' : 's'} de unidad suelta${unisUso.length === 1 ? '' : 's'}${unisPend.length && unisPend.length < unisActivas.length ? ` · ${Number(unisPend.length)} sin imprimir` : ''}`);
+      return { intsPuros, unisActivas, intsActivos, intsPend, unisPend, intsUso, unisUso, soloUnidades, refMeta, padreImp, totalUnidades, tituloInt, descInt, tituloUni, descUni, hayUniEnCaja };
     };
     let st = derivarEstado();
     const chkPadreDef = maestras.length ? (o.preseleccionarPadre != null ? !!o.preseleccionarPadre : true) : false;
-    const chkIntDef = st.soloUnidades ? true : (o.preseleccionarInteriores != null ? !!o.preseleccionarInteriores : false);
+    const chkIntDef = st.intsUso.length ? (o.preseleccionarInteriores != null ? !!o.preseleccionarInteriores : false) : false;
+    const chkUniDef = st.unisUso.length ? (o.preseleccionarUnidades != null ? !!o.preseleccionarUnidades : (st.soloUnidades || o.preseleccionarInteriores !== false)) : false;
     const ZP = window.SAR_ZebraPrint || null;
     const cfgInit = ZP ? ZP.leerConfig() : { modoSalida: 'pdf', impresora100x60: '', impresora50x30: '' };
-    const fmtMaestraDef = normalizarFormato(o.formatoMaestra || '100x60');
     const fmtIntDef = formatoInteriorPorDefecto(o.formatoInterior || '100x60', cfgInit);
+    const fmtUniDef = normalizarFormato(o.formatoUnidad || '50x30');
     const incBodDef = !!o.incluirBodega;
     let modoSalida = ZP ? cfgInit.modoSalida : 'pdf';
     let estadoZebra = { ok: false, comprobando: !!ZP, impresoras: [] };
-    let prevGrupo = maestras.length ? 'maestra' : 'interior';
+    let prevGrupo = maestras.length ? 'maestra' : (st.intsUso.length ? 'interior' : 'unidad');
     let prevIdx = 0;
     let desgloseEditado = false;
 
@@ -2875,7 +3226,7 @@
       return 0;
     };
     const metaSubHtml = () => `${maestras.length ? `Caja ${esc((padre && padre.folio) || (maestras[0] && maestras[0].folio) || '')}${maestras.length > 1 ? ` (${Number(maestras.length)} cajas maestras)` : ''}` : `${Number(st.unisActivas.length)} etiqueta(s) de unidad`} · Lote <b>${esc(st.refMeta.lote || 'S/L')}</b>${st.refMeta.vence ? ' · Vence ' + esc(fechaCL(st.refMeta.vence)) : ''}${maestras.length ? ` · <b>${num(st.totalUnidades)} u.</b>${maestras.length === 1 && padre && padre.estado === 'ABIERTA' ? ' (Caja abierta)' : ''}` : ''} · ${esc(st.refMeta.bodega || '')}`;
-    const tabsHtml = () => `${maestras.length ? `<button type="button" class="bu-sel-prev__tab${prevGrupo === 'maestra' ? ' on' : ''}" data-pg="maestra">Caja Principal (${Number(maestras.length)})</button>` : ''}${st.usarSoloPend.length ? `<button type="button" class="bu-sel-prev__tab${prevGrupo === 'interior' ? ' on' : ''}" data-pg="interior">${st.soloUnidades ? 'Unidad' : 'Interior'} (${Number(st.usarSoloPend.length)})</button>` : ''}`;
+    const tabsHtml = () => `${maestras.length ? `<button type="button" class="bu-sel-prev__tab${prevGrupo === 'maestra' ? ' on' : ''}" data-pg="maestra">Caja Principal (${Number(maestras.length)})</button>` : ''}${st.intsUso.length ? `<button type="button" class="bu-sel-prev__tab${prevGrupo === 'interior' ? ' on' : ''}" data-pg="interior">Subcajas (${Number(st.intsUso.length)})</button>` : ''}${st.unisUso.length ? `<button type="button" class="bu-sel-prev__tab${prevGrupo === 'unidad' ? ' on' : ''}" data-pg="unidad">Unidades (${Number(st.unisUso.length)})</button>` : ''}`;
 
     return new Promise((resolve) => {
       const ov = ventana(o.titulo || 'Impresión de etiquetas generadas', `
@@ -2904,7 +3255,7 @@
                 <small class="emp-ejemplo">${/* guardian-ok: texto estático */ ejemploGuiaEmpaque('porCaja')}</small>
               </div>
               <div class="emp-col">
-                ${/* guardian-ok: htmlGuiaEmpaque genera SVG estático */ htmlGuiaEmpaque('interior', { id: 'bu-ed-guia-int', valor: uIntInicial() })}
+                ${/* guardian-ok: htmlGuiaEmpaque genera SVG estático */ htmlGuiaEmpaque('interior', { id: 'bu-ed-guia-int', valor: uIntInicial(), conUnidades: st.hayUniEnCaja })}
                 <label class="bu-l">Unidades por etiqueta interior<input id="bu-ed-int" type="number" min="0" step="1" class="si-in" value="${Number(uIntInicial())}" inputmode="numeric"></label>
                 <div class="emp-quick">
                   <button type="button" class="emp-quick-btn" id="bu-ed-q0">Solo caja (0)</button>
@@ -2913,8 +3264,10 @@
                 <small class="emp-ejemplo">${/* guardian-ok: texto estático */ ejemploGuiaEmpaque('interior')}</small>
               </div>
             </div>
+            <label class="bu-chk emp-chk-3n" id="bu-ed-etq-u-w" hidden><input type="checkbox" id="bu-ed-etq-u"${st.hayUniEnCaja ? ' checked' : ''}> Etiquetar también cada unidad dentro de las subcajas (3er nivel)</label>
             <div id="bu-ed-res" class="bu-ed-res"></div>
             <div id="bu-ed-warn" class="emp-warn-eq" hidden></div>
+            <div id="bu-ed-vol" class="emp-info-vol" hidden></div>
             <div class="bu-ed-acc">
               <button type="button" class="btn btn-secondary btn-sm" id="bu-ed-cancel">Cancelar</button>
               <button type="button" class="btn btn-primary btn-sm" id="bu-ed-aplicar">Aplicar nuevo desglose</button>
@@ -2937,14 +3290,19 @@
             ${maestras.length ? `<label class="reg-print-opt">
               <input type="checkbox" id="bu-sel-padre"${chkPadreDef ? ' checked' : ''}>
               <span><b id="bu-sel-lbl-p">Etiqueta Caja Principal (${Number(maestras.length)})</b><small id="bu-sel-sub-p">${esc((padre && padre.folio) || (maestras[0] && maestras[0].folio) || '')}${maestras.length > 1 ? ' … ' + esc(maestras[maestras.length - 1].folio || '') : ` · ${num(padre && padre.contenido)} u.`}${st.padreImp ? ' · ya impresa (se reimprimirá)' : ' · pendiente de imprimir'}</small></span>
-              <select id="bu-sel-fmt-m" class="si-in bu-sel-fmt" aria-label="Formato etiqueta caja principal"><option value="100x60"${fmtMaestraDef === '100x60' ? ' selected' : ''}>100×60 mm (Grande)</option><option value="50x30"${fmtMaestraDef === '50x30' ? ' selected' : ''}>50×30 mm (Pequeña)</option></select>
+              <span id="bu-sel-fmt-m" class="bu-sel-fmt-fijo" data-fmt="100x60" title="La caja principal siempre se imprime en 100×60 mm">100×60 mm (Grande)</span>
             </label>` : ''}
-            <label class="reg-print-opt${st.usarSoloPend.length ? '' : ' reg-print-opt--dis'}" id="bu-sel-opt-i">
-              <input type="checkbox" id="bu-sel-ints"${chkIntDef && st.usarSoloPend.length ? ' checked' : ''}${st.usarSoloPend.length ? '' : ' disabled'}>
+            <label class="reg-print-opt${st.intsUso.length ? '' : ' reg-print-opt--dis'}" id="bu-sel-opt-i"${st.soloUnidades ? ' hidden' : ''}>
+              <input type="checkbox" id="bu-sel-ints"${chkIntDef && st.intsUso.length ? ' checked' : ''}${st.intsUso.length ? '' : ' disabled'}>
               <span><b id="bu-sel-lbl-i">${st.tituloInt}</b><small id="bu-sel-sub-i">${st.descInt}</small></span><!-- guardian-ok: tituloInt y descInt usan Number() y esc() -->
-              <select id="bu-sel-fmt-i" class="si-in bu-sel-fmt" aria-label="Formato etiquetas interiores"${st.usarSoloPend.length ? '' : ' disabled'}><option value="100x60"${fmtIntDef === '100x60' ? ' selected' : ''}>100×60 mm (Grande)</option><option value="50x30"${fmtIntDef === '50x30' ? ' selected' : ''}>50×30 mm (Pequeña)</option></select>
+              <select id="bu-sel-fmt-i" class="si-in bu-sel-fmt" aria-label="Formato etiquetas subcajas"${st.intsUso.length ? '' : ' disabled'}><option value="100x60"${fmtIntDef === '100x60' ? ' selected' : ''}>100×60 mm (Grande)</option><option value="50x30"${fmtIntDef === '50x30' ? ' selected' : ''}>50×30 mm (Pequeña)</option></select>
             </label>
-            ${st.intsPend.length > 0 && st.intsPend.length < st.intsActivos.length && !o.soloPendientes ? `<label class="reg-print-sub" id="bu-sel-solopend-w"><input type="checkbox" id="bu-sel-solopend" checked> Imprimir únicamente las interiores pendientes (${Number(st.intsPend.length)} de ${Number(st.intsActivos.length)} activas)</label>` : ''}
+            <label class="reg-print-opt${st.unisUso.length ? '' : ' reg-print-opt--dis'}" id="bu-sel-opt-u"${st.unisUso.length ? '' : ' hidden'}>
+              <input type="checkbox" id="bu-sel-unis"${chkUniDef && st.unisUso.length ? ' checked' : ''}${st.unisUso.length ? '' : ' disabled'}>
+              <span><b id="bu-sel-lbl-u">${st.tituloUni}</b><small id="bu-sel-sub-u">${st.descUni}</small></span><!-- guardian-ok: tituloUni y descUni usan Number() -->
+              <select id="bu-sel-fmt-u" class="si-in bu-sel-fmt" aria-label="Formato etiquetas de unidad"${st.unisUso.length ? '' : ' disabled'}><option value="50x30"${fmtUniDef === '50x30' ? ' selected' : ''}>50×30 mm (Pequeña)</option><option value="100x60"${fmtUniDef === '100x60' ? ' selected' : ''}>100×60 mm (Grande)</option></select>
+            </label>
+            ${st.intsPend.length > 0 && st.intsPend.length < st.intsPuros.length && !o.soloPendientes ? `<label class="reg-print-sub" id="bu-sel-solopend-w"><input type="checkbox" id="bu-sel-solopend" checked> Imprimir únicamente las subcajas pendientes (${Number(st.intsPend.length)} de ${Number(st.intsPuros.length)} activas)</label>` : ''}
           </div>
           <label class="bu-chk" style="margin-top:8px;"><input type="checkbox" id="bu-sel-inc-bod"${incBodDef ? ' checked' : ''}> Incluir bodega actual en etiqueta (solo informativo)</label>
           <div class="zb-modo-bar" id="bu-zb-bar">
@@ -2958,8 +3316,8 @@
           <div id="bu-sel-err-box" class="zb-err-box" hidden></div>
           <div class="fp-facc" id="bu-sel-btns" style="display:flex;gap:8px;justify-content:flex-end;flex-wrap:wrap;margin-top:12px;">
             <button type="button" class="btn btn-secondary" id="bu-sel-guardar">${esc(o.textoGuardar || 'Solo guardar (imprimir después)')}</button>
-            <button type="button" class="btn btn-primary" id="bu-sel-imp-m" hidden style="display:none;"><i class="ph-bold ph-printer"></i> Imprimir Caja Principal</button>
-            <button type="button" class="btn btn-secondary" id="bu-sel-imp-i" hidden style="display:none;"><i class="ph-bold ph-printer"></i> Imprimir Interiores</button>
+            <button type="button" class="btn btn-primary" id="bu-sel-imp-m" hidden style="display:none;"><i class="ph-bold ph-printer"></i> 1. Imprimir 100×60 mm</button>
+            <button type="button" class="btn btn-secondary" id="bu-sel-imp-i" hidden style="display:none;"><i class="ph-bold ph-printer"></i> 2. Imprimir 50×30 mm</button>
             <button type="button" class="btn btn-primary" id="bu-sel-imp"><i class="ph-bold ph-printer"></i> Imprimir selección</button>
           </div>
         </div>`, { encima: true });
@@ -2967,13 +3325,14 @@
       let resuelto = false, impresasTot = 0;
       const fin = (val) => { if (resuelto) return; resuelto = true; ov.cerrar(); const out = { ...(val || {}), desgloseEditado }; if (typeof o.alCerrar === 'function') o.alCerrar(out); resolve(out); };
       ov._fin = () => { if (!resuelto) { resuelto = true; const r0 = { impreso: impresasTot > 0, cantidad: impresasTot, desgloseEditado }; if (typeof o.alCerrar === 'function') o.alCerrar(r0); resolve(r0); } };
-      const cP = ov.querySelector('#bu-sel-padre'), cI = ov.querySelector('#bu-sel-ints'), cSP = ov.querySelector('#bu-sel-solopend'), cBod = ov.querySelector('#bu-sel-inc-bod');
-      const sFM = ov.querySelector('#bu-sel-fmt-m'), sFI = ov.querySelector('#bu-sel-fmt-i');
+      const cP = ov.querySelector('#bu-sel-padre'), cI = ov.querySelector('#bu-sel-ints'), cU = ov.querySelector('#bu-sel-unis'), cSP = ov.querySelector('#bu-sel-solopend'), cBod = ov.querySelector('#bu-sel-inc-bod');
+      const sFI = ov.querySelector('#bu-sel-fmt-i'), sFU = ov.querySelector('#bu-sel-fmt-u');
       const bImp = ov.querySelector('#bu-sel-imp'), bImpM = ov.querySelector('#bu-sel-imp-m'), bImpI = ov.querySelector('#bu-sel-imp-i');
       const zbInfo = ov.querySelector('#bu-zb-info'), errBox = ov.querySelector('#bu-sel-err-box');
       const prevBody = ov.querySelector('#bu-sel-prev-body'), prevNav = ov.querySelector('#bu-sel-prev-nav'), prevPos = ov.querySelector('#bu-prev-pos'), prevTabs = ov.querySelector('#bu-sel-prev-tabs');
       const setVis = (el, mostrar) => { if (!el) return; el.hidden = !mostrar; el.style.display = mostrar ? '' : 'none'; };
-      const getInt = () => (cSP && !cSP.disabled && cSP.checked) ? st.intsPend : st.usarSoloPend;
+      const getInt = () => (cSP && !cSP.disabled && cSP.checked) ? st.intsPend : st.intsUso;
+      const getUni = () => st.unisUso;
 
       const enlazarTabsPrev = () => {
         ov.querySelectorAll('[data-pg]').forEach(t => t.onclick = () => { prevGrupo = t.dataset.pg; prevIdx = 0; pintarPreview(); });
@@ -2991,32 +3350,43 @@
         const liEl = ov.querySelector('#bu-sel-lbl-i'), siEl = ov.querySelector('#bu-sel-sub-i');
         if (liEl) liEl.textContent = st.tituloInt;
         if (siEl) siEl.innerHTML = st.descInt;   /* guardian-ok: descInt escapa con esc()/Number() */
-        const hayInt = st.usarSoloPend.length > 0;
-        if (optI) optI.classList.toggle('reg-print-opt--dis', !hayInt);
+        const hayInt = st.intsUso.length > 0;
+        if (optI) { optI.hidden = st.soloUnidades; optI.classList.toggle('reg-print-opt--dis', !hayInt); }
         if (cI) { cI.disabled = !hayInt; cI.checked = hayInt; }
         if (sFI) {
           sFI.disabled = !hayInt;
           if (hayInt) sFI.value = formatoInteriorPorDefecto(sFI.value, ZP ? ZP.leerConfig() : null);
         }
+        const optU = ov.querySelector('#bu-sel-opt-u');
+        const luEl = ov.querySelector('#bu-sel-lbl-u'), suEl = ov.querySelector('#bu-sel-sub-u');
+        if (luEl) luEl.textContent = st.tituloUni;
+        if (suEl) suEl.textContent = st.descUni;
+        const hayUni = st.unisUso.length > 0;
+        if (optU) { optU.hidden = !hayUni; optU.classList.toggle('reg-print-opt--dis', !hayUni); }
+        if (cU) { cU.disabled = !hayUni; cU.checked = hayUni; }
+        if (sFU) { sFU.disabled = !hayUni; if (hayUni && !sFU.value) sFU.value = '50x30'; }
         const spWrap = ov.querySelector('#bu-sel-solopend-w');
         if (spWrap) { spWrap.hidden = true; if (cSP) { cSP.checked = false; cSP.disabled = true; } }
         if (prevTabs) { prevTabs.innerHTML = tabsHtml(); enlazarTabsPrev(); }   /* guardian-ok: tabsHtml usa Number() */
-        if (prevGrupo === 'interior' && !hayInt) prevGrupo = 'maestra';
+        if (prevGrupo === 'interior' && !hayInt) prevGrupo = maestras.length ? 'maestra' : (hayUni ? 'unidad' : 'maestra');
+        if (prevGrupo === 'unidad' && !hayUni) prevGrupo = maestras.length ? 'maestra' : 'interior';
         prevIdx = 0;
         actualizarBtn();
       };
 
       const pintarPreview = () => {
-        const listaInt = getInt();
-        const arr = prevGrupo === 'maestra' ? maestras : listaInt;
-        const activa = arr.length ? arr : (maestras.length ? maestras : listaInt);
+        const listaInt = getInt(), listaUni = getUni();
+        const arr = prevGrupo === 'maestra' ? maestras : (prevGrupo === 'interior' ? listaInt : listaUni);
+        const activa = arr.length ? arr : (maestras.length ? maestras : (listaInt.length ? listaInt : listaUni));
         if (!activa.length) { prevBody.innerHTML = ''; setVis(prevNav, false); return; }
         if (prevIdx >= activa.length) prevIdx = activa.length - 1;
         if (prevIdx < 0) prevIdx = 0;
         const muestra = activa[prevIdx];
         const fmtPrev = prevGrupo === 'maestra'
-          ? (sFM ? normalizarFormato(sFM.value) : '100x60')
-          : (sFI ? normalizarFormato(sFI.value) : '100x60');
+          ? '100x60'
+          : (prevGrupo === 'unidad'
+            ? (sFU ? normalizarFormato(sFU.value) : '50x30')
+            : (sFI ? normalizarFormato(sFI.value) : '100x60'));
         prevBody.innerHTML = htmlVistaPreviaEtiqueta(muestra, { formato: fmtPrev, incluirBodega: !!(cBod && cBod.checked) });
         if (activa.length > 1) {
           setVis(prevNav, true);
@@ -3053,57 +3423,60 @@
       };
 
       const trabajosActuales = () => {
-        const listaInt = getInt();
+        const listaInt = getInt(), listaUni = getUni();
         const inc = !!(cBod && cBod.checked);
-        const fm = sFM ? normalizarFormato(sFM.value) : '100x60';
         const fi = sFI ? normalizarFormato(sFI.value) : '100x60';
+        const fu = sFU ? normalizarFormato(sFU.value) : '50x30';
         const out = [];
         if (cP && cP.checked && maestras.length) {
-          out.push({ id: 'maestras', etiqueta: 'Caja Principal', bultos: maestras, formato: fm, incluirBodega: inc });
+          out.push({ id: 'maestras', etiqueta: 'Caja Principal', bultos: maestras, formato: '100x60', incluirBodega: inc });
         }
         if (cI && cI.checked && listaInt.length) {
-          out.push({ id: 'interiores', etiqueta: st.soloUnidades ? 'Unidades' : 'Interiores', bultos: listaInt, formato: fi, incluirBodega: inc });
+          out.push({ id: 'interiores', etiqueta: 'Subcajas', bultos: listaInt, formato: fi, incluirBodega: inc });
+        }
+        if (cU && cU.checked && listaUni.length) {
+          out.push({ id: 'unidades', etiqueta: 'Unidades', bultos: listaUni, formato: fu, incluirBodega: inc });
         }
         return out;
       };
 
       const actualizarBtn = () => {
-        const listaInt = getInt();
-        const nM = (cP && cP.checked) ? maestras.length : 0;
-        const nI = (cI && cI.checked) ? listaInt.length : 0;
-        if (sFM) sFM.disabled = !(cP && cP.checked);
-        if (sFI) sFI.disabled = !(st.usarSoloPend.length && cI && cI.checked);
-        const fm = sFM ? normalizarFormato(sFM.value) : '100x60';
-        const fi = sFI ? normalizarFormato(sFI.value) : '100x60';
+        if (sFI) sFI.disabled = !(st.intsUso.length && cI && cI.checked);
+        if (sFU) sFU.disabled = !(st.unisUso.length && cU && cU.checked);
+        const trs = trabajosActuales();
+        const tr100 = trs.filter(t => t.formato === '100x60');
+        const tr50 = trs.filter(t => t.formato === '50x30');
+        const n100 = tr100.reduce((s, t) => s + t.bultos.length, 0);
+        const n50 = tr50.reduce((s, t) => s + t.bultos.length, 0);
+        const tot = n100 + n50;
         const cfg = ZP ? ZP.leerConfig() : null;
         const dosZebrasListas = modoSalida === 'zebra' && ZP && estadoZebra.ok && cfg && cfg.impresora100x60 && cfg.impresora50x30;
-        const separar = nM > 0 && nI > 0 && fm !== fi && !dosZebrasListas;
+        const separar = n100 > 0 && n50 > 0 && !dosZebrasListas;
 
         if (separar) {
           setVis(bImp, false);
           setVis(bImpM, true); bImpM.disabled = false;
           setVis(bImpI, true); bImpI.disabled = false;
           const suf = modoSalida === 'zebra' ? ' · Zebra' : ' · PDF';
-          bImpM.innerHTML = `<i class="ph-bold ph-printer"></i> 1. Imprimir Caja Principal (${Number(nM)} · ${esc(fm)} mm${esc(suf)})`;
-          bImpI.innerHTML = `<i class="ph-bold ph-printer"></i> 2. Imprimir ${st.soloUnidades ? 'Unidades' : 'Interiores'} (${Number(nI)} · ${esc(fi)} mm${esc(suf)})`;
+          const lbl100 = tr100.map(t => t.etiqueta).join(' + ');
+          const lbl50 = tr50.map(t => t.etiqueta).join(' + ');
+          bImpM.innerHTML = `<i class="ph-bold ph-printer"></i> 1. ${esc(lbl100)} (${Number(n100)} · 100×60 mm${esc(suf)})`;
+          bImpI.innerHTML = `<i class="ph-bold ph-printer"></i> 2. ${esc(lbl50)} (${Number(n50)} · 50×30 mm${esc(suf)})`;
         } else {
           setVis(bImpM, false);
           setVis(bImpI, false);
           setVis(bImp, true);
-          const tot = nM + nI;
-          const fmtU = nM > 0 ? fm : fi;
           bImp.disabled = tot === 0;
           let etqBtn = 'Selecciona qué imprimir';
           if (tot > 0) {
-            if (dosZebrasListas && nM > 0 && nI > 0 && fm !== fi) {
-              etqBtn = `Imprimir en 2 Zebras (${Number(nM)} · ${esc(fm)} + ${Number(nI)} · ${esc(fi)})`;
+            if (dosZebrasListas && n100 > 0 && n50 > 0) {
+              etqBtn = `Imprimir en 2 Zebras (${Number(n100)} · 100×60 + ${Number(n50)} · 50×30)`;
             } else {
               const modoTxt = modoSalida === 'zebra' ? 'Zebra' : 'PDF';
-              etqBtn = nM > 0 && nI > 0
-                ? `Imprimir todas en ${modoTxt} (${Number(tot)} · ${esc(fmtU)} mm)`
-                : (nM > 0
-                  ? `Imprimir Caja Principal en ${modoTxt} (${Number(nM)} · ${esc(fmtU)} mm)`
-                  : `${st.soloUnidades ? 'Imprimir Unidades' : 'Imprimir Interiores'} en ${modoTxt} (${Number(nI)} · ${esc(fmtU)} mm)`);
+              const fmtU = n100 > 0 ? '100×60' : '50×30';
+              etqBtn = trs.length > 1
+                ? `Imprimir todas en ${modoTxt} (${Number(tot)} · ${fmtU} mm)`
+                : `Imprimir ${esc(trs[0].etiqueta)} en ${modoTxt} (${Number(tot)} · ${fmtU} mm)`;
             }
           }
           bImp.innerHTML = `<i class="ph-bold ph-printer"></i> ${etqBtn}`;   /* guardian-ok: etqBtn usa Number() y esc() */
@@ -3112,29 +3485,37 @@
         pintarPreview();
       };
 
-      // Panel «Editar desglose» dentro del mismo modal (total bloqueado; preserva metadatos e invalida caché)
+      // Panel «Editar desglose» dentro del mismo modal (total bloqueado; soporta 2 y 3 niveles; preserva metadatos e invalida caché)
       const bEdTog = ov.querySelector('#bu-btn-ed-desglose'), edPanel = ov.querySelector('#bu-ed-panel');
       if (bEdTog && edPanel) {
         const iCaj = ov.querySelector('#bu-ed-cajas'), iPc = ov.querySelector('#bu-ed-pc'), iInt = ov.querySelector('#bu-ed-int');
-        const gInt = ov.querySelector('#bu-ed-guia-int'), rBox = ov.querySelector('#bu-ed-res'), wBox = ov.querySelector('#bu-ed-warn');
+        const gInt = ov.querySelector('#bu-ed-guia-int'), rBox = ov.querySelector('#bu-ed-res'), wBox = ov.querySelector('#bu-ed-warn'), vBox = ov.querySelector('#bu-ed-vol');
+        const cEdU = ov.querySelector('#bu-ed-etq-u'), wEdU = ov.querySelector('#bu-ed-etq-u-w');
         const bQ0 = ov.querySelector('#bu-ed-q0'), bQ1 = ov.querySelector('#bu-ed-q1');
         const bCan = ov.querySelector('#bu-ed-cancel'), bApl = ov.querySelector('#bu-ed-aplicar');
         let prioEd = 'porCaja';
         const pintarEd = () => {
           const tot = st.totalUnidades;
+          const pcVal = Math.max(1, Math.floor(num(iPc && iPc.value)));
           const uI = Math.max(0, Math.floor(num(iInt && iInt.value)));
-          const calc = calcularPlanDesgloseFijo(tot, { cajas: iCaj && iCaj.value, porCaja: iPc && iPc.value, uInterior: uI, prioridad: prioEd });
-          if (gInt) actualizarGuiaInterior(gInt, uI);
+          const permite3N = uI > 1 && uI < pcVal;
+          if (wEdU) wEdU.hidden = !permite3N;
+          if (!permite3N && cEdU) cEdU.checked = false;
+          const conUni = permite3N && !!(cEdU && cEdU.checked);
+          const calc = calcularPlanDesgloseFijo(tot, { cajas: iCaj && iCaj.value, porCaja: pcVal, uInterior: uI, etiquetarUnidades: conUni, prioridad: prioEd });
+          if (gInt) actualizarGuiaInterior(gInt, uI, conUni);
           if (bQ0) bQ0.classList.toggle('on', uI === 0);
           if (bQ1) bQ1.classList.toggle('on', uI === 1);
           if (!calc.ok) {
             if (rBox) rBox.textContent = calc.error;
             if (wBox) { wBox.hidden = true; wBox.textContent = ''; }
+            if (vBox) { vBox.hidden = true; vBox.textContent = ''; }
             if (bApl) bApl.disabled = true;
             return calc;
           }
           if (rBox) rBox.innerHTML = `${calc.resumen.resumenHtml} · Total fijo: <b>${Number(tot)} u.</b> (${Number(calc.totalEtiquetas)} etiqueta${calc.totalEtiquetas === 1 ? '' : 's'})`;   /* guardian-ok: resumenHtml escapa con esc()/Number() */
           if (wBox) { wBox.hidden = !calc.resumen.avisoIgualCaja; wBox.textContent = calc.resumen.avisoIgualCaja; }
+          if (vBox) { vBox.hidden = !calc.resumen.avisoVolumen; vBox.textContent = calc.resumen.avisoVolumen; }
           if (bApl) bApl.disabled = false;
           return calc;
         };
@@ -3151,6 +3532,7 @@
           pintarEd();
         };
         if (iInt) iInt.oninput = () => pintarEd();
+        if (cEdU) cEdU.onchange = () => pintarEd();
         if (bQ0 && iInt) bQ0.onclick = () => { iInt.value = '0'; pintarEd(); };
         if (bQ1 && iInt) bQ1.onclick = () => { iInt.value = '1'; pintarEd(); };
         bEdTog.onclick = () => {
@@ -3162,6 +3544,7 @@
             if (iCaj) iCaj.value = String(maestras.length || 1);
             if (iPc) iPc.value = String(maestras[0] ? num(maestras[0].contenido) : st.totalUnidades);
             if (iInt) iInt.value = String(uIntInicial());
+            if (cEdU) cEdU.checked = !!st.hayUniEnCaja;
             prioEd = 'porCaja';
             pintarEd();
           }
@@ -3186,12 +3569,13 @@
           bApl.disabled = true;
           try {
             const rr = await editarDesgloseTanda(maestras, st.intsActivos, {
-              cajas: calc.cajas, porCaja: calc.porCaja, uInterior: calc.uInterior, prioridad: prioEd,
+              cajas: calc.cajas, porCaja: calc.porCaja, uInterior: calc.uInterior, etiquetarUnidades: !!calc.etiquetarUnidades, prioridad: prioEd,
+              unidadesActuales: st.unisActivas,
               motivo: algunoImp ? 'Edición de desglose sobre tanda ya impresa' : 'Edición de desglose antes de imprimir'
             });
             maestras = rr.maestras;
             intsTodos = rr.interiores;
-            unisTodos = [];
+            unisTodos = rr.unidades || [];
             desgloseEditado = true;
             edPanel.hidden = true;
             bEdTog.textContent = 'Editar desglose';
@@ -3223,7 +3607,7 @@
         actualizarBtn();
       });
 
-      [cP, cI, cSP, cBod, sFM, sFI].forEach(el => { if (el) el.onchange = actualizarBtn; });
+      [cP, cI, cU, cSP, cBod, sFI, sFU].forEach(el => { if (el) el.onchange = actualizarBtn; });
       actualizarBtn();
 
       // Carga QR para previsualización real en 100×60 y detecta Zebra Browser Print en segundo plano sin bloquear el modal
@@ -3301,7 +3685,13 @@
         btn.disabled = true;
         if (errBox) { errBox.hidden = true; errBox.innerHTML = ''; }
         try {
-          const res = await ZP.imprimirLotesEnrutados(lista);
+          const res = await ZP.imprimirLotesEnrutados(lista, {
+            onProgreso: (p) => {
+              if (zbInfo && p && p.totalChunks > 1) {
+                zbInfo.innerHTML = `<small class="zb-ok-line">Enviando bloque ${Number(p.chunk)}/${Number(p.totalChunks)} (${Number(p.enviadas)} de ${Number(p.total)} etiquetas · ${esc(p.formato || '')} mm)…</small>`;
+              }
+            }
+          });
           // SOLO marcar IMPRESO/REIMPRESO en Firestore para los grupos cuyo envío a Zebra respondió OK
           if (res.exitosos && res.exitosos.length) {
             const bOk = res.exitosos.flatMap(x => x.bultos);
@@ -3324,15 +3714,16 @@
       };
 
       bImpM.onclick = () => {
-        const fmt = sFM ? normalizarFormato(sFM.value) : '100x60';
-        if (modoSalida === 'zebra' && ZP) correrTrabajosZebra(bImpM, [{ id: 'maestras', etiqueta: 'Caja Principal', bultos: maestras, formato: fmt, incluirBodega: !!(cBod && cBod.checked) }], undefined, false);
-        else correrTandaPdf(bImpM, maestras, fmt, false);
+        const tr100 = trabajosActuales().filter(t => t.formato === '100x60');
+        if (!tr100.length) return;
+        if (modoSalida === 'zebra' && ZP) correrTrabajosZebra(bImpM, tr100, undefined, false);
+        else correrTandaPdf(bImpM, tr100.flatMap(t => t.bultos), '100x60', false);
       };
       bImpI.onclick = () => {
-        const fmt = sFI ? normalizarFormato(sFI.value) : '100x60';
-        const arr = getInt();
-        if (modoSalida === 'zebra' && ZP) correrTrabajosZebra(bImpI, [{ id: 'interiores', etiqueta: st.soloUnidades ? 'Unidades' : 'Interiores', bultos: arr, formato: fmt, incluirBodega: !!(cBod && cBod.checked) }], undefined, false);
-        else correrTandaPdf(bImpI, arr, fmt, false);
+        const tr50 = trabajosActuales().filter(t => t.formato === '50x30');
+        if (!tr50.length) return;
+        if (modoSalida === 'zebra' && ZP) correrTrabajosZebra(bImpI, tr50, undefined, false);
+        else correrTandaPdf(bImpI, tr50.flatMap(t => t.bultos), '50x30', false);
       };
       bImp.onclick = () => {
         const trs = trabajosActuales();
@@ -3487,12 +3878,12 @@
           const incBod = !!(caja.querySelector('#bu-oc-inc-bod') && caja.querySelector('#bu-oc-inc-bod').checked);
           const fmtSel = (caja.querySelector('#bu-oc-fmt') && caja.querySelector('#bu-oc-fmt').value) || 'auto';
           const div = dividirPorFormato(l);
-          if (fmtSel === 'auto' && div.maestras.length && div.interiores.length) {
+          if (fmtSel === 'auto' && div.maestras.length && (div.interiores.length || div.unidades.length)) {
             await modalSeleccionImpresion({
-              titulo: 'Imprimir cajas maestras e internas',
-              padre: div.maestras[0], maestras: div.maestras, interiores: div.interiores,
-              formatoMaestra: '100x60', formatoInterior: '100x60', incluirBodega: incBod,
-              preseleccionarPadre: true, preseleccionarInteriores: true
+              titulo: 'Imprimir etiquetas de la orden',
+              padre: div.maestras[0], maestras: div.maestras, interiores: div.interiores, unidades: div.unidades,
+              formatoInterior: '100x60', formatoUnidad: '50x30', incluirBodega: incBod,
+              preseleccionarPadre: true, preseleccionarInteriores: div.interiores.length > 0, preseleccionarUnidades: div.unidades.length > 0
             });
             try { sincronizarActivos(await listar(0, { incluirAnulados: true, unidades: true, forzar: true })); } catch (e) { /* queda */ }
             marcados.clear(); pinta(); return;
@@ -3565,11 +3956,22 @@
   /** Vencimiento tal como se guarda: el escrito, o '' si es vacío / N/A / S/L. */
   const venceG = (v) => fechaN(v) ? String(v).trim() : '';
   const esISO = (v) => /^\d{4}-\d{2}-\d{2}$/.test(String(v || ''));
-  /** Unidades que hay físicamente en estas etiquetas: el contenido de cada caja, sin contar dos veces una interior cuya caja grande
-   *  también está en la lista; las UNI, los tags y las cajas vacías o entregadas no suman. Puro. */
+  /** Unidades que hay físicamente en estas etiquetas: el contenido de cada caja sin doble/triple conteo en 2 o 3 niveles
+   *  (excluye UNI, tags, vacías/entregadas y cualquier interior cuyo padre o abuelo esté activo en la lista). Puro. */
   function unidadesEtiquetas(l) {
-    const en = new Set((l || []).map(b => b && b.folio));
-    return (l || []).filter(b => b && !esUnidad(b) && !esTag(b) && !['VACIA', 'ENTREGADA'].includes(b.estado) && !(b.nivel === 'interior' && b.padre && en.has(b.padre))).reduce((t, b) => t + Math.max(0, num(b.contenido)), 0);
+    const arr = (l || []).filter(b => b && !esTag(b) && !anulado(b) && !['VACIA', 'ENTREGADA'].includes(b.estado));
+    const porFolio = new Map(arr.map(b => [b.folio, b]));
+    const tieneAncestro = (b) => {
+      const vis = new Set([b.folio]);
+      let cur = b.padre;
+      while (cur && !vis.has(cur)) {
+        vis.add(cur);
+        if (porFolio.has(cur)) return true;
+        cur = null;
+      }
+      return !!(b.abuelo && porFolio.has(b.abuelo));
+    };
+    return arr.filter(b => !esUnidad(b) && !tieneAncestro(b)).reduce((t, b) => t + Math.max(0, num(b.contenido)), 0);
   }
   /** Mueve n unidades del lote `antes` ({lote, vence}) al lote `despues` dentro de `batches` (copia; no toca la cantidad total).
    *  Se compara la fecha completa. Saca primero de la entrada con el mismo vencimiento, luego del mismo mes y luego del resto del lote.
@@ -3849,6 +4251,6 @@
     inp.addEventListener('input', () => { clearTimeout(tm); tm = setTimeout(() => registrar('nada'), 250); });
     pintar(''); setTimeout(() => inp.focus(), 50); return ov;
   }
-  window.SAR_Bultos = { consultarTodosBultos, invalidarCacheBultos, estadoGuiaInterior, ejemploGuiaEmpaque, htmlGuiaEmpaque, actualizarGuiaInterior, resumenEmpaqueExplicito, formatoInteriorPorDefecto, calcularPlanDesgloseFijo, editarDesgloseTanda, bodegaActualDe, ubicacionActualDe, codigoSARValido, normalizarFormato, formatoPreferido, guardarFormatoPreferido, formatoSugeridoPara, dividirPorFormato, code128Auto, barrasSVGAuto, qrSVG, esAnulado: anulado, mensajeAnulado, buscarTandasActivas, agregarInteriores, anularBultos, reemplazarTanda, modalModificarInteriores, agruparTandasEtiquetas, subtituloInterioresModal, modalAnularTanda, modalConfigurarZebras, actualizarFichaProducto, crearEntrega, cambiaLoteEntrega, armarGrupoBultosCaja, armarUnidadesSueltas, esImpresa, anulado, resumenImpresionCaja, modalSeleccionImpresion, prefAgregar, reasignarLote, moverLote, unidadesEtiquetas, esTag, avisoTag, esUnidad, uds, foliosPosibles, leerLeido, sacarUnidades, eventoCaja, corregirQueda, marcarVacia, volverACerrada, topeCaja, rechazoSacar, fefo, vencida, armarUnidad, filaEvento, docEvento, abiertaInfo, fechaEtiqueta, lineaOrigen, htmlVistaPreviaEtiqueta, reservarFolios, reservarTramo, quedanReservados, leerCajasTx, buscarFoliosActivosParaConciliar, leerCajasConciliacionTx, leerConCamara, leer, sacar, probarPistola, hojaPrueba, code39, i2de5, planCajas, registrarConteo, diferencias, enLote, porOC, abrirEtiquetas, editar, imprimir, marcarImpresas, estadoImp, estadoOC, faltantesOC, desdeRecepcion, repartirEnCajas, cargarQR, matrizQR, abrir, etiquetar, escanear, ofrecerRecepcion, pdf, crear, listar, sugerirPorCaja, repartirCajas, folioDe, digitos, resumirConteo, ultimosIngresosDe, cargarUltimosIngresos, registrarUltimoIngreso, marcarIngresoImpreso, renderBloqueUltimosIngresos };
+  window.SAR_Bultos = { consultarTodosBultos, invalidarCacheBultos, escribirBultosEnLotes, descubrirDescendientesBFS, estadoGuiaInterior, ejemploGuiaEmpaque, htmlGuiaEmpaque, actualizarGuiaInterior, resumenEmpaqueExplicito, formatoInteriorPorDefecto, calcularPlanDesgloseFijo, editarDesgloseTanda, bodegaActualDe, ubicacionActualDe, codigoSARValido, normalizarFormato, formatoPreferido, guardarFormatoPreferido, formatoSugeridoPara, dividirPorFormato, code128Auto, barrasSVGAuto, qrSVG, esAnulado: anulado, mensajeAnulado, buscarTandasActivas, agregarInteriores, anularBultos, reemplazarTanda, modalModificarInteriores, agruparTandasEtiquetas, subtituloInterioresModal, modalAnularTanda, modalConfigurarZebras, actualizarFichaProducto, crearEntrega, cambiaLoteEntrega, armarGrupoBultosCaja, armarUnidadesSueltas, esImpresa, anulado, resumenImpresionCaja, modalSeleccionImpresion, prefAgregar, reasignarLote, moverLote, unidadesEtiquetas, esTag, avisoTag, esUnidad, uds, foliosPosibles, leerLeido, sacarUnidades, eventoCaja, corregirQueda, marcarVacia, volverACerrada, topeCaja, rechazoSacar, fefo, vencida, armarUnidad, filaEvento, docEvento, abiertaInfo, fechaEtiqueta, lineaOrigen, htmlVistaPreviaEtiqueta, reservarFolios, reservarTramo, quedanReservados, leerCajasTx, buscarFoliosActivosParaConciliar, leerCajasConciliacionTx, leerConCamara, leer, sacar, probarPistola, hojaPrueba, code39, i2de5, planCajas, registrarConteo, diferencias, enLote, porOC, abrirEtiquetas, editar, imprimir, marcarImpresas, estadoImp, estadoOC, faltantesOC, desdeRecepcion, repartirEnCajas, cargarQR, matrizQR, abrir, etiquetar, escanear, ofrecerRecepcion, pdf, crear, listar, sugerirPorCaja, repartirCajas, folioDe, digitos, resumirConteo, ultimosIngresosDe, cargarUltimosIngresos, registrarUltimoIngreso, marcarIngresoImpreso, renderBloqueUltimosIngresos };
   if (typeof module !== 'undefined' && module.exports) module.exports = window.SAR_Bultos;
 })(typeof window !== 'undefined' ? window : globalThis, typeof document !== 'undefined' ? document : { body: null, addEventListener() {} });

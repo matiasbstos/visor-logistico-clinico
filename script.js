@@ -11296,7 +11296,7 @@ document.addEventListener('DOMContentLoaded', () => {
 
 
 window.firebaseAuth = { createUserWithEmailAndPassword };
-window.firebaseFirestore = { deleteDoc, setDoc, doc, serverTimestamp, query, collection, orderBy, getDocs, updateDoc, runTransaction, increment, getDoc, where, limit, onSnapshot, startAt, startAfter, endAt, endBefore, limitToLast };
+window.firebaseFirestore = { deleteDoc, setDoc, doc, serverTimestamp, query, collection, orderBy, getDocs, updateDoc, runTransaction, writeBatch, increment, getDoc, where, limit, onSnapshot, startAt, startAfter, endAt, endBefore, limitToLast };
 window.firebaseDb = db;
 window.firebaseStorage = storage;
 window.firebaseStorageSdk = { ref: storageRef, uploadBytes, getDownloadURL };

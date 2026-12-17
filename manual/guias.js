@@ -1,140 +1,315 @@
 /* ==========================================================================
-   MANUAL DEL VISOR · CONTENIDO DE LAS GUÍAS (v21.315, DECISIONES 4.350)
-   Solo datos. Toda función nueva agrega o actualiza su guía aquí (AGENTS.md, sección 4).
-   Cada guía: id, titulo, resumen, vistas (ids de vista donde sale «¿Cómo se usa?»), movil (true si es de teléfono),
-   pasos: [{ t: título corto, x: texto en lenguaje de bodega, img: 'archivo.webp' (en manual/img/), img390: opcional (teléfono) }].
+   MANUAL DEL VISOR · CONTENIDO DE LAS GUÍAS (v21.344, DECISIONES 4.350 / 4.374)
+   Solo datos. Toda función nueva actualiza su guía existente o agrega una nueva aquí (AGENTS.md, sección 4).
+   Esquema de guía (campos opcionales retrocompatibles):
+   - id (único), titulo, resumen, categoria, roles (opcional: ['admin', 'superadmin']),
+     vistaPrincipal (única por vista para «¿Cómo se usa?»), vistas (vistas relacionadas),
+     version (ej. '21.344'), movil (true si aplica en teléfono),
+     pasos: [{ t: título corto, x: texto en lenguaje de bodega, img?: 'archivo.webp', img390?: 'archivo-m.webp' }].
    Las capturas salen de tests/fixtures/pasos/manual-*.json con tools/manual-capturas.js (datos de ejemplo).
    ========================================================================== */
 (function (w) {
     'use strict';
-    w.SAR_ManualGuias = [
-        { id: 'ingresos-sin-oc', titulo: 'Ingresos sin OC', resumen: 'Recibir mercadería que llega sin orden de compra cargada: donación, préstamo, CENABAST, devolución.', vistas: ['view-movimientos'], pasos: [
-            { t: 'Elige por qué entra', x: 'En «Ingresos sin OC» toca el motivo: préstamo de otro centro, nos devuelven lo prestado, donación, CENABAST o producto encontrado. Sin motivo no se puede seguir.', img: 'ingresos-sin-oc-1.webp' },
-            { t: 'Completa el encabezado', x: 'Escribe proveedor, N° de guía y la bodega donde queda. Si el N° es de una OC que ya está en el Visor, el sistema te manda a recibirla en Seguimiento de OC.', img: 'ingresos-sin-oc-2.webp' },
-            { t: 'Pistolea el producto', x: 'Lee el código de barras del fabricante o la etiqueta BUL. Si el código es nuevo, elige el producto una sola vez y queda asociado.', img: 'ingresos-sin-oc-3.webp' },
-            { t: 'Pon lote, vencimiento y cantidad', x: 'Escribe lote y vencimiento (mes/año). Elige Unidades o Cajas. Si faltan menos de 90 días para vencer, el sistema avisa.', img: 'ingresos-sin-oc-4.webp' },
-            { t: 'Control al recibir', x: '«Todo conforme» viene marcado. Si algo está mal (caja aplastada, por ejemplo) desmárcalo y cuenta qué pasó: queda anotado. El stock entra igual.', img: 'ingresos-sin-oc-5.webp' },
-            { t: 'Revisa la lista y confirma', x: 'Abajo ves todos los productos de esta recepción. Si falta uno, agrégalo. Un solo botón «Confirmar recepción» lo guarda todo junto, o no guarda nada.', img: 'ingresos-sin-oc-6.webp' },
-            { t: '¿Es este producto?', x: 'Si el producto no está con ese nombre en la bodega pero hay uno parecido (mismo ID de Mercado Público, mismo código de barras o nombre casi igual), el Visor pregunta «¿Es este producto?». Toca el que corresponde y lo que entra se suma a ese. Si de verdad es otro (otra medida, otra presentación), toca «Es un producto distinto» y escribe por qué: queda anotado en la ficha nueva.', img: null },
-            { t: 'Listo', x: 'Sale el aviso con el número de ingreso. Después puedes imprimir las etiquetas BUL de las cajas.', img: 'ingresos-sin-oc-7.webp' }
-        ] },
-        { id: 'regularizacion', titulo: 'Regularización de stock', resumen: 'Etiquetar stock antiguo que ya está en bodega pero no tiene etiqueta.', vistas: ['view-regularizacion'], pasos: [
-            { t: 'Abre Regularización', x: 'En Ingresos sin OC, pestaña «Regularización» (o menú Movimientos → Regularización de stock).', img: 'regularizacion-1.webp' },
-            { t: 'Busca el producto', x: 'Escribe el nombre o el código. Mira lo que el sistema ya tiene de ese lote: «Ya etiquetado» y el saldo que falta etiquetar.', img: 'regularizacion-2.webp' },
-            { t: 'Elige cómo está la caja', x: 'Caja cerrada, caja abierta o «Unidades sueltas (sin caja)». En sueltas se cuenta por unidad y sale una etiqueta por cada unidad.', img: 'regularizacion-3.webp' },
-            { t: 'Cuenta y guarda', x: 'Escribe lo que realmente contaste. Al guardar se ofrece imprimir las etiquetas ahora o después; las recientes se pueden reimprimir.', img: 'regularizacion-4.webp' },
-            { t: '¿Es este producto?', x: 'Si escribiste un nombre que no existe en esa bodega y hay uno parecido, el Visor pregunta «¿Es este producto?». Elige el que corresponde y se regulariza en esa ficha. Solo si es otro producto toca «Es un producto distinto» y explica por qué (10 letras o más).', img: null }
-        ] },
-        { id: 'ubicaciones-etiquetas', titulo: 'Ubicaciones y etiquetas', resumen: 'Crear muebles, repisas, cajones, bandejas y espacios con su código de barras; crear zonas de uso (enfermería).', vistas: ['view-bodegas'], pasos: [
-            { t: 'Elige la bodega o crea una zona', x: 'En Bodegas → «Ubicaciones y etiquetas». Para un lugar que no es bodega (estación de enfermería) usa «Nueva zona de uso» y ponle nombre.', img: 'ubicaciones-etiquetas-1.webp' },
-            { t: 'Crea con el asistente', x: 'Toca «Asistente para crear» y responde paso a paso: qué es (mueble bajo, mueble superior, estante con bandejas, cajonera u otro), su nombre, cuántas puertas tiene y cómo se divide por dentro (repisas, bandejas, cajones, espacios). Antes de crear ves la fórmula (Puerta 1, 2 · Repisa A, B · Bandeja 1, 2), un ejemplo con su código (ENF-M01-P2-RB-B3), el árbol completo y cuántas etiquetas salen. Las palabras se pueden cambiar.' },
-            { t: 'O agrega un mueble a mano', x: 'En «Agregar a mano» elige tipo (mueble o estante), cuántas repisas y cajones lleva, y toca «Crear». El código se arma solo, por ejemplo ENF-M01-R2.', img: 'ubicaciones-etiquetas-2.webp' },
-            { t: 'Agrega repisas, bandejas y espacios', x: 'En cada fila escribe cuántas quieres y toca «Agregar» (repisa, bandeja, espacio). También hay Puerta y Estante dentro del mueble.', img: 'ubicaciones-etiquetas-3.webp' },
-            { t: 'Revisa el árbol', x: 'Cada ubicación se puede renombrar, anotar sus medidas (ancho, alto, fondo en cm, opcionales) y, si quieres, un «contenido habitual» corto (máx. 40 letras, ej. «Gasas y apósitos»). Ese texto sale en negrita bajo el nombre de la etiqueta; si lo dejas vacío no se imprime. Los códigos nunca se repiten ni se reutilizan.', img: 'ubicaciones-etiquetas-4.webp' },
-            { t: 'Imprime las etiquetas', x: 'Marca las ubicaciones y toca «Etiquetas». La vista previa (100 × 60 mm) es igual al PDF para la Zebra: logo, el nombre del lugar en grande, la ruta corta, el código, un QR para la cámara del teléfono y el código de barras para la pistola.', img: 'ubicaciones-etiquetas-5.webp' }
-        ] },
-        { id: 'ubicar', titulo: 'Ubicar', resumen: 'Dejar productos en un mueble, repisa o bandeja leyendo con la pistola o la cámara del teléfono.', vistas: ['view-ubicar'], movil: true, pasos: [
-            { t: 'Abre Ubicar', x: 'En el menú Movimientos → Ubicar, o con el acceso «Ubicar» del teléfono.', img: 'ubicar-1.webp', img390: 'ubicar-1-m.webp' },
-            { t: 'Lee la ubicación', x: 'Pistolea la etiqueta del mueble, repisa o bandeja (o usa «Cámara»). Queda fija arriba; si lees otra, cambia.', img: 'ubicar-2.webp', img390: 'ubicar-2-m.webp' },
-            { t: 'Lee el producto', x: 'Pistolea la caja (BUL), la unidad (UNI) o el código. Si el producto está en varias bodegas, elige de dónde sale (el que vence primero va arriba) o «No estaba en el stock».', img: 'ubicar-3.webp', img390: 'ubicar-3-m.webp' },
-            { t: 'Pon cuántas dejas', x: 'Escribe las unidades y toca «Agregar a la lista». Cada lectura de lo mismo suma. Si ese producto ya tiene máximo en ese lugar, pregunta «¿Cuántas hay ahora antes de dejar?»: es opcional; si lo dejas vacío, Ubicar funciona como siempre.', img: 'ubicar-4.webp', img390: 'ubicar-4-m.webp' },
-            { t: 'Toca «Ubicar»', x: 'Se guardan todos los productos de la lista. Sale el aviso verde con cuántos quedaron en esa ubicación.', img: 'ubicar-5.webp', img390: 'ubicar-5-m.webp' }
-        ] },
-        { id: 'contar-reponer', titulo: 'Contar y reponer', resumen: 'Contar lo que queda en un mueble; lo que falta queda como consumo y se pide para volver al máximo.', vistas: ['view-punto-uso'], movil: true, pasos: [
-            { t: 'Abre y lee la ubicación', x: 'Menú Movimientos → «Contar y reponer», o el acceso del teléfono. En la pestaña «Contar ubicación» pistolea la etiqueta del lugar. El sistema NO te muestra lo esperado: cuenta lo que ves.', img: 'contar-reponer-1.webp', img390: 'contar-reponer-1-m.webp' },
-            { t: 'Cuenta los productos', x: 'Pistolea cada producto (suma 1 por lectura) o escribe la cantidad. Si hay algo que no esperábamos, se agrega. Aquí contar es obligatorio: «Revisar» no se activa hasta contar todo. Si no hay, escribe 0.', img: 'contar-reponer-2.webp', img390: 'contar-reponer-2-m.webp' },
-            { t: 'Revisa', x: 'Toca «Revisar»: ves esperado, contado y diferencia. Si falta, el motivo por defecto es «Consumo». Puedes cambiar el máximo del producto.', img: 'contar-reponer-3.webp', img390: 'contar-reponer-3-m.webp' },
-            { t: 'Confirma', x: 'El faltante se descuenta como consumo y se crea UNA solicitud de reposición por zona y día, con lo que falta para llegar al máximo.', img: 'contar-reponer-4.webp', img390: 'contar-reponer-4-m.webp' },
-            { t: 'Repón cuando llegue', x: 'En la pestaña «Reponer» lee la ubicación y el producto despachado, pon la cantidad y toca «Reponer». No deja si el producto o lote no es el despachado.', img: null },
-            { t: 'Avisos al leer la ubicación', x: 'Si bodega pidió recontar esa ubicación, lo verás arriba: cuéntala de nuevo y el aviso se cierra. «Ubicado sin respaldo» significa que lo ubicado de un lote es más que su stock: no se corrige solo; revisa el stock o avisa a bodega.', img: null },
-            { t: 'Salidas y ubicaciones', x: 'Actas, préstamos, transferencias, solicitudes y ajustes que sacan stock de una zona de uso bajan también lo ubicado (primero el lote que vence antes; nunca queda negativo). En una bodega normal no: ahí lo ubicado solo baja al contar. Un sobrante aprobado se suma a la ubicación donde se contó; mientras espera aprobación, ese producto no se puede volver a contar ahí. Bodega puede «Pedir reconteo» en la solicitud de reposición sin tocar el stock.', img: null }
-        ] },
-        { id: 'prestamos-otorgados', titulo: 'Préstamos otorgados', resumen: 'Prestar insumos a otro centro y seguir lo que falta por devolver.', vistas: ['view-actas-entrega'], pasos: [
-            { t: 'Crea un acta de entrega', x: 'En Actas de entrega toca «Emitir».', img: 'prestamos-otorgados-1.webp' },
-            { t: 'Motivo: Préstamo a otro centro', x: 'Cambia el Motivo de «Entrega» a «Préstamo a otro centro». Así no cuenta como consumo.', img: 'prestamos-otorgados-2.webp' },
-            { t: 'Elige el centro y los productos', x: 'El centro es obligatorio. Solo se prestan productos con ficha y stock en el sistema.', img: 'prestamos-otorgados-3.webp' },
-            { t: 'Mira lo pendiente', x: 'Pestaña «Préstamos otorgados»: por centro, producto, lote y acta ves prestado, devuelto y pendiente.', img: 'prestamos-otorgados-4.webp' },
-            { t: 'Cuando devuelven', x: 'La devolución se registra en Ingresos sin OC, motivo «Nos devuelven lo que prestamos».', img: null }
-        ] },
-        { id: 'existencias-lote-oc', titulo: 'Existencias: vista por producto, desglose y búsqueda', resumen: 'Ver cada producto en una sola fila con su stock Contable y Disponible, expandir el desglose por bodega y lote, y buscar por nombre, lote u orden de compra.', vistas: ['view-inventario'], pasos: [
-            { t: 'Una fila por producto maestro', x: 'En Existencias ves cada producto en una sola fila con su código SAR, su stock Contable, su stock Disponible (suma del disponible de cada bodega) y en cuántas bodegas y lotes tiene presencia. Si filtras por una bodega específica, los totales muestran solo esa bodega.', img: null },
-            { t: 'Expande el desglose', x: 'Toca «Ver desglose» para ver cada bodega, ubicación física (estante/rack), lote, vencimiento (orden FEFO), fecha de ingreso (FIFO), proveedor, Contable y Disponible. Si necesitas revisar lotes agotados, activa «Mostrar lotes/bodegas en 0».', img: null },
-            { t: 'Elige cómo buscar', x: 'Arriba del buscador de Existencias hay tres opciones: Nombre, Lote u Orden de compra.', img: 'existencias-lote-oc-1.webp' },
-            { t: 'Busca por lote', x: 'Escribe el lote (da lo mismo mayúsculas, guiones o puntos). Con 3 o más caracteres busca parecidos.', img: 'existencias-lote-oc-2.webp' },
-            { t: 'Busca por orden de compra', x: 'Escribe el N° de la OC o solo parte de él (por ejemplo 1030).', img: 'existencias-lote-oc-3.webp' },
-            { t: 'Abre el detalle del producto', x: 'Toca «Detalle del producto».', img: 'existencias-lote-oc-4.webp' },
-            { t: 'Mira «Llegadas por lote»', x: 'Por cada lote: cuándo llegó, con qué OC y de qué proveedor. La OC es un enlace a Seguimiento de OC.', img: 'existencias-lote-oc-5.webp' }
-        ] },
-        { id: 'otra-guia', titulo: 'Recibir otra guía con la OC cerrada', resumen: 'Llegó otra guía de despacho de una orden que ya estaba cerrada o completa.', vistas: ['view-seguimiento-oc'], pasos: [
-            { t: 'Abre la orden', x: 'En Seguimiento de OC busca la orden y ábrela.', img: 'otra-guia-1.webp' },
-            { t: 'Toca «Recibir otra guía»', x: 'Sale en el aviso de siguiente paso cuando la orden está cerrada o sin pendientes. No reabre la orden.', img: 'otra-guia-2.webp' },
-            { t: 'Lee la guía y recibe', x: 'El N° de guía es obligatorio. Si esa guía ya se recibió en esta orden, el sistema no la repite. Si llega de más, queda anotado «de más».', img: 'otra-guia-3.webp' }
-        ] },
-        { id: 'unidad-etiquetas-entrega', titulo: 'Unidad al pedir y etiquetas al entregar', resumen: 'Pedir en unidades o en cajas, y etiquetar lo que se entrega.', vistas: ['view-solicitudes-insumos', 'view-solicitud-insumos'], pasos: [
-            { t: 'Al pedir: unidades o cajas', x: 'En la página «Pedir insumos», cada línea del pedido tiene Unidades o Cajas. Con cajas ves la equivalencia en unidades.', img: null, img390: 'unidad-etiquetas-entrega-1-m.webp' },
-            { t: 'Al entregar: confirma', x: 'En Solicitudes recibidas, toca «Confirmar entrega».', img: 'unidad-etiquetas-entrega-2.webp' },
-            { t: '¿Cómo va empacado?', x: 'Revisa cajas y unidades por caja (vienen de la ficha) y toca «Imprimir etiquetas». Se abre el editor de etiquetas ya lleno.', img: 'unidad-etiquetas-entrega-3.webp' },
-            { t: 'Nota', x: 'Esto solo crea etiquetas: el stock no cambia. Si el producto y lote ya tiene etiqueta, aparece «Ya tiene etiqueta».', img: null }
-        ] },
-        { id: 'tendencias-consumo', titulo: 'Tendencias de consumo', resumen: 'Ver cuánto se usa cada insumo, cuántos días dura en cada ubicación y cuánto comprar; bajar el contable y el disponible en Excel.', vistas: ['view-tendencias', 'view-auditoria'], pasos: [
-            { t: 'Abre Tendencias de consumo', x: 'Menú Inventario → «Tendencias de consumo». Elige el período (30, 60 o 90 días) y, si quieres, la bodega, la zona o la ubicación.', img: null },
-            { t: 'Busca el producto', x: 'Escribe el nombre y elígelo de la lista. Ves cuánto se consumió, el promedio al día, el gráfico por semana y cuántos días alcanza lo disponible.', img: null },
-            { t: 'Cuánto dura en cada ubicación', x: 'Por cada ubicación: desde que se repone hasta el conteo que la deja en 0 (o hasta la siguiente reposición). Ejemplo: el limpiador de piso repuesto el lunes que al jueves ya no está = dura 3 días. Para que se mida, cuenta y repón con «Contar y reponer».', img: null },
-            { t: 'Cuánto comprar', x: 'Arriba pon para cuántos días compras (30, 60 o 90, o escribe otro) y los días de seguridad (7 por defecto). Sugerido = consumo al día × días + seguridad − disponible − lo que viene en camino en las OC.', img: null },
-            { t: 'Todos los productos', x: 'La tabla de abajo trae todos los productos. Toca un encabezado para ordenar; por defecto salen primero los que se acaban antes. «Exportar a Excel» baja la tabla completa.', img: null },
-            { t: 'Contable y disponible en Excel', x: 'En Auditoría → Disponible, «Excel contable y disponible» baja un archivo con dos hojas, con subtotal por bodega y total. El CSV sigue disponible al lado.', img: null }
-        ] },
-        { id: 'unir-duplicados', titulo: 'Unir fichas repetidas y #N/A multi-bodega', resumen: 'Juntar fichas repetidas o vincular provisionales #N/A a un producto oficial SAR-... sin mover stock entre bodegas y con vuelta atrás.', vistas: ['view-duplicados', 'view-salud-inventario'], pasos: [
-            { t: 'Unificar #N/A hacia producto oficial (multi-bodega)', x: 'En «Revisar productos parecidos» toca «Unificar duplicado (#N/A → SAR-…)». Elige el producto destino oficial (con código SAR-…) y uno o más duplicados o #N/A. Toca «Ver vista previa» para confirmar por cada bodega qué fichas se consolidan y cuáles adoptan la identidad oficial sin mover unidades de su bodega.', img: null },
-            { t: 'Encuentra un repetido en la misma bodega', x: 'En «Revisar productos parecidos» (o en Salud del inventario, o en el aviso de Actas de entrega) busca el grupo. Si las fichas están en la misma bodega aparece el botón «Unir». Productos con números o tallas distintas (250 y 200 mL, talla M y L) nunca se agrupan.', img: null },
-            { t: 'Compara las fichas', x: 'Se abren lado a lado (en el teléfono, una bajo otra): nombre, ID de Mercado Público, código SAR, stock, lotes y vencimientos, cuántos movimientos tiene y el último, y las actas y solicitudes que la usan. Una viene marcada «Sugerida» y dice por qué; es solo una ayuda.', img: null },
-            { t: 'Elige cuál queda', x: 'Marca «Queda esta» en la ficha correcta. Ejemplo: una tiene el ID de Mercado Público con 5 unidades y otra tiene 20 sin ID: puedes dejar la del ID; igual recibe las 20 y hereda el código SAR y los nombres de la otra.', img: null },
-            { t: 'Revisa el resumen y une', x: 'Abajo ves «Stock antes 5 + 20 = después 25», los lotes y qué hereda. Toca «Unir». Todo se guarda junto o no se guarda nada. Las otras fichas no se borran: quedan marcadas como unidas, en 0, y ya no salen en las listas.', img: null },
-            { t: 'Si te equivocaste, deshaz', x: 'En «Uniones recientes» toca «Deshacer»: cada ficha vuelve a su stock y las actas, solicitudes, cajas y ubicaciones vuelven como estaban. Si la ficha que quedó ya tuvo movimientos (una entrega, un ingreso), no se puede deshacer y el Visor explica por qué: corrige con un ajuste o un traspaso.', img: null }
-        ] },
-        { id: 'etiqueta-recepcion', titulo: 'Etiqueta con fecha de recepción', resumen: 'Qué trae la etiqueta de caja y cómo imprimirla.', vistas: ['view-bultos'], pasos: [
-            { t: 'Abre Bultos y etiquetas', x: 'Menú Bodegas → Bultos y etiquetas. Elige la caja.', img: 'etiqueta-recepcion-1.webp' },
-            { t: 'Mira la vista previa', x: 'Arriba dice «RECIBIDO dd-mm-aaaa»; abajo, la línea «OC · REC · proveedor». Todo va en negrita para que la Zebra lo imprima bien.', img: 'etiqueta-recepcion-2.webp' }
-        ] },
-        { id: 'kardex-trazable', titulo: 'Kardex trazable e Historial por bodega y lote', resumen: 'Seguir cada movimiento de un producto con origen, destino, lote, efecto Contable/Disponible y bulto BUL.', vistas: ['view-historial', 'view-auditoria', 'view-inventario'], pasos: [
-            { t: 'Abre el Kardex desde Existencias o Auditoría', x: 'En Existencias o en Auditoría → Disponible pulsa «Kardex» (o el nombre del producto para ir a Contable). También puedes revisar todos los movimientos en la pantalla Historial.', img: null },
-            { t: 'Filtra por bodega y por lote', x: 'En vista global («Todas las bodegas») los traspasos internos muestran Origen → Destino con efecto neto 0 en el total. Al elegir una bodega, el traspaso suma (+) si entró o resta (-) si salió. Al filtrar por lote en movimientos con varios lotes, el Kardex toma solo las unidades de ese lote.', img: null },
-            { t: 'Revisa el bulto y el efecto en saldos', x: 'Cada fila muestra fecha y hora exacta, bodega y ubicación origen → destino, bulto escaneado (BUL-…), referencia u orden de compra, efecto en Contable y Disponible, saldo resultante y responsable.', img: null }
-        ] },
-        { id: 'etiqueta-lpn-traspasos', titulo: 'Etiqueta única LPN (BUL) y traspasos con pistola', resumen: 'Etiqueta reutilizable entre bodegas y carga automática al escanear un bulto en Transferencias o Ubicar.', vistas: ['view-transferencias', 'view-bultos', 'view-ubicar'], pasos: [
-            { t: 'Etiqueta LPN válida en cualquier bodega', x: 'Cada etiqueta BUL muestra el código SAR, producto, lote, vencimiento, proveedor, código de barras y QR. La bodega no se imprime por defecto (solo si marcas «Incluir bodega actual en etiqueta»), para que la etiqueta siga sirviendo después de cualquier traspaso.', img: null },
-            { t: 'Pistolea en Transferencias sin elegir origen antes', x: 'Al abrir Transferencias puedes escanear de inmediato un BUL: el sistema detecta su bodega actual y ubicación, fija el origen y carga producto y lote. No se permite mezclar en el mismo traspaso un bulto que figura en otra bodega.', img: null },
-            { t: 'Traspaso completo vs parcial y reubicación', x: 'Si trasladas el saldo completo del bulto, el BUL pasa a la bodega destino y queda registrado en su historial y en el Kardex. Si trasladas solo algunas unidades, el bulto permanece en origen con el saldo descontado. Al ubicar un BUL en un estante desde Ubicar, su ubicación actual se actualiza de inmediato.', img: null }
-        ] },
-        { id: 'reservas-bloqueo', titulo: 'Trazabilidad y bloqueo de stock reservado', resumen: 'Ver qué acta reserva el stock, ir directo al documento y desbloquearlo al confirmar o anular.', vistas: ['view-inventario', 'view-auditoria', 'view-actas-entrega'], pasos: [
-            { t: 'Consulta qué acta reserva las unidades', x: 'En Existencias y en Auditoría → Disponible, haz clic sobre «Físico: X (Y res.)» o sobre «Res. Y» en el desglose de bodega. Se abrirá el detalle con el folio del acta, destinatario, fecha, lote y el botón «Ir al acta».', img: null },
-            { t: 'Bloqueo de seguridad sobre lo reservado', x: 'Mientras haya stock reservado por actas por confirmar, ningún traspaso, merma, ajuste negativo o nueva acta puede tocar esas unidades. Si el disponible llega a 0 por reserva, las acciones de salida quedan bloqueadas hasta confirmar la entrega o anular el acta.', img: null },
-            { t: 'Desbloqueo automático al anular o confirmar', x: 'Al anular un acta por confirmar (Botón Eliminar acta), el stock reservado vuelve de inmediato al disponible con el registro LIBERA_RESERVA en el Kardex y Existencias se desbloquea al instante.', img: null }
-        ] },
-        { id: 'monitor-salud', titulo: 'Monitor de Salud del Inventario (solo lectura)', resumen: 'Diagnóstico bajo demanda de descuadres ficha vs lotes, reservas huérfanas, bultos LPN, catálogo #N/A y sobregiros con cobertura.', vistas: ['view-salud-inventario'], pasos: [
-            { t: 'Ejecutar diagnóstico bajo demanda', x: 'Abre Administración → Salud del inventario. La pantalla permanece en espera y no realiza escrituras ni análisis automáticos hasta que presiones «Ejecutar diagnóstico de salud».', img: null },
-            { t: 'Revisar las 5 secciones y actuar directo', x: 'Explora las 5 secciones (Cuadre ficha vs lotes, Reservas huérfanas, Bultos LPN, Catálogo #N/A y Sobregiros con cobertura). Cada hallazgo enlaza al módulo correspondiente (Ver Kardex, Ver reservas, Abrir Bultos, Unificar duplicados o Transferencias).', img: null },
-            { t: 'Exportar hallazgos para auditoría', x: 'Usa los botones Exportar CSV o Exportar Excel en la cabecera de resultados para descargar el detalle completo sin modificar ningún registro de Firestore.', img: null }
-        ] },
-        { id: 'etiqueta-50x30-gestion', titulo: 'Etiquetas 100×60 y 50×30 mm, Actas y gestión de bultos', resumen: 'Elegir formato 100×60 o 50×30 mm (Code 128), etiquetar al emitir actas, agregar internas y anular tandas sin duplicar.', vistas: ['view-bultos', 'view-etiquetas', 'view-actas-entrega', 'view-transferencias'], pasos: [
-            { t: 'Elegir formato 100×60 mm o 50×30 mm', x: 'En Bultos y etiquetas, Impresión por OC, Traspasos y Actas puedes elegir «Caja 100 × 60 mm» (con QR, proveedor y OC) o «Compacta / Interna 50 × 30 mm» (Code 128 optimizado sin QR). Cuando creas cajas maestras con internas, el sistema ofrece imprimir maestras (100×60) e internas (50×30) en tandas separadas para no mezclar rollos en la Zebra.', img: null },
-            { t: 'Etiquetar al emitir un Acta de Entrega', x: 'Apenas emites un acta (estado EMITIDA, antes de confirmar entrega), presiona «Etiquetar» desde el aviso, la fila del acta o su detalle. Se abre la misma ventana de Bultos y etiquetas precargada con producto, código SAR, lote, vencimiento y proveedor.', img: null },
-            { t: 'Agregar internas o anular y reetiquetar sin duplicados', x: 'Si el producto y lote ya tienen etiqueta activa, el aviso permite «Modificar bulto / agregar etiquetas internas» (conserva el folio maestro) o «Anular etiqueta anterior y reetiquetar» (marca la tanda previa como ANULADO con referencia al reemplazo). Las etiquetas anuladas quedan bloqueadas al pistolear y no alteran el stock.', img: null }
-        ] },
-        { id: 'rectificar-sobregiro', titulo: 'Rectificar sobregiro por conteo físico', resumen: 'Saldar sobregiros históricos sin OC/guía pendiente confirmando el stock físico real con cuadre exacto en Kardex.', vistas: ['view-auditoria', 'view-salud-inventario'], pasos: [
-            { t: 'Abrir desde Auditoría o Monitor de Salud', x: 'Solo administradores pueden usar el botón «Rectificar sobregiro» desde Auditoría → Contable, desde el desglose de Auditoría → Disponible o desde la Sección 5 (Sobregiros) del Monitor de Salud.', img: null },
-            { t: 'Confirmar stock físico real y motivo', x: 'Ingresa las unidades físicas reales contadas en bodega (nunca menos que el stock reservado por actas activas), escribe el motivo obligatorio (mín. 10 caracteres) y marca la confirmación de que no hay OC ni guía pendiente por ingresar.', img: null },
-            { t: 'Resultado atómico y trazable en Kardex', x: 'El sobregiro pasa a 0 sin crear lotes fantasma, se ajusta el stock físico solo si difiere del sistema (conciliando bultos LPN) y queda el asiento REGULARIZA_SOBREGIRO cuadrando Contable, Disponible y por Lote.', img: null }
-        ] },
-        { id: 'bodega-recepcion-transitoria', titulo: 'Bodegas de Recepción Transitoria y consolidación', resumen: 'Recibir stock 100 % disponible mientras la bodega principal realiza inventario físico, y consolidar todo atómicamente al terminar.', vistas: ['view-bodegas', 'view-inventario', 'view-transferencias', 'view-auditoria', 'view-salud-inventario'], pasos: [
-            { t: 'Crear la bodega de recepción transitoria', x: 'En Gestión de Bodegas (solo administradores), elige Tipo «Bodega de recepción transitoria», selecciona la bodega principal destino sin renombrarla y ajusta el aviso operativo si lo requieres.', img: null },
-            { t: 'Operar con aviso contextual permanente', x: 'Todo lo ingresado a esa bodega queda 100 % disponible de inmediato sin ser absorbido por sobregiros históricos de la bodega principal. Existencias, Ingresos, Traspasos, Actas, Solicitudes, Bultos, Auditoría y Monitor de Salud muestran permanentemente el aviso y su destino.', img: null },
-            { t: 'Consolidar en la bodega destino y archivar', x: 'Al terminar el inventario físico de la bodega principal, presiona «Consolidar en <destino>». El pre-chequeo verifica SKUs, lotes, bultos LPN y bloquea si existen reservas o sobregiros pendientes. Al confirmar, traslada stock y bultos sin duplicar etiquetas y ofrece archivar la bodega en un clic conservando el Kardex completo.', img: null }
-        ] },
-        { id: 'ingresos-sin-oc-empaque', titulo: 'Ingresos sin OC con empaque físico y etiquetas', resumen: 'Registrar ingresos sin OC multi-ítem con cabecera única, lote/vencimiento independientes, desglose de cajas e impresión inmediata de etiquetas.', vistas: ['view-movimientos', 'view-historial'], pasos: [
-            { t: 'Completar la cabecera una sola vez', x: 'En Ingresos sin OC → Nuevo registro, elige el motivo, la Bodega destino (con aviso contextual si es de Recepción Transitoria) y opcionalmente Proveedor / Origen, Tipo de compra, Orden de compra o documento y Observaciones.', img: null },
-            { t: 'Cargar producto, lote/vencimiento independientes y empaque', x: 'Escanea o elige el producto. Marca de forma independiente «Producto sin lote (S/L)» y/o «Sin vencimiento» según corresponda. Define Caja cerrada (cantidad de cajas × unidades por caja + unidades por etiqueta interior), Caja abierta o Unidades sueltas y revisa la vista previa antes de agregar al carrito.', img: null },
-            { t: 'Confirmar y elegir qué etiquetas imprimir', x: 'Al presionar «Confirmar recepción», el stock y las etiquetas (Caja Principal, Interiores o Unidad) se guardan en una sola operación y se abre el mismo selector de impresión de Regularización (100×60 o 50×30 mm). Puedes reabrirlo luego desde «Últimos registrados» o desde Historial.', img: null }
-        ] }
+    const CATEGORIAS = [
+        'Ingresos',
+        'Inventario y Existencias',
+        'Bultos y Etiquetas',
+        'Despacho y Préstamos',
+        'Auditoría y Administración'
     ];
-})(window);
+    const GUIAS = [
+        // ---------------- INGRESOS ----------------
+        {
+            id: 'ingresos-sin-oc',
+            titulo: 'Ingresos sin OC (empaque físico y etiquetas)',
+            resumen: 'Recibir mercadería sin OC en carrito multi-ítem con cabecera única, lote/vencimiento independientes, desglose de cajas e impresión inmediata de etiquetas.',
+            categoria: 'Ingresos',
+            vistaPrincipal: 'view-movimientos',
+            vistas: ['view-movimientos', 'view-historial'],
+            version: '21.343',
+            pasos: [
+                { t: 'Completa la cabecera una sola vez (Paso 1)', x: 'En Ingresos sin OC → Nuevo registro, elige el motivo (préstamo, devolución, donación o Cenabast/guía sin OC), selecciona la Bodega destino (si es de Recepción Transitoria verás su aviso contextual) y completa opcionalmente Proveedor / Origen, Tipo de compra (Compra Directa, Convenio Marco, Traslado CORP), Orden de compra o documento y Observaciones.', img: 'ingresos-sin-oc-1.webp' },
+                { t: 'Escanea o elige el producto (Paso 2)', x: 'Pistolea el código del fabricante (EAN/GS1) o busca el producto. Tipo de insumo, Categoría e ID de Mercado Público se prellenan si el producto ya existe (editables); puedes indicar Talla opcional. Si el N° de documento corresponde a una OC ya cargada, el sistema deriva a Seguimiento de OC.', img: 'ingresos-sin-oc-3.webp' },
+                { t: 'Define Lote y Vencimiento de forma independiente', x: 'Usa el selector de fecha completa (DD-MM-AAAA) y las dos casillas independientes: «Producto sin lote (S/L)» y «Sin vencimiento». Soportan las 4 combinaciones reales (por ejemplo, sin lote pero con fecha de vencimiento, o insumos de aseo sin lote ni vencimiento). Si vence en menos de 90 días, el sistema avisa.', img: null },
+                { t: 'Configura el empaque físico y previsualiza etiquetas', x: 'Elige Caja cerrada (cantidad de cajas iguales × unidades por caja + unidades por etiqueta interior, o 0 si solo requieres Caja Principal), Caja abierta (cantidad contada + interiores) o Unidades sueltas (con o sin etiquetas de unidad). Revisa la vista previa de etiquetas antes de agregar al carrito.', img: null },
+                { t: 'Control al recibir y carrito multi-ítem (Paso 3)', x: '«Embalaje íntegro» y «Producto conforme» vienen marcados; si hubo un problema, desmarca y anota el reparo. Agrega todos los productos de la recepción al carrito y revisa el desglose de cajas y etiquetas por fila.', img: 'ingresos-sin-oc-5.webp' },
+                { t: 'Confirma y elige qué etiquetas imprimir', x: '«Confirmar recepción» graba stock, historial y etiquetas (BUL/INT/UNI) en una sola transacción atómica y abre automáticamente el selector de impresión (por defecto 100×60 mm, con opción 50×30 mm). Puedes reabrir ese selector después desde «Últimos registrados» o desde Historial.', img: 'ingresos-sin-oc-7.webp' }
+            ]
+        },
+        {
+            id: 'regularizacion',
+            titulo: 'Regularización de stock',
+            resumen: 'Ratificar y etiquetar stock antiguo que ya está físicamente en bodega sin contaminar compras OC ni sumar saldos duplicados.',
+            categoria: 'Ingresos',
+            vistaPrincipal: 'view-regularizacion',
+            vistas: ['view-regularizacion'],
+            version: '21.342',
+            pasos: [
+                { t: 'Abre Regularización', x: 'En Ingresos sin OC, pestaña «Regularización» (o menú Movimientos → Regularización). Es un flujo independiente de «Nuevo registro».', img: 'regularizacion-1.webp' },
+                { t: 'Busca el producto y revisa lo ya etiquetado', x: 'Escribe el nombre, lote o código. El sistema muestra cuánto ya está etiquetado y el saldo pendiente de etiquetar en esa bodega.', img: 'regularizacion-2.webp' },
+                { t: 'Elige cómo está la caja', x: 'Caja cerrada, Caja abierta o Unidades sueltas (sin caja). Marca de forma independiente «Sin lote (S/L)» o «Sin vencimiento» cuando corresponda.', img: 'regularizacion-3.webp' },
+                { t: 'Cuenta, guarda e imprime etiquetas', x: 'Ingresa la cantidad física contada y guarda. Se abre el selector de impresión (por defecto 100×60 mm; opcional 50×30 mm). Las regularizaciones recientes permiten reimprimir o anular la regularización (revirtiendo solo el excedente).', img: 'regularizacion-4.webp' },
+                { t: '¿Es este producto?', x: 'Si escribiste un nombre que no existe en esa bodega y hay uno parecido, el Visor pregunta «¿Es este producto?». Elige el que corresponde para evitar duplicados.', img: null }
+            ]
+        },
+        {
+            id: 'otra-guia',
+            titulo: 'Recibir otra guía con la OC cerrada',
+            resumen: 'Registrar una guía de despacho adicional que llega para una orden de compra que ya estaba cerrada o completa.',
+            categoria: 'Ingresos',
+            vistaPrincipal: 'view-seguimiento-oc',
+            vistas: ['view-seguimiento-oc'],
+            version: '21.315',
+            pasos: [
+                { t: 'Abre la orden', x: 'En Seguimiento de OC busca la orden y ábrela.', img: 'otra-guia-1.webp' },
+                { t: 'Toca «Recibir otra guía»', x: 'Aparece en el aviso de siguiente paso cuando la orden está cerrada o sin pendientes. No reabre la orden.', img: 'otra-guia-2.webp' },
+                { t: 'Lee la guía y recibe', x: 'El N° de guía es obligatorio. Si esa guía ya se recibió en esta orden, el sistema impide duplicarla. Si llega de más, queda anotado.', img: 'otra-guia-3.webp' }
+            ]
+        },
+
+        // ---------------- INVENTARIO Y EXISTENCIAS ----------------
+        {
+            id: 'existencias-lote-oc',
+            titulo: 'Existencias: vista unificada, desglose y búsqueda',
+            resumen: 'Ver cada producto en una sola fila con Contable y Disponible consolidados, expandir el desglose FEFO/FIFO por bodega y buscar por nombre, lote u OC.',
+            categoria: 'Inventario y Existencias',
+            vistaPrincipal: 'view-inventario',
+            vistas: ['view-inventario'],
+            version: '21.337',
+            pasos: [
+                { t: 'Una fila por producto maestro', x: 'En Existencias ves cada producto en una sola fila con su código SAR, Contable consolidado, Disponible consolidado (suma del disponible de cada bodega, sin ocultar stock de una bodega por sobregiro de otra) y presencia en bodegas/lotes.', img: null },
+                { t: 'Expande el desglose por bodega y lote', x: 'Toca «Ver desglose» para ver cada bodega, ubicación física (estante/rack), lote, vencimiento (FEFO), fecha de ingreso (FIFO), proveedor, Contable y Disponible. Activa «Mostrar lotes/bodegas en 0» para consultar lotes agotados.', img: null },
+                { t: 'Busca por Nombre, Lote u Orden de compra', x: 'Usa los tres modos arriba del buscador. En Lote da lo mismo mayúsculas, guiones o puntos; en OC puedes escribir el número completo o parcial.', img: 'existencias-lote-oc-1.webp' },
+                { t: 'Detalle del producto y llegadas por lote', x: 'Abre «Detalle del producto» para revisar «Llegadas por lote» (fecha de ingreso, OC enlazada a Seguimiento de OC y proveedor).', img: 'existencias-lote-oc-4.webp' }
+            ]
+        },
+        {
+            id: 'ubicaciones-etiquetas',
+            titulo: 'Ubicaciones y etiquetas de muebles',
+            resumen: 'Crear muebles, repisas, cajones, bandejas y zonas de uso con códigos únicos y etiquetas para la Zebra.',
+            categoria: 'Inventario y Existencias',
+            vistaPrincipal: 'view-bodegas',
+            vistas: ['view-bodegas'],
+            version: '21.315',
+            pasos: [
+                { t: 'Elige la bodega o crea una zona de uso', x: 'En Bodegas → «Ubicaciones y etiquetas». Para un lugar clínico (estación de enfermería) usa «Nueva zona de uso».', img: 'ubicaciones-etiquetas-1.webp' },
+                { t: 'Crea con el asistente o a mano', x: 'El asistente genera la estructura completa (puertas, repisas, bandejas, cajones, espacios) mostrando la fórmula y un ejemplo de código antes de crear.', img: 'ubicaciones-etiquetas-2.webp' },
+                { t: 'Agrega niveles y contenido habitual', x: 'Puedes agregar repisas/bandejas, anotar medidas opcionales y definir un «contenido habitual» corto (máx. 40 caracteres) que aparece en la etiqueta.', img: 'ubicaciones-etiquetas-4.webp' },
+                { t: 'Imprime las etiquetas de ubicación', x: 'Marca las ubicaciones y toca «Etiquetas» para generar el PDF 100×60 mm con código, ruta corta, QR y código de barras.', img: 'ubicaciones-etiquetas-5.webp' }
+            ]
+        },
+        {
+            id: 'bodega-recepcion-transitoria',
+            titulo: 'Bodegas de Recepción Transitoria y consolidación',
+            resumen: 'Recibir stock 100 % disponible mientras una bodega principal está en inventario físico, y consolidar lotes y bultos LPN al terminar.',
+            categoria: 'Inventario y Existencias',
+            roles: ['admin', 'superadmin'],
+            vistas: ['view-bodegas', 'view-inventario', 'view-transferencias', 'view-auditoria', 'view-salud-inventario'],
+            version: '21.342',
+            pasos: [
+                { t: 'Crear la bodega de recepción transitoria', x: 'En Gestión de Bodegas (solo administradores), elige Tipo «Bodega de recepción transitoria», selecciona la bodega principal destino sin renombrarla y ajusta el aviso operativo si lo requieres.', img: null },
+                { t: 'Operar con aviso contextual permanente', x: 'Todo stock ingresado a esta bodega queda 100 % disponible de inmediato sin ser absorbido por sobregiros históricos de la bodega principal. Existencias, Ingresos, Traspasos, Actas, Solicitudes, Bultos, Auditoría y Monitor de Salud muestran permanentemente el aviso y su destino.', img: null },
+                { t: 'Consolidar en la bodega destino y archivar', x: 'Al concluir el inventario físico, presiona «Consolidar en <destino>». El pre-chequeo muestra SKUs, lotes y bultos LPN y bloquea si hay reservas o sobregiros pendientes. Al confirmar, traslada stock y reubica los bultos LPN sin duplicar etiquetas, ofreciendo archivar la bodega en un clic conservando el Kardex.', img: null }
+            ]
+        },
+        {
+            id: 'ubicar',
+            titulo: 'Ubicar productos en estantes',
+            resumen: 'Asignar productos o bultos BUL a un mueble, repisa o bandeja leyendo con la pistola o la cámara del teléfono.',
+            categoria: 'Inventario y Existencias',
+            vistaPrincipal: 'view-ubicar',
+            vistas: ['view-ubicar'],
+            movil: true,
+            version: '21.336',
+            pasos: [
+                { t: 'Abre Ubicar y lee la ubicación', x: 'En Movimientos → Ubicar (o desde el acceso del teléfono), pistolea la etiqueta del mueble, repisa o bandeja.', img: 'ubicar-1.webp', img390: 'ubicar-1-m.webp' },
+                { t: 'Lee la caja (BUL), unidad (UNI) o producto', x: 'Pistolea la etiqueta del bulto o producto. Al ubicar un bulto BUL, su ubicación actual queda registrada también en el documento del bulto.', img: 'ubicar-3.webp', img390: 'ubicar-3-m.webp' },
+                { t: 'Indica cantidades y confirma «Ubicar»', x: 'Agrega las cantidades a la lista y presiona «Ubicar». La ubicación física se refleja de inmediato en el desglose de Existencias y Auditoría.', img: 'ubicar-5.webp', img390: 'ubicar-5-m.webp' }
+            ]
+        },
+        {
+            id: 'contar-reponer',
+            titulo: 'Contar y reponer (zonas de uso)',
+            resumen: 'Contar lo que queda en un mueble o estación clínica; el faltante se descuenta como consumo y genera la solicitud de reposición.',
+            categoria: 'Inventario y Existencias',
+            vistaPrincipal: 'view-punto-uso',
+            vistas: ['view-punto-uso'],
+            movil: true,
+            version: '21.315',
+            pasos: [
+                { t: 'Abre y lee la ubicación', x: 'En Movimientos → «Contar y reponer» (o acceso móvil), pistolea la etiqueta del lugar. Cuenta lo que ves físicamente sin sesgo de esperado.', img: 'contar-reponer-1.webp', img390: 'contar-reponer-1-m.webp' },
+                { t: 'Cuenta todos los productos', x: 'Pistolea cada producto o escribe la cantidad (escribe 0 si no queda).', img: 'contar-reponer-2.webp', img390: 'contar-reponer-2-m.webp' },
+                { t: 'Revisa y confirma', x: 'Revisa esperado, contado y diferencia. Al confirmar se descuenta el consumo y se crea una solicitud de reposición para volver al máximo.', img: 'contar-reponer-4.webp', img390: 'contar-reponer-4-m.webp' },
+                { t: 'Repón cuando llegue el despacho', x: 'En la pestaña «Reponer» lee la ubicación y el producto despachado para registrar el ingreso al mueble.', img: null }
+            ]
+        },
+        {
+            id: 'tendencias-consumo',
+            titulo: 'Tendencias de consumo y compras sugeridas',
+            resumen: 'Analizar consumo por período (30/60/90 días), duración por ubicación, sugerencia de compra y descarga de Contable/Disponible en Excel.',
+            categoria: 'Inventario y Existencias',
+            vistaPrincipal: 'view-tendencias',
+            vistas: ['view-tendencias'],
+            version: '21.315',
+            pasos: [
+                { t: 'Elige período y filtros', x: 'En Inventario → «Tendencias de consumo», elige 30, 60 o 90 días y filtra opcionalmente por bodega, zona o ubicación.', img: null },
+                { t: 'Consulta duración y sugerencia de compra', x: 'Busca un insumo para ver consumo diario, días de cobertura y compra sugerida (consumo × días + seguridad − disponible − OC en camino).', img: null },
+                { t: 'Exporta a Excel', x: 'Usa «Exportar a Excel» para bajar la tabla completa; en Auditoría → Disponible tienes además el Excel consolidado Contable y Disponible.', img: null }
+            ]
+        },
+
+        // ---------------- BULTOS Y ETIQUETAS ----------------
+        {
+            id: 'etiquetas-impresas-anular',
+            titulo: 'Etiquetas ya impresas, formatos y anulación',
+            resumen: 'Buscar tandas agrupadas (incluidas cajas S/L), reimprimir con motivo en 100×60 o 50×30 mm, anular tandas o folios en cascada y consultar anuladas.',
+            categoria: 'Bultos y Etiquetas',
+            vistaPrincipal: 'view-etiquetas',
+            vistas: ['view-etiquetas', 'view-bultos', 'view-actas-entrega', 'view-transferencias'],
+            version: '21.344',
+            pasos: [
+                { t: 'Busca tandas agrupadas en «Etiquetas ya impresas»', x: 'En Impresión de etiquetas (o en Bultos y etiquetas) las etiquetas aparecen agrupadas por tanda lógica (Caja Principal + Interiores o Unidades), mostrando código SAR, lote (o S/L), vencimiento, bodega actual, fecha de ingreso y OC para distinguir fácilmente cajas S/L.', img: null },
+                { t: 'Reimprime con el mismo selector de Ingreso', x: 'Presiona «Reimprimir» en cualquier tanda activa para abrir el selector unificado. Por defecto tanto Caja Principal como Interiores salen en 100×60 mm (rollo grande); cambia a 50×30 mm (Code 128 sin QR) solo si tienes puesto el rollo pequeño en la Zebra. Al reimprimir el sistema pide el motivo y lo registra en el historial del bulto.', img: null },
+                { t: 'Anula tanda completa o folios específicos sin mover stock', x: 'Presiona «Anular» en una tanda activa, escribe el motivo obligatorio y elige «Anular tanda completa» o «Anular folios específicos» (sus interiores hijos se anulan automáticamente en cascada). Las etiquetas pasan a estado ANULADO, quedan bloqueadas al pistolear en todo el sistema y no modifican Existencias.', img: null },
+                { t: 'Consulta el historial de «Anuladas» (solo lectura)', x: 'Usa el filtro «Anuladas» para auditar qué etiquetas se anularon, quién las anuló, fecha/hora, motivo y folio de reemplazo cuando existió reetiquetado.', img: null },
+                { t: 'Etiquetado al emitir Actas y modificación de interiores', x: 'Desde Actas de Entrega en estado EMITIDA puedes abrir el mismo modal de Bultos para etiquetar antes de confirmar. Si un producto/lote ya tiene etiqueta activa, el aviso ofrece «Agregar interiores» (sin duplicar folio maestro) o «Anular anterior y reetiquetar».', img: null }
+            ]
+        },
+        {
+            id: 'etiqueta-recepcion',
+            titulo: 'Bultos y etiquetas: formato LPN, creación y escaneo',
+            resumen: 'Qué información trae la etiqueta LPN (100×60 y 50×30 mm), cómo crear etiquetas nuevas y cómo escanear o descontar unidades de una caja.',
+            categoria: 'Bultos y Etiquetas',
+            vistaPrincipal: 'view-bultos',
+            vistas: ['view-bultos', 'view-etiquetas'],
+            version: '21.344',
+            pasos: [
+                { t: 'Estructura de la etiqueta LPN', x: 'En 100×60 mm muestra código SAR, «RECIBIDO dd-mm-aaaa», producto en negrita, lote, vencimiento, unidades, línea OC/REC/proveedor, Code 128 y QR. En 50×30 mm usa formato compacto con Code 128 Subset C sin QR. La bodega no se imprime por defecto (solo si marcas la opción informativa) para que la etiqueta siga vigente tras traspasos.', img: 'etiqueta-recepcion-2.webp' },
+                { t: 'Crear etiquetas o etiquetar stock existente', x: 'En Bultos y etiquetas usa «Crear etiquetas» o «Etiquetar stock existente». La pestaña «Reimprimir existentes» usa la misma vista agrupada por tanda con reimpresión y anulación.', img: 'etiqueta-recepcion-1.webp' },
+                { t: 'Escanear bulto o contar con pistola', x: 'Usa «Escanear bulto» para consultar contenido, abrir una caja, sacar unidades, corregir lo que queda o anular un folio individual; usa «Contar por bultos» para sumar cajas cerradas con pistola.', img: null }
+            ]
+        },
+        {
+            id: 'etiqueta-lpn-traspasos',
+            titulo: 'Traspasos con pistola y etiqueta única LPN (BUL)',
+            resumen: 'Escanear bultos BUL directamente en Transferencias con detección automática de bodega origen, bloqueo de cruces y traspaso completo o parcial.',
+            categoria: 'Bultos y Etiquetas',
+            vistaPrincipal: 'view-transferencias',
+            vistas: ['view-transferencias', 'view-bultos', 'view-ubicar'],
+            version: '21.336',
+            pasos: [
+                { t: 'Pistolea en Transferencias sin elegir origen antes', x: 'Al abrir Transferencias puedes escanear de inmediato un BUL: el sistema consulta su bodega actual y ubicación, fija la bodega origen y carga producto, lote y vencimiento. Impide mezclar en el mismo traspaso bultos de bodegas distintas.', img: null },
+                { t: 'Traspaso completo vs. parcial', x: 'Si trasladas todo el saldo del bulto, el BUL pasa a la bodega destino y deja trazabilidad en su historial y en el Kardex. Si trasladas solo parte del contenido, el BUL permanece en la bodega origen con el saldo descontado.', img: null },
+                { t: 'Etiquetar líneas sin BUL vigente', x: 'Si traspasas líneas que aún no tenían etiqueta LPN, el cierre usa el mismo módulo unificado de Bultos y Etiquetas conservando proveedor y OC del lote.', img: null }
+            ]
+        },
+
+        // ---------------- DESPACHO Y PRÉSTAMOS ----------------
+        {
+            id: 'unidad-etiquetas-entrega',
+            titulo: 'Solicitudes de insumos: pedir y etiquetar entrega',
+            resumen: 'Pedir insumos en unidades o cajas desde el teléfono y etiquetar lo que se despacha al confirmar la entrega.',
+            categoria: 'Despacho y Préstamos',
+            vistaPrincipal: 'view-solicitudes-insumos',
+            vistas: ['view-solicitudes-insumos', 'view-solicitud-insumos'],
+            movil: true,
+            version: '21.315',
+            pasos: [
+                { t: 'Al pedir: unidades o cajas', x: 'En «Pedir insumos» cada línea admite Unidades o Cajas con su equivalencia automática.', img: null, img390: 'unidad-etiquetas-entrega-1-m.webp' },
+                { t: 'Al entregar: confirmar y etiquetar', x: 'En Solicitudes recibidas confirma la entrega y, si corresponde, abre el etiquetador precargado con las cajas a despachar (sin alterar stock).', img: 'unidad-etiquetas-entrega-2.webp' }
+            ]
+        },
+        {
+            id: 'prestamos-otorgados',
+            titulo: 'Actas de entrega y Préstamos otorgados',
+            resumen: 'Emitir actas de entrega o préstamos a otros centros, etiquetar en estado EMITIDA y seguir saldos pendientes de devolución.',
+            categoria: 'Despacho y Préstamos',
+            vistaPrincipal: 'view-actas-entrega',
+            vistas: ['view-actas-entrega'],
+            version: '21.340',
+            pasos: [
+                { t: 'Emite un acta de entrega o préstamo', x: 'En Actas de entrega toca «Emitir». Para prestar a otro centro sin contarlo como consumo, cambia Motivo a «Préstamo a otro centro» (solo admite productos con ficha y stock en sistema).', img: 'prestamos-otorgados-1.webp' },
+                { t: 'Etiqueta antes de confirmar recepción', x: 'Con el acta en estado EMITIDA puedes presionar «Etiquetar» para abrir el selector unificado de Bultos precargado con lote, vencimiento y proveedor.', img: null },
+                { t: 'Sigue lo pendiente y registra devoluciones', x: 'En la pestaña «Préstamos otorgados» ves prestado, devuelto y pendiente por centro. La devolución se registra en Ingresos sin OC → «Nos devuelven lo que prestamos».', img: 'prestamos-otorgados-4.webp' }
+            ]
+        },
+        {
+            id: 'reservas-bloqueo',
+            titulo: 'Trazabilidad y bloqueo de stock reservado',
+            resumen: 'Consultar qué acta reserva cada unidad, abrir el documento directo y liberar stock atómicamente al confirmar o anular.',
+            categoria: 'Despacho y Préstamos',
+            vistas: ['view-inventario', 'view-auditoria', 'view-actas-entrega'],
+            version: '21.338',
+            pasos: [
+                { t: 'Consulta qué acta reserva las unidades', x: 'En Existencias y en Auditoría → Disponible haz clic sobre «Físico: X (Y res.)» o sobre «Res. Y» en el desglose de bodega. Verás folio, destinatario, fecha, lote y el botón «Ir al acta».', img: null },
+                { t: 'Bloqueo operativo sobre lo reservado', x: 'Ningún traspaso, merma, ajuste negativo ni nueva acta puede consumir unidades reservadas. Si el disponible es 0 por reserva, las acciones de salida quedan deshabilitadas hasta confirmar o anular el acta.', img: null },
+                { t: 'Liberación atómica e idempotente', x: 'Al anular un acta por confirmar, el stock reservado vuelve al disponible en una sola transacción con asiento LIBERA_RESERVA en el Kardex y desbloqueo inmediato en pantalla.', img: null }
+            ]
+        },
+
+        // ---------------- AUDITORÍA Y ADMINISTRACIÓN ----------------
+        {
+            id: 'kardex-trazable',
+            titulo: 'Kardex trazable e Historial por bodega y lote',
+            resumen: 'Auditar cada movimiento con origen → destino, lote, efecto exacto en Contable y Disponible, bultos BUL y acceso directo a etiquetas.',
+            categoria: 'Auditoría y Administración',
+            vistaPrincipal: 'view-historial',
+            vistas: ['view-historial', 'view-auditoria', 'view-inventario'],
+            version: '21.343',
+            pasos: [
+                { t: 'Abre el Kardex desde Existencias, Auditoría o Historial', x: 'Desde cada producto puedes abrir su Kardex completo, o revisar todos los movimientos del sistema en la vista Historial (que además ofrece el botón «Etiquetas» en recepciones sin OC recientes).', img: null },
+                { t: 'Filtra por bodega y por lote con saldo corrido exacto', x: 'En vista global («Todas las bodegas») los traspasos internos tienen efecto neto 0 mostrando Origen → Destino. Al filtrar una bodega aplican - en origen o + en destino; al filtrar un lote toman únicamente las unidades de ese lote.', img: null },
+                { t: 'Trazabilidad de bultos, reservas y sobregiros', x: 'Cada fila detalla fecha/hora, bodega y ubicación origen → destino, bulto BUL, referencia/OC, efecto Contable y Disponible, saldo resultante y responsable.', img: null }
+            ]
+        },
+        {
+            id: 'rectificar-sobregiro',
+            titulo: 'Rectificar sobregiro por conteo físico',
+            resumen: 'Saldar sobregiros históricos sin OC ni guía pendiente confirmando el stock físico real con cuadre exacto en Kardex.',
+            categoria: 'Auditoría y Administración',
+            roles: ['admin', 'superadmin'],
+            vistaPrincipal: 'view-auditoria',
+            vistas: ['view-auditoria', 'view-salud-inventario'],
+            version: '21.341',
+            pasos: [
+                { t: 'Abrir desde Auditoría o Monitor de Salud', x: 'Solo administradores pueden usar «Rectificar sobregiro» desde Auditoría → Contable, desde el desglose de Auditoría → Disponible o desde la Sección 5 (Sobregiros) del Monitor de Salud.', img: null },
+                { t: 'Confirmar stock físico real y motivo obligatorio', x: 'Ingresa las unidades físicas reales contadas (nunca menos que el stock reservado por actas activas), escribe el motivo (mín. 10 caracteres) y confirma que no hay OC ni guía pendiente.', img: null },
+                { t: 'Resultado atómico y cuadrado en Kardex', x: 'Deja el sobregiro en 0 sin crear lotes fantasma, ajusta el stock solo si difiere del sistema (conciliando bultos LPN) y graba REGULARIZA_SOBREGIRO cuadrando Contable, Disponible y por Lote.', img: null }
+            ]
+        },
+        {
+            id: 'monitor-salud',
+            titulo: 'Monitor de Salud del Inventario (solo lectura)',
+            resumen: 'Diagnóstico bajo demanda de cuadre ficha vs. lotes, reservas huérfanas, bultos LPN, catálogo #N/A y sobregiros con cobertura.',
+            categoria: 'Auditoría y Administración',
+            roles: ['admin', 'superadmin'],
+            vistaPrincipal: 'view-salud-inventario',
+            vistas: ['view-salud-inventario'],
+            version: '21.339',
+            pasos: [
+                { t: 'Ejecutar diagnóstico bajo demanda', x: 'Abre Administración → Salud del inventario. Permanece en espera (0 lecturas/escrituras automáticas) hasta presionar «Ejecutar diagnóstico de salud».', img: null },
+                { t: 'Revisar las 5 secciones y navegar directo a resolver', x: 'Audita ficha vs. lotes, reservas huérfanas/descuadradas, bultos LPN (excluyendo ANULADO), catálogo #N/A y sobregiros con cobertura inter-bodega, con enlaces directos a Kardex, Reservas, Bultos, Fusión o Traspasos.', img: null },
+                { t: 'Exportar resultados para auditoría', x: 'Descarga todos los hallazgos en CSV o Excel sin modificar ningún documento en Firestore.', img: null }
+            ]
+        },
+        {
+            id: 'unir-duplicados',
+            titulo: 'Unir fichas repetidas y #N/A multi-bodega',
+            resumen: 'Vincular fichas provisionales #N/A a un producto oficial SAR-... preservando intacta la bodega física y los lotes de cada existencia, con Deshacer.',
+            categoria: 'Auditoría y Administración',
+            roles: ['admin', 'superadmin'],
+            vistaPrincipal: 'view-duplicados',
+            vistas: ['view-duplicados', 'view-salud-inventario'],
+            version: '21.336',
+            pasos: [
+                { t: 'Unificar #N/A hacia producto oficial (multi-bodega)', x: 'En «Revisar productos parecidos» presiona «Unificar duplicado (#N/A → SAR-…)», elige el destino oficial y uno o más duplicados. La vista previa detalla qué fichas se fusionan en la misma bodega y cuáles adoptan la identidad oficial sin mover stock hacia Bodega Central.', img: null },
+                { t: 'Consolidación segura y conservación de historial', x: 'Al confirmar en una sola transacción se conservan lotes, vencimientos, reservas, sobregiros y bultos LPN, guardando alias e IDs fusionados para que el Kardex unificado conserve la historia completa.', img: null },
+                { t: 'Deshacer si hubo un error', x: 'Desde «Uniones recientes» puedes ejecutar «Deshacer» siempre que la ficha resultante no haya tenido movimientos posteriores.', img: null }
+            ]
+        }
+    ];
+
+    w.SAR_ManualCategorias = CATEGORIAS;
+    w.SAR_ManualGuias = GUIAS;
+    if (typeof module !== 'undefined' && module.exports) module.exports = { CATEGORIAS, GUIAS };
+})(typeof window !== 'undefined' ? window : globalThis);

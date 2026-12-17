@@ -1,13 +1,27 @@
-/* Manual del Visor (v21.315, 4.350). Tokens de style.css. */
+/* Manual del Visor (v21.344, 4.350 / 4.374). Tokens de style.css. */
 .man-wrap{max-width:980px;margin:0 auto;padding:16px}
 .man-wrap h2{color:var(--sar-blue,#1A3668);margin:0 0 4px;font-size:22px}
 .man-sub{color:#475569;margin:0 0 16px;font-size:14px}
+.man-head,.man-top{display:flex;justify-content:space-between;align-items:center;gap:12px;flex-wrap:wrap;margin-bottom:8px}
+.man-bar{display:flex;flex-direction:column;gap:10px;margin:0 0 18px}
+.man-q{width:100%;max-width:520px}
+.man-cats{display:flex;flex-wrap:wrap;gap:6px}
+.man-chip{background:#fff;border:1px solid #D5DCE8;color:#334155;border-radius:999px;padding:5px 11px;font:inherit;font-size:12.5px;font-weight:600;cursor:pointer;display:inline-flex;align-items:center;gap:5px}
+.man-chip b{font-size:11.5px;color:#64748B}
+.man-chip.on{background:var(--sar-blue,#1A3668);border-color:var(--sar-blue,#1A3668);color:#fff}
+.man-chip.on b{color:#CBD5E1}
+.man-sec{margin:0 0 22px}
+.man-cat{margin:0 0 10px;font-size:14px;font-weight:700;color:var(--sar-blue,#1A3668);display:flex;align-items:center;gap:8px;padding-bottom:6px;border-bottom:1px solid #E2E8F0}
+.man-cat span{font-size:11.5px;font-weight:700;color:#64748B;background:#F1F5F9;border-radius:999px;padding:1px 8px}
 .man-grid{display:grid;grid-template-columns:repeat(auto-fill,minmax(260px,1fr));gap:12px}
-.man-card{display:block;text-align:left;background:#fff;border:1px solid #D5DCE8;border-radius:10px;padding:14px;cursor:pointer;min-height:44px;font:inherit;color:inherit}
+.man-card{display:flex;flex-direction:column;text-align:left;background:#fff;border:1px solid #D5DCE8;border-radius:10px;padding:14px;cursor:pointer;min-height:44px;font:inherit;color:inherit}
 .man-card:hover,.man-card:focus-visible{border-color:var(--sar-blue,#1A3668);box-shadow:0 2px 8px rgba(26,54,104,.12);outline:none}
-.man-card b{display:block;color:var(--sar-blue,#1A3668);margin-bottom:4px}
-.man-card span{font-size:13px;color:#475569}
-.man-card small{display:inline-block;margin-top:6px;font-size:11px;font-weight:700;color:var(--sar-blue,#1A3668);background:var(--sar-blue-light,#EEF2F9);border-radius:6px;padding:2px 6px}
+.man-card b{display:block;color:var(--sar-blue,#1A3668);margin-bottom:4px;font-size:14.5px}
+.man-card span{font-size:13px;color:#475569;line-height:1.4;flex:1}
+.man-pills{display:flex;flex-wrap:wrap;gap:5px;margin-top:8px}
+.man-pill{display:inline-block;font-size:11px;font-weight:700;color:var(--sar-blue,#1A3668);background:var(--sar-blue-light,#EEF2F9);border-radius:6px;padding:2px 7px}
+.man-pill--adm{color:#7C2D12;background:#FEF3C7}
+.man-pill--ver{color:#475569;background:#F1F5F9;font-weight:600}
 .man-volver{background:none;border:0;color:var(--sar-blue,#1A3668);font-weight:700;cursor:pointer;padding:10px 0;min-height:44px;font:inherit}
 .man-pasos{list-style:none;margin:0;padding:0;counter-reset:p}
 .man-paso{display:flex;gap:12px;margin:0 0 20px;background:#fff;border:1px solid #D5DCE8;border-radius:10px;padding:14px}
@@ -19,6 +33,8 @@
 .man-imgs img{max-width:100%;height:auto;border:1px solid #D5DCE8;border-radius:8px;display:block}
 .man-imgs img.man-m{max-width:240px}
 .man-nota{font-size:11px;color:#64748B;margin:4px 0 0}
+.man-rel{margin-top:24px;padding-top:16px;border-top:1px solid #E2E8F0}
+.man-rel h3{margin:0 0 10px;font-size:15px;color:var(--sar-blue,#1A3668)}
 .man-btn{display:inline-flex;align-items:center;gap:6px;margin:0 0 8px auto;background:#fff;border:1px solid #D5DCE8;color:var(--sar-blue,#1A3668);border-radius:999px;font:inherit;font-size:12px;font-weight:700;padding:6px 12px;min-height:32px;cursor:pointer}
 .man-btn:hover,.man-btn:focus-visible{border-color:var(--sar-blue,#1A3668);outline:none}
 .man-btnfila{display:flex;justify-content:flex-end}

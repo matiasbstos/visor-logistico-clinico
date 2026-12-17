@@ -367,6 +367,87 @@ t('v21.340: formato 50x30 mm con Code 128 Auto Subset C, quiet zone >= 3.5 mm, s
   assert.strictEqual(llamadoEtq.lineas[0].codigoSAR, 'SAR-000083');
 });
 
+t('v21.344: agrupación multi-caja por ingresoOpId, subtítulo multi-caja, reimpresión sin duplicar, anulación tanda vs folio específico con cascada y existencias-busqueda excluye ANULADO', async () => {
+  const { fsm, B } = entorno();
+  // 1) 3 cajas maestras + 6 interiores bajo el mismo ingresoOpId (lote S/L, sin vencimiento)
+  const op = 'op-multi-344';
+  const m1 = caja({ folio: 'BUL-2026-007705', grupo: 'BUL-2026-007705', ingresoOpId: op, n: 1, de: 3, codigoSAR: 'SAR-000050', nombre: 'TOALLA INTERFOLIADA', lote: 'S/L', vence: '', contenido: 20, inicial: 20, hijos: ['BUL-2026-007706', 'BUL-2026-007707'], impresiones: 1, fechaRecepcion: '2026-12-15', oc: '' });
+  const i1a = caja({ folio: 'BUL-2026-007706', grupo: 'BUL-2026-007705', ingresoOpId: op, nivel: 'interior', padre: 'BUL-2026-007705', n: 1, de: 2, codigoSAR: 'SAR-000050', nombre: 'TOALLA INTERFOLIADA', lote: 'S/L', vence: '', contenido: 10, inicial: 10, impresiones: 1, fechaRecepcion: '2026-12-15', oc: '' });
+  const i1b = caja({ folio: 'BUL-2026-007707', grupo: 'BUL-2026-007705', ingresoOpId: op, nivel: 'interior', padre: 'BUL-2026-007705', n: 2, de: 2, codigoSAR: 'SAR-000050', nombre: 'TOALLA INTERFOLIADA', lote: 'S/L', vence: '', contenido: 10, inicial: 10, impresiones: 1, fechaRecepcion: '2026-12-15', oc: '' });
+  const m2 = caja({ folio: 'BUL-2026-007708', grupo: 'BUL-2026-007708', ingresoOpId: op, n: 2, de: 3, codigoSAR: 'SAR-000050', nombre: 'TOALLA INTERFOLIADA', lote: 'S/L', vence: '', contenido: 20, inicial: 20, hijos: ['BUL-2026-007709', 'BUL-2026-007710'], impresiones: 1, fechaRecepcion: '2026-12-15', oc: '' });
+  const i2a = caja({ folio: 'BUL-2026-007709', grupo: 'BUL-2026-007708', ingresoOpId: op, nivel: 'interior', padre: 'BUL-2026-007708', n: 1, de: 2, codigoSAR: 'SAR-000050', nombre: 'TOALLA INTERFOLIADA', lote: 'S/L', vence: '', contenido: 10, inicial: 10, impresiones: 1, fechaRecepcion: '2026-12-15', oc: '' });
+  const i2b = caja({ folio: 'BUL-2026-007710', grupo: 'BUL-2026-007708', ingresoOpId: op, nivel: 'interior', padre: 'BUL-2026-007708', n: 2, de: 2, codigoSAR: 'SAR-000050', nombre: 'TOALLA INTERFOLIADA', lote: 'S/L', vence: '', contenido: 10, inicial: 10, impresiones: 1, fechaRecepcion: '2026-12-15', oc: '' });
+  const m3 = caja({ folio: 'BUL-2026-007711', grupo: 'BUL-2026-007711', ingresoOpId: op, n: 3, de: 3, codigoSAR: 'SAR-000050', nombre: 'TOALLA INTERFOLIADA', lote: 'S/L', vence: '', contenido: 20, inicial: 20, hijos: ['BUL-2026-007712', 'BUL-2026-007713'], impresiones: 1, fechaRecepcion: '2026-12-15', oc: '' });
+  const i3a = caja({ folio: 'BUL-2026-007712', grupo: 'BUL-2026-007711', ingresoOpId: op, nivel: 'interior', padre: 'BUL-2026-007711', n: 1, de: 2, codigoSAR: 'SAR-000050', nombre: 'TOALLA INTERFOLIADA', lote: 'S/L', vence: '', contenido: 10, inicial: 10, impresiones: 1, fechaRecepcion: '2026-12-15', oc: '' });
+  const i3b = caja({ folio: 'BUL-2026-007713', grupo: 'BUL-2026-007711', ingresoOpId: op, nivel: 'interior', padre: 'BUL-2026-007711', n: 2, de: 2, codigoSAR: 'SAR-000050', nombre: 'TOALLA INTERFOLIADA', lote: 'S/L', vence: '', contenido: 10, inicial: 10, impresiones: 1, fechaRecepcion: '2026-12-15', oc: '' });
+  const loteMulti = [m1, i1a, i1b, m2, i2a, i2b, m3, i3a, i3b];
+  loteMulti.forEach(b => fsm.poner('Contadores', 'bulto-' + b.folio, b));
+
+  const tandas = B.agruparTandasEtiquetas(loteMulti);
+  assert.strictEqual(tandas.length, 1, 'las 3 maestras + 6 interiores del mismo ingresoOpId se agrupan en 1 sola tanda');
+  assert.strictEqual(tandas[0].maestras.length, 3);
+  assert.strictEqual(tandas[0].interiores.length, 6);
+  assert.strictEqual(tandas[0].totalUnidades, 60);
+  assert.strictEqual(tandas[0].lote, 'S/L');
+  assert.strictEqual(tandas[0].vence, '');
+  assert.strictEqual(tandas[0].fechaIngreso, '2026-12-15');
+  assert.strictEqual(tandas[0].estado.k, 'impresa');
+  assert.ok(tandas[0].textoBusqueda.includes('s/l') && tandas[0].textoBusqueda.includes('sar-000050') && tandas[0].textoBusqueda.includes('bodega central'));
+
+  // 2) Subtítulo multi-caja en modalSeleccionImpresion: 3 maestras vs 1 maestra
+  const subMulti = B.subtituloInterioresModal({ maestras: [m1, m2, m3], padre: m1, intsPuros: [i1a, i1b, i2a, i2b, i3a, i3b], unisActivas: [], intsPend: [], intsActivos: [i1a, i1b, i2a, i2b, i3a, i3b], usarSoloPend: [i1a, i1b, i2a, i2b, i3a, i3b] });
+  assert.ok(/cada interior vinculado a su caja madre \(BUL-2026-007705 a BUL-2026-007711\)/.test(subMulti), 'subtítulo multi-caja: ' + subMulti);
+  assert.ok(!/Va dentro de BUL-2026-007705/.test(subMulti));
+  const subUna = B.subtituloInterioresModal({ maestras: [m1], padre: m1, intsPuros: [i1a, i1b], unisActivas: [], intsPend: [], intsActivos: [i1a, i1b], usarSoloPend: [i1a, i1b] });
+  assert.ok(/Va dentro de BUL-2026-007705/.test(subUna), 'con 1 caja madre mantiene Va dentro de: ' + subUna);
+
+  // 3) Reimpresión sin duplicar bultos ni alterar Insumos
+  const cantAntes = (await B.listar(5000, { incluirAnulados: true })).length;
+  await B.marcarImpresas([m1, i1a], 'Etiqueta dañada en bodega');
+  assert.strictEqual((await B.listar(5000, { incluirAnulados: true })).length, cantAntes, 'reimprimir no crea bultos nuevos');
+  const m1Post = fsm.leer('Contadores', 'bulto-BUL-2026-007705');
+  assert.strictEqual(m1Post.impresiones, 2);
+  assert.strictEqual(m1Post.ultimoMotivoReimpresion, 'Etiqueta dañada en bodega');
+  assert.strictEqual(fsm.leer('Insumos', 'ins1').quantity, 900);
+
+  // 4) Anulación de folio específico (m1) con cascada automática a sus 2 interiores (i1a, i1b), dejando m2 y m3 activas
+  const rEsp = await B.anularBultos(['BUL-2026-007705'], { motivo: 'Caja 1 dañada' });
+  assert.strictEqual(rEsp.cantidad, 3, 'anula m1 + i1a + i1b en cascada');
+  assert.strictEqual(fsm.leer('Contadores', 'bulto-BUL-2026-007705').estado, 'ANULADO');
+  assert.strictEqual(fsm.leer('Contadores', 'bulto-BUL-2026-007706').estado, 'ANULADO');
+  assert.strictEqual(fsm.leer('Contadores', 'bulto-BUL-2026-007707').estado, 'ANULADO');
+  assert.strictEqual(fsm.leer('Contadores', 'bulto-BUL-2026-007708').estado, 'CERRADA', 'm2 sigue activa');
+
+  // Filtro solo lectura Anuladas vs Activas usando listar(..., { incluirAnulados: true })
+  const allInc = await B.listar(5000, { incluirAnulados: true });
+  const tandasMix = B.agruparTandasEtiquetas(allInc.filter(x => x.ingresoOpId === op));
+  const tAct = tandasMix.find(t => !t.anulada);
+  const tAnul = tandasMix.find(t => t.anulada);
+  assert.ok(tAct && tAct.maestras.length === 2 && tAct.interiores.length === 4, 'quedan 2 maestras + 4 interiores activas');
+  assert.ok(tAnul && tAnul.maestras.length === 1 && tAnul.interiores.length === 2, '1 maestra + 2 interiores en Anuladas');
+  assert.strictEqual(tAnul.anuladoInfo.motivo, 'Caja 1 dañada');
+  assert.strictEqual(tAnul.anuladoInfo.por, 'bodega@sar.cl');
+
+  // 5) Anulación de tanda completa restante (m2 + m3 + sus 4 interiores = 6 etiquetas)
+  const rTanda = await B.anularBultos(tAct.todos.map(x => x.folio), { motivo: 'Reempaque total' });
+  assert.strictEqual(rTanda.cantidad, 6);
+  const activosOp = (await B.listar(5000)).filter(x => x.ingresoOpId === op);
+  assert.strictEqual(activosOp.length, 0, 'ningún bulto activo queda en listar() por defecto');
+  assert.strictEqual(fsm.leer('Insumos', 'ins1').quantity, 900, 'anular etiquetas jamás toca stock');
+
+  // 6) existencias-busqueda.js excluye estado: 'ANULADO' además de 'ANULADA'
+  delete require.cache[require.resolve('../existencias-busqueda.js')];
+  const EB = require('../existencias-busqueda.js');
+  const lleg = EB.llegadasPorLote([], [{ lote: 'L1', cantidad: 50 }], {
+    bultos: [
+      { tipo: 'bulto', lote: 'L1', oc: '1298355-999-CM26', estado: 'ANULADO', fechaRecepcion: '2026-12-01' },
+      { tipo: 'bulto', lote: 'L1', oc: '1298355-888-CM26', estado: 'ANULADA', fechaRecepcion: '2026-12-01' },
+      { tipo: 'bulto', lote: 'L1', oc: '1298355-777-CM26', estado: 'CERRADA', fechaRecepcion: '2026-12-02' }
+    ]
+  });
+  assert.strictEqual(lleg[0].oc, '1298355-777-CM26', 'llegadasPorLote ignora bultos ANULADO y ANULADA');
+});
+
 (async () => {
   for (const [nombre, f] of pruebas) { try { await f(); n++; console.log('OK   ' + nombre); } catch (e) { mal++; console.log('FALLA ' + nombre + ' → ' + (e && e.stack || e)); } }
   console.log(`\n${n} ok, ${mal} con falla`); process.exitCode = mal ? 1 : 0;

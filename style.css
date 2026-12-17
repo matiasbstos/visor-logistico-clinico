@@ -8860,3 +8860,35 @@ button.btn-ver-reservas.exm-res-link:hover {
 @media (max-width: 640px) {
   .brt-kpis { grid-template-columns: repeat(2, minmax(0, 1fr)); }
 }
+/* v21.344: Etiquetas ya impresas agrupadas por tanda + modal Anular integrado */
+.bu-ocbar--etq { display: flex; flex-direction: row; gap: 10px; flex-wrap: wrap; align-items: center; margin: 10px 0; }
+.bu-ocbar--etq #bu-tanda-q { flex: 1 1 260px; min-width: 220px; }
+.bu-ocbar--etq #bu-tanda-bod { flex: 0 0 auto; min-height: 40px; }
+.bu-tandas { display: flex; flex-direction: column; gap: 10px; }
+.bu-tanda-card { background: #fff; border: 1px solid #d5dce8; border-radius: 10px; padding: 12px 14px; display: flex; flex-direction: column; gap: 8px; }
+.bu-tanda-card--anul { background: #f8fafc; border-color: #cbd5e1; opacity: 0.92; }
+.bu-tanda-head { display: flex; justify-content: space-between; align-items: flex-start; gap: 10px; }
+.bu-tanda-tit { display: flex; align-items: flex-start; gap: 10px; min-width: 0; flex: 1; }
+.bu-tanda-nom { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; color: var(--sar-blue, #1a3668); font-size: 14px; }
+.bu-sar-pill { font-size: 11px; font-weight: 700; color: #1e3a8a; background: #eff6ff; border: 1px solid #bfdbfe; border-radius: 6px; padding: 1px 6px; }
+.bu-tanda-meta { display: flex; flex-wrap: wrap; gap: 6px 12px; font-size: 12.5px; color: #334155; margin-top: 3px; }
+.bu-tanda-sub { font-size: 12px; color: #64748b; margin-top: 2px; }
+.bu-tanda-foot { display: flex; justify-content: space-between; align-items: center; gap: 10px; flex-wrap: wrap; padding-top: 8px; border-top: 1px solid #eef2f6; }
+.bu-tanda-cant { font-size: 13px; color: #0f172a; }
+.bu-tanda-cant small { display: block; font-size: 11.5px; color: #64748b; margin-top: 1px; }
+.bu-tanda-acc { display: flex; gap: 8px; flex-wrap: wrap; align-items: center; }
+.bu-tanda-ro { font-size: 11.5px; font-weight: 600; color: #64748b; padding: 3px 8px; background: #e2e8f0; border-radius: 6px; }
+.bu-tanda-anul { display: flex; flex-direction: column; gap: 2px; font-size: 12px; color: #475569; background: #f1f5f9; border-radius: 6px; padding: 7px 10px; }
+.bu-imp-anulada { background: #f1f5f9; color: #475569; border: 1px solid #cbd5e1; }
+.bu-anul-alcance { display: flex; flex-direction: column; gap: 8px; margin: 10px 0; }
+.bu-anul-rad { display: flex; align-items: flex-start; gap: 10px; padding: 10px 12px; border: 1px solid #d5dce8; border-radius: 8px; cursor: pointer; background: #fff; }
+.bu-anul-rad:has(input:checked) { border-color: var(--sar-blue, #1a3668); background: #f8fafc; }
+.bu-anul-rad input { margin-top: 3px; }
+.bu-anul-rad span { display: flex; flex-direction: column; gap: 2px; font-size: 13px; color: #0f172a; }
+.bu-anul-rad small { color: #64748b; font-size: 12px; }
+.bu-anul-lista { border: 1px solid #d5dce8; border-radius: 8px; padding: 8px 10px; margin-bottom: 10px; background: #f8fafc; }
+.bu-anul-lista[hidden] { display: none !important; }
+.bu-anul-lista__head { display: flex; justify-content: space-between; align-items: center; gap: 8px; font-size: 12px; color: #475569; margin-bottom: 6px; }
+.bu-anul-lista__items { max-height: 180px; overflow-y: auto; display: flex; flex-direction: column; gap: 4px; }
+.bu-anul-item { display: flex; align-items: center; gap: 8px; font-size: 12.5px; color: #0f172a; padding: 4px 6px; border-radius: 6px; background: #fff; border: 1px solid #e2e8f0; cursor: pointer; }
+.bu-anul-item small { color: #64748b; }

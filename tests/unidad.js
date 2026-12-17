@@ -1894,6 +1894,42 @@ t('v21.294: enviar() en solicitudes-insumos.js solo envía campos permitidos por
     assert.ok(permitidos.has(k), `clave "${k}" debe estar permitida en firestore.rules Solicitudes_Insumos create`);
   });
 });
+t('v21.344: Manual del Visor — IDs únicos, categorías válidas, pasos completos, sin colisiones de vistaPrincipal y búsqueda sin tildes', () => {
+  delete require.cache[require.resolve('../manual/guias.js')];
+  delete require.cache[require.resolve('../manual/manual.js')];
+  const { CATEGORIAS, GUIAS } = require('../manual/guias.js');
+  const M = require('../manual/manual.js');
+  assert.ok(Array.isArray(CATEGORIAS) && CATEGORIAS.length >= 5, 'categorías definidas');
+  assert.ok(Array.isArray(GUIAS) && GUIAS.length >= 15, 'guías cargadas');
+  const ids = new Set(), principales = new Map();
+  GUIAS.forEach(g => {
+    assert.ok(g.id && !ids.has(g.id), 'id único: ' + g.id);
+    ids.add(g.id);
+    assert.ok(CATEGORIAS.includes(g.categoria), `categoría válida en ${g.id}: ${g.categoria}`);
+    assert.ok(g.titulo && g.resumen, 'título y resumen en ' + g.id);
+    assert.ok(Array.isArray(g.pasos) && g.pasos.length > 0, 'pasos no vacíos en ' + g.id);
+    g.pasos.forEach((p, idx) => assert.ok(p && p.t && p.x, `paso ${idx + 1} completo en ${g.id}`));
+    if (g.vistaPrincipal) {
+      assert.ok(!principales.has(g.vistaPrincipal), `colisión de vistaPrincipal "${g.vistaPrincipal}" entre ${principales.get(g.vistaPrincipal)} y ${g.id}`);
+      principales.set(g.vistaPrincipal, g.id);
+    }
+  });
+  // Resolución sin colisiones en vistas clave
+  assert.strictEqual(M.resolverPorVista('view-movimientos', GUIAS).principal.id, 'ingresos-sin-oc');
+  assert.strictEqual(M.resolverPorVista('view-etiquetas', GUIAS).principal.id, 'etiquetas-impresas-anular');
+  assert.strictEqual(M.resolverPorVista('view-bultos', GUIAS).principal.id, 'etiqueta-recepcion');
+  assert.strictEqual(M.resolverPorVista('view-inventario', GUIAS).principal.id, 'existencias-lote-oc');
+  assert.strictEqual(M.resolverPorVista('view-auditoria', GUIAS).principal.id, 'rectificar-sobregiro');
+  assert.strictEqual(M.resolverPorVista('view-salud-inventario', GUIAS).principal.id, 'monitor-salud');
+  assert.strictEqual(M.resolverPorVista('view-bodegas', GUIAS).principal.id, 'ubicaciones-etiquetas');
+  assert.ok(M.resolverPorVista('view-bodegas', GUIAS).relacionadas.some(g => g.id === 'bodega-recepcion-transitoria'));
+  assert.strictEqual(M.resolverPorVista('view-actas-entrega', GUIAS).principal.id, 'prestamos-otorgados');
+  assert.ok(M.resolverPorVista('view-actas-entrega', GUIAS).relacionadas.some(g => g.id === 'reservas-bloqueo'));
+  // Búsqueda sin tildes
+  assert.ok(M.filtrarGuias(GUIAS, 'recepcion transitoria').some(g => g.id === 'bodega-recepcion-transitoria'));
+  assert.ok(M.filtrarGuias(GUIAS, 'anular cascada').some(g => g.id === 'etiquetas-impresas-anular'));
+  assert.ok(M.filtrarGuias(GUIAS, 'sin vencimiento').some(g => g.id === 'ingresos-sin-oc'));
+});
 (async () => {
   const A = require('../alias-insumos.js');
   A._limpiarIndicePrueba();

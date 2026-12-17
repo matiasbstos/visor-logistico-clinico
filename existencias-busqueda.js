@@ -170,7 +170,7 @@
     const o = opc || {}, extra = o.extra == null ? 3 : o.extra;
     const regs = registrosLlegada(movs), porLote = new Map();
     regs.forEach(r => { const k = canonLote(r.lote) || 'SL'; const x = porLote.get(k); if (!x) porLote.set(k, { ...r, veces: 1, otrasOC: [], ultima: r.fecha }); else { x.veces++; if (r.oc && r.oc !== x.oc && !x.otrasOC.includes(r.oc)) x.otrasOC.push(r.oc); if (r.fecha && (!x.ultima || r.fecha > x.ultima)) x.ultima = r.fecha; } });
-    const bultos = (o.bultos || []).filter(b => b && b.tipo !== 'evento-bulto' && b.nivel !== 'unidad' && !b.anulado && b.estado !== 'ANULADA');
+    const bultos = (o.bultos || []).filter(b => b && b.tipo !== 'evento-bulto' && b.nivel !== 'unidad' && !b.anulado && !['ANULADO', 'ANULADA'].includes(String(b.estado || '').toUpperCase()));
     const deBulto = (k) => { const l = bultos.filter(b => (canonLote(b.lote) || 'SL') === k).map(llegadaDeBulto).sort((a, b) => (a.fecha ? a.fecha.getTime() : Infinity) - (b.fecha ? b.fecha.getTime() : Infinity)); return l.find(x => x.oc) || l[0] || null; };
     const stockPorLote = new Map();
     (stock || []).forEach(s => { const k = canonLote(s.lote) || 'SL'; const x = stockPorLote.get(k) || { lote: s.lote, cantidad: 0 }; x.cantidad += num(s.cantidad); stockPorLote.set(k, x); });
@@ -283,7 +283,7 @@
     ]).then(([movs, ocs, bultos]) => {
       const regs = registrosLlegada(movs).filter(r => r.oc);
       ocs.forEach(o => registrosDeOC(o).forEach(r => regs.push(r)));
-      bultos.filter(b => b.nivel !== 'unidad' && !b.anulado && b.estado !== 'ANULADA' && esNumeroOC(b.oc)).forEach(b => regs.push(llegadaDeBulto(b)));
+      bultos.filter(b => b.nivel !== 'unidad' && !b.anulado && !['ANULADO', 'ANULADA'].includes(String(b.estado || '').toUpperCase()) && esNumeroOC(b.oc)).forEach(b => regs.push(llegadaDeBulto(b)));
       cache.registros = regs; cache.en = Date.now();
     }).finally(() => { cache.cargando = null; });
     return cache.cargando;

@@ -2560,3 +2560,18 @@ Pedido del usuario (12-12): descargar el contable y el disponible en Excel, mand
   - `resolverPorVista(v)` prioriza `vistaPrincipal === v` y expone `relacionadas[]` al pie de la guía, resolviendo las colisiones de `¿Cómo se usa?` en `view-movimientos`, `view-etiquetas`, `view-bultos`, `view-inventario`, `view-auditoria`, `view-salud-inventario`, `view-bodegas` y `view-actas-entrega`.
   - Se consolidaron `ingresos-sin-oc` (`v21.343`) y `etiquetas-impresas-anular` (`v21.344`) junto a `rectificar-sobregiro` (`v21.341`) y `bodega-recepcion-transitoria` (`v21.342`).
 - **Pruebas:** ampliadas `tests/etiquetas-mejoras.js` (22 ok) y `tests/unidad.js` (120 ok, validando IDs únicos, categorías, pasos completos y unicidad de `vistaPrincipal`).
+
+### 4.375 Previsualización visual en modal e impresión directa ZPL en 2 impresoras Zebra ZD230 USB vía Zebra Browser Print (v21.345)
+
+- **Generador ZPL puro (`zebra-zpl.js`):**
+  - 100 % puro y testeable en Node sin DOM. Soporta `203 dpi` (ZD230 por defecto: `^PW800^LL480` en `100×60 mm`, `^PW400^LL240` en `50×30 mm`) y `300 dpi` (`^PW1181^LL709`, `^PW591^LL354`), calibración fina `^LS`/`^LT`, copias `^PQ`, codificación UTF-8 `^CI28` y sanitización estricta de caracteres de control ZPL (`^`, `~`).
+  - Incluye logo monocromo institucional de Visor en `^GFA` (`100×60 mm`), Code 128 nativo `^BCN` en modo automático (`A`) con quiet zone `>= 28 dots` (`3,5 mm` a `203 dpi`), QR nativo `^BQN,2,4` solo en `100×60 mm`, refuerzo de fecha de ingreso/OC para lotes `S/L`, `Va dentro de <b.padre>` + correlativo `INT n/de` en interiores, `incluirBodega` opcional (desactivado por defecto) y `generarEtiquetaIdentificacion(uid, { formato, alias, dpi })` para etiquetar físicamente cada Zebra.
+- **Cliente Zebra Browser Print USB (`zebra-print.js`):**
+  - Conecta con `https://localhost:9101/available` (timeout corto `2,5 s`) y envía ZPL a `POST https://localhost:9101/write` con `{ device, data }` usando el objeto `device` exacto y `Content-Type: text/plain;charset=UTF-8` para evitar fallos de preflight CORS.
+  - Deduplica por `uid` priorizando `connection === 'usb'` (resiliente si `Driver Search` queda activo). Guarda preferencias locales por PC en `localStorage` (`sar-zebra-cfg`: `impresora100x60`, `impresora50x30`, `aliasPorUid`, `dpi`, `offsetX`, `offsetY`, `modoSalida`).
+  - `imprimirLotesEnrutados(trabajos)` enruta tandas mixtas (`100×60` + `50×30`) automáticamente a cada Zebra USB sin cambiar rollos y retorna `{ okTodos, exitosos, fallidos }` para manejo granular de errores parciales.
+- **Previsualización real, configuración y respaldo PDF en `modalSeleccionImpresion` (`bultos.js`, `style.css`):**
+  - Integra vista previa en vivo dentro del mismo modal (reutilizando `htmlVistaPreviaEtiqueta` con QR SVG real en `100×60 mm`), conmutador `Caja Principal | Interior` y navegador `< 1 / N >`.
+  - Selector **Impresión directa Zebra (USB)** vs **Abrir PDF (respaldo)** + modal **Configurar Zebras** (detección, asignación de 2 USB, alias, DPI, offsets y «Imprimir prueba / ID»).
+  - Integridad Firestore: `marcarImpresas()` solo se ejecuta sobre los grupos cuyo envío a Zebra respondió OK; ante falla parcial informa qué salió y qué falló, ofreciendo reintentar o abrir PDF de respaldo únicamente para los fallidos.
+- **Service Worker, Manual y pruebas:** `sw.js` excluye explícitamente `localhost` y `127.0.0.1` en `fetch` y precachea `zebra-zpl.js` + `zebra-print.js`. Nueva guía `zebra-browser-print` en `manual/guias.js` y nueva suite `tests/zebra-zpl.js`.

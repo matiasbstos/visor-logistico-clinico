@@ -203,6 +203,20 @@
                 { t: 'Etiquetar líneas sin BUL vigente', x: 'Si traspasas líneas que aún no tenían etiqueta LPN, el cierre usa el mismo módulo unificado de Bultos y Etiquetas conservando proveedor y OC del lote.', img: null }
             ]
         },
+        {
+            id: 'zebra-browser-print',
+            titulo: 'Impresión directa en 2 impresoras Zebra USB (sin PDF)',
+            resumen: 'Configurar Zebra Browser Print en Windows para enviar etiquetas ZPL (100×60 mm y 50×30 mm) directo a dos Zebra ZD230 conectadas por USB.',
+            categoria: 'Bultos y Etiquetas',
+            vistas: ['view-etiquetas', 'view-bultos', 'view-movimientos', 'view-regularizacion'],
+            version: '21.345',
+            pasos: [
+                { t: 'Instala y prepara Zebra Browser Print en el PC', x: 'Instala el driver USB de Zebra ZD230 y Zebra Browser Print en Windows. En la configuración de Zebra Browser Print deja desmarcado «Driver Search» para evitar impresoras duplicadas (USB + driver).', img: null },
+                { t: 'Acepta el certificado local y autoriza el Visor una sola vez', x: 'Abre https://localhost:9101/available en Chrome o Edge y acepta el certificado local la primera vez. Al imprimir por primera vez desde https://sarinventario.web.app, autoriza el dominio en la ventana de «Accepted Hosts» de Zebra Browser Print (y permite acceso a red local si Chrome/Edge lo solicita).', img: null },
+                { t: 'Asigna tus 2 Zebra y pega su etiqueta de identificación', x: 'En el modal de impresión (o en Impresión de etiquetas → «Configurar Zebras (USB)»), asigna qué serie USB lleva el rollo 100×60 mm (Zebra Grande) y cuál lleva 50×30 mm (Zebra Pequeña), ponles un alias claro y pulsa «Imprimir prueba / ID» para pegar esa etiqueta física encima de cada impresora.', img: null },
+                { t: 'Previsualiza e imprime tandas mixtas en un solo clic', x: 'El modal de impresión muestra la vista previa real (con QR en 100×60 mm y navegación < 1 / N >). Si marcas Caja Principal en 100×60 e Interiores en 50×30 con ambas Zebras asignadas, Visor envía cada tamaño a su impresora automáticamente sin cambiar rollos. Si Browser Print no está disponible, el respaldo «Abrir PDF» queda siempre a un clic.', img: null }
+            ]
+        },
 
         // ---------------- DESPACHO Y PRÉSTAMOS ----------------
         {

@@ -694,7 +694,26 @@
     return { refrescar: pintar, recargar: cargar };
   }
 
-  /** Vista previa rápida de etiqueta LPN (100×60 mm o 50×30 mm) + código de barras Code 128 dentro del modal de creación. */
+  /** SVG del QR real en vista previa (usa matrizQR cuando la librería qrcode está cargada; si no, muestra bloque limpio). */
+  function qrSVG(folio, ladoPx) {
+    const sz = Math.max(36, Math.floor(num(ladoPx) || 54));
+    if (typeof window !== 'undefined' && window.qrcode) {
+      try {
+        const m = matrizQR(URL_APP + '#bulto=' + String(folio || 'BUL-2026-000001'));
+        const n = m.length;
+        const rects = [];
+        for (let r = 0; r < n; r++) {
+          for (let c = 0; c < n; c++) {
+            if (m[r][c]) rects.push(`<rect x="${c}" y="${r}" width="1" height="1"/>`);
+          }
+        }
+        return `<svg class="bu-lp-qr" viewBox="0 0 ${n} ${n}" width="${sz}" height="${sz}" aria-label="QR ${esc(folio)}"><rect width="${n}" height="${n}" fill="#fff"/><g fill="#111">${rects.join('')}</g></svg>`;
+      } catch (e) { /* fallback abajo */ }
+    }
+    return `<div class="bu-lp-qr-ph" style="width:${sz}px;height:${sz}px;" aria-hidden="true">QR</div>`;
+  }
+
+  /** Vista previa rápida de etiqueta LPN (100×60 mm con QR o 50×30 mm sin QR) + código de barras Code 128. */
   function htmlVistaPreviaEtiqueta(sel, opc) {
     if (!sel || !sel.nombre) return '';
     const incBod = Boolean((opc && opc.incluirBodega) || (sel && sel.incluirBodega));
@@ -703,28 +722,44 @@
     const bod = bodegaActualDe(sel);
     const code = String(sel.folio || 'BUL-2026-000001').trim().toUpperCase().slice(0, 18);
     const svg = barrasSVGAuto(code, fmt === '50x30' ? 22 : 26);
+    const esInt = sel.nivel === 'interior';
+    const esUni = esUnidad(sel);
+    const cantNum = num(sel.inicial != null ? sel.inicial : (sel.contenido != null ? sel.contenido : (sel.total != null ? sel.total : sel.porCaja)));
+    const loteTxt = String(sel.lote || 'S/L').trim() || 'S/L';
+    const esSL = /^s\/?l$|^n\/?a$/i.test(loteTxt);
+    const fRec = fechaCL(fechaEtiqueta(sel));
     if (fmt === '50x30') {
-      const cantTxt = num(sel.subPor) > 0 && sel.tieneSub
-        ? `${num(sel.subPor)} u. · INT`
-        : (num(sel.porCaja) > 0 ? `${num(sel.porCaja)} u.` : (num(sel.total) ? `${num(sel.total)} u.` : '—'));
+      const cantTxt = esInt
+        ? `${cantNum || num(sel.subPor)} u. · INT ${num(sel.n) || 1}/${num(sel.de) || 1}`
+        : (esUni
+          ? '1 u. · UNI'
+          : (num(sel.subPor) > 0 && sel.tieneSub
+            ? `${num(sel.subPor)} u. · INT`
+            : (num(sel.porCaja) > 0 ? `${num(sel.porCaja)} u.` : (cantNum ? `${cantNum} u.` : '—'))));
       return `<div class="bu-lp-wrap">
         <div class="bu-lp-head"><span>Vista previa etiqueta compacta (50 × 30 mm · Code 128 Subset C · sin QR)</span>${sel.recienIngresado ? '<span class="bu-tag bu-tag--new">RECIÉN INGRESADO</span>' : ''}</div>
         <div class="bu-lp-card bu-lp-card--50x30">
-          <div class="bu-lp-top"><b>${esc(sar || 'BULTO')}</b><span>${esc(cantTxt)}</span></div>
+          <div class="bu-lp-top"><b>${esc(sar || (esUni ? 'UNIDAD' : 'BULTO'))}</b><span>${esc(cantTxt)}</span></div>
           <div class="bu-lp-nom bu-lp-nom--2l">${esc(String(sel.nombre).toUpperCase())}</div>
-          <div class="bu-lp-meta"><span>Lote ${esc(sel.lote || 'S/L')}${incBod && bod ? ' · ' + esc(bod) : ''}</span><span>Vto ${sel.vence ? esc(fechaCL(sel.vence)) : '—'}</span></div>
+          <div class="bu-lp-meta"><span>${esSL ? 'S/L' + (fRec ? ' · ' + esc(fRec) : '') : 'Lote ' + esc(loteTxt)}${incBod && bod ? ' · ' + esc(bod) : ''}</span><span>Vto ${sel.vence ? esc(fechaCL(sel.vence)) : '—'}</span></div>
+          ${esInt && sel.padre ? `<div class="bu-lp-subint">Va dentro de ${esc(sel.padre)}</div>` : ''}
           <div class="bu-lp-bar bu-lp-bar--50x30">${svg}<small>${esc(code)}</small></div>
         </div>
       </div>`;
     }
+    const derTop = esInt
+      ? `${cantNum ? cantNum + ' u. · ' : ''}INT ${num(sel.n) || 1}/${num(sel.de) || 1}`
+      : (esUni ? '1 u. · UNIDAD' : (cantNum ? cantNum + ' u.' : '—'));
+    const qrHtml = qrSVG(code, 54);
     return `<div class="bu-lp-wrap">
       <div class="bu-lp-head"><span>Vista previa etiqueta LPN (100 × 60 mm · 203 dpi)</span>${sel.recienIngresado ? '<span class="bu-tag bu-tag--new">RECIÉN INGRESADO</span>' : ''}</div>
       <div class="bu-lp-card">
-        <div class="bu-lp-top"><b>${esc(sar || 'VISOR LOGÍSTICO SAR')}</b><span class="bu-lp-rec">RECIBIDO ${esc(fechaCL(fechaEtiqueta(sel)))}</span><span>${num(sel.total) ? num(sel.total) + ' u.' : '—'}${incBod && bod ? ' · ' + esc(bod) : ''}</span></div>
+        <div class="bu-lp-top"><b>${esc(sar || 'VISOR LOGÍSTICO SAR')}</b><span class="bu-lp-rec">RECIBIDO ${esc(fRec)}</span><span>${esc(derTop)}${incBod && bod ? ' · ' + esc(bod) : ''}</span></div>
         <div class="bu-lp-nom">${esc(String(sel.nombre).toUpperCase())}</div>
-        <div class="bu-lp-meta"><span>LOTE ${esc(sel.lote || 'S/L')}</span><span>VENCE ${sel.vence ? esc(fechaCL(sel.vence)) : '—'}</span></div>
+        <div class="bu-lp-meta"><span>${esSL ? 'LOTE S/L · ING ' + esc(fRec) : 'LOTE ' + esc(loteTxt)}</span><span>VENCE ${sel.vence ? esc(fechaCL(sel.vence)) : '—'}</span></div>
+        ${esInt && sel.padre ? `<div class="bu-lp-subint">Va dentro de ${esc(sel.padre)} · INT ${num(sel.n) || 1}/${num(sel.de) || 1}</div>` : ''}
         ${lineaOrigen(sel) ? `<div class="bu-lp-org">${esc(lineaOrigen(sel))}</div>` : ''}
-        <div class="bu-lp-bar">${svg}<small>${esc(code)}</small></div>
+        <div class="bu-lp-foot-row"><div class="bu-lp-bar">${svg}<small>${esc(code)}</small></div>${qrHtml}</div>
       </div>
     </div>`;
   }
@@ -2284,8 +2319,160 @@
     return `${intsPuros.length ? `${Number(intsPuros.length)} interior${intsPuros.length === 1 ? '' : 'es'}` : ''}${intsPuros.length && unisActivas.length ? ' + ' : ''}${unisActivas.length ? `${Number(unisActivas.length)} de unidad` : ''}${refPadre}${intsPend.length && intsPend.length < intsActivos.length ? ` · ${Number(intsPend.length)} sin imprimir` : ''}`;
   }
 
-  /** Panel/modal compacto de selección de impresión tras guardar o desde Bultos y etiquetas (v21.282).
-   *  NO pide cantidad de copias para la caja principal (siempre es 1). Marca etiqueta_impresa = true solo en las enviadas a imprimir. */
+  /** v21.345: modal compacto para detectar y asignar las 2 Zebra USB (100×60 y 50×30 mm), alias, DPI, offsets y prueba física. */
+  function modalConfigurarZebras(alGuardar) {
+    const ZP = window.SAR_ZebraPrint;
+    if (!ZP) { toast('Módulo Zebra no disponible', 'Recarga la página para habilitar Zebra Browser Print.', 'warning'); return null; }
+    const ov = ventana('Configurar impresoras Zebra (USB)', `<div id="zb-cfg-host"><p class="si-v">Detectando impresoras en Zebra Browser Print (https://localhost:9101)…</p></div>`, { encima: true });
+    const host = ov.querySelector('#zb-cfg-host');
+    let impresoras = [];
+    let estadoCon = null;
+
+    const pintar = () => {
+      const cfg = ZP.leerConfig();
+      const opciones = (valSel) => {
+        const uids = new Map();
+        impresoras.forEach(p => { const u = String(p.uid || p.name || '').trim(); if (u) uids.set(u, p); });
+        let html = '<option value="">— Sin asignar —</option>';
+        uids.forEach((p, u) => {
+          const al = ZP.aliasDe(u, cfg);
+          const lbl = `${al ? al + ' · ' : ''}${u} (${String(p.connection || 'usb').toUpperCase()})`;
+          html += `<option value="${esc(u)}"${valSel === u ? ' selected' : ''}>${esc(lbl)}</option>`;
+        });
+        if (valSel && !uids.has(valSel)) {
+          const al = ZP.aliasDe(valSel, cfg);
+          html += `<option value="${esc(valSel)}" selected>${esc((al ? al + ' · ' : '') + valSel + ' (no detectada ahora)')}</option>`;
+        }
+        return html;
+      };
+      const bannerEst = estadoCon && estadoCon.ok
+        ? `<div class="zb-est zb-est--ok"><span><b>Conectado a Zebra Browser Print</b> · ${Number(impresoras.length)} impresora${impresoras.length === 1 ? '' : 's'} detectada${impresoras.length === 1 ? '' : 's'}.</span><button type="button" class="btn btn-secondary btn-sm" id="zb-redet">Volver a detectar</button></div>`
+        : `<div class="zb-est zb-est--warn"><div><b>${esc((estadoCon && estadoCon.motivo) || 'Zebra Browser Print no detectado')}</b><small>${esc((estadoCon && estadoCon.ayuda) || 'Inicia Zebra Browser Print y acepta https://localhost:9101/available en este navegador.')}</small></div><button type="button" class="btn btn-secondary btn-sm" id="zb-redet">Reintentar</button></div>`;
+      const u100 = cfg.impresora100x60;
+      const u50 = cfg.impresora50x30;
+      const al100 = u100 ? (ZP.aliasDe(u100, cfg) || 'Zebra Grande 100x60') : '';
+      const al50 = u50 ? (ZP.aliasDe(u50, cfg) || 'Zebra Pequeña 50x30') : '';
+
+      host.innerHTML = `<div class="zb-cfg-box">
+        ${bannerEst}<!-- guardian-ok: bannerEst escapa todos los campos con esc() y Number() -->
+        <div class="zb-cfg-sec">
+          <div class="zb-cfg-row">
+            <label class="bu-l">Zebra Grande (100 × 60 mm)
+              <select id="zb-sel-100" class="si-in">${opciones(u100)}<!-- guardian-ok: opciones escapa todo con esc() --></select>
+            </label>
+            <label class="bu-l">Alias identificador
+              <input type="text" id="zb-al-100" class="si-in" maxlength="36" placeholder="Ej.: Zebra Grande 100x60" value="${esc(al100)}" autocomplete="off">
+            </label>
+            <button type="button" class="btn btn-secondary btn-sm zb-btn-test" id="zb-test-100"${u100 ? '' : ' disabled'}>Imprimir prueba / ID</button>
+          </div>
+          <div class="zb-cfg-row">
+            <label class="bu-l">Zebra Pequeña (50 × 30 mm)
+              <select id="zb-sel-50" class="si-in">${opciones(u50)}<!-- guardian-ok: opciones escapa todo con esc() --></select>
+            </label>
+            <label class="bu-l">Alias identificador
+              <input type="text" id="zb-al-50" class="si-in" maxlength="36" placeholder="Ej.: Zebra Pequeña 50x30" value="${esc(al50)}" autocomplete="off">
+            </label>
+            <button type="button" class="btn btn-secondary btn-sm zb-btn-test" id="zb-test-50"${u50 ? '' : ' disabled'}>Imprimir prueba / ID</button>
+          </div>
+        </div>
+        <div class="zb-cfg-cal">
+          <label class="bu-l">Resolución
+            <select id="zb-dpi" class="si-in">
+              <option value="203"${cfg.dpi === 203 ? ' selected' : ''}>203 dpi (ZD230)</option>
+              <option value="300"${cfg.dpi === 300 ? ' selected' : ''}>300 dpi</option>
+            </select>
+          </label>
+          <label class="bu-l">Ajuste X (dots)
+            <input type="number" id="zb-offx" class="si-in" min="-120" max="120" step="1" value="${Number(cfg.offsetX)}">
+          </label>
+          <label class="bu-l">Ajuste Y (dots)
+            <input type="number" id="zb-offy" class="si-in" min="-120" max="120" step="1" value="${Number(cfg.offsetY)}">
+          </label>
+        </div>
+        <p class="si-v" style="margin:6px 0 0;">Estas preferencias se guardan solo en este computador. En tandas mixtas (100×60 + 50×30) Visor envía cada tamaño automáticamente a su impresora.</p>
+        <div class="fp-facc" style="display:flex;gap:8px;justify-content:flex-end;margin-top:14px;">
+          <button type="button" class="btn btn-secondary" id="zb-cerrar">Cerrar</button>
+          <button type="button" class="btn btn-primary" id="zb-guardar">Guardar configuración</button>
+        </div>
+      </div>`;
+
+      const leerForm = () => {
+        const s100 = (host.querySelector('#zb-sel-100') || {}).value || '';
+        const s50 = (host.querySelector('#zb-sel-50') || {}).value || '';
+        const a100 = String((host.querySelector('#zb-al-100') || {}).value || '').trim();
+        const a50 = String((host.querySelector('#zb-al-50') || {}).value || '').trim();
+        const aliasMap = { ...(ZP.leerConfig().aliasPorUid || {}) };
+        if (s100 && a100) aliasMap[s100] = a100;
+        if (s50 && a50) aliasMap[s50] = a50;
+        return {
+          impresora100x60: s100,
+          impresora50x30: s50,
+          aliasPorUid: aliasMap,
+          dpi: Number((host.querySelector('#zb-dpi') || {}).value || 203),
+          offsetX: Number((host.querySelector('#zb-offx') || {}).value || 0),
+          offsetY: Number((host.querySelector('#zb-offy') || {}).value || 0)
+        };
+      };
+
+      const syncBtnsTest = () => {
+        const s100 = (host.querySelector('#zb-sel-100') || {}).value || '';
+        const s50 = (host.querySelector('#zb-sel-50') || {}).value || '';
+        const b100 = host.querySelector('#zb-test-100'), b50 = host.querySelector('#zb-test-50');
+        if (b100) b100.disabled = !s100;
+        if (b50) b50.disabled = !s50;
+        const i100 = host.querySelector('#zb-al-100'), i50 = host.querySelector('#zb-al-50');
+        if (s100 && i100 && !i100.value.trim()) i100.value = ZP.aliasDe(s100) || 'Zebra Grande 100x60';
+        if (s50 && i50 && !i50.value.trim()) i50.value = ZP.aliasDe(s50) || 'Zebra Pequeña 50x30';
+      };
+      const elS100 = host.querySelector('#zb-sel-100'), elS50 = host.querySelector('#zb-sel-50');
+      if (elS100) elS100.onchange = syncBtnsTest;
+      if (elS50) elS50.onchange = syncBtnsTest;
+
+      const correrPrueba = async (btn, fmt) => {
+        const datos = leerForm();
+        const uid = fmt === '50x30' ? datos.impresora50x30 : datos.impresora100x60;
+        if (!uid) return;
+        const cfgGuardada = ZP.guardarConfig(datos);
+        btn.disabled = true;
+        try {
+          await ZP.imprimirPrueba(uid, fmt, { config: cfgGuardada });
+          toast('Prueba enviada', `Etiqueta de identificación (${fmt} mm) enviada a ${ZP.etiquetaVisualImpresora(uid, cfgGuardada)}.`, 'success');
+        } catch (e) {
+          toast('No se pudo imprimir prueba', (e && e.message) || String(e), 'error');
+        } finally {
+          btn.disabled = false;
+        }
+      };
+      const bt100 = host.querySelector('#zb-test-100'), bt50 = host.querySelector('#zb-test-50');
+      if (bt100) bt100.onclick = () => correrPrueba(bt100, '100x60');
+      if (bt50) bt50.onclick = () => correrPrueba(bt50, '50x30');
+
+      const btnRedet = host.querySelector('#zb-redet');
+      if (btnRedet) btnRedet.onclick = async () => {
+        btnRedet.disabled = true;
+        await detectar();
+      };
+      host.querySelector('#zb-cerrar').onclick = () => ov.cerrar();
+      host.querySelector('#zb-guardar').onclick = () => {
+        const saved = ZP.guardarConfig(leerForm());
+        toast('Configuración guardada', 'Preferencias de impresoras Zebra guardadas en este equipo.', 'success');
+        ov.cerrar();
+        if (typeof alGuardar === 'function') alGuardar(saved, impresoras, estadoCon);
+      };
+    };
+
+    const detectar = async () => {
+      estadoCon = await ZP.listarImpresoras();
+      impresoras = (estadoCon && estadoCon.impresoras) || [];
+      pintar();
+    };
+    detectar();
+    return ov;
+  }
+
+  /** Panel/modal compacto de selección de impresión tras guardar o desde Bultos y etiquetas (v21.282 + v21.345).
+   *  Incluye previsualización visual en vivo (con QR en 100×60), envío directo ZPL a 2 Zebra USB y respaldo PDF.
+   *  Marca etiqueta_impresa = true SOLO cuando el envío a Zebra o la generación del PDF resultó OK. */
   function modalSeleccionImpresion(opc) {
     const o = opc || {}, padre = o.padre;
     const maestras = Array.isArray(o.maestras) && o.maestras.length ? o.maestras : (padre ? [padre] : []);
@@ -2304,12 +2491,20 @@
     const fmtMaestraDef = normalizarFormato(o.formatoMaestra || '100x60');
     const fmtIntDef = normalizarFormato(o.formatoInterior || '100x60');
     const incBodDef = !!o.incluirBodega;
+    const ZP = window.SAR_ZebraPrint || null;
+    const cfgInit = ZP ? ZP.leerConfig() : { modoSalida: 'pdf', impresora100x60: '', impresora50x30: '' };
+    let modoSalida = ZP ? cfgInit.modoSalida : 'pdf';
+    let estadoZebra = { ok: false, comprobando: !!ZP, impresoras: [] };
+    let prevGrupo = maestras.length ? 'maestra' : 'interior';
+    let prevIdx = 0;
+
     const tituloInt = soloUnidades
       ? `Etiquetas de Unidad (${Number(usarSoloPend.length)})`
       : (unisActivas.length && intsPuros.length
         ? `Etiquetas Interiores y de Unidad (${Number(usarSoloPend.length)})`
         : (unisActivas.length ? `Etiquetas de Unidad (${Number(usarSoloPend.length)})` : `Etiquetas Interiores / Contenido (${Number(usarSoloPend.length)})`));
     const descInt = subtituloInterioresModal({ maestras, padre, intsPuros, unisActivas, intsPend, intsActivos, usarSoloPend });
+
     return new Promise((resolve) => {
       const ov = ventana(o.titulo || 'Impresión de etiquetas generadas', `
         <div class="reg-print-box">
@@ -2317,7 +2512,20 @@
             <b>${esc(o.subtitulo || refMeta.nombre || '')}</b>
             <small>${maestras.length ? `Caja ${esc((padre && padre.folio) || (maestras[0] && maestras[0].folio) || '')}${maestras.length > 1 ? ` (${Number(maestras.length)} cajas maestras)` : ''}` : `${Number(unisActivas.length)} etiqueta(s) de unidad`} · Lote <b>${esc(refMeta.lote || 'S/L')}</b>${refMeta.vence ? ' · Vence ' + esc(fechaCL(refMeta.vence)) : ''}${maestras.length ? ` · <b>${num(maestras.reduce((s, b) => s + num(b && b.contenido), 0))} u.</b>${maestras.length === 1 && padre && padre.estado === 'ABIERTA' ? ' (Caja abierta)' : ''}` : ''} · ${esc(refMeta.bodega || '')}</small>
           </div>
-          <p class="si-v" style="margin:6px 0 10px;">Por defecto todas las etiquetas salen en <b>100×60 mm</b> (rollo grande). Cambia a 50×30 mm solo si tienes puesto el rollo pequeño en la Zebra.</p>
+          <div class="bu-sel-prev" id="bu-sel-prev">
+            <div class="bu-sel-prev__bar">
+              <div class="bu-sel-prev__tabs" role="tablist" aria-label="Tipo de etiqueta en vista previa">
+                ${maestras.length ? `<button type="button" class="bu-sel-prev__tab${prevGrupo === 'maestra' ? ' on' : ''}" data-pg="maestra">Caja Principal (${Number(maestras.length)})</button>` : ''}
+                ${usarSoloPend.length ? `<button type="button" class="bu-sel-prev__tab${prevGrupo === 'interior' ? ' on' : ''}" data-pg="interior">${soloUnidades ? 'Unidad' : 'Interior'} (${Number(usarSoloPend.length)})</button>` : ''}
+              </div>
+              <div class="bu-sel-prev__nav" id="bu-sel-prev-nav" hidden>
+                <button type="button" class="btn btn-secondary btn-sm" id="bu-prev-ant" aria-label="Etiqueta anterior">&lt;</button>
+                <span id="bu-prev-pos">1 / 1</span>
+                <button type="button" class="btn btn-secondary btn-sm" id="bu-prev-sig" aria-label="Etiqueta siguiente">&gt;</button>
+              </div>
+            </div>
+            <div id="bu-sel-prev-body"></div>
+          </div>
           <div class="reg-print-opts">
             ${maestras.length ? `<label class="reg-print-opt">
               <input type="checkbox" id="bu-sel-padre"${chkPadreDef ? ' checked' : ''}>
@@ -2332,21 +2540,95 @@
             ${intsPend.length > 0 && intsPend.length < intsActivos.length && !o.soloPendientes ? `<label class="reg-print-sub"><input type="checkbox" id="bu-sel-solopend" checked> Imprimir únicamente las interiores pendientes (${Number(intsPend.length)} de ${Number(intsActivos.length)} activas)</label>` : ''}
           </div>
           <label class="bu-chk" style="margin-top:8px;"><input type="checkbox" id="bu-sel-inc-bod"${incBodDef ? ' checked' : ''}> Incluir bodega actual en etiqueta (solo informativo)</label>
-          <div class="fp-facc" id="bu-sel-btns" style="display:flex;gap:8px;justify-content:flex-end;flex-wrap:wrap;margin-top:14px;">
+          <div class="zb-modo-bar" id="bu-zb-bar">
+            <div class="zb-modo-seg" role="radiogroup" aria-label="Salida de impresión">
+              <button type="button" class="zb-modo-btn${modoSalida === 'zebra' ? ' on' : ''}" data-zmodo="zebra"${ZP ? '' : ' disabled'}>Impresión directa Zebra (USB)</button>
+              <button type="button" class="zb-modo-btn${modoSalida === 'pdf' ? ' on' : ''}" data-zmodo="pdf">Abrir PDF (respaldo)</button>
+            </div>
+            ${ZP ? '<button type="button" class="btn btn-outline btn-sm" id="bu-zb-cfg">Configurar Zebras</button>' : ''}
+          </div>
+          <div id="bu-zb-info" class="zb-info-line"></div>
+          <div id="bu-sel-err-box" class="zb-err-box" hidden></div>
+          <div class="fp-facc" id="bu-sel-btns" style="display:flex;gap:8px;justify-content:flex-end;flex-wrap:wrap;margin-top:12px;">
             <button type="button" class="btn btn-secondary" id="bu-sel-guardar">${esc(o.textoGuardar || 'Solo guardar (imprimir después)')}</button>
             <button type="button" class="btn btn-primary" id="bu-sel-imp-m" hidden style="display:none;"><i class="ph-bold ph-printer"></i> Imprimir Caja Principal</button>
             <button type="button" class="btn btn-secondary" id="bu-sel-imp-i" hidden style="display:none;"><i class="ph-bold ph-printer"></i> Imprimir Interiores</button>
             <button type="button" class="btn btn-primary" id="bu-sel-imp"><i class="ph-bold ph-printer"></i> Imprimir selección</button>
           </div>
         </div>`, { encima: true });
+
       let resuelto = false, impresasTot = 0;
       const fin = (val) => { if (resuelto) return; resuelto = true; ov.cerrar(); if (typeof o.alCerrar === 'function') o.alCerrar(val); resolve(val); };
       ov._fin = () => { if (!resuelto) { resuelto = true; const r0 = { impreso: impresasTot > 0, cantidad: impresasTot }; if (typeof o.alCerrar === 'function') o.alCerrar(r0); resolve(r0); } };
       const cP = ov.querySelector('#bu-sel-padre'), cI = ov.querySelector('#bu-sel-ints'), cSP = ov.querySelector('#bu-sel-solopend'), cBod = ov.querySelector('#bu-sel-inc-bod');
       const sFM = ov.querySelector('#bu-sel-fmt-m'), sFI = ov.querySelector('#bu-sel-fmt-i');
       const bImp = ov.querySelector('#bu-sel-imp'), bImpM = ov.querySelector('#bu-sel-imp-m'), bImpI = ov.querySelector('#bu-sel-imp-i');
+      const zbInfo = ov.querySelector('#bu-zb-info'), errBox = ov.querySelector('#bu-sel-err-box');
+      const prevBody = ov.querySelector('#bu-sel-prev-body'), prevNav = ov.querySelector('#bu-sel-prev-nav'), prevPos = ov.querySelector('#bu-prev-pos');
       const setVis = (el, mostrar) => { if (!el) return; el.hidden = !mostrar; el.style.display = mostrar ? '' : 'none'; };
       const getInt = () => (cSP && cSP.checked) ? intsPend : usarSoloPend;
+
+      const pintarPreview = () => {
+        const listaInt = getInt();
+        const arr = prevGrupo === 'maestra' ? maestras : listaInt;
+        const activa = arr.length ? arr : (maestras.length ? maestras : listaInt);
+        if (!activa.length) { prevBody.innerHTML = ''; setVis(prevNav, false); return; }
+        if (prevIdx >= activa.length) prevIdx = activa.length - 1;
+        if (prevIdx < 0) prevIdx = 0;
+        const muestra = activa[prevIdx];
+        const fmtPrev = prevGrupo === 'maestra'
+          ? (sFM ? normalizarFormato(sFM.value) : '100x60')
+          : (sFI ? normalizarFormato(sFI.value) : '100x60');
+        prevBody.innerHTML = htmlVistaPreviaEtiqueta(muestra, { formato: fmtPrev, incluirBodega: !!(cBod && cBod.checked) });
+        if (activa.length > 1) {
+          setVis(prevNav, true);
+          if (prevPos) prevPos.textContent = `${prevIdx + 1} / ${activa.length}`;
+        } else {
+          setVis(prevNav, false);
+        }
+        ov.querySelectorAll('[data-pg]').forEach(t => t.classList.toggle('on', t.dataset.pg === prevGrupo));
+      };
+
+      const pintarEstadoZebra = () => {
+        ov.querySelectorAll('[data-zmodo]').forEach(b => b.classList.toggle('on', b.dataset.zmodo === modoSalida));
+        if (!zbInfo) return;
+        if (!ZP) { zbInfo.innerHTML = '<small>Impresión en PDF lista.</small>'; return; }
+        const cfg = ZP.leerConfig();
+        if (modoSalida === 'pdf') {
+          zbInfo.innerHTML = '<small>Modo respaldo PDF activo. Puedes cambiar a Zebra USB en cualquier momento.</small>';
+          return;
+        }
+        if (estadoZebra.comprobando) {
+          zbInfo.innerHTML = '<small>Detectando impresoras Zebra USB (localhost:9101)…</small>';
+          return;
+        }
+        if (!estadoZebra.ok) {
+          zbInfo.innerHTML = `<div class="zb-warn-inline"><b>Zebra Browser Print no responde en este equipo.</b> <small>${esc(estadoZebra.ayuda || 'Verifica que el servicio esté activo y el certificado en https://localhost:9101/available aceptado.')}</small> <button type="button" class="bu-lnk" id="bu-zb-usar-pdf">Cambiar a PDF (respaldo)</button></div>`;
+          const bp = zbInfo.querySelector('#bu-zb-usar-pdf');
+          if (bp) bp.onclick = () => { modoSalida = 'pdf'; ZP.guardarConfig({ modoSalida: 'pdf' }); actualizarBtn(); };
+          return;
+        }
+        const u100 = cfg.impresora100x60, u50 = cfg.impresora50x30;
+        const p100 = u100 ? `100×60: <b>${esc(ZP.etiquetaVisualImpresora(u100, cfg))}</b>` : '100×60: <b>Sin asignar</b>';
+        const p50 = u50 ? `50×30: <b>${esc(ZP.etiquetaVisualImpresora(u50, cfg))}</b>` : '50×30: <b>Sin asignar</b>';
+        zbInfo.innerHTML = `<small class="zb-ok-line">Zebra USB lista (${Number(estadoZebra.impresoras.length)} detectada${estadoZebra.impresoras.length === 1 ? '' : 's'}) · ${p100} · ${p50}</small>`; /* guardian-ok: p100 y p50 escapan con esc() */
+      };
+
+      const trabajosActuales = () => {
+        const listaInt = getInt();
+        const inc = !!(cBod && cBod.checked);
+        const fm = sFM ? normalizarFormato(sFM.value) : '100x60';
+        const fi = sFI ? normalizarFormato(sFI.value) : '100x60';
+        const out = [];
+        if (cP && cP.checked && maestras.length) {
+          out.push({ id: 'maestras', etiqueta: 'Caja Principal', bultos: maestras, formato: fm, incluirBodega: inc });
+        }
+        if (cI && cI.checked && listaInt.length) {
+          out.push({ id: 'interiores', etiqueta: soloUnidades ? 'Unidades' : 'Interiores', bultos: listaInt, formato: fi, incluirBodega: inc });
+        }
+        return out;
+      };
+
       const actualizarBtn = () => {
         const listaInt = getInt();
         const nM = (cP && cP.checked) ? maestras.length : 0;
@@ -2355,13 +2637,17 @@
         if (sFI) sFI.disabled = !(usarSoloPend.length && cI && cI.checked);
         const fm = sFM ? normalizarFormato(sFM.value) : '100x60';
         const fi = sFI ? normalizarFormato(sFI.value) : '100x60';
-        const separar = nM > 0 && nI > 0 && fm !== fi;
+        const cfg = ZP ? ZP.leerConfig() : null;
+        const dosZebrasListas = modoSalida === 'zebra' && ZP && estadoZebra.ok && cfg && cfg.impresora100x60 && cfg.impresora50x30;
+        const separar = nM > 0 && nI > 0 && fm !== fi && !dosZebrasListas;
+
         if (separar) {
           setVis(bImp, false);
           setVis(bImpM, true); bImpM.disabled = false;
           setVis(bImpI, true); bImpI.disabled = false;
-          bImpM.innerHTML = `<i class="ph-bold ph-printer"></i> 1. Imprimir Caja Principal (${Number(nM)} · ${esc(fm)} mm)`;
-          bImpI.innerHTML = `<i class="ph-bold ph-printer"></i> 2. Imprimir Interiores (${Number(nI)} · ${esc(fi)} mm)`;
+          const suf = modoSalida === 'zebra' ? ' · Zebra' : ' · PDF';
+          bImpM.innerHTML = `<i class="ph-bold ph-printer"></i> 1. Imprimir Caja Principal (${Number(nM)} · ${esc(fm)} mm${esc(suf)})`;
+          bImpI.innerHTML = `<i class="ph-bold ph-printer"></i> 2. Imprimir ${soloUnidades ? 'Unidades' : 'Interiores'} (${Number(nI)} · ${esc(fi)} mm${esc(suf)})`;
         } else {
           setVis(bImpM, false);
           setVis(bImpI, false);
@@ -2369,40 +2655,163 @@
           const tot = nM + nI;
           const fmtU = nM > 0 ? fm : fi;
           bImp.disabled = tot === 0;
-          const etqBtn = !tot
-            ? 'Selecciona qué imprimir'
-            : (nM > 0 && nI > 0
-              ? `Imprimir todas (${Number(tot)} · ${esc(fmtU)} mm)`
-              : (nM > 0
-                ? `Imprimir Caja Principal (${Number(nM)} · ${esc(fmtU)} mm)`
-                : `${soloUnidades ? 'Imprimir Unidades' : 'Imprimir Interiores'} (${Number(nI)} · ${esc(fmtU)} mm)`));
+          let etqBtn = 'Selecciona qué imprimir';
+          if (tot > 0) {
+            if (dosZebrasListas && nM > 0 && nI > 0 && fm !== fi) {
+              etqBtn = `Imprimir en 2 Zebras (${Number(nM)} · ${esc(fm)} + ${Number(nI)} · ${esc(fi)})`;
+            } else {
+              const modoTxt = modoSalida === 'zebra' ? 'Zebra' : 'PDF';
+              etqBtn = nM > 0 && nI > 0
+                ? `Imprimir todas en ${modoTxt} (${Number(tot)} · ${esc(fmtU)} mm)`
+                : (nM > 0
+                  ? `Imprimir Caja Principal en ${modoTxt} (${Number(nM)} · ${esc(fmtU)} mm)`
+                  : `${soloUnidades ? 'Imprimir Unidades' : 'Imprimir Interiores'} en ${modoTxt} (${Number(nI)} · ${esc(fmtU)} mm)`);
+            }
+          }
           bImp.innerHTML = `<i class="ph-bold ph-printer"></i> ${etqBtn}`;   /* guardian-ok: etqBtn usa Number() y esc() */
         }
+        pintarEstadoZebra();
+        pintarPreview();
       };
-      [cP, cI, cSP, sFM, sFI].forEach(el => { if (el) el.onchange = actualizarBtn; });
+
+      ov.querySelectorAll('[data-pg]').forEach(t => t.onclick = () => { prevGrupo = t.dataset.pg; prevIdx = 0; pintarPreview(); });
+      const bAnt = ov.querySelector('#bu-prev-ant'), bSig = ov.querySelector('#bu-prev-sig');
+      if (bAnt) bAnt.onclick = () => { prevIdx--; pintarPreview(); };
+      if (bSig) bSig.onclick = () => { prevIdx++; pintarPreview(); };
+      ov.querySelectorAll('[data-zmodo]').forEach(b => b.onclick = () => {
+        if (b.disabled) return;
+        modoSalida = b.dataset.zmodo;
+        if (ZP) ZP.guardarConfig({ modoSalida });
+        if (errBox) { errBox.hidden = true; errBox.innerHTML = ''; }
+        actualizarBtn();
+      });
+      const bCfg = ov.querySelector('#bu-zb-cfg');
+      if (bCfg) bCfg.onclick = () => modalConfigurarZebras((saved, imps, est) => {
+        if (est) estadoZebra = { ...est, comprobando: false };
+        actualizarBtn();
+      });
+
+      [cP, cI, cSP, cBod, sFM, sFI].forEach(el => { if (el) el.onchange = actualizarBtn; });
       actualizarBtn();
+
+      // Carga QR para previsualización real en 100×60 y detecta Zebra Browser Print en segundo plano sin bloquear el modal
+      cargarQR().then(() => pintarPreview()).catch(() => {});
+      if (ZP) {
+        ZP.listarImpresoras().then((est) => {
+          estadoZebra = { ...est, comprobando: false };
+          if (!est.ok && modoSalida === 'zebra') {
+            modoSalida = 'pdf';
+          }
+          actualizarBtn();
+        }).catch(() => {
+          estadoZebra = { ok: false, comprobando: false, impresoras: [] };
+          modoSalida = 'pdf';
+          actualizarBtn();
+        });
+      }
+
       ov.querySelector('#bu-sel-guardar').onclick = () => fin({ impreso: impresasTot > 0, cantidad: impresasTot });
-      const correrTanda = async (btn, arr, fmt, cerrarAlFin) => {
+
+      const correrTandaPdf = async (btn, arr, fmt, cerrarAlFin) => {
         if (!arr.length) return;
         btn.disabled = true;
         try {
           const r = await imprimir(arr, `etiquetas-${fmt}-${(padre && padre.folio) || 'bulto'}.pdf`, { incluirBodega: !!(cBod && cBod.checked), formato: fmt });
           if (r === null) { actualizarBtn(); return; }
           impresasTot += arr.length;
-          if (cerrarAlFin) fin({ impreso: true, cantidad: impresasTot, folios: arr.map(x => x.folio), formato: fmt });
-          else { toast('Tanda lista', `${arr.length} etiqueta(s) en ${fmt} enviadas a PDF. Cambia el rollo si corresponde para la siguiente tanda.`, 'success'); actualizarBtn(); }
+          if (cerrarAlFin) fin({ impreso: true, cantidad: impresasTot, folios: arr.map(x => x.folio), formato: fmt, via: 'pdf' });
+          else { toast('Tanda lista', `${arr.length} etiqueta(s) en ${fmt} enviadas a PDF.`, 'success'); actualizarBtn(); }
         } catch (e) {
           toast('No se pudo imprimir', e.message || String(e), 'error');
           actualizarBtn();
         }
       };
-      bImpM.onclick = () => correrTanda(bImpM, maestras, sFM ? normalizarFormato(sFM.value) : '100x60', false);
-      bImpI.onclick = () => correrTanda(bImpI, getInt(), sFI ? normalizarFormato(sFI.value) : '100x60', false);
+
+      const mostrarErrorParcialZebra = (exitosos, fallidos, motReimp) => {
+        if (!errBox) return;
+        const okTxt = exitosos.length
+          ? `Impresas correctamente: ${exitosos.map(x => `${x.etiqueta} (${x.cantidad} · ${x.formato} mm)`).join(', ')}.`
+          : 'Ningún grupo se envió a las impresoras.';
+        const failTxt = fallidos.map(x => `<li><b>${esc(x.etiqueta)} (${Number(x.bultos.length)} · ${esc(x.formato)} mm):</b> ${esc(x.error)}</li>`).join('');
+        errBox.hidden = false;
+        errBox.innerHTML = `<div class="zb-err-tit">No se completó el envío directo en Zebra</div>
+          <p class="si-v" style="margin:4px 0;">${esc(okTxt)}</p>
+          <ul class="zb-err-list">${failTxt}<!-- guardian-ok: failTxt escapa con esc() y Number() --></ul>
+          <div class="zb-err-acc">
+            <button type="button" class="btn btn-secondary btn-sm" id="bu-zb-reint">Reintentar fallidas en Zebra</button>
+            <button type="button" class="btn btn-primary btn-sm" id="bu-zb-pdf-fail">Abrir PDF de respaldo (solo fallidas)</button>
+          </div>`;
+        const bRe = errBox.querySelector('#bu-zb-reint');
+        if (bRe) bRe.onclick = () => correrTrabajosZebra(bRe, fallidos, motReimp, true);
+        const bPf = errBox.querySelector('#bu-zb-pdf-fail');
+        if (bPf) bPf.onclick = async () => {
+          bPf.disabled = true;
+          try {
+            for (const fTr of fallidos) {
+              await pdf(fTr.bultos, `etiquetas-${fTr.formato}-${(padre && padre.folio) || 'bulto'}.pdf`, { incluirBodega: fTr.incluirBodega, formato: fTr.formato });
+              await marcarImpresas(fTr.bultos, motReimp);
+              impresasTot += fTr.bultos.length;
+            }
+            fin({ impreso: true, cantidad: impresasTot, via: 'pdf-respaldo' });
+          } catch (e) {
+            bPf.disabled = false;
+            toast('No se pudo abrir PDF', (e && e.message) || String(e), 'error');
+          }
+        };
+      };
+
+      const correrTrabajosZebra = async (btn, trabajos, motPrevio, cerrarAlFin) => {
+        const lista = (trabajos || []).filter(t => t && t.bultos && t.bultos.length);
+        if (!lista.length) return;
+        const todosBultos = lista.flatMap(t => t.bultos);
+        const mot = motPrevio !== undefined ? motPrevio : await motivoReimp(todosBultos);
+        if (mot === null) { actualizarBtn(); return; }
+        btn.disabled = true;
+        if (errBox) { errBox.hidden = true; errBox.innerHTML = ''; }
+        try {
+          const res = await ZP.imprimirLotesEnrutados(lista);
+          // SOLO marcar IMPRESO/REIMPRESO en Firestore para los grupos cuyo envío a Zebra respondió OK
+          if (res.exitosos && res.exitosos.length) {
+            const bOk = res.exitosos.flatMap(x => x.bultos);
+            await marcarImpresas(bOk, mot);
+            impresasTot += bOk.length;
+          }
+          if (res.okTodos) {
+            const det = res.exitosos.map(x => `${x.cantidad} (${x.formato})`).join(' + ');
+            toast('Enviado a Zebra', `${det} enviada(s) por USB.`, 'success');
+            if (cerrarAlFin) fin({ impreso: true, cantidad: impresasTot, via: 'zebra' });
+            else actualizarBtn();
+          } else {
+            mostrarErrorParcialZebra(res.exitosos || [], res.fallidos || [], mot);
+            actualizarBtn();
+          }
+        } catch (e) {
+          toast('Error en Zebra', (e && e.message) || String(e), 'error');
+          actualizarBtn();
+        }
+      };
+
+      bImpM.onclick = () => {
+        const fmt = sFM ? normalizarFormato(sFM.value) : '100x60';
+        if (modoSalida === 'zebra' && ZP) correrTrabajosZebra(bImpM, [{ id: 'maestras', etiqueta: 'Caja Principal', bultos: maestras, formato: fmt, incluirBodega: !!(cBod && cBod.checked) }], undefined, false);
+        else correrTandaPdf(bImpM, maestras, fmt, false);
+      };
+      bImpI.onclick = () => {
+        const fmt = sFI ? normalizarFormato(sFI.value) : '100x60';
+        const arr = getInt();
+        if (modoSalida === 'zebra' && ZP) correrTrabajosZebra(bImpI, [{ id: 'interiores', etiqueta: soloUnidades ? 'Unidades' : 'Interiores', bultos: arr, formato: fmt, incluirBodega: !!(cBod && cBod.checked) }], undefined, false);
+        else correrTandaPdf(bImpI, arr, fmt, false);
+      };
       bImp.onclick = () => {
-        const listaInt = getInt();
-        const aImprimir = [...(cP && cP.checked ? maestras : []), ...(cI && cI.checked ? listaInt : [])];
-        const fmtU = (cP && cP.checked && maestras.length) ? (sFM ? normalizarFormato(sFM.value) : '100x60') : (sFI ? normalizarFormato(sFI.value) : '100x60');
-        correrTanda(bImp, aImprimir, fmtU, true);
+        const trs = trabajosActuales();
+        if (!trs.length) return;
+        if (modoSalida === 'zebra' && ZP) {
+          correrTrabajosZebra(bImp, trs, undefined, true);
+        } else {
+          const aImprimir = trs.flatMap(t => t.bultos);
+          const fmtU = trs[0].formato;
+          correrTandaPdf(bImp, aImprimir, fmtU, true);
+        }
       };
     });
   }
@@ -2423,7 +2832,7 @@
     /* opc.en: se dibuja en una página (menú «Impresión de etiquetas») en vez de una ventana */
     const en = opc && opc.en;
     if (en) en.innerHTML = `<div class="si-wrap si-ancho"><div class="si-cab"><div><h2 class="si-t">Impresión de etiquetas</h2><p class="si-s">Las etiquetas de bulto de cada orden de compra: imprime las que quedaron pendientes al recibir, reimprime o corrige datos.</p></div></div>
-      <div class="etq-acc"><button type="button" class="bu-big" data-ex="conteo"><i class="ph-bold ph-list-checks"></i><b>Etiquetar stock existente</b><small>Lo que ya estaba en el sistema sin etiqueta: cuéntalo, compara y etiqueta</small></button><button type="button" class="bu-big" data-ex="nueva"><i class="ph-bold ph-tag"></i><b>Crear etiquetas</b><small>Para un producto y lote, con cajas interiores</small></button></div><p class="etq-dif"><button type="button" class="bu-lnk" data-ex="dif"><i class="ph-bold ph-scales"></i> Diferencias de conteo</button> · <button type="button" class="bu-lnk" data-ex="contar"><i class="ph-bold ph-barcode"></i> Contar por bultos (pistola)</button> · <button type="button" class="bu-lnk" data-ex="probar"><i class="ph-bold ph-scan"></i> Probar la pistola</button></p>
+      <div class="etq-acc"><button type="button" class="bu-big" data-ex="conteo"><i class="ph-bold ph-list-checks"></i><b>Etiquetar stock existente</b><small>Lo que ya estaba en el sistema sin etiqueta: cuéntalo, compara y etiqueta</small></button><button type="button" class="bu-big" data-ex="nueva"><i class="ph-bold ph-tag"></i><b>Crear etiquetas</b><small>Para un producto y lote, con cajas interiores</small></button></div><p class="etq-dif"><button type="button" class="bu-lnk" data-ex="dif"><i class="ph-bold ph-scales"></i> Diferencias de conteo</button> · <button type="button" class="bu-lnk" data-ex="contar"><i class="ph-bold ph-barcode"></i> Contar por bultos (pistola)</button> · <button type="button" class="bu-lnk" data-ex="probar"><i class="ph-bold ph-scan"></i> Probar la pistola</button> · <button type="button" class="bu-lnk" data-ex="zebras"><i class="ph-bold ph-printer"></i> Configurar Zebras (USB)</button></p>
       <div class="bu-b etq-pag"><p class="si-v">Cargando órdenes y etiquetas…</p></div>
       <div id="etq-ult-ingresos" class="etq-ult-host"></div></div>`;
     if (en) {
@@ -2443,7 +2852,7 @@
       });
     }
     if (en) en.querySelectorAll('[data-ex]').forEach(b => b.onclick = () => { const x = b.dataset.ex, re = (ov2) => { if (ov2) { const o = ov2._fin; ov2._fin = () => { if (o) o(); porOC({ en }); }; } };
-      if (x === 'probar') probarPistola(); else if (x === 'dif') diferencias(); else if (x === 'contar') escanear('conteo').then(re); else etiquetar(x === 'conteo' ? { conteo: true } : {}).then(re); });
+      if (x === 'probar') probarPistola(); else if (x === 'zebras') modalConfigurarZebras(); else if (x === 'dif') diferencias(); else if (x === 'contar') escanear('conteo').then(re); else etiquetar(x === 'conteo' ? { conteo: true } : {}).then(re); });
     const ov = en || ventana('Etiquetas por orden de compra', '<p class="si-v">Cargando órdenes y etiquetas…</p>');
     const caja = ov.querySelector('.bu-b');
     let ocs = [], bultosTodos = [], bultos = [];
@@ -2908,6 +3317,6 @@
     inp.addEventListener('input', () => { clearTimeout(tm); tm = setTimeout(() => registrar('nada'), 250); });
     pintar(''); setTimeout(() => inp.focus(), 50); return ov;
   }
-  window.SAR_Bultos = { bodegaActualDe, ubicacionActualDe, codigoSARValido, normalizarFormato, formatoPreferido, guardarFormatoPreferido, formatoSugeridoPara, dividirPorFormato, code128Auto, barrasSVGAuto, esAnulado: anulado, mensajeAnulado, buscarTandasActivas, agregarInteriores, anularBultos, reemplazarTanda, modalModificarInteriores, agruparTandasEtiquetas, subtituloInterioresModal, modalAnularTanda, actualizarFichaProducto, crearEntrega, cambiaLoteEntrega, armarGrupoBultosCaja, armarUnidadesSueltas, esImpresa, anulado, resumenImpresionCaja, modalSeleccionImpresion, prefAgregar, reasignarLote, moverLote, unidadesEtiquetas, esTag, avisoTag, esUnidad, uds, foliosPosibles, leerLeido, sacarUnidades, eventoCaja, corregirQueda, marcarVacia, volverACerrada, topeCaja, rechazoSacar, fefo, vencida, armarUnidad, filaEvento, docEvento, abiertaInfo, fechaEtiqueta, lineaOrigen, htmlVistaPreviaEtiqueta, reservarFolios, reservarTramo, quedanReservados, leerCajasTx, buscarFoliosActivosParaConciliar, leerCajasConciliacionTx, leerConCamara, leer, sacar, probarPistola, hojaPrueba, code39, i2de5, planCajas, registrarConteo, diferencias, enLote, porOC, abrirEtiquetas, editar, imprimir, marcarImpresas, estadoImp, estadoOC, faltantesOC, desdeRecepcion, repartirEnCajas, cargarQR, matrizQR, abrir, etiquetar, escanear, ofrecerRecepcion, pdf, crear, listar, sugerirPorCaja, repartirCajas, folioDe, digitos, resumirConteo, ultimosIngresosDe, cargarUltimosIngresos, registrarUltimoIngreso, marcarIngresoImpreso, renderBloqueUltimosIngresos };
+  window.SAR_Bultos = { bodegaActualDe, ubicacionActualDe, codigoSARValido, normalizarFormato, formatoPreferido, guardarFormatoPreferido, formatoSugeridoPara, dividirPorFormato, code128Auto, barrasSVGAuto, qrSVG, esAnulado: anulado, mensajeAnulado, buscarTandasActivas, agregarInteriores, anularBultos, reemplazarTanda, modalModificarInteriores, agruparTandasEtiquetas, subtituloInterioresModal, modalAnularTanda, modalConfigurarZebras, actualizarFichaProducto, crearEntrega, cambiaLoteEntrega, armarGrupoBultosCaja, armarUnidadesSueltas, esImpresa, anulado, resumenImpresionCaja, modalSeleccionImpresion, prefAgregar, reasignarLote, moverLote, unidadesEtiquetas, esTag, avisoTag, esUnidad, uds, foliosPosibles, leerLeido, sacarUnidades, eventoCaja, corregirQueda, marcarVacia, volverACerrada, topeCaja, rechazoSacar, fefo, vencida, armarUnidad, filaEvento, docEvento, abiertaInfo, fechaEtiqueta, lineaOrigen, htmlVistaPreviaEtiqueta, reservarFolios, reservarTramo, quedanReservados, leerCajasTx, buscarFoliosActivosParaConciliar, leerCajasConciliacionTx, leerConCamara, leer, sacar, probarPistola, hojaPrueba, code39, i2de5, planCajas, registrarConteo, diferencias, enLote, porOC, abrirEtiquetas, editar, imprimir, marcarImpresas, estadoImp, estadoOC, faltantesOC, desdeRecepcion, repartirEnCajas, cargarQR, matrizQR, abrir, etiquetar, escanear, ofrecerRecepcion, pdf, crear, listar, sugerirPorCaja, repartirCajas, folioDe, digitos, resumirConteo, ultimosIngresosDe, cargarUltimosIngresos, registrarUltimoIngreso, marcarIngresoImpreso, renderBloqueUltimosIngresos };
   if (typeof module !== 'undefined' && module.exports) module.exports = window.SAR_Bultos;
 })(typeof window !== 'undefined' ? window : globalThis, typeof document !== 'undefined' ? document : { body: null, addEventListener() {} });

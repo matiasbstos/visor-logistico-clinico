@@ -2633,3 +2633,13 @@ Pedido del usuario (12-12): descargar el contable y el disponible en Excel, mand
   - Helper reutilizable `SAR_Bultos.htmlTarjeta3erNivel` / `actualizarTarjeta3erNivel`: tarjeta horizontal clickeable sin emojis en paleta clínica Visor (`#132c52`, `#2563eb`, `#eff6ff`, `#94a3b8`), badge dinámico (`3er nivel` / `3er nivel activo`), subtítulo con conteo exacto de unidades `50×30 mm` y diagrama SVG animado en cascada (`Caja Grande → Subcaja → Unidades 50×30`, respetando `prefers-reduced-motion: reduce`), aplicada en los 5 formularios de empaque.
   - Mensajes aclaratorios en filas vacías (`0`) de `modalSeleccionImpresion` (Subcajas y Unidades indicando «Editar desglose» / «3er nivel») y eliminación de la duplicación de `(N etiquetas)` en el resumen de «Editar desglose».
 - **4. Pruebas y verificación:** ampliadas `tests/zebra-zpl.js` (`13 ok`, auditoría 2D de coordenadas/fuentes `50×30` + intercalado misma/distinta impresora) y `tests/bultos-3-niveles.js` (`7 ok`), verificación visual en Chromium (`tools/verificar.js`, `18/18` pasos OK, `0` errores, `scrollHorizontal: false`) y Guardián completo en `0 AVISO · 0 FALLA`.
+
+### 4.380 Control independiente de oscuridad (~SD) y velocidad (^PR) para ambas Zebra ZD230 (v21.350)
+
+- **Emisión ZPL de oscuridad y velocidad (`zebra-zpl.js`):**
+  - Nuevos helpers puros `clampOscuridad` (`0..30` → `~SD00`..`~SD30`, emitido inmediatamente antes de `^XA`) y `clampVelocidad` (`2..6` ips en ZD230 → `^PR2`..`^PR6`, emitido tras `^CI28`), aplicados en `generarEtiqueta100x60`, `generarEtiqueta50x30` y `generarEtiquetaIdentificacion` sin modificar ninguna coordenada, fuente ni margen.
+  - Cuando no se pasan `oscuridad`/`velocidad` en `opc`, no emite `~SD` ni `^PR` (compatibilidad total con llamadas directas).
+- **Preferencias independientes por impresora (`zebra-print.js`, `bultos.js`, `style.css`):**
+  - Agregados `calidad100x60` y `calidad50x30` en `sar-zebra-cfg` (`localStorage`), con valores por defecto **`oscuridad: 30`** y **`velocidad: 2` ips (`5,0 cm/s · Máxima nitidez`)** y helper puro `calidadParaFormato(formato, cfg)` usado tanto en `imprimirLotesEnrutados` como en `imprimirPrueba`.
+  - Controles independientes **Oscuridad (0–30)** y **Velocidad de impresión** (mostrando ips y cm/s: `2 ips (5,0 cm/s)` a `6 ips (15,2 cm/s)`) dentro de cada tarjeta de `modalConfigurarZebras`.
+- **Pruebas y verificación:** ampliada `tests/zebra-zpl.js` (`14 ok`), verificación visual en Chromium (`tools/verificar.js`, `ok: true`, `0` errores, `scrollHorizontal: false`) y Guardián completo en `0 AVISO · 0 FALLA`.

@@ -484,6 +484,60 @@ t('v21.349: intercalado por subcaja en misma impresora (Sub1 -> U1.1..N -> Sub2 
   ], '50x30 saca Unidades de Subcaja 1 y luego Unidades de Subcaja 2');
 });
 
+t('v21.350: oscuridad (~SD00..30) y velocidad (^PR2..6) por defecto (30 y 2 ips) e independientes por impresora', async () => {
+  // 1) Sin opciones de calidad en generarEtiqueta: no emite ~SD ni ^PR (compatibilidad total)
+  const rBase = Z.generarEtiqueta(bultoBase(), { formato: '100x60', dpi: 203 });
+  assert.ok(!rBase.zpl.includes('~SD') && !rBase.zpl.includes('^PR'));
+
+  // 2) Clamping en zebra-zpl.js
+  assert.strictEqual(Z.clampOscuridad(30), 30);
+  assert.strictEqual(Z.clampOscuridad(99), 30);
+  assert.strictEqual(Z.clampOscuridad(-4), 0);
+  assert.strictEqual(Z.clampVelocidad(2), 2);
+  assert.strictEqual(Z.clampVelocidad(1), 2);
+  assert.strictEqual(Z.clampVelocidad(9), 6);
+
+  // 3) Orden ZPL correcto: ~SD30 antes de ^XA y ^PR2 dentro de ^XA
+  const rCal = Z.generarEtiqueta(bultoBase(), { formato: '50x30', dpi: 203, oscuridad: 30, velocidad: 2 });
+  assert.ok(rCal.zpl.startsWith('~SD30\n^XA\n^CI28\n^PR2\n'), 'emite ~SD30 antes de ^XA y ^PR2 tras ^CI28');
+
+  // 4) Defaults en zebra-print.js = oscuridad 30 y velocidad 2 ips (5,0 cm/s) en ambas impresoras
+  ZP.limpiarCache(); localStorage.clear();
+  const defCfg = ZP.leerConfig();
+  assert.deepStrictEqual(defCfg.calidad100x60, { oscuridad: 30, velocidad: 2 });
+  assert.deepStrictEqual(defCfg.calidad50x30, { oscuridad: 30, velocidad: 2 });
+
+  // 5) Aislamiento estricto por impresora en imprimirLotesEnrutados e imprimirPrueba
+  ZP.guardarConfig({
+    impresora100x60: 'd5n260100298',
+    impresora50x30: 'd5n260100318',
+    dpi: 203,
+    calidad100x60: { oscuridad: 30, velocidad: 2 },
+    calidad50x30: { oscuridad: 26, velocidad: 3 }
+  });
+  const envios = [];
+  const fetchMock = async (url, init) => {
+    if (url.endsWith('/available')) return { ok: true, status: 200, json: async () => ({ printer: [DEVICE_100, DEVICE_50] }) };
+    envios.push(JSON.parse(init.body));
+    return { ok: true, status: 200, text: async () => '' };
+  };
+  await ZP.imprimirLotesEnrutados([
+    { id: 'm', etiqueta: 'Caja Principal', bultos: [bultoBase()], formato: '100x60' },
+    { id: 'i', etiqueta: 'Subcajas', bultos: [bultoBase({ folio: 'BUL-2026-007031', nivel: 'interior', padre: 'BUL-2026-007030' })], formato: '50x30' }
+  ], { fetchFn: fetchMock, refrescar: true });
+
+  const z100 = envios.find(e => e.device.uid === 'd5n260100298').data;
+  const z50 = envios.find(e => e.device.uid === 'd5n260100318').data;
+  assert.ok(z100.includes('~SD30\n^XA\n^CI28\n^PR2\n'), '100x60 usa ~SD30 y ^PR2');
+  assert.ok(z50.includes('~SD26\n^XA\n^CI28\n^PR3\n'), '50x30 usa ~SD26 y ^PR3 sin afectar 100x60');
+
+  const envP = [];
+  await ZP.imprimirPrueba('d5n260100298', '100x60', { fetchFn: async (u, i) => { if (u.endsWith('/available')) return { ok: true, status: 200, json: async () => ({ printer: [DEVICE_100, DEVICE_50] }) }; envP.push(JSON.parse(i.body)); return { ok: true, status: 200, text: async () => '' }; }, refrescar: true });
+  await ZP.imprimirPrueba('d5n260100318', '50x30', { fetchFn: async (u, i) => { if (u.endsWith('/available')) return { ok: true, status: 200, json: async () => ({ printer: [DEVICE_100, DEVICE_50] }) }; envP.push(JSON.parse(i.body)); return { ok: true, status: 200, text: async () => '' }; }, refrescar: true });
+  assert.ok(envP[0].data.startsWith('~SD30\n^XA\n^CI28\n^PR2\n'), 'prueba 100x60 aplica ~SD30 y ^PR2');
+  assert.ok(envP[1].data.startsWith('~SD26\n^XA\n^CI28\n^PR3\n'), 'prueba 50x30 aplica ~SD26 y ^PR3');
+});
+
 (async () => {
   for (const [nombre, fn] of pruebas) {
     try { await fn(); ok++; console.log('OK   ' + nombre); }

@@ -89,6 +89,31 @@
     return c ? fechaCL(c.slice(0, 10)) : '';
   }
 
+  /** Oscuridad / quemado térmico ZPL (~SD00 a ~SD30). Devuelve null si no se indicó explícitamente. */
+  function clampOscuridad(v) {
+    if (v == null || v === '') return null;
+    const n = Number(v);
+    if (!Number.isFinite(n)) return null;
+    return Math.max(0, Math.min(30, Math.round(n)));
+  }
+  /** Velocidad de impresión ZPL (^PR2 a ^PR6 ips en Zebra ZD230; 2 ips = 5,0 cm/s). Devuelve null si no se indicó. */
+  function clampVelocidad(v) {
+    if (v == null || v === '') return null;
+    const n = Number(v);
+    if (!Number.isFinite(n)) return null;
+    return Math.max(2, Math.min(6, Math.round(n)));
+  }
+  function calidadZPL(o) {
+    const osc = clampOscuridad(o && o.oscuridad);
+    const vel = clampVelocidad(o && o.velocidad);
+    return {
+      osc,
+      vel,
+      sd: osc != null ? `~SD${String(osc).padStart(2, '0')}` : '',
+      pr: vel != null ? `^PR${vel}` : ''
+    };
+  }
+
   function codigoSARValido(v) {
     const s = limpiarZPL(v, 24).toUpperCase();
     if (!s || /^(#N\/A|N\/A|NA|S\/C|SIN CODIGO|-|—)$/.test(s)) return '';
@@ -279,9 +304,12 @@
     const qrUrl = `${URL_APP}#bulto=${folio}`;
 
     const nomTam = nombre.length > 48 ? sc(3.5) : sc(4.2);
+    const cal = calidadZPL(o);
     const lineas = [
+      cal.sd,
       '^XA',
       '^CI28',
+      cal.pr,
       `^PW${dim.pw}`,
       `^LL${dim.ll}`,
       '^LH0,0',
@@ -405,10 +433,13 @@
     const yBar = subInt ? dt(136) : dt(118);
     const hBar = subInt ? dt(62) : dt(78);
     const yFol = dt(204);
+    const cal = calidadZPL(o);
 
     const lineas = [
+      cal.sd,
       '^XA',
       '^CI28',
+      cal.pr,
       `^PW${dim.pw}`,
       `^LL${dim.ll}`,
       `^LH${lhX},${lhY}`,
@@ -483,6 +514,7 @@
     const rolloTxt = fmt === '50x30' ? 'ROLLO 50 x 30 mm' : 'ROLLO 100 x 60 mm';
     const modeloTxt = `ZEBRA ZD230 · ${dpi} dpi`;
 
+    const cal = calidadZPL(o);
     if (fmt === '50x30') {
       const logoC = logoGFA(dpi, true);
       const modEst = estimarModulosCode128(uidLimpio);
@@ -495,8 +527,10 @@
       const xMargen = sc(3.2);   // 26 dots a 203 dpi (margen izquierdo seguro simétrico)
       const wUtil = sc(43.6);    // 349 dots
       return [
+        cal.sd,
         '^XA',
         '^CI28',
+        cal.pr,
         `^PW${dim.pw}`,
         `^LL${dim.ll}`,
         `^LH${lhX},${lhY}`,
@@ -512,7 +546,7 @@
         `^FO0,${sc(25.2)}^A0N,${sc(2.2)},${sc(2.2)}^FB${dim.pw},1,0,C,0^FDVISOR LOGISTICO SAR^FS`,
         '^PQ1,0,1,Y',
         '^XZ'
-      ].join('\n');
+      ].filter(Boolean).join('\n');
     }
 
     const logo = logoGFA(dpi);
@@ -520,8 +554,10 @@
     const by = Math.max(2, Math.min(3, Math.floor((dim.pw - 2 * dim.quietZoneMinDots) / modEst)));
     const xBar = Math.max(dim.quietZoneMinDots, Math.floor((dim.pw - modEst * by) / 2));
     return [
+      cal.sd,
       '^XA',
       '^CI28',
+      cal.pr,
       `^PW${dim.pw}`,
       `^LL${dim.ll}`,
       '^LH0,0',
@@ -538,12 +574,14 @@
       `^FO0,${sc(51.5)}^A0N,${sc(3.0)},${sc(3.0)}^FB${dim.pw},1,0,C,0^FD${uidLimpio}^FS`,
       '^PQ1,0,1,Y',
       '^XZ'
-    ].join('\n');
+    ].filter(Boolean).join('\n');
   }
 
   const API = {
     normalizarDpi,
     normalizarFormato,
+    clampOscuridad,
+    clampVelocidad,
     mmADots,
     dimensiones,
     limpiarZPL,

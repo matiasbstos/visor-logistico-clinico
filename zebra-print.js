@@ -14,6 +14,14 @@
   const TIMEOUT_WRITE_MS = 10000;
   const CHUNK_SIZE = 60;
 
+  const VELOCIDADES_ZD230 = [
+    { ips: 2, cms: '5,0', desc: 'Máxima nitidez' },
+    { ips: 3, cms: '7,6', desc: 'Equilibrada' },
+    { ips: 4, cms: '10,2', desc: 'Rápida' },
+    { ips: 5, cms: '12,7', desc: 'Muy rápida' },
+    { ips: 6, cms: '15,2', desc: 'Máxima' }
+  ];
+
   const CFG_DEF = {
     impresora100x60: '',
     impresora50x30: '',
@@ -21,6 +29,8 @@
     dpi: 203,
     offset100x60: { x: 0, y: 0 },
     offset50x30: { x: 0, y: 0 },
+    calidad100x60: { oscuridad: 30, velocidad: 2 },
+    calidad50x30: { oscuridad: 30, velocidad: 2 },
     offsetX: 0,
     offsetY: 0,
     modoSalida: 'zebra'
@@ -32,9 +42,31 @@
     const acotado = Math.max(-5, Math.min(5, n));
     return Math.round(acotado * 2) / 2;   // paso 0.5 mm exacto
   }
+  function clampOscuridad(v) {
+    if (v == null || v === '') return 30;
+    const n = Number(v);
+    if (!Number.isFinite(n)) return 30;
+    return Math.max(0, Math.min(30, Math.round(n)));
+  }
+  function clampVelocidad(v) {
+    if (v == null || v === '') return 2;
+    const n = Number(v);
+    if (!Number.isFinite(n)) return 2;
+    return Math.max(2, Math.min(6, Math.round(n)));
+  }
   function normOffsetPar(par) {
     const p = (par && typeof par === 'object') ? par : {};
     return { x: clampMm(p.x), y: clampMm(p.y) };
+  }
+  function normCalidadPar(par) {
+    const p = (par && typeof par === 'object') ? par : {};
+    return { oscuridad: clampOscuridad(p.oscuridad), velocidad: clampVelocidad(p.velocidad) };
+  }
+  /** Puro (v21.350): devuelve oscuridad (0..30) y velocidad (2..6 ips) independientes por formato. */
+  function calidadParaFormato(formato, cfg) {
+    const c = cfg || leerConfig();
+    const fmt = String(formato || '').trim().toLowerCase() === '50x30' ? '50x30' : '100x60';
+    return fmt === '50x30' ? normCalidadPar(c.calidad50x30) : normCalidadPar(c.calidad100x60);
   }
   /** Puro (v21.348): convierte el offset independiente (mm) de ese formato a dots exactos sin contaminar la otra impresora. */
   function offsetDotsParaFormato(formato, cfg) {
@@ -81,6 +113,8 @@
       dpi: Number(r.dpi) === 300 ? 300 : 203,
       offset100x60: normOffsetPar(r.offset100x60),
       offset50x30: normOffsetPar(r.offset50x30),
+      calidad100x60: normCalidadPar(r.calidad100x60),
+      calidad50x30: normCalidadPar(r.calidad50x30),
       offsetX: Math.max(-120, Math.min(120, Math.round(Number(r.offsetX) || 0))),
       offsetY: Math.max(-120, Math.min(120, Math.round(Number(r.offsetY) || 0))),
       modoSalida: r.modoSalida === 'pdf' ? 'pdf' : 'zebra'
@@ -97,6 +131,8 @@
       dpi: p.dpi !== undefined ? (Number(p.dpi) === 300 ? 300 : 203) : actual.dpi,
       offset100x60: p.offset100x60 !== undefined ? normOffsetPar(p.offset100x60) : actual.offset100x60,
       offset50x30: p.offset50x30 !== undefined ? normOffsetPar(p.offset50x30) : actual.offset50x30,
+      calidad100x60: p.calidad100x60 !== undefined ? normCalidadPar(p.calidad100x60) : actual.calidad100x60,
+      calidad50x30: p.calidad50x30 !== undefined ? normCalidadPar(p.calidad50x30) : actual.calidad50x30,
       offsetX: p.offsetX !== undefined ? Math.max(-120, Math.min(120, Math.round(Number(p.offsetX) || 0))) : actual.offsetX,
       offsetY: p.offsetY !== undefined ? Math.max(-120, Math.min(120, Math.round(Number(p.offsetY) || 0))) : actual.offsetY,
       modoSalida: p.modoSalida !== undefined ? (p.modoSalida === 'pdf' ? 'pdf' : 'zebra') : actual.modoSalida
@@ -247,12 +283,15 @@
     const fmt = Z.normalizarFormato(formato || '100x60');
     const alias = o.alias != null ? o.alias : aliasDe(uid, cfg);
     const off = offsetDotsParaFormato(fmt, cfg);
+    const cal = calidadParaFormato(fmt, cfg);
     const zpl = Z.generarEtiquetaIdentificacion(uid, {
       formato: fmt,
       alias: alias || (fmt === '50x30' ? 'Zebra Pequeña 50x30' : 'Zebra Grande 100x60'),
       dpi: cfg.dpi,
       offsetX: off.offsetX,
-      offsetY: off.offsetY
+      offsetY: off.offsetY,
+      oscuridad: cal.oscuridad,
+      velocidad: cal.velocidad
     });
     return enviarZpl(uid, zpl, o);
   }
@@ -386,6 +425,7 @@
     await Promise.all([...porUid.entries()].map(async ([uid, grupoTrabajos]) => {
       for (const tr of grupoTrabajos) {
         const off = offsetDotsParaFormato(tr.formato, cfg);
+        const cal = calidadParaFormato(tr.formato, cfg);
         const totalB = tr.bultos.length;
         const totalChunks = Math.ceil(totalB / chunkSize);
         let bytesTot = 0, enviadas = 0;
@@ -398,7 +438,9 @@
               copias: tr.copias || 1,
               dpi: cfg.dpi,
               offsetX: off.offsetX,
-              offsetY: off.offsetY
+              offsetY: off.offsetY,
+              oscuridad: cal.oscuridad,
+              velocidad: cal.velocidad
             });
             if (typeof o.onProgreso === 'function') {
               o.onProgreso({ uid, trabajo: tr.etiqueta || tr.id, formato: tr.formato, chunk: ci + 1, chunkIdx: ci + 1, totalChunks, enviadas, total: totalB });
@@ -435,9 +477,13 @@
     STORAGE_KEY,
     TIMEOUT_LISTAR_MS,
     CHUNK_SIZE,
+    VELOCIDADES_ZD230,
     CFG_DEF,
     clampMm,
+    clampOscuridad,
+    clampVelocidad,
     offsetDotsParaFormato,
+    calidadParaFormato,
     leerConfig,
     guardarConfig,
     deduplicarImpresoras,

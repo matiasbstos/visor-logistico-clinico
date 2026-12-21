@@ -8934,13 +8934,14 @@ button.btn-ver-reservas.exm-res-link:hover {
 .zb-cfg-card { display: flex; flex-direction: column; gap: 8px; padding: 10px; border: 1px solid #e2e8f0; border-radius: 8px; background: #f8fafc; }
 .zb-cfg-card .zb-cfg-row { padding: 0; border: 0; background: transparent; }
 .zb-cfg-off { display: grid; grid-template-columns: repeat(2, minmax(0, 140px)) minmax(0, 1fr); gap: 10px; align-items: end; padding-top: 8px; border-top: 1px dashed #cbd5e1; }
+.zb-cfg-qual { display: grid; grid-template-columns: minmax(0, 130px) minmax(0, 290px) minmax(0, 1fr); gap: 10px; align-items: end; padding-top: 8px; border-top: 1px dashed #cbd5e1; }
 .zb-cfg-off-hint { font-size: 11.5px; color: #475569; line-height: 1.35; padding-bottom: 6px; }
 .zb-cfg-row { display: grid; grid-template-columns: minmax(0, 1.3fr) minmax(0, 1fr) auto; gap: 10px; align-items: end; padding: 10px; border: 1px solid #e2e8f0; border-radius: 8px; background: #f8fafc; }
 .zb-btn-test { min-height: 38px; white-space: nowrap; }
 .zb-cfg-cal { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 10px; }
 .zb-cfg-cal--2 { grid-template-columns: repeat(2, minmax(0, 1fr)); }
 @media (max-width: 720px) {
-  .zb-cfg-row, .zb-cfg-cal, .zb-cfg-cal--2, .zb-cfg-off { grid-template-columns: 1fr; }
+  .zb-cfg-row, .zb-cfg-cal, .zb-cfg-cal--2, .zb-cfg-off, .zb-cfg-qual { grid-template-columns: 1fr; }
 }
 /* v21.347: Guías visuales SVG animadas de empaque + Editar desglose en modalSeleccionImpresion */
 .emp-col { display: flex; flex-direction: column; gap: 5px; }

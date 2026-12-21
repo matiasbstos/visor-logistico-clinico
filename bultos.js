@@ -3130,6 +3130,16 @@
       const al50 = u50 ? (ZP.aliasDe(u50, cfg) || 'Zebra Pequeña 50x30') : '';
       const off100 = cfg.offset100x60 || { x: 0, y: 0 };
       const off50 = cfg.offset50x30 || { x: 0, y: 0 };
+      const cal100 = cfg.calidad100x60 || { oscuridad: 30, velocidad: 2 };
+      const cal50 = cfg.calidad50x30 || { oscuridad: 30, velocidad: 2 };
+      const vels = Array.isArray(ZP.VELOCIDADES_ZD230) ? ZP.VELOCIDADES_ZD230 : [
+        { ips: 2, cms: '5,0', desc: 'Máxima nitidez' },
+        { ips: 3, cms: '7,6', desc: 'Equilibrada' },
+        { ips: 4, cms: '10,2', desc: 'Rápida' },
+        { ips: 5, cms: '12,7', desc: 'Muy rápida' },
+        { ips: 6, cms: '15,2', desc: 'Máxima' }
+      ];
+      const opcionesVel = (selIps) => vels.map(v => `<option value="${Number(v.ips)}"${Number(selIps) === Number(v.ips) ? ' selected' : ''}>${Number(v.ips)} ips (${esc(v.cms)} cm/s · ${esc(v.desc)})</option>`).join('');
 
       host.innerHTML = `<div class="zb-cfg-box">
         ${bannerEst}<!-- guardian-ok: bannerEst escapa todos los campos con esc() y Number() -->
@@ -3149,6 +3159,13 @@
               <label class="bu-l">Ajuste Y 100×60 (mm)<input type="number" id="zb-offy-100" class="si-in" min="-5" max="5" step="0.5" value="${Number(off100.y || 0)}"></label>
               <small class="zb-cfg-off-hint">Solo aplica a esta impresora 100×60 (-5 a +5 mm, paso 0.5).</small>
             </div>
+            <div class="zb-cfg-qual">
+              <label class="bu-l">Oscuridad (0–30)<input type="number" id="zb-osc-100" class="si-in" min="0" max="30" step="1" value="${Number(cal100.oscuridad)}"></label>
+              <label class="bu-l">Velocidad de impresión
+                <select id="zb-vel-100" class="si-in">${opcionesVel(cal100.velocidad)}<!-- guardian-ok: opcionesVel escapa con Number()/esc() --></select>
+              </label>
+              <small class="zb-cfg-off-hint">30 y 2 ips (5,0 cm/s) entregan el negro más intenso y nítido.</small>
+            </div>
           </div>
           <div class="zb-cfg-card">
             <div class="zb-cfg-row">
@@ -3165,6 +3182,13 @@
               <label class="bu-l">Ajuste Y 50×30 (mm)<input type="number" id="zb-offy-50" class="si-in" min="-5" max="5" step="0.5" value="${Number(off50.y || 0)}"></label>
               <small class="zb-cfg-off-hint">Solo aplica a esta impresora 50×30 (+X mueve a la derecha, sin afectar la 100×60).</small>
             </div>
+            <div class="zb-cfg-qual">
+              <label class="bu-l">Oscuridad (0–30)<input type="number" id="zb-osc-50" class="si-in" min="0" max="30" step="1" value="${Number(cal50.oscuridad)}"></label>
+              <label class="bu-l">Velocidad de impresión
+                <select id="zb-vel-50" class="si-in">${opcionesVel(cal50.velocidad)}<!-- guardian-ok: opcionesVel escapa con Number()/esc() --></select>
+              </label>
+              <small class="zb-cfg-off-hint">Si el código de barras 50×30 se engrosa al escanear, baja oscuridad a 26–28.</small>
+            </div>
           </div>
         </div>
         <div class="zb-cfg-cal">
@@ -3175,7 +3199,7 @@
             </select>
           </label>
         </div>
-        <p class="si-v" style="margin:6px 0 0;">Estas preferencias se guardan solo en este computador. Cada impresora mantiene su propia calibración X/Y y en tandas mixtas Visor envía ambas en paralelo.</p>
+        <p class="si-v" style="margin:6px 0 0;">Estas preferencias se guardan solo en este computador. Cada impresora mantiene su propia calibración X/Y, oscuridad y velocidad, y en tandas mixtas Visor envía ambas en paralelo.</p>
         <div class="fp-facc" style="display:flex;gap:8px;justify-content:flex-end;margin-top:14px;">
           <button type="button" class="btn btn-secondary" id="zb-cerrar">Cerrar</button>
           <button type="button" class="btn btn-primary" id="zb-guardar">Guardar configuración</button>
@@ -3190,18 +3214,32 @@
         const aliasMap = { ...(ZP.leerConfig().aliasPorUid || {}) };
         if (s100 && a100) aliasMap[s100] = a100;
         if (s50 && a50) aliasMap[s50] = a50;
+        const nVal = (sel, def) => {
+          const el = host.querySelector(sel);
+          if (!el || el.value === '') return def;
+          const v = Number(el.value);
+          return Number.isFinite(v) ? v : def;
+        };
         return {
           impresora100x60: s100,
           impresora50x30: s50,
           aliasPorUid: aliasMap,
           dpi: Number((host.querySelector('#zb-dpi') || {}).value || 203),
           offset100x60: {
-            x: Number((host.querySelector('#zb-offx-100') || {}).value || 0),
-            y: Number((host.querySelector('#zb-offy-100') || {}).value || 0)
+            x: nVal('#zb-offx-100', 0),
+            y: nVal('#zb-offy-100', 0)
           },
           offset50x30: {
-            x: Number((host.querySelector('#zb-offx-50') || {}).value || 0),
-            y: Number((host.querySelector('#zb-offy-50') || {}).value || 0)
+            x: nVal('#zb-offx-50', 0),
+            y: nVal('#zb-offy-50', 0)
+          },
+          calidad100x60: {
+            oscuridad: nVal('#zb-osc-100', 30),
+            velocidad: nVal('#zb-vel-100', 2)
+          },
+          calidad50x30: {
+            oscuridad: nVal('#zb-osc-50', 30),
+            velocidad: nVal('#zb-vel-50', 2)
           }
         };
       };

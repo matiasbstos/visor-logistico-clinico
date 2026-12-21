@@ -909,15 +909,25 @@
                 <button type="button" class="btn btn-outline btn-sm" id="soc-fotos"><i class="ph-bold ph-images"></i> Buscar fotos de esta orden</button>
                 ${hayRecibido(oc) ? `<button type="button" class="btn btn-outline btn-sm" id="soc-lotes"><i class="ph-bold ph-barcode"></i> Lotes y vencimientos</button>
                 <button type="button" class="btn btn-outline btn-sm" id="soc-pend"><i class="ph-bold ph-file-csv"></i> Descargar pendientes</button>` : ''}</div>
-                ${oc.recepcionConforme ? `<p class="soc-card__sub">Recepción conforme registrada el ${fmtFecha(oc.recepcionConforme.fecha)} (${(oc.recepcionConforme.documentos || []).length > 1 ? esc(oc.recepcionConforme.documentos.map(x => (x.tipo === 'FACTURA' ? 'factura ' : 'guía ') + x.numero).join(', ')) : esc((oc.recepcionConforme.tipoDoc === 'FACTURA' ? 'factura' : 'guía') + ' ' + oc.recepcionConforme.numeroDoc)}). Correo: ${({ enviado: 'enviado', borrador: 'borrador abierto', error: 'NO se envió', sin_adjuntos: 'enviado SIN adjuntos', sin_destinatarios: 'sin destinatarios' })[(oc.recepcionConforme.correo || {}).estado] || '—'}.</p>` : ''}
+                ${(() => {
+                    const hist = Array.isArray(oc.recepcionesConformes) && oc.recepcionesConformes.length ? oc.recepcionesConformes : (oc.recepcionConforme ? [oc.recepcionConforme] : []);
+                    if (!hist.length) return '';
+                    const estTxt = { enviado: 'enviado', programado: 'programado', borrador: 'borrador abierto', error: 'NO se envió', sin_adjuntos: 'enviado SIN adjuntos', sin_destinatarios: 'sin destinatarios', no_enviado: 'sin correo' };
+                    const docTxt = (rc) => (rc.documentos || []).length > 1 ? rc.documentos.map(x => (x.tipo === 'FACTURA' ? 'factura ' : 'guía ') + x.numero).join(', ') : ((rc.tipoDoc === 'FACTURA' ? 'factura' : 'guía') + ' ' + (rc.numeroDoc || 's/n'));
+                    if (hist.length === 1) {
+                        const rc = hist[0];
+                        return `<p class="soc-card__sub">Recepción conforme registrada el ${esc(fmtFecha(rc.fecha))} (${esc(docTxt(rc))}${rc.parcial ? ', parcial' : ''}). Correo: ${esc(estTxt[(rc.correo || {}).estado] || '—')}.</p>`;
+                    }
+                    return `<p class="soc-card__sub">${num(hist.length)} recepciones conformes registradas: ${hist.map((rc, idx) => `#${num(idx + 1)} ${esc(fmtFecha(rc.fecha))} (${esc(docTxt(rc))}${rc.parcial ? ', parcial' : ', final'} · correo: ${esc(estTxt[(rc.correo || {}).estado] || '—')})`).join(' · ')}.</p>`;
+                })()}
                 <div class="soc-tabla"><table><thead><tr><th>Producto</th><th>Neto</th>${colsVis.map(c => `<th>${esc(c.centro)}<br><small>memo ${esc(c.memo)} · CDP ${esc(c.cdp)}</small></th>`).join('')}</tr></thead><tbody>
                 ${(oc.lineas || []).filter(l => colsVis.some(c => num(l.dist && l.dist[c.key]) || num(l.recibido && l.recibido[c.key]))).map(l => `<tr><td>${window.SAR_Imagenes ? window.SAR_Imagenes.thumb(l.descripcion, { codigo: l.codigoMP, candidata: true }) : ''}${esc(l.descripcion)}${l.codigoMP ? `<small class="soc-id">ID ${esc(l.codigoMP)}</small>` : ''}</td><td>${peso(l.valorNeto)}</td>${colsVis.map(c => {
                     const p = num(l.dist && l.dist[c.key]), r = num(l.recibido && l.recibido[c.key]); if (!p && !r) return '<td class="soc-vacio">—</td>';
                     return `<td class="soc-est--${estadoLinea(p, r)}"><strong>${r}</strong> / ${p}</td>`; }).join('')}</tr>`).join('')}
                 </tbody></table></div>
                 <div class="soc-resumen">${tot.filter(t => verTodos || t.centro === CENTRO_PROPIO).map(t => `<span><strong>${esc(t.centro)}</strong>: pendiente ${t.pendiente} un. · ${peso(t.netoPend)} neto de ${peso(t.netoTotal)}</span>`).join('')}</div></details>
-            ${(oc.recepciones || []).length ? `<details class="erp-card soc-det" id="soc-recs" open><summary><h3>Recepciones y recepción conforme</h3><span class="soc-n">${oc.recepciones.length}</span></summary>
-                <ul class="soc-arch">${oc.recepciones.map(r => `<li class="${r.anulada ? 'soc-rec-anul' : ''}"><i class="ph-bold ph-truck"></i><div><strong>${esc(r.recId)}</strong>${r.anulada ? ' · <b>ANULADA</b>' : ''}<small>${esc(fmtFecha(r.fecha))} ${esc(r.hora || '')} · ${num(r.unidades)} u.${r.guia ? ' · guía ' + esc(r.guia) : ''}${r.ingresoAStock ? ' · ingresó a ' + esc(r.bodega || 'bodega') : ' · sin ingreso a stock'} · ${esc(r.usuario || '')}${r.anulada ? ' · motivo: ' + esc(r.anuladaMotivo || '') : ''}</small></div>${!r.anulada ? `<span class="soc-rc-bts"><button type="button" class="btn btn-outline btn-sm" data-rc-pdf="${esc(r.recId)}">PDF</button><button type="button" class="btn btn-outline btn-sm" data-rc-docx="${esc(r.recId)}">Word</button><button type="button" class="btn btn-outline btn-sm" data-rc-ed="${esc(r.recId)}">Editar</button></span>` : ''}${esAdmin() && !r.anulada ? `<button type="button" class="btn btn-outline btn-sm" data-anular-rec="${esc(r.recId)}">Anular</button>` : ''}</li>`).join('')}</ul></details>` : ''}
+            ${(oc.recepciones || []).length ? (() => { const cub = (window.SAR_RecepcionConforme && window.SAR_RecepcionConforme.idsRecepcionesCubiertas) ? window.SAR_RecepcionConforme.idsRecepcionesCubiertas(oc) : new Set(); return `<details class="erp-card soc-det" id="soc-recs" open><summary><h3>Recepciones y recepción conforme</h3><span class="soc-n">${num(oc.recepciones.length)}</span></summary>
+                <ul class="soc-arch">${oc.recepciones.map(r => `<li class="${r.anulada ? 'soc-rec-anul' : ''}"><i class="ph-bold ph-truck"></i><div><strong>${esc(r.recId)}</strong>${r.anulada ? ' · <b>ANULADA</b>' : ''}${!r.anulada && cub.has(r.recId) ? ' <span class="soc-chip soc-chip--completa">Conforme enviada</span>' : ''}<small>${esc(fmtFecha(r.fecha))} ${esc(r.hora || '')} · ${num(r.unidades)} u.${r.guia ? ' · guía ' + esc(r.guia) : ''}${r.ingresoAStock ? ' · ingresó a ' + esc(r.bodega || 'bodega') : ' · sin ingreso a stock'} · ${esc(r.usuario || '')}${r.anulada ? ' · motivo: ' + esc(r.anuladaMotivo || '') : ''}</small></div>${!r.anulada ? `<span class="soc-rc-bts">${!cub.has(r.recId) ? `<button type="button" class="btn btn-primary btn-sm" data-rc-enviar="${esc(r.recId)}">Enviar conforme</button>` : ''}<button type="button" class="btn btn-outline btn-sm" data-rc-pdf="${esc(r.recId)}">PDF</button><button type="button" class="btn btn-outline btn-sm" data-rc-docx="${esc(r.recId)}">Word</button><button type="button" class="btn btn-outline btn-sm" data-rc-ed="${esc(r.recId)}">Editar</button></span>` : ''}${esAdmin() && !r.anulada ? `<button type="button" class="btn btn-outline btn-sm" data-anular-rec="${esc(r.recId)}">Anular</button>` : ''}</li>`).join('')}</ul></details>`; })() : ''}
             ${(() => { const pe = pendientesDe(oc).filter(x => x.pendiente > 0), rc = pendientesDe(oc).reduce((t, x) => t + x.recibido, 0); if (!pe.length || !rc) return ''; const un = pe.reduce((t, x) => t + x.pendiente, 0);
                 return `<details class="erp-card soc-det soc-porrec" id="soc-porrec" open><summary><h3>Pendiente de recibir (recepción parcial) <span class="soc-n">${un} un.</span></h3></summary>
                 <p class="act-hint">Lo que aún no llega de esta orden. Cada línea baja o desaparece sola cuando registras su recepción, y aparece en la campana mientras falte.</p>
@@ -980,6 +990,10 @@
             catch (e) { prog.error(); toast('No se anuló la recepción', e.message || String(e), 'error'); }
         }));
         const rcDe = (id) => (ocActual.recepciones || []).find(r => r.recId === id);
+        root().querySelectorAll('[data-rc-enviar]').forEach(b => b.addEventListener('click', () => {
+            const rec = rcDe(b.dataset.rcEnviar); if (!rec || !window.SAR_RecepcionConforme) return;
+            window.SAR_RecepcionConforme.abrir({ oc: ocActual, rec, modal, toast, enviarCorreo, guardarArchivo, eliminarCategoria: eliminarArchivosCategoria, config: configCorreo, usuario: usuario(), fmtFecha, peso, totalesPorCentro, centroPropio: CENTRO_PROPIO });
+        }));
         root().querySelectorAll('[data-rc-pdf],[data-rc-docx],[data-rc-ed]').forEach(b => b.addEventListener('click', () => {
             if (!window.SAR_RecepConf) { toast('No disponible', 'El módulo de recepciones conformes no está cargado.', 'warning'); return; }
             const id = b.dataset.rcPdf || b.dataset.rcDocx || b.dataset.rcEd, rec = rcDe(id); if (!rec) return;
@@ -1033,6 +1047,20 @@
         } catch (e) { prog.error(); toast('No se pudo eliminar', (e && e.message) || String(e), 'error'); }
     }
     const hayRecibido = (oc) => (oc.lineas || []).some(l => Object.values(l.recibido || {}).some(v => num(v) > 0));
+    /** Recepciones activas que aún no tienen recepción conforme con correo emitida (soporta OC antiguas sin recepciones[]). */
+    function recsPendientesDeConforme(oc) {
+        if (!oc) return [];
+        const activas = (Array.isArray(oc.recepciones) ? oc.recepciones : []).filter(r => r && !r.anulada);
+        if (!activas.length) return (!oc.recepcionConforme && hayRecibido(oc)) ? [{ legacy: true }] : [];
+        if (window.SAR_RecepcionConforme && typeof window.SAR_RecepcionConforme.recsPendientesDeConforme === 'function') {
+            return window.SAR_RecepcionConforme.recsPendientesDeConforme(oc);
+        }
+        const cub = new Set();
+        activas.forEach(r => { if (r.conforme && r.conforme.enviada) cub.add(r.recId); });
+        (Array.isArray(oc.recepcionesConformes) ? oc.recepcionesConformes : []).forEach(c => { if (c && Array.isArray(c.recIds)) c.recIds.forEach(id => cub.add(id)); });
+        if (!cub.size && oc.recepcionConforme && !(oc.recepcionesConformes && oc.recepcionesConformes.length) && !oc.recepcionConforme.parcial) return [];
+        return activas.filter(r => !cub.has(r.recId));
+    }
     function bannerSiguiente(oc, pl) {
         const B0 = (id, t) => `<button type="button" class="btn btn-outline btn-sm" id="${id}">${esc(t)}</button>`;
         /* 4.345: llegó otra guía de una orden cerrada o completa → se recibe sin reabrirla */
@@ -1040,14 +1068,23 @@
         const pend = pendientesDe(oc).filter(x => x.pendiente > 0).length > 0;
         const pendOtros = !pend && totalesPorCentro(oc).some(t => t.pendiente > 0);
         const hayStock = (oc.lineas || []).some(l => Object.keys(l.ingresado || {}).some(k => num(l.ingresado[k]) > num(l.entregado && l.entregado[k])));
+        const pendConf = recsPendientesDeConforme(oc), faltaConforme = pendConf.length > 0;
+        const tieneConforme = !!((Array.isArray(oc.recepcionesConformes) && oc.recepcionesConformes.length) || oc.recepcionConforme);
         const B = (id, t, pri, go) => `<button type="button" class="btn ${pri ? 'btn-primary' : 'btn-outline'} btn-sm" id="${id}"${go ? ` data-go="${go}"` : ''}>${esc(t)}</button>`;
         let txt, btns;
         if (pend) {
-            txt = hayRecibido(oc) ? 'Falta mercadería por recibir. Regístrala cuando llegue, o envía la recepción conforme parcial.' : 'Siguiente paso: cuando llegue la mercadería, regístrala (puedes hacerlo por partes). La aceptación del proveedor es opcional.';
-            btns = B('soc-recep', hayRecibido(oc) ? 'Recibir lo que falta' : 'Recibir mercadería', true) + (hayRecibido(oc) && !oc.recepcionConforme ? B('soc-conforme', 'Recepción conforme con correo (parcial)', false) : '');
-        } else if (!oc.recepcionConforme) {
-            txt = pendOtros ? 'Lo del SAR ya está recibido; aún hay mercadería pendiente de otros centros cargados. Puedes recibirla o emitir la recepción conforme.' : 'Todo recibido. Siguiente paso: la recepción conforme con la guía o factura.';
-            btns = (pendOtros ? B('soc-recep', 'Recibir mercadería', false) : '') + B('soc-conforme', 'Recepción conforme', true);
+            txt = hayRecibido(oc)
+                ? (faltaConforme ? 'Falta mercadería por recibir. Regístrala cuando llegue, o envía la recepción conforme parcial.' : 'Recepción conforme parcial emitida. Falta mercadería por recibir: regístrala cuando llegue con «Recibir lo que falta».')
+                : 'Siguiente paso: cuando llegue la mercadería, regístrala (puedes hacerlo por partes). La aceptación del proveedor es opcional.';
+            btns = B('soc-recep', hayRecibido(oc) ? 'Recibir lo que falta' : 'Recibir mercadería', true) + (hayRecibido(oc) && faltaConforme ? B('soc-conforme', 'Recepción conforme con correo (parcial)', false) : '');
+        } else if (faltaConforme) {
+            const idsPend = pendConf.map(r => r && r.recId).filter(Boolean).join(', ');
+            txt = pendOtros
+                ? 'Lo del SAR ya está recibido; aún hay mercadería pendiente de otros centros cargados. Puedes recibirla o emitir la recepción conforme.'
+                : (tieneConforme && idsPend
+                    ? `Todo recibido. Siguiente paso: emitir la recepción conforme con correo de ${idsPend} (solo lo recién llegado).`
+                    : 'Todo recibido. Siguiente paso: la recepción conforme con la guía o factura.');
+            btns = (pendOtros ? B('soc-recep', 'Recibir mercadería', false) : '') + B('soc-conforme', tieneConforme ? 'Recepción conforme (saldo recibido)' : 'Recepción conforme', true);
         }
         else { txt = 'Recepción conforme lista. Ya puedes entregar a los centros desde las actas.'; btns = B('soc-sig', 'Ir a Actas de entrega', true, '#view-actas-entrega'); }
         if (!pend && !pendOtros) { txt += ' Si llega otra guía de esta orden, usa «Recibir otra guía».'; btns += B0('soc-recep-extra', 'Recibir otra guía'); }
@@ -1638,8 +1675,8 @@
         const pc = (ingresos.find(g => g.porCaja > 0) || {}).porCaja || 0;
         return { batches: lotes, quantity: num(doc && doc.quantity) + total, ingresado: total, ...(pc ? { porCaja: pc } : {}) };
     }
-    /** Aplica lo recibido a las líneas de la OC (admite detalle multi-columna vía d.columna y renombres de descripción). Puro. */
-    function aplicarRecepcion(data, key, det, incidencias, extra, ingresaStock, renombres) {
+    /** Aplica lo recibido a las líneas de la OC (admite detalle multi-columna vía d.columna, renombres y cierre automático de FALTANTE al llegar el saldo a 0). Puro. */
+    function aplicarRecepcion(data, key, det, incidencias, extra, ingresaStock, renombres, opts) {
         const lineas = (data.lineas || []).map(l => ({ ...l, recibido: { ...(l.recibido || {}) }, ingresado: { ...(l.ingresado || {}) }, entregado: { ...(l.entregado || {}) } }));
         if (renombres && typeof renombres === 'object') {
             Object.entries(renombres).forEach(([idxStr, nuevoNom]) => {
@@ -1652,8 +1689,46 @@
                 l.insumoName = nom;
             });
         }
-        det.forEach(d => { const k = d.columna || key, l = lineas[d.i]; l.recibido[k] = num(l.recibido[k]) + d.cantidad; if (ingresaStock) l.ingresado[k] = num(l.ingresado[k]) + d.cantidad; if (d.insumoName) l.insumoName = d.insumoName; });
-        return { lineas, incidencias: [...(data.incidencias || []), ...incidencias.map((n, k) => ({ id: `inc-${Date.now()}-${k}`, ...n, estado: 'ABIERTA', fecha: hoyISO(), ...(extra || {}) }))] };
+        const recibidasIdx = new Set();
+        (det || []).forEach(d => {
+            const k = d.columna || key, l = lineas[d.i]; if (!l) return;
+            l.recibido[k] = num(l.recibido[k]) + d.cantidad;
+            if (ingresaStock) l.ingresado[k] = num(l.ingresado[k]) + d.cantidad;
+            if (d.insumoName) l.insumoName = d.insumoName;
+            if (num(d.cantidad) > 0) recibidasIdx.add(d.i);
+        });
+        const nuevasFaltantesNorm = new Set((incidencias || []).filter(n => n && String(n.tipo || '').toUpperCase() === 'FALTANTE').map(n => norm(n.producto)));
+        const colsProp = columnasPropias(data);
+        const keysPropias = colsProp.map(c => c.key);
+        const resueltasAuto = [];
+        const recIdTxt = (opts && opts.recId) ? String(opts.recId) : '';
+        const guiaTxt = (opts && opts.guia) ? String(opts.guia) : '';
+        const prevInc = (data.incidencias || []).map(inc => {
+            if (!inc || inc.estado !== 'ABIERTA' || String(inc.tipo || '').toUpperCase() !== 'FALTANTE') return inc;
+            const nProd = norm(inc.producto);
+            if (nuevasFaltantesNorm.has(nProd)) return inc;
+            let idxMatch = -1;
+            if (inc.lineaIdx != null && recibidasIdx.has(Number(inc.lineaIdx))) {
+                idxMatch = Number(inc.lineaIdx);
+            } else {
+                for (const idx of recibidasIdx) {
+                    const l = lineas[idx];
+                    if (!l) continue;
+                    if (nProd && (nProd === norm(l.descripcion) || nProd === norm(l.descripcionOriginal) || nProd === norm(l.insumoName))) {
+                        idxMatch = idx; break;
+                    }
+                }
+            }
+            if (idxMatch < 0) return inc;
+            const l = lineas[idxMatch];
+            const keysRev = keysPropias.length ? keysPropias : Object.keys(l.dist || {});
+            const pendL = keysRev.reduce((t, k) => t + Math.max(0, num(l.dist && l.dist[k]) - num(l.recibido && l.recibido[k])), 0);
+            if (pendL > 0) return inc;
+            const resolucion = `Saldo completado automáticamente${recIdTxt ? ' en ' + recIdTxt : ''}${guiaTxt ? ' (guía N° ' + guiaTxt + ')' : ''}.`;
+            resueltasAuto.push({ id: inc.id, producto: inc.producto, tipo: inc.tipo, recId: recIdTxt, guia: guiaTxt });
+            return { ...inc, estado: 'RESUELTA', resolucion, resueltaPor: (opts && opts.usuario) || 'sistema', resueltaEn: (opts && opts.fecha) || hoyISO(), resueltaAutomaticamente: true, ...(recIdTxt ? { resueltaConRecId: recIdTxt } : {}) };
+        });
+        return { lineas, incidencias: [...prevInc, ...(incidencias || []).map((n, k) => ({ id: `inc-${Date.now()}-${k}`, ...n, estado: 'ABIERTA', fecha: (opts && opts.fecha) || hoyISO(), ...(extra || {}) }))], incidenciasResueltas: resueltasAuto };
     }
     /** Fila de una guía de despacho en «Recibir productos» (v21.226: se pueden agregar varias). */
     function filaGuiaR() { return `<div class="rc-doc"><div class="soc-fila"><label>N° guía o factura<input type="text" class="r-gn" autocomplete="off"></label><label>Foto o PDF de la guía o factura<input type="file" class="r-gf" accept="application/pdf,image/*"></label></div><div class="rc-doc-f"><button type="button" class="btn btn-outline btn-sm rc-dq" aria-label="Quitar este documento"><i class="ph-bold ph-trash"></i> Quitar</button></div></div>`; }
@@ -1799,7 +1874,8 @@
                 if (previa) throw new Error(`La guía N° ${guiasDe(previa.guia).filter(g => nuevas.includes(g)).join(', ')} ya se recibió en esta orden (${previa.recId}). No se volvió a sumar al stock.`);
             }
             porColLinea.forEach((cant, ck) => { const [iStr, k] = ck.split('|'), l = (fresca.lineas || [])[Number(iStr)] || {}, pe = num(l.dist && l.dist[k]) - num(l.recibido && l.recibido[k]); if (adicional) { const ex = cant - Math.max(0, pe); if (ex > 0) deMas.push({ descripcion: String(l.descripcion || ''), columna: k, pedido: num(l.dist && l.dist[k]), recibidoAntes: num(l.recibido && l.recibido[k]), llega: cant, deMas: ex }); return; } if (cant > Math.max(0, pe)) throw new Error(`"${String(l.descripcion || '').slice(0, 40)}": solo quedan ${Math.max(0, pe)} por recibir (otra recepción se registró antes). Cierra y vuelve a abrir.`); });
-            tx.update(ocRef, { ...aplicarRecepcion(fresca, key, det, incidencias, null, ingresaStock, renombres), ...(guia ? { ultimaGuia: guia } : {}), ultimaRecepcion: fecha, recepciones: [...(fresca.recepciones || []), { recId, fecha, hora, guia: guia || '', columna: key, ...(colsList ? { columnas: colsList } : {}), ...(adicional ? { adicional: true, conOrden: fresca.cerrada ? 'cerrada' : 'completa', ...(deMas.length ? { deMas } : {}) } : {}), bodega: ingresaStock ? central : '', ingresoAStock: !!ingresaStock, usuario: usuario(), unidades: det.reduce((t, d) => t + d.cantidad, 0), detalle: det.map(d => ({ descripcion: (renombres && renombres[d.i]) || oc.lineas[d.i].descripcion, insumoName: d.insumoName || '', cantidad: d.cantidad, lote: d.lote || '', vence: d.vence || '', ...(d.columna ? { columna: d.columna } : {}) })) }], actualizadoEn: f.serverTimestamp() });
+            const apTx = aplicarRecepcion(fresca, key, det, incidencias, null, ingresaStock, renombres, { recId, guia, fecha, usuario: usuario() });
+            tx.update(ocRef, { lineas: apTx.lineas, incidencias: apTx.incidencias, ...(guia ? { ultimaGuia: guia } : {}), ultimaRecepcion: fecha, recepciones: [...(fresca.recepciones || []), { recId, fecha, hora, guia: guia || '', columna: key, ...(colsList ? { columnas: colsList } : {}), ...(adicional ? { adicional: true, conOrden: fresca.cerrada ? 'cerrada' : 'completa', ...(deMas.length ? { deMas } : {}) } : {}), bodega: ingresaStock ? central : '', ingresoAStock: !!ingresaStock, usuario: usuario(), unidades: det.reduce((t, d) => t + d.cantidad, 0), detalle: det.map(d => ({ descripcion: (renombres && renombres[d.i]) || oc.lineas[d.i].descripcion, insumoName: d.insumoName || '', cantidad: d.cantidad, lote: d.lote || '', vence: d.vence || '', ...(d.columna ? { columna: d.columna } : {}) })) }], actualizadoEn: f.serverTimestamp() });
             const cuadresEv = [];   /* v21.228: lo adeudado que se descontó al ingresar (para poder anular la recepción sin perder unidades) */
             lecturas.forEach(([g, snap]) => {
                 const actual = snap.exists() ? snap.data() : null, m = mezclarIngreso(actual, g.ingresos);
@@ -1826,6 +1902,10 @@
                     saldoOC = despOC; });
             });
             tx.set(evRef, { tipo: 'RECEPCION', ...(cuadresEv.length ? { cuadres: cuadresEv } : {}), texto, autor: usuario(), fecha: f.serverTimestamp(), ...(correo ? { correo } : {}), columna: key, ...(colsList ? { columnas: colsList } : {}), guia, recId, horaLlegada: hora, bodegaDestino: central, fechaRecepcion: fecha, ingresoAStock: !!ingresaStock, detalle: det.map(d => ({ i: d.i, ...(d._ref ? { idInsumo: d._ref } : {}), ...(d.columna ? { columna: d.columna } : {}), bodega: central, insumoName: d.insumoName || '', descripcion: oc.lineas[d.i].descripcion, cantidad: d.cantidad, lote: d.lote || '', vence: d.vence || '' })), incidencias: incidencias.map(n => ({ producto: n.producto, tipo: n.tipo, detalle: n.detalle })) });
+            if (apTx.incidenciasResueltas && apTx.incidenciasResueltas.length) {
+                const evIncRef = f.doc(f.collection(db(), 'Seguimiento_OC', oc.id, 'Eventos'));
+                tx.set(evIncRef, { tipo: 'INCIDENCIA', texto: `Incidencia(s) de faltante resuelta(s) automáticamente al completar recepción ${recId}${guia ? ' (guía N° ' + guia + ')' : ''}: ` + apTx.incidenciasResueltas.map(x => x.producto).join('; '), autor: usuario(), fecha: f.serverTimestamp(), recId, resueltaAutomaticamente: true, incidenciaIds: apTx.incidenciasResueltas.map(x => x.id) });
+            }
             if (adicional) tx.set(evRef2, { tipo: 'ESTADO', texto: `Guía N° ${guia} recibida con la orden ${fresca.cerrada ? 'cerrada' : 'completa'} (${recId}).${deMas.length ? ' Recibido de más: ' + deMas.map(x => `${x.descripcion.slice(0, 60)} +${x.deMas} u. (pedido ${x.pedido})`).join('; ') + '.' : ''}`, autor: usuario(), fecha: f.serverTimestamp(), recId, guia, guiaAdicional: true, ...(deMas.length ? { deMas } : {}) });   /* 4.345: bitácora de la OC */
         });
         if (yaRegistrada && !intentoPropio) return null;
@@ -1909,7 +1989,8 @@
                 const devuelve = cuad > 0 ? { sobregiro: num(d.sobregiro) + cuad, sobregiroDetalle: (Array.isArray(d.sobregiroDetalle) ? d.sobregiroDetalle : []).concat(vigentes) } : {};
                 nuevas.push([g, { quantity: total, batches: lotes, ...devuelve, isCritical: total <= (num(d.criticalLimit || d.stock_minimo) || 50), batch: prox ? prox.batch : '', expirationDate: prox ? prox.expirationDate : 'N/A', updatedAt: f.serverTimestamp() }, cuad]);
             });
-            tx.update(ocRef, { lineas, recepciones: (fresca.recepciones || []).map(r => r.recId === recId ? { ...r, anulada: true, anuladaPor: usuario(), anuladaMotivo: motivo, anuladaFecha: hoyISO() } : r), actualizadoEn: f.serverTimestamp() });
+            const incAnul = (fresca.incidencias || []).map(i => (i && i.resueltaAutomaticamente && i.resueltaConRecId === recId) ? { ...i, estado: 'ABIERTA', resolucion: '', resueltaPor: '', resueltaEn: '', resueltaAutomaticamente: false, resueltaConRecId: '' } : i);
+            tx.update(ocRef, { lineas, ...(incAnul.length ? { incidencias: incAnul } : {}), recepciones: (fresca.recepciones || []).map(r => r.recId === recId ? { ...r, anulada: true, anuladaPor: usuario(), anuladaMotivo: motivo, anuladaFecha: hoyISO() } : r), actualizadoEn: f.serverTimestamp() });
             tx.set(f.doc(f.collection(db(), 'Seguimiento_OC', oc.id, 'Eventos')), { tipo: 'RECEPCION_ANULADA', texto: `Recepción ${recId} ANULADA (${r0.unidades} u.). Motivo: ${motivo}`, autor: usuario(), fecha: f.serverTimestamp(), recId, columna: key });
             nuevas.forEach(([g, cambios, cuadG]) => { const x = { cuad: num(cuadG) };
                 tx.update(g.ref, cambios);
@@ -2019,7 +2100,7 @@
                     const nomBase = String((oc.lineas[i] && oc.lineas[i].descripcion) || '').trim();
                     if (renombrarOC && nomEdit && nomEdit !== nomBase) renombres[i] = nomEdit;
                     if (v > 0) { const venc = tr.querySelector('.r-v'); g.det.push({ i, columna: k, cantidad: v, lote: tr.querySelector('.r-l') ? tr.querySelector('.r-l').value : '', vence: venc && venc.value ? venc.value : '', cajas: tr.querySelector('.r-cj') ? Math.max(0, Math.floor(num(tr.querySelector('.r-cj').value))) : 0, insumoName: nomEdit }); }
-                    if (tipo) g.incidencias.push({ producto: renombres[i] || oc.lineas[i].descripcion, tipo, detalle: tr.querySelector('.r-td').value.trim() });
+                    if (tipo) g.incidencias.push({ producto: renombres[i] || oc.lineas[i].descripcion, tipo, detalle: tr.querySelector('.r-td').value.trim(), lineaIdx: i });
                 });
                 Object.entries(renombres).forEach(([idxStr, nuevo]) => { const l = oc.lineas[Number(idxStr)]; if (l && nuevo) { if (!l.descripcionOriginal) l.descripcionOriginal = l.descripcion; l.descripcion = nuevo; l.insumoName = nuevo; } });
                 const activos = keysS.filter(k => porKey.get(k).det.length || porKey.get(k).incidencias.length);
@@ -2089,7 +2170,7 @@
                 prog.listo(`Listo: ${recId} · ${unidades} unidades${ingresaStock ? ` en ${central}` : ''}. Quedó registrada en Auditoría y en los informes contable y disponible.`);
                 await new Promise(r => setTimeout(r, 1400));
                 try {
-                    const ocDoc = { ...oc };
+                    const ocDoc = { ...oc, recepciones: [...(oc.recepciones || []), recNueva] };
                     if (window.SAR_Bultos && ingresaStock) window.SAR_Bultos.desdeRecepcion({ rec: recId, lineas: allDet.map(d => ({ nombre: d.insumoName || oc.lineas[d.i].descripcion, codigoMP: oc.lineas[d.i].codigoMP || '', total: d.cantidad, cajas: d.cajas || 0, lote: d.lote || 'S/L', vence: d.vence || '', bodega: central, proveedor: oc.proveedor || '', oc: oc.numeroOC || '', rec: recId, fechaRecepcion: fecha || hoyISO() })) });   // v21.208: una etiqueta por caja contada al recibir
                     if (window.SAR_RecepConf && recNueva) setTimeout(() => window.SAR_RecepConf.ofrecer({ oc: ocDoc, rec: recNueva, toast, usuario: usuario(), guardarArchivo, eliminarCategoria: eliminarArchivosCategoria }), 300);
                 } catch (e) { /* los documentos se pueden descargar después desde la lista de recepciones */ }
@@ -2477,6 +2558,6 @@ function imagenesWeb(q, n) {   // busca la descripcion en imagenes de internet (
         if (t.dataset.tab === 'script') setTimeout(() => pantallaConfig(document.getElementById('cfg-script')), 0);
     });
 
-    window.SAR_SeguimientoOC = { clasificarOC, agruparOC, CATEGORIAS_OC, buscarFotosFaltantes, enHorarioCorreo, proximoHorarioHabil, HORARIO_CORREO, vaciarCola, abrirCuando, anularRecepcion, eliminarArchivosCategoria, eliminarArchivosActa, formCatalogo, registrarCatalogo, guardarArchivo, abrir, pendientesDe, estadoEntregas, pendientesDeRecepcion, armarOCdesdeRevision, mezclarIngreso, aplicarRecepcion, recepcionConStock, _setOcActual: (o) => { ocActual = o; }, sumarHabiles, habilesEntre, estadoPlazo, estadoLinea, totalesPorCentro, discrepancias, parsearCuadro, armarCorreo, resumenTexto, setFeriadosExtra, emailValido, enviarCorreo, cargarConfig, configurado: () => !!(configCorreo.webhookUrl && configCorreo.token), _setConfig: (c) => { configCorreo = { ...configCorreo, ...c }; } };
+    window.SAR_SeguimientoOC = { clasificarOC, agruparOC, CATEGORIAS_OC, buscarFotosFaltantes, enHorarioCorreo, proximoHorarioHabil, HORARIO_CORREO, vaciarCola, abrirCuando, anularRecepcion, eliminarArchivosCategoria, eliminarArchivosActa, formCatalogo, registrarCatalogo, guardarArchivo, abrir, pendientesDe, estadoEntregas, pendientesDeRecepcion, armarOCdesdeRevision, mezclarIngreso, aplicarRecepcion, recepcionConStock, recsPendientesDeConforme, bannerSiguiente, _setOcActual: (o) => { ocActual = o; }, sumarHabiles, habilesEntre, estadoPlazo, estadoLinea, totalesPorCentro, discrepancias, parsearCuadro, armarCorreo, resumenTexto, setFeriadosExtra, emailValido, enviarCorreo, cargarConfig, configurado: () => !!(configCorreo.webhookUrl && configCorreo.token), _setConfig: (c) => { configCorreo = { ...configCorreo, ...c }; } };
     if (typeof module !== 'undefined') module.exports = window.SAR_SeguimientoOC;
 })(window, document);

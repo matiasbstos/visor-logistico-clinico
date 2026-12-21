@@ -40,24 +40,132 @@
         const n = String(numero || '').normalize('NFD').replace(/[̀-ͯ]/g, '').replace(/[^A-Za-z0-9-]+/g, '').slice(0, 40);
         return `${tipo === 'FACTURA' ? 'Factura' : 'Guia'}_${n}.${ext || 'pdf'}`;
     }
-    function nombreActa(oc) { return `RC${String(oc.numeroOC || '').replace(/[^A-Za-z0-9-]+/g, '')}.pdf`; }
-    /** Líneas para el acta: lo recibido por el SAR en esta OC. */
-    function lineasActa(oc, centro) {
+    /** Recepciones activas (no anuladas) de una OC. */
+    function recsActivas(oc) {
+        return (Array.isArray(oc && oc.recepciones) ? oc.recepciones : []).filter(r => r && !r.anulada);
+    }
+    /** IDs de recepciones que ya tienen recepción conforme emitida/enviada (soporta historial y OC antiguas). */
+    function idsRecepcionesCubiertas(oc) {
+        const set = new Set(), activas = recsActivas(oc);
+        activas.forEach(r => { if (r.conforme && r.conforme.enviada) set.add(r.recId); });
+        const hist = Array.isArray(oc && oc.recepcionesConformes) ? oc.recepcionesConformes : [];
+        hist.forEach(c => { if (c && Array.isArray(c.recIds)) c.recIds.forEach(id => { if (id) set.add(id); }); });
+        if (!hist.length && oc && oc.recepcionConforme) {
+            const rc = oc.recepcionConforme;
+            if (Array.isArray(rc.recIds) && rc.recIds.length) {
+                rc.recIds.forEach(id => { if (id) set.add(id); });
+            } else if (!rc.parcial) {
+                activas.forEach(r => set.add(r.recId));
+            } else {
+                const guiasRC = new Set([
+                    ...String(rc.numeroDoc || '').split(/\s*[\/,;]\s*/),
+                    ...(Array.isArray(rc.documentos) ? rc.documentos.map(x => x && x.numero) : [])
+                ].map(x => String(x || '').trim()).filter(Boolean));
+                let marco = false;
+                if (guiasRC.size) {
+                    activas.forEach(r => {
+                        const gs = String(r.guia || '').split(/\s*[\/,;]\s*/).map(x => x.trim()).filter(Boolean);
+                        if (gs.some(g => guiasRC.has(g))) { set.add(r.recId); marco = true; }
+                    });
+                }
+                if (!marco && rc.fecha) {
+                    const fRC = String(rc.fecha).slice(0, 10);
+                    activas.forEach(r => { if (r.fecha && String(r.fecha).slice(0, 10) <= fRC) set.add(r.recId); });
+                }
+            }
+        }
+        return set;
+    }
+    /** Recepciones activas de la OC que aún no tienen recepción conforme con correo emitida. */
+    function recsPendientesDeConforme(oc) {
+        const cub = idsRecepcionesCubiertas(oc);
+        return recsActivas(oc).filter(r => !cub.has(r.recId));
+    }
+    /** Nombre base correlativo del acta: RC<OC> (1.ª entrega), RC<OC>_02 (2.ª), etc. */
+    function nombreBaseActa(oc, opts) {
+        const limpio = String((oc && oc.numeroOC) || '').replace(/[^A-Za-z0-9-]+/g, '');
+        let n = 1;
+        if (opts && Number(opts.indice) > 0) {
+            n = Math.floor(Number(opts.indice));
+        } else if (opts && opts.rec) {
+            const todas = Array.isArray(oc && oc.recepciones) ? oc.recepciones : [];
+            const pos = todas.findIndex(r => r && r.recId === opts.rec.recId);
+            if (pos >= 0) n = pos + 1;
+            else {
+                const id = String(opts.rec.recId || '');
+                const m = id.match(/-(\d+)$/);
+                n = /^REC-\d{4}-\d{5}$|^REC-P-/.test(id) ? (todas.length + 1) : Number((m && m[1]) || 1);
+            }
+        } else if (opts && opts.siguiente) {
+            const hist = Array.isArray(oc && oc.recepcionesConformes) ? oc.recepcionesConformes : [];
+            n = hist.length ? hist.length + 1 : (oc && oc.recepcionConforme ? 2 : 1);
+        }
+        const cand = (k) => `RC${limpio}${k > 1 ? '_' + String(k).padStart(2, '0') : ''}`;
+        if (opts && (opts.rec || opts.siguiente || opts.evitarColision)) {
+            const usados = new Set((Array.isArray(oc && oc.recepcionesConformes) ? oc.recepcionesConformes : []).map(c => String((c && c.nombreBase) || String((c && c.nombreArchivo) || '').replace(/\.pdf$/i, '')).toUpperCase()).filter(Boolean));
+            if (!usados.size && oc && oc.recepcionConforme && opts.siguiente) usados.add(`RC${limpio}`.toUpperCase());
+            while (usados.has(cand(n).toUpperCase())) n++;
+        }
+        return cand(n);
+    }
+    function nombreActa(oc, opts) { return `${nombreBaseActa(oc, opts)}.pdf`; }
+    function columnasCentro(oc, centro) {
         const esProp = (c) => {
             const t = String((c && c.centro) || '').toUpperCase().trim();
             if (centro !== 'SAR') return t === String(centro || '').toUpperCase().trim();
             if (t === 'SAR' || (/(^|[^A-Z])SAR([^A-Z]|$)/.test(t) && !/CESFAM|POSTA|COSAM|CECOSF/i.test(t))) return true;
             return !t && /(^|[^A-Z])SAR([^A-Z]|$)/i.test(String((c && c.financiamiento) || ''));
         };
-        const all = oc.columnas || [];
+        const all = (oc && oc.columnas) || [];
         const colsProp = all.filter(esProp);
-        const cols = colsProp.length ? colsProp : all;
+        return colsProp.length ? colsProp : all;
+    }
+    /** Líneas para el acta: lo recibido acumulado por el SAR en esta OC. */
+    function lineasActa(oc, centro) {
+        const cols = columnasCentro(oc, centro);
         const out = [];
-        (oc.lineas || []).forEach(l => {
+        ((oc && oc.lineas) || []).forEach(l => {
             const p = cols.reduce((t, c) => t + num(l.dist && l.dist[c.key]), 0), r = cols.reduce((t, c) => t + num(l.recibido && l.recibido[c.key]), 0);
             if (p || r) out.push({ producto: l.descripcion, pedido: p, recibido: r });
         });
         return out;
+    }
+    /** Líneas únicamente de las recepciones seleccionadas (sin repetir entregas ya conformadas). */
+    function lineasDeRecepciones(oc, recs, centro) {
+        const listaRecs = (Array.isArray(recs) ? recs : []).filter(r => r && !r.anulada);
+        if (!listaRecs.length) return lineasActa(oc, centro).filter(l => l.recibido > 0);
+        const cols = columnasCentro(oc, centro);
+        const keysCentro = new Set(cols.map(c => c.key));
+        const multiCentro = ((oc && oc.columnas) || []).length > cols.length;
+        const m = new Map();
+        listaRecs.forEach(r => {
+            (r.detalle || []).forEach(d => {
+                if (multiCentro && d.columna && !keysCentro.has(d.columna)) return;
+                const prod = String(d.descripcion || d.insumoName || '').trim();
+                const cant = num(d.cantidad);
+                if (!prod || !(cant > 0)) return;
+                m.set(prod, (m.get(prod) || 0) + cant);
+            });
+        });
+        const out = [...m.entries()].map(([producto, recibido]) => ({ producto, recibido }));
+        return out.length ? out : lineasActa(oc, centro).filter(l => l.recibido > 0);
+    }
+    /** Guías únicas presentes únicamente en las recepciones seleccionadas. */
+    function guiasDeRecepciones(oc, recs) {
+        const l = [];
+        const fuente = (Array.isArray(recs) && recs.length) ? recs.filter(r => r && !r.anulada) : recsActivas(oc);
+        fuente.forEach(r => String(r.guia || '').split(/\s*[\/,;]\s*/).forEach(n => { n = n.trim(); if (n && !l.includes(n)) l.push(n); }));
+        if (!l.length && (!Array.isArray(recs) || !recs.length) && oc && oc.ultimaGuia) l.push(String(oc.ultimaGuia).trim());
+        if (!l.length) l.push('');
+        return l.slice(0, 12);
+    }
+    function incidenciasAbiertas(oc) {
+        return (oc && Array.isArray(oc.incidencias) ? oc.incidencias : []).filter(i => i && i.estado === 'ABIERTA');
+    }
+    /** En recepción parcial las incidencias FALTANTE no bloquean; en total o para incidencias no-faltante, sí bloquean. */
+    function incidenciasBloqueantes(oc, parcial) {
+        const ab = incidenciasAbiertas(oc);
+        return parcial ? ab.filter(i => String(i.tipo || '').toUpperCase() !== 'FALTANTE') : ab;
     }
     function validar(oc, d, centro) {
         const err = [];
@@ -72,20 +180,27 @@
         const total = docs.reduce((t, x) => t + ((x.archivo && x.archivo.size) || 0), 0); if (total > 18 * 1024 * 1024) err.push('Entre todos los PDF pasan de 18 MB: el correo no saldría. Comprime alguno.');
         if (!(d.to || []).length) err.push('Indica al menos un destinatario en "Para".');
         if ([...(d.to || []), ...(d.cc || [])].some(x => !emailValido(x))) err.push('Hay un correo con formato no válido.');
-        const abiertas = (oc.incidencias || []).filter(i => i.estado === 'ABIERTA');
-        if (abiertas.length) err.push(`Hay ${abiertas.length} incidencia(s) abierta(s): resuélvelas antes de dar la recepción por conforme.`);
+        const bloq = incidenciasBloqueantes(oc, !!d.parcial);
+        if (bloq.length) {
+            err.push(d.parcial
+                ? `Hay ${bloq.length} incidencia(s) abierta(s) distinta(s) de faltante: resuélvelas antes de dar la recepción por conforme.`
+                : `Hay ${bloq.length} incidencia(s) abierta(s): resuélvelas antes de dar la recepción por conforme.`);
+        }
         const lin = lineasActa(oc, centro);
         if (!lin.some(l => l.recibido > 0)) err.push('Aún no hay unidades recibidas para el SAR en esta orden.');
         const pend = lin.reduce((t, l) => t + Math.max(0, l.pedido - l.recibido), 0);
         if (pend > 0 && !d.parcial) err.push(`Faltan ${pend} unidad(es) por recibir. Si igualmente das conforme lo recibido, marca "Recepción parcial".`);
         return err;
     }
-    /** Correo tipo (modelo real enviado por Compras SAR): asunto = RC + N° de orden; cuerpo corto; firma con logo SAR. */
+    /** Correo tipo (modelo real enviado por Compras SAR): asunto = RC + N° de orden (+ _02 si es entrega posterior); cuerpo corto; firma con logo SAR. */
     const FIRMA_CORREO = { unidad: 'Compras SAR', cargo: 'Analista de compras y adquisiciones', direccion: 'Real audiencia #980, Melipilla', telefono: '2 2568 8652', web: 'www.corpomelipilla.cl', logo: 'https://sarinventario.web.app/assets/logo-sar.png' };
     function armarCorreo(oc, d, centro) {
-        const rc = 'RC' + String(oc.numeroOC || '').replace(/[^A-Za-z0-9-]+/g, '');
+        const rc = (d && d.nombreBase) ? String(d.nombreBase) : nombreBaseActa(oc, d && d.indice ? { indice: d.indice } : undefined);
         const prov = String(oc.proveedor || '').trim();
-        const extra = (d.parcial ? '\n\nRecepción parcial: quedan unidades pendientes de entrega por el proveedor.' : '') + (d.observaciones ? '\n\nObservaciones: ' + d.observaciones : '');
+        const extra = (d.parcial
+            ? '\n\nRecepción parcial: quedan unidades pendientes de entrega por el proveedor.'
+            : (d.esComplemento ? '\n\nRecepción conforme final: corresponde al saldo pendiente recibido, completando en forma Total la orden de compra.' : ''))
+            + (d.observaciones ? '\n\nObservaciones: ' + d.observaciones : '');
         const cuerpo = `Estimada:\n\nEspero se encuentre bien. Adjunto ${rc}${prov ? ' de ' + prov : ''}${extra}\n\nSaludos Cordiales.\n\n${d.firmaNombre || FIRMA_BASE.nombre}.`;
         const F = FIRMA_CORREO;
         const texto = `${cuerpo}\n\n${F.unidad}\n${F.cargo}\n${F.direccion}\n${F.telefono}\n${F.web}`;
@@ -165,8 +280,12 @@
 
     const aBase64 = (bytes) => { let s = ''; const u = bytes instanceof Uint8Array ? bytes : new Uint8Array(bytes); for (let i = 0; i < u.length; i += 0x8000) s += String.fromCharCode.apply(null, u.subarray(i, i + 0x8000)); return btoa(s); };
 
-    /** Encabezado por defecto del acta según Total/Parcial (editable por el usuario). */
-    const encabezadoBase = (parcial) => `Que se recibió conforme en forma ${parcial ? 'Parcial' : 'Total'} de los productos, donde se recibió lo siguiente:`;
+    /** Encabezado por defecto del acta según Total/Parcial y si corresponde al saldo de cierre (editable). */
+    const encabezadoBase = (parcial, esComplemento) => {
+        if (parcial) return 'Que se recibió conforme en forma Parcial de los productos, donde se recibió lo siguiente:';
+        if (esComplemento) return 'Que se recibió conforme el saldo pendiente de los productos (completando en forma Total la orden de compra), donde se recibió lo siguiente:';
+        return 'Que se recibió conforme en forma Total de los productos, donde se recibió lo siguiente:';
+    };
     const escA = (s) => String(s == null ? '' : s).replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
     /** Tabla editable del detalle del acta: incluir, producto y cantidad. */
     function detalleHTML(lineas, pre) {
@@ -189,23 +308,59 @@
         const cfg = (ctx.config && ctx.config.recepcionConforme) || {};
         const to = (cfg.to && cfg.to.length) ? cfg.to : DESTINATARIOS_BASE.to, cc = (cfg.cc && cfg.cc.length) ? cfg.cc : DESTINATARIOS_BASE.cc;
         const lin = lineasActa(oc, centro), pend = lin.reduce((t, l) => t + Math.max(0, l.pedido - l.recibido), 0);
-        const ultRec = (Array.isArray(oc.recepciones) ? oc.recepciones : []).filter(r => r && r.fecha).slice(-1)[0];
-        const fechaRec = (ultRec && /^\d{4}-\d{2}-\d{2}/.test(String(ultRec.fecha)) ? String(ultRec.fecha).slice(0, 10) : '') || hoyISO();
-        /* guías ya registradas en las recepciones de la orden (una fila por guía) */
-        const guiasIni = (() => { const l = []; (oc.recepciones || []).filter(r => r && !r.anulada).forEach(r => String(r.guia || '').split(/\s*[\/,;]\s*/).forEach(n => { n = n.trim(); if (n && !l.includes(n)) l.push(n); })); if (!l.length) l.push(oc.ultimaGuia || ''); return l.slice(0, 12); })();
+        const activas = recsActivas(oc), pendConf = recsPendientesDeConforme(oc);
+        const yaHuboConforme = !!((Array.isArray(oc.recepcionesConformes) && oc.recepcionesConformes.length) || oc.recepcionConforme);
+        let recsSel = ctx.rec && !ctx.rec.anulada
+            ? [ctx.rec]
+            : (Array.isArray(ctx.recIds) && ctx.recIds.length
+                ? activas.filter(r => ctx.recIds.includes(r.recId))
+                : (pendConf.length ? pendConf : (activas.length ? [activas[activas.length - 1]] : [])));
+        const esComplementoDe = (sel) => pend === 0 && (yaHuboConforme || activas.length > 1) && sel.length > 0 && sel.length < activas.length;
+        const baseActaDe = (sel) => sel.length === 1 ? nombreBaseActa(oc, { rec: sel[0], evitarColision: true }) : nombreBaseActa(oc, { siguiente: true });
+        const fechaDe = (sel) => {
+            const ult = sel.filter(r => r && r.fecha).slice(-1)[0] || activas.filter(r => r && r.fecha).slice(-1)[0];
+            return (ult && /^\d{4}-\d{2}-\d{2}/.test(String(ult.fecha)) ? String(ult.fecha).slice(0, 10) : '') || hoyISO();
+        };
+        const fechaRec = fechaDe(recsSel);
+        const guiasIni = guiasDeRecepciones(oc, recsSel);
+        const lineasIni = recsSel.length ? lineasDeRecepciones(oc, recsSel, centro) : lin.filter(l => l.recibido > 0);
+        const esCompIni = esComplementoDe(recsSel);
+        const faltantesAb = incidenciasAbiertas(oc).filter(i => String(i.tipo || '').toUpperCase() === 'FALTANTE');
+        const noFaltantesAb = incidenciasAbiertas(oc).filter(i => String(i.tipo || '').toUpperCase() !== 'FALTANTE');
+        const avisoIncHTML = (parcial) => {
+            if (!faltantesAb.length && !noFaltantesAb.length) return '';
+            if (parcial && faltantesAb.length && !noFaltantesAb.length) {
+                return `<div class="cierre-hint" id="rc-inc-info" style="background:#f8fafc;border:1px solid #cbd5e1;border-radius:8px;padding:8px 10px;margin:6px 0;color:#334155">Hay ${faltantesAb.length} incidencia(s) abierta(s) por <b>Faltante</b>. Puedes emitir esta recepción conforme parcial solo por lo recibido; el faltante seguirá abierto en la orden hasta que llegue el saldo pendiente.</div>`;
+            }
+            if (!parcial && faltantesAb.length) {
+                return `<div class="cierre-hint" id="rc-inc-info" style="background:#fffbeb;border:1px solid #fcd34d;border-radius:8px;padding:8px 10px;margin:6px 0;color:#92400e">Hay ${faltantesAb.length} incidencia(s) abierta(s) por <b>Faltante</b>: para emitir recepción conforme Total debes recibir el saldo pendiente o resolverla(s) primero.</div>`;
+            }
+            return '';
+        };
+        const resumenAlcanceHTML = () => {
+            if (!recsSel.length) return '';
+            const etiquetas = recsSel.map(r => `${r.recId}${r.guia ? ' · guía ' + r.guia : ''} (${num(r.unidades)} u.)`).join(', ');
+            const notaAislada = activas.length > recsSel.length ? ' Solo incluye lo recién llegado en esta entrega (sin repetir recepciones ya conformadas).' : '';
+            const selectorMulti = (!ctx.rec && pendConf.length > 1)
+                ? `<div style="margin-top:6px;display:flex;flex-wrap:wrap;gap:8px">${pendConf.map(r => `<label class="soc-toggle" style="margin:0"><input type="checkbox" class="rc-rec-chk" value="${esc(r.recId)}"${recsSel.some(x => x.recId === r.recId) ? ' checked' : ''}> ${esc(r.recId)}${r.guia ? ' (guía ' + esc(r.guia) + ')' : ''}</label>`).join('')}</div>`
+                : '';
+            return `<div class="cierre-hint" id="rc-alcance" style="background:#f8fafc;border:1px solid #cbd5e1;border-radius:8px;padding:8px 10px;margin:6px 0;color:#1e293b"><b>Alcance:</b> ${esc(etiquetas)}.${esc(notaAislada)} <span style="color:#64748b">Archivo: <b>${esc(baseActaDe(recsSel))}.pdf</b></span>${selectorMulti}</div>`;
+        };
         const filaDoc = (tipo, num) => `<div class="rc-doc"><div class="soc-fila"><label>Documento<select class="rc-dt"><option value="GUIA"${tipo !== 'FACTURA' ? ' selected' : ''}>Guía de despacho</option><option value="FACTURA"${tipo === 'FACTURA' ? ' selected' : ''}>Factura</option></select></label><label>N° del documento<input type="text" class="rc-dn" value="${esc(num || '')}" autocomplete="off"></label></div><div class="rc-doc-f"><label>PDF<input type="file" class="rc-df" accept="application/pdf"></label><button type="button" class="btn btn-outline btn-sm rc-dq" aria-label="Quitar este documento"><i class="ph-bold ph-trash"></i> Quitar</button></div></div>`;
         const f = (id, et, v, tipo, extra) => `<label>${et}<input type="${tipo || 'text'}" id="${id}" value="${esc(v == null ? '' : v)}" ${extra || ''}></label>`;
         const ov = modal('Recepción conforme', `
             <p class="cierre-hint">Genera el acta de recepción conforme y envía el correo con el acta y la guía/factura. Revisa los destinatarios.</p>
-            <div class="rc-docs-cab"><b>Guías o facturas del proveedor</b><small>Si la orden llegó en varias guías, agrega una por cada una con su PDF.</small></div>
+            ${resumenAlcanceHTML()}
+            <div class="rc-docs-cab"><b>Guías o facturas del proveedor</b><small>Si la entrega llegó en varias guías, agrega una por cada una con su PDF.</small></div>
             <div id="rc-docs">${guiasIni.map(n => filaDoc('GUIA', n)).join('')}</div>
             <button type="button" class="btn btn-outline btn-sm rc-doc-add" id="rc-doc-add"><i class="ph-bold ph-plus"></i> Agregar otra guía o factura</button>
             <div class="soc-fila">${f('rc-fec', '¿Con qué fecha se emite el acta?', fechaRec, 'date')}</div>
             <p class="cierre-hint" id="rc-fec-ayuda">${fechaRec !== hoyISO() ? `Se propone el <b>${fechaCorta(fechaRec)}</b>, día en que se registró la recepción de los productos (hoy es ${fechaCorta(hoyISO())}). ` : ''}Si los productos llegaron otro día, cambia la fecha: el acta llevará la fecha que indiques. <a href="#" id="rc-fec-hoy">Usar hoy</a></p>
-            <label>Tipo de recepción<select id="rc-parcial"><option value="0"${pend > 0 ? '' : ' selected'}>Total</option><option value="1"${pend > 0 ? ' selected' : ''}>Parcial${pend > 0 ? ` (faltan ${pend} unidades)` : ''}</option></select></label>
-            <label>Encabezado del acta (editable)<textarea id="rc-enc" rows="2">${escA(encabezadoBase(pend > 0))}</textarea></label>
+            <label>Tipo de recepción<select id="rc-parcial"><option value="0"${pend > 0 ? '' : ' selected'}>${esCompIni ? 'Total (completa el saldo pendiente de la orden)' : 'Total'}</option><option value="1"${pend > 0 ? ' selected' : ''}>Parcial${pend > 0 ? ` (faltan ${pend} unidades)` : ''}</option></select></label>
+            <div id="rc-inc-wrap">${avisoIncHTML(pend > 0)}</div>
+            <label>Encabezado del acta (editable)<textarea id="rc-enc" rows="2">${escA(encabezadoBase(pend > 0, esCompIni))}</textarea></label>
             <p class="cierre-hint">Detalle del acta: quita, corrige o cambia cantidades. Se ve igual en el PDF.</p>
-            ${detalleHTML(lineasActa(oc, centro).filter(l => l.recibido > 0), 'rc')}
+            <div id="rc-det-wrap">${detalleHTML(lineasIni, 'rc')}</div>
             ${f('rc-ct', 'Contraparte técnica (firma del acta)', CONTRAPARTE_BASE)}
             <p class="cierre-hint">El acta lleva siempre la firma y timbre de la contraparte técnica.</p>
             <div class="soc-fila">${f('rc-fn', 'Correo firmado por', FIRMA_BASE.nombre)}${f('rc-fc', 'Cargo', FIRMA_BASE.cargo)}</div>
@@ -217,7 +372,12 @@
             const g = (id) => (o.querySelector('#' + id) || {}).value || '';
             const docs = [...o.querySelectorAll('#rc-docs .rc-doc')].map(r => ({ tipo: r.querySelector('.rc-dt').value, numero: r.querySelector('.rc-dn').value.trim(), archivo: (r.querySelector('.rc-df').files || [])[0] || null }));
             const tipos = [...new Set(docs.map(x => x.tipo))];
+            const recIdsSel = recsSel.map(r => r.recId).filter(Boolean);
+            const esComp = esComplementoDe(recsSel);
+            const baseActa = baseActaDe(recsSel);
+            const nomPDF = `${baseActa}.pdf`;
             const d = { docs, tipoDoc: tipos.length === 1 ? tipos[0] : 'MIXTO', numeroDoc: docs.map(x => x.numero).filter(Boolean).join(', '), fecha: g('rc-fec') || hoyISO(), archivo: (docs[0] || {}).archivo || null, parcial: (o.querySelector('#rc-parcial') || {}).value === '1',
+                esComplemento: esComp, nombreBase: baseActa, recIds: recIdsSel, alcance: recIdsSel.length ? 'RECEPCION' : 'OC',
                 contraparte: g('rc-ct').trim() || CONTRAPARTE_BASE, conFirma: true, firmaNombre: g('rc-fn').trim() || FIRMA_BASE.nombre, firmaCargo: g('rc-fc').trim() || FIRMA_BASE.cargo, observaciones: g('rc-obs').trim(), to: lista(g('rc-to')), cc: lista(g('rc-cc')), encabezado: g('rc-enc').trim(), lineas: leerDetalle(o, 'rc') };
             const err = validar(oc, d, centro);
             if (!d.fecha) err.push('Indica la fecha del acta.');
@@ -234,39 +394,91 @@
             const acta = await generarActaPDF(oc, d, centro, { PDFLib, logoBytes, firmaBytes });
             const usados = new Set(), docsB = [];
             for (const x of d.docs) { let nom = nombreAdjunto(x.tipo, x.numero), k = 2; while (usados.has(nom)) nom = nombreAdjunto(x.tipo, x.numero + '-' + (k++)); usados.add(nom); docsB.push({ ...x, nombre: nom, bytes: new Uint8Array(await x.archivo.arrayBuffer()) }); }
-            const adj = [{ name: nombreActa(oc), mime: 'application/pdf', base64: aBase64(acta) }, ...docsB.map(x => ({ name: x.nombre, mime: 'application/pdf', base64: aBase64(x.bytes) }))];
+            const adj = [{ name: nomPDF, mime: 'application/pdf', base64: aBase64(acta) }, ...docsB.map(x => ({ name: x.nombre, mime: 'application/pdf', base64: aBase64(x.bytes) }))];
             const cualDocs = docsB.length > 1 ? `${docsB.length} documentos` : (d.tipoDoc === 'FACTURA' ? 'factura' : 'guía'), listaDocs = docsB.map(x => `${x.tipo === 'FACTURA' ? 'factura' : 'guía'} N° ${x.numero}`).join(', ');
             const enviar = enviarSel;
             if (enviar) paso(`Enviando el correo a ${d.to.length + d.cc.length} destinatario(s)…`);
             const correo = enviar ? await ctx.enviarCorreo(d.to, armarCorreo(oc, d, centro), { cc: d.cc, attachments: adj, respaldo: true }) : { estado: 'no_enviado', detalle: 'Se emitió sin enviar el correo.', destinatarios: [], cc: [] };
             paso(docsB.length > 1 ? `Guardando el acta y los ${docsB.length} documentos en la orden…` : 'Guardando el acta y la guía/factura en la orden…');
             if (ctx.guardarArchivo) {
-                try { await ctx.guardarArchivo(oc.id, { nombre: adj[0].name, categoria: 'Recepción conforme', bytes: acta }); for (const x of docsB) await ctx.guardarArchivo(oc.id, { nombre: x.nombre, categoria: x.tipo === 'FACTURA' ? 'Factura' : 'Guía de despacho', bytes: x.bytes }); }
+                try {
+                    const catActa = recIdsSel.length === 1 ? `Recepción conforme ${recIdsSel[0]}` : 'Recepción conforme';
+                    if (ctx.eliminarCategoria && recIdsSel.length === 1) await ctx.eliminarCategoria(oc.id, catActa);
+                    await ctx.guardarArchivo(oc.id, { nombre: nomPDF, categoria: catActa, bytes: acta });
+                    for (const x of docsB) await ctx.guardarArchivo(oc.id, { nombre: x.nombre, categoria: x.tipo === 'FACTURA' ? 'Factura' : 'Guía de despacho', bytes: x.bytes });
+                }
                 catch (e) { toast('Archivos no guardados', e.message || String(e), 'warning'); }
             }
-            if (!enviar) { bajar(acta, adj[0].name); toast('Acta emitida', 'Quedó guardada en la orden. No se envió correo.', 'success'); }
-            if (correo.estado === 'borrador') { bajar(acta, adj[0].name); docsB.forEach(x => bajar(x.bytes, x.nombre)); toast('Adjunta los archivos', `El envío automático no está configurado: se descargaron el acta y ${docsB.length > 1 ? 'los ' + docsB.length + ' documentos' : 'la guía/factura'}; adjúntalos al borrador.`, 'warning'); }
+            if (!enviar) { bajar(acta, nomPDF); toast('Acta emitida', 'Quedó guardada en la orden. No se envió correo.', 'success'); }
+            if (correo.estado === 'borrador') { bajar(acta, nomPDF); docsB.forEach(x => bajar(x.bytes, x.nombre)); toast('Adjunta los archivos', `El envío automático no está configurado: se descargaron el acta y ${docsB.length > 1 ? 'los ' + docsB.length + ' documentos' : 'la guía/factura'}; adjúntalos al borrador.`, 'warning'); }
             const resumen = { estado: correo.estado, to: correo.destinatarios || d.to, cc: correo.cc || d.cc, detalle: correo.detalle || '', fecha: hoyISO() };
-            const textoEv = `Recepción conforme registrada (${listaDocs})${d.parcial ? ', parcial' : ''}. Correo: ${correo.estado}${correo.detalle ? ' — ' + correo.detalle : ''}.`;
+            const confId = `rc-${Date.now()}`;
+            const entrada = { id: confId, recIds: recIdsSel, nombreBase: baseActa, nombreArchivo: nomPDF, alcance: d.alcance, fecha: d.fecha, por: ctx.usuario, recibe: d.firmaNombre, contraparte: d.contraparte, conFirma: true, tipoDoc: d.tipoDoc, numeroDoc: d.numeroDoc, documentos: docsB.map(x => ({ tipo: x.tipo, numero: x.numero, archivo: x.nombre })), parcial: d.parcial, esComplemento: esComp, observaciones: d.observaciones, encabezado: d.encabezado, lineas: d.lineas, correo: resumen };
+            const etqRecs = recIdsSel.length ? ` (${recIdsSel.join(', ')})` : '';
+            const textoEv = `Recepción conforme registrada${etqRecs} (${listaDocs})${d.parcial ? ', parcial' : (esComp ? ', cierre de saldo pendiente' : '')}. Archivo: ${nomPDF}. Correo: ${correo.estado}${correo.detalle ? ' — ' + correo.detalle : ''}.`;
             paso('Registrando la recepción en la orden…');
             const ocRef = fs().doc(fs().collection(db(), 'Seguimiento_OC'), oc.id);
-            await fs().updateDoc(ocRef, { recepcionConforme: { fecha: d.fecha, por: ctx.usuario, recibe: d.firmaNombre, contraparte: d.contraparte, conFirma: true, tipoDoc: d.tipoDoc, numeroDoc: d.numeroDoc, documentos: docsB.map(x => ({ tipo: x.tipo, numero: x.numero, archivo: x.nombre })), parcial: d.parcial, observaciones: d.observaciones, encabezado: d.encabezado, lineas: d.lineas, correo: resumen } });
-            // v21.207: los documentos de cada recepción (REC-…) se rehacen ya con el timbre «RECEPCIÓN CONFORME»
-            try { const rcN = { fecha: d.fecha, recibe: d.firmaNombre, tipoDoc: d.tipoDoc, numeroDoc: d.numeroDoc, parcial: d.parcial }, R = window.SAR_RecepConf;
-                if (R && R.guardarEnOrden) for (const rec of (oc.recepciones || []).filter(r => !r.anulada)) await R.guardarEnOrden({ oc: { ...oc, recepcionConforme: { ...rcN, ...(rec.guia ? { tipoDoc: 'GUIA', numeroDoc: rec.guia } : rcN.tipoDoc === 'MIXTO' ? { tipoDoc: 'GUIA' } : {}) } }, rec, guardarArchivo: ctx.guardarArchivo, eliminarCategoria: ctx.eliminarCategoria }); }
-            catch (e) { /* el acta principal ya quedó con timbre */ }
+            const snapF = await fs().getDoc(ocRef);
+            const fresca = (snapF && snapF.exists && snapF.exists()) ? snapF.data() : oc;
+            const prevHist = Array.isArray(fresca.recepcionesConformes) ? fresca.recepcionesConformes.slice() : (fresca.recepcionConforme ? [{ id: 'rc-prev', ...fresca.recepcionConforme }] : []);
+            const setSel = new Set(recIdsSel);
+            const recsAct = (Array.isArray(fresca.recepciones) ? fresca.recepciones : []).map(r => {
+                if (!r || !setSel.has(r.recId)) return r;
+                return {
+                    ...r,
+                    conforme: {
+                        ...(r.conforme || {}),
+                        fecha: d.fecha, tipoDoc: d.tipoDoc, numeroDoc: d.numeroDoc, contraparte: d.contraparte,
+                        parcial: d.parcial, conFirma: true, observaciones: d.observaciones, encabezado: d.encabezado,
+                        alcance: 'RECEPCION', nombreBase: baseActa, nombreArchivo: nomPDF, conformidadId: confId,
+                        enviada: true, correo: resumen,
+                        ...(recIdsSel.length === 1 ? { lineas: d.lineas.map(l => ({ producto: l.producto, cantidad: l.recibido })) } : {})
+                    }
+                };
+            });
+            await fs().updateDoc(ocRef, { recepcionConforme: entrada, recepcionesConformes: [...prevHist, entrada], ...(recsAct.length ? { recepciones: recsAct } : {}), actualizadoEn: fs().serverTimestamp() });
+            // v21.351: solo genera el Word/PDF de la(s) recepción(es) cubiertas por ESTA conformidad (sin pisar entregas previas)
+            try {
+                const R = window.SAR_RecepConf;
+                if (R && R.guardarEnOrden && recIdsSel.length) {
+                    const ocAct = { ...fresca, id: oc.id, recepcionConforme: entrada, recepciones: recsAct };
+                    for (const rec of recsAct.filter(r => r && !r.anulada && setSel.has(r.recId))) {
+                        await R.guardarEnOrden({ oc: ocAct, rec, guardarArchivo: ctx.guardarArchivo, eliminarCategoria: ctx.eliminarCategoria }, d.parcial, { alcance: 'RECEPCION', soloWord: recIdsSel.length === 1 });
+                    }
+                }
+            } catch (e) { /* el acta PDF principal ya quedó guardada */ }
             paso('Dejando el registro en la bitácora…');
-            await fs().setDoc(fs().doc(fs().collection(db(), 'Seguimiento_OC', oc.id, 'Eventos')), { tipo: 'CONFORME', texto: textoEv, autor: ctx.usuario, fecha: fs().serverTimestamp(), correo: { estado: correo.estado, destinatarios: [...(correo.destinatarios || []), ...(correo.cc || [])], detalle: correo.detalle || '' } });
-            if (correo.estado === 'enviado') toast('Correo enviado', `Acta y ${cualDocs} enviadas a ${(correo.destinatarios || []).length + (correo.cc || []).length} destinatario(s).`, 'success');
+            await fs().setDoc(fs().doc(fs().collection(db(), 'Seguimiento_OC', oc.id, 'Eventos')), { tipo: 'CONFORME', texto: textoEv, autor: ctx.usuario, fecha: fs().serverTimestamp(), recIds: recIdsSel, nombreArchivo: nomPDF, parcial: d.parcial, correo: { estado: correo.estado, destinatarios: [...(correo.destinatarios || []), ...(correo.cc || [])], detalle: correo.detalle || '' } });
+            if (correo.estado === 'enviado') toast('Correo enviado', `Acta ${nomPDF} y ${cualDocs} enviadas a ${(correo.destinatarios || []).length + (correo.cc || []).length} destinatario(s).`, 'success');
             else if (correo.estado === 'programado') toast('Correo programado', correo.detalle, 'info');
             else if (correo.estado !== 'borrador' && enviar) toast('Revisa el correo', correo.detalle || 'El correo no se pudo enviar.', 'error');
             if (prog) prog.listo('Recepción conforme registrada', { aviso: false });
             } catch (e) { if (prog) prog.error(); o.style.visibility = ''; throw e; }
         });
-        try { const box = ov.querySelector('#rc-docs'), quitar = () => { const n = box.querySelectorAll('.rc-doc').length; box.querySelectorAll('.rc-dq').forEach(b => { b.hidden = n < 2; }); };
+        try {
+            const box = ov.querySelector('#rc-docs'), quitar = () => { const n = box.querySelectorAll('.rc-doc').length; box.querySelectorAll('.rc-dq').forEach(b => { b.hidden = n < 2; }); };
             ov.querySelector('#rc-doc-add').addEventListener('click', () => { if (box.querySelectorAll('.rc-doc').length >= 12) { toast('Máximo 12', 'Una recepción conforme admite hasta 12 guías o facturas.', 'warning'); return; } box.insertAdjacentHTML('beforeend', filaDoc('GUIA', '')); quitar(); const ult = box.lastElementChild.querySelector('.rc-dn'); if (ult) ult.focus(); });
-            box.addEventListener('click', (ev) => { const b = ev.target.closest('.rc-dq'); if (b) { b.closest('.rc-doc').remove(); quitar(); } }); quitar(); } catch (e) { /* sin documentos múltiples */ }
-        try { const sel = ov.querySelector('#rc-parcial'), enc = ov.querySelector('#rc-enc'); let tocado = false; enc.addEventListener('input', () => { tocado = true; }); sel.addEventListener('change', () => { if (!tocado) enc.value = encabezadoBase(sel.value === '1'); }); } catch (e) { /* sin sincronía */ }
+            box.addEventListener('click', (ev) => { const b = ev.target.closest('.rc-dq'); if (b) { b.closest('.rc-doc').remove(); quitar(); } }); quitar();
+            ov.querySelectorAll('.rc-rec-chk').forEach(chk => chk.addEventListener('change', () => {
+                const elegidas = [...ov.querySelectorAll('.rc-rec-chk')].filter(c => c.checked).map(c => c.value);
+                if (!elegidas.length) { chk.checked = true; return; }
+                recsSel = pendConf.filter(r => elegidas.includes(r.recId));
+                box.innerHTML = guiasDeRecepciones(oc, recsSel).map(n => filaDoc('GUIA', n)).join(''); quitar();
+                const fecInp = ov.querySelector('#rc-fec'); if (fecInp) fecInp.value = fechaDe(recsSel);
+                const dw = ov.querySelector('#rc-det-wrap'); if (dw) dw.innerHTML = detalleHTML(lineasDeRecepciones(oc, recsSel, centro), 'rc');
+                const enc = ov.querySelector('#rc-enc'), selP = ov.querySelector('#rc-parcial');
+                if (enc && selP) enc.value = encabezadoBase(selP.value === '1', esComplementoDe(recsSel));
+            }));
+        } catch (e) { /* sin documentos múltiples */ }
+        try {
+            const sel = ov.querySelector('#rc-parcial'), enc = ov.querySelector('#rc-enc'), incWrap = ov.querySelector('#rc-inc-wrap');
+            let tocado = false; enc.addEventListener('input', () => { tocado = true; });
+            sel.addEventListener('change', () => {
+                const esP = sel.value === '1';
+                if (!tocado) enc.value = encabezadoBase(esP, esComplementoDe(recsSel));
+                if (incWrap) incWrap.innerHTML = avisoIncHTML(esP);
+            });
+        } catch (e) { /* sin sincronía */ }
         try { const h = ov && ov.querySelector('#rc-fec-hoy'); if (h) h.addEventListener('click', (ev) => { ev.preventDefault(); ov.querySelector('#rc-fec').value = hoyISO(); }); } catch (e) { /* sin atajo */ }
         return ov;
     }
@@ -330,6 +542,6 @@
         });
     }
 
-    window.SAR_RecepcionConforme = { cargarPDFLib, cargarLogo, cargarFirma, bajar, fechaCorta, CONTRAPARTE_BASE, FIRMA_BASE, editar, regenerar, abrir, nombreAdjunto, nombreActa, lineasActa, validar, armarCorreo, generarActaPDF, DESTINATARIOS_BASE };
+    window.SAR_RecepcionConforme = { cargarPDFLib, cargarLogo, cargarFirma, bajar, fechaCorta, CONTRAPARTE_BASE, FIRMA_BASE, editar, regenerar, abrir, nombreAdjunto, nombreBaseActa, nombreActa, lineasActa, lineasDeRecepciones, guiasDeRecepciones, recsActivas, idsRecepcionesCubiertas, recsPendientesDeConforme, incidenciasAbiertas, incidenciasBloqueantes, encabezadoBase, validar, armarCorreo, generarActaPDF, DESTINATARIOS_BASE };
     if (typeof module !== 'undefined') module.exports = window.SAR_RecepcionConforme;
 })(window, document);

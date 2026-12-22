@@ -121,9 +121,7 @@ function crearEntornoGAS({ correoAvisos = '', ticket = 'TICKET-PRUEBA-NO-PUBLICA
   sandbox.globalThis = sandbox;
 
   let code = B.codigoConClaves(token, tokenBandeja, incluirLectura ? SRC_LECTURA : '');
-  if (correoAvisos) {
-    code = code.replace("const CORREO_AVISOS = '';", () => `const CORREO_AVISOS = ${JSON.stringify(correoAvisos)};`);
-  }
+  if (correoAvisos !== null) code = code.replace(/const CORREO_AVISOS = '[^']*';/, () => `const CORREO_AVISOS = ${JSON.stringify(correoAvisos)};`);
   vm.createContext(sandbox);
   vm.runInContext(code, sandbox);
   return { sandbox, props, archivos, triggers, enviados, fetchCalls, sleeps, token, code };
@@ -173,7 +171,7 @@ function respuestaMPRaw(oc, codEst, estTxt, opts) {
     const src = B.SCRIPT_BITACORA;
     assert.doesNotThrow(() => new Function(src), 'SCRIPT_BITACORA tiene error de sintaxis');
     assert.ok(/const SCRIPT_VERSION = 5;/.test(src), 'SCRIPT_VERSION debe ser 5');
-    assert.ok(/const CORREO_AVISOS = '';/.test(src), 'CORREO_AVISOS debe venir apagado por defecto');
+    assert.ok(/const CORREO_AVISOS = 'matias\.bustos@cormumel\.cl,compras\.sar@cormumel\.cl,mariel\.quintanilla@cormumel\.cl';/.test(src), 'CORREO_AVISOS: las tres direcciones que pidió Matías (22-12-2026)');
     assert.ok(/const ARCHIVO_MERCADO = 'visor_mercado_v1\.json';/.test(src), 'archivo visor_mercado_v1.json');
     assert.ok(/RE_OC_MP = \/\^1298355-\\d\{1,5\}-\[A-Z\]\{2\}\\d\{2\}\$\//.test(src), 'regex estricta de OC');
     assert.ok(/getProperty\('MP_TICKET'\)/.test(src), 'ticket solo desde PropertiesService MP_TICKET');
@@ -448,6 +446,17 @@ function respuestaMPRaw(oc, codEst, estTxt, opts) {
     assert.ok(mail.body.includes('Qué piden:'), 'debe incluir qué piden');
     assert.ok(mail.body.includes('https://sarinventario.web.app/#view-correos'), 'debe incluir enlace a Correos por atender');
     assert.ok(!mail.body.includes('DETALLE_INTERNO_LARGO_QUE_NO_DEBE_COPIARSE_ENTERO_EN_EL_AVISO'), 'no debe incluir cuerpo completo');
+
+    // 5b) Tal como se entrega: va a las tres direcciones, y no repite lo ya resuelto en el Visor ni sale en feriado
+    const tres = crearEntornoGAS({ correoAvisos: null, hilosBandeja: [hiloPendiente] });
+    assert.strictEqual(tres.sandbox.resumenPendientes_('2026-12-22T11:30:00Z').enviado, true);
+    assert.strictEqual(tres.enviados[0].to, 'matias.bustos@cormumel.cl,compras.sar@cormumel.cl,mariel.quintanilla@cormumel.cl');
+    const hecho = crearEntornoGAS({ correoAvisos: null, hilosBandeja: [hiloPendiente] });
+    const post = (b) => JSON.parse(hecho.sandbox.doPost({ postData: { contents: JSON.stringify(b) } }).getContent());
+    assert.strictEqual(post({ token: hecho.token, accion: 'bandeja-marcas', marcas: {} }).ok, false, 'la clave de la Bitácora no sirve para marcar');
+    assert.strictEqual(post({ token: 'b'.repeat(48), accion: 'bandeja-marcas', marcas: { 'h-demo-1': { estado: 'RESUELTO', hastaMsg: 'm-demo-1', nota: 'no se guarda' }, 'malo/..': { estado: 'X' } } }).guardadas, 1);
+    assert.strictEqual(hecho.sandbox.resumenPendientes_('2026-12-22T11:30:00Z').motivo, 'sin_pendientes');
+    const nav = B.codigoConClaves('clave_ok_12345', 'a'.repeat(48)); assert.ok(/const FERIADOS_CL = \[/.test(nav));
 
     // 6) Segunda llamada el mismo día no vuelve a enviar
     const rDup = envOk.sandbox.resumenPendientes_('2026-12-22T15:00:00Z');

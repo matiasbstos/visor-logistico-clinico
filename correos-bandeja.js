@@ -36,6 +36,15 @@
         const r = await fetch(dir, { method: 'POST', headers: { 'Content-Type': 'text/plain;charset=utf-8' }, body: JSON.stringify({ token, accion }) }), j = await r.json();
         return j && j.ok && Array.isArray(j.hilos) ? { estado: 'ok', ...j } : { estado: j && j.error === 'token' ? 'sin_activar' : 'error' };
     }
+    /** Le cuenta al script qué está resuelto o en espera, para que el resumen diario no lo repita. Sin notas ni textos. Si falla, se reintenta en la próxima lectura. */
+    let tMarcas = null, marcasDichas = '';
+    function avisarMarcas() {
+        clearTimeout(tMarcas); tMarcas = setTimeout(async () => {
+            if (!token || !dir || !hilos) return; const vivos = new Set(hilos.map(h => h.hilo)), m = {}; Object.entries(marcas).forEach(([k, x]) => { if (vivos.has(k)) m[k] = { estado: x.estado || '', hastaMsg: x.hastaMsg || '', fecha: x.fecha || '', prioridad: x.prioridad || 0, revisar: x.revisar || '', desde: x.desde || '', visto: x.visto || '' }; });
+            const s = JSON.stringify(m); if (s === marcasDichas) return;
+            try { const r = await fetch(dir, { method: 'POST', headers: { 'Content-Type': 'text/plain;charset=utf-8' }, body: JSON.stringify({ token, accion: 'bandeja-marcas', marcas: m }) }), j = await r.json(); if (j && j.ok) marcasDichas = s; } catch (e) { /* se reintenta */ }
+        }, 3000);
+    }
     function armar() { const S = window.SAR_SeguimientoOC, entre = S && S.habilesEntre ? S.habilesEntre : null; casos = L().ordenar((hilos || []).filter(x => (x.mensajes || []).length).map(x => L().analizarHilo(x, new Date().toISOString(), marcas[x.hilo], { entre }))); avisar(); }
     const porResponder = () => (hilos ? { n: casos.filter(c => c.estado === 'RESPONDER').length, urgentes: casos.filter(c => c.estado === 'RESPONDER' && c.urgente).length } : null);
     function avisar() { const b = document.getElementById('cb-badge'), p = porResponder(); if (b) { b.textContent = p && p.n ? String(p.n) : ''; b.style.display = p && p.n ? '' : 'none'; } window.dispatchEvent(new CustomEvent('sar-avisos')); anunciar(); }
@@ -56,7 +65,7 @@
             else {
                 const [r, m] = await Promise.all([pedir(accion), fs().getDocs(fs().collection(db(), COL))]);
                 marcas = {}; m.forEach(d => { if (d.id !== 'config') marcas[d.id] = d.data(); });
-                estado = r.estado; if (r.estado === 'ok') { hilos = r.hilos; ultima = r.ultima; armar(); }
+                estado = r.estado; if (r.estado === 'ok') { hilos = r.hilos; ultima = r.ultima; armar(); avisarMarcas(); }
             }
         } catch (e) { estado = e && e.code === 'permission-denied' ? 'sin_regla' : 'error'; }
         cargando = false; pintar();
@@ -66,13 +75,13 @@
     async function marcar(c, est, txt, extra) {
         const m0 = marcas[c.hilo] || {}, d = { estado: est, hastaMsg: c.ultimo.id, fecha: '', nota: c.nota || '', prioridad: m0.prioridad || 0, desde: m0.desde || '', revisar: est === 'REABRIR' ? '' : m0.revisar || '', visto: c.ultimo.id, ...(extra || {}), por: (window.firebaseAuth && window.firebaseAuth.currentUser && window.firebaseAuth.currentUser.email) || '', en: new Date().toISOString() }, antes = marcas[c.hilo];
         marcas[c.hilo] = d; armar(); siguiente(c.hilo); pintar();
-        try { await fs().setDoc(fs().doc(db(), COL, c.hilo), d); toast(txt, c.asunto.slice(0, 90), 'success'); } catch (e) { if (antes) marcas[c.hilo] = antes; else delete marcas[c.hilo]; armar(); pintar(); toast('No se guardó', 'Revisa la conexión y vuelve a intentarlo.', 'error'); }
+        try { await fs().setDoc(fs().doc(db(), COL, c.hilo), d); avisarMarcas(); toast(txt, c.asunto.slice(0, 90), 'success'); } catch (e) { if (antes) marcas[c.hilo] = antes; else delete marcas[c.hilo]; armar(); pintar(); toast('No se guardó', 'Revisa la conexión y vuelve a intentarlo.', 'error'); }
     }
     /** Cambia prioridad, fecha de revisión o «visto» sin tocar el estado del hilo. */
     async function ajustar(c, cambio, txt) {
         const antes = marcas[c.hilo], d = { estado: '', hastaMsg: '', fecha: '', nota: '', ...(antes || {}), ...cambio, por: (window.firebaseAuth && window.firebaseAuth.currentUser && window.firebaseAuth.currentUser.email) || '', en: new Date().toISOString() };
         marcas[c.hilo] = d; armar(); pintar();
-        try { await fs().setDoc(fs().doc(db(), COL, c.hilo), d); if (txt) toast(txt, c.asunto.slice(0, 90), 'success'); } catch (e) { if (txt) { if (antes) marcas[c.hilo] = antes; else delete marcas[c.hilo]; armar(); pintar(); toast('No se guardó', 'Revisa la conexión y vuelve a intentarlo.', 'error'); } }
+        try { await fs().setDoc(fs().doc(db(), COL, c.hilo), d); avisarMarcas(); if (txt) toast(txt, c.asunto.slice(0, 90), 'success'); } catch (e) { if (txt) { if (antes) marcas[c.hilo] = antes; else delete marcas[c.hilo]; armar(); pintar(); toast('No se guardó', 'Revisa la conexión y vuelve a intentarlo.', 'error'); } }
     }
     const visibles = () => casos.filter(c => (q.trim() ? true : enTab(c, tab)) && L().coincide(c, q));
     function siguiente(h) { const v = visibles(); sel = v.some(x => x.hilo === h) ? h : null; }

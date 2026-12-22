@@ -257,9 +257,10 @@
     /* Leslie (fase A): con SAR_BuscarFicha, «¿Es este producto?» (ID MP → código de barras → nombre → alias → parecido) en la bodega destino */
     const BF = ctx && ctx.buscarFicha !== undefined ? ctx.buscarFicha : window.SAR_BuscarFicha, decididas = new Map();
     const sarValido = (d) => { if (!d || d.fusionadoEn || d.status === 'CUARENTENA' || String(d.estado || '').toUpperCase() === 'FUSIONADO') return ''; const s = limpio(d.codigoSAR).toUpperCase(); return (s && !['#N/A', 'N/A', 'S/I', 'SIN CODIGO'].includes(s)) ? s : ''; };
+    /* mismo criterio que la ficha (buscar-ficha.js): el ID MP solo no basta; sin ese módulo, solo el mismo nombre */
     const heredarSAR = (l) => {
-      const cod = String(l.codigoMP || '').replace(/\D/g, ''), kNom = norm(l.nombre);
-      const hit = (lista || []).find(i => sarValido(i) && ((cod && String(i.codigoMP || '').replace(/\D/g, '') === cod) || norm(i.name) === kNom));
+      const H = window.SAR_BuscarFicha; if (H && H.heredarSAR) return H.heredarSAR(lista, l);
+      const kNom = norm(l.nombre), hit = (lista || []).find(i => sarValido(i) && norm(i.name) === kNom);
       return hit ? sarValido(hit) : '';
     };
     for (const [k, l] of rec.lineas.entries()) {

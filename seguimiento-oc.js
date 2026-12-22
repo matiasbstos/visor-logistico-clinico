@@ -1833,19 +1833,14 @@
             }
             const sarValOC = (d) => { const s = String((d && d.codigoSAR) || '').trim().toUpperCase(); return s && !['#N/A', 'N/A', 'S/I', 'SIN CODIGO'].includes(s) && !d.fusionadoEn && d.status !== 'CUARENTENA' && String(d.estado || '').toUpperCase() !== 'FUSIONADO' ? s : ''; };
             const normOC = (t) => String(t || '').normalize('NFD').replace(/[\u0300-\u036f]/g, '').toLowerCase().replace(/\s+/g, ' ').trim();
+            /* el ID MP es compartido: hereda solo si además el nombre coincide o se parece (buscar-ficha.js); sin ese módulo, solo el mismo nombre */
+            const heredar = (lista, g) => { const H = window.SAR_BuscarFicha; if (H && H.heredarSAR) return H.heredarSAR(lista, { nombre: g.nombre, codigoMP: g.codigo }); const x = lista.find(y => sarValOC(y) && normOC(y.name) === normOC(g.nombre)); return x ? sarValOC(x) : ''; };
             await Promise.all([...grupos.values()].map(async g => {
-                const cache = Array.isArray(window.insumosDataCache) ? window.insumosDataCache : [];
-                let hit = cache.find(x => sarValOC(x) && ((g.codigo && String(x.codigoMP || '') === g.codigo) || normOC(x.name) === normOC(g.nombre)));
-                if (hit) { g.codigoSAR = sarValOC(hit); return; }
+                g.codigoSAR = heredar(Array.isArray(window.insumosDataCache) ? window.insumosDataCache : [], g);
+                if (g.codigoSAR) return;
                 try {
-                    if (g.codigo) {
-                        const s1 = await f.getDocs(f.query(f.collection(db(), 'Insumos'), f.where('codigoMP', '==', g.codigo), f.limit(10)));
-                        s1.forEach(x => { if (!g.codigoSAR) { const s = sarValOC(x.data()); if (s) g.codigoSAR = s; } });
-                    }
-                    if (!g.codigoSAR && g.nombre) {
-                        const s2 = await f.getDocs(f.query(f.collection(db(), 'Insumos'), f.where('name', '==', g.nombre), f.limit(10)));
-                        s2.forEach(x => { if (!g.codigoSAR) { const s = sarValOC(x.data()); if (s) g.codigoSAR = s; } });
-                    }
+                    const por = async (campo, v) => (v ? (await f.getDocs(f.query(f.collection(db(), 'Insumos'), f.where(campo, '==', v), f.limit(10)))).docs.map(x => ({ id: x.id, ...x.data() })) : []);
+                    g.codigoSAR = heredar((await Promise.all([por('codigoMP', g.codigo), por('name', g.nombre)])).flat(), g);
                 } catch (e) { /* herencia opcional */ }
             }));
         }

@@ -1273,6 +1273,8 @@
     exigirBodegaActiva,
     indexarFichas,
     elegirFichaDestino,
+    resolverIdDestino,
+    listarBultosRecepcion,
     redirigirFichasArchivadas,
     idRecepcion,
     planificarRecepcionesEnLote,

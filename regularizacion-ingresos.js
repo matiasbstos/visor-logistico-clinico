@@ -1415,8 +1415,10 @@
       const codigoMP = String(($('reg-codigoMP') && $('reg-codigoMP').value) || '').replace(/\D/g, '');
       const sarValReg = (d) => { if (!d || d.fusionadoEn || d.status === 'CUARENTENA' || String(d.estado || '').toUpperCase() === 'FUSIONADO') return ''; const s = String(d.codigoSAR || '').trim().toUpperCase(); return s && !['#N/A', 'N/A', 'S/I', 'SIN CODIGO'].includes(s) ? s : ''; };
       if (!sarValReg({ codigoSAR })) {
-        const hitSar = insumosCache.find(i => sarValReg(i) && ((codigoMP && String(i.codigoMP || '').replace(/\D/g, '') === codigoMP) || norm(i.name) === norm(ctxFresco.nom)));
-        if (hitSar) codigoSAR = sarValReg(hitSar);
+        /* el ID MP es compartido: hereda solo si además el nombre coincide o se parece (buscar-ficha.js); sin ese módulo, solo el mismo nombre */
+        const H = window.SAR_BuscarFicha, hitSar = H && H.heredarSAR ? null : insumosCache.find(i => sarValReg(i) && norm(i.name) === norm(ctxFresco.nom));
+        const sarHer = H && H.heredarSAR ? H.heredarSAR(insumosCache, { nombre: ctxFresco.nom, codigoMP }) : sarValReg(hitSar);
+        if (sarHer) codigoSAR = sarHer;
       }
       const tipoInsumo = ($('reg-tipoInsumo') && $('reg-tipoInsumo').value) || 'medico';
       const purchaseType = String(($('reg-tipoCompra') && $('reg-tipoCompra').value) || 'S/I').trim() || 'S/I';

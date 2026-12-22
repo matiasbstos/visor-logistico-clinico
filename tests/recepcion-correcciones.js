@@ -106,8 +106,9 @@ t('6b recepción de OC con stock a una recepción archivada: se rechaza y la ord
   await assert.rejects(SOC.recepcionConStock(oc, { key: 'SAR', incidencias: [], hora: '10:00', fecha: '2026-12-12', ingresaStock: true, central: rec.name, texto: 'x', titulo: 'x', notificar: false, det: [{ i: 0, cantidad: 6, insumoName: 'GASA', lote: 'L1', vence: '2027-06' }], recId: 'REC-1' }), ARCH);
   assert.strictEqual((await ver('Seguimiento_OC', 'oc1')).recepciones.length, 0); assert.strictEqual(F.todos('Insumos').length, 0);
 });
+const camposReg = (nombre, bodega, idBod, mp) => ({ 'reg-insumo': el(nombre), 'reg-lote': el('LR'), 'reg-sin-lote': el(''), 'reg-vence': el('2027-09-30'), 'reg-sin-vence': el(''), 'reg-tipoInsumo': el('medico'), 'reg-cantidad': el('10'), 'reg-u-interior': el('10'), 'reg-categoria': el('Curacion'), 'reg-proveedor': el('P'), 'reg-bodega': el(bodega, { selectedOptions: [{ dataset: { id: idBod } }] }), 'reg-oc': el(''), 'reg-codigoMP': el(mp), 'reg-tipoCompra': el('S/I'), 'reg-obs': el(''), 'reg-btn-submit': el('') });
 t('6b regularización en una recepción archivada: avisa y no guarda', async () => {
-  const llenar = () => Object.assign(dom, { 'reg-insumo': el('GASA'), 'reg-lote': el('LR'), 'reg-sin-lote': el(''), 'reg-vence': el('2027-09-30'), 'reg-sin-vence': el(''), 'reg-tipoInsumo': el('medico'), 'reg-cantidad': el('10'), 'reg-u-interior': el('10'), 'reg-categoria': el('Curacion'), 'reg-proveedor': el('P'), 'reg-bodega': el(rec.name, { selectedOptions: [{ dataset: { id: rec.id } }] }), 'reg-oc': el(''), 'reg-codigoMP': el(''), 'reg-tipoCompra': el('S/I'), 'reg-obs': el(''), 'reg-btn-submit': el('') });
+  const llenar = () => Object.assign(dom, camposReg('GASA', rec.name, rec.id, ''));
   await base(); llenar(); await Reg._pruebas.recargar(); await Reg._pruebas.guardar();
   assert.strictEqual(F.todos('Insumos').reduce((s, x) => s + x.quantity, 0), 10, 'activa: sí guarda · ' + toasts.join(' | '));
   await base(); llenar(); await archivarEnOtraSesion(); await Reg._pruebas.recargar(); await Reg._pruebas.guardar();
@@ -176,14 +177,16 @@ t('1a/1b espacio final en la bodega, en sus fichas o en ambas: consolida en la f
     assert.strictEqual(await q('p'), 15); assert.strictEqual(F.todos('Insumos').length, 2);
   }
 });
+/* manejador real de «Eliminar bodega» de script.js; responde «sí» a todo */
+async function eliminarBodega(id, nombre) {
+  const src = extraer(S.slice(S.indexOf("btnDeleteBodega.addEventListener('click', ")), 'async () =>'), r = { hechos: [], avisos: [], consolidar: null };
+  const v = { ...F, db, window: { firebaseFirestore: F, SAR_BodegaRecepcion: { ...BR, abrirModalConsolidar: (b) => { r.consolidar = b.name; } } }, document: { getElementById: () => ({ dataset: { currentBodegaId: id, currentBodegaName: nombre }, classList: { remove() {} } }) }, confirm: () => true, showToast: (a, m) => r.avisos.push(m), deleteDoc: () => r.hechos.push('borrar'), updateDoc: () => r.hechos.push('archivar') };
+  await new Function(...Object.keys(v), 'return (' + src + ')')(...Object.values(v))(); return r;
+}
 t('1c traspasos y eliminar bodega ven los productos aunque la bodega tenga espacio final, sin duplicar', async () => {
   await base('Bodega Transitoria '); await ins('p', 'Bodega Transitoria', 5); await ins('p2', 'Bodega Transitoria ', 3, { name: 'OTRO' });
   assert.deepStrictEqual((await T.fichasConStock('Bodega Transitoria ')).map((x) => x.id).sort(), ['p', 'p2']); assert.deepStrictEqual((await T.fichasConStock('Bodega Transitoria')).map((x) => x.id), ['p']);
-  /* manejador real de «Eliminar bodega» de script.js */
-  const src = extraer(S.slice(S.indexOf("btnDeleteBodega.addEventListener('click', ")), 'async () =>'), hechos = [], preguntas = [];
-  const v = { ...F, db, limit: F.limit, document: { getElementById: () => ({ dataset: { currentBodegaId: 'cen', currentBodegaName: 'Bodega Transitoria ' }, classList: { remove() {} } }) }, confirm: (m) => { preguntas.push(m); return false; }, showToast() {}, deleteDoc: () => hechos.push('borrar'), updateDoc: () => hechos.push('archivar') };
-  await new Function(...Object.keys(v), 'return (' + src + ')')(...Object.values(v))();
-  assert.match(preguntas[0], /todavía tiene stock \(2 productos, 8 unidades\)/); assert.deepStrictEqual(hechos, []);
+  const r = await eliminarBodega('cen', 'Bodega Transitoria '); assert.match(r.avisos[0], /todavía tiene 8 u\. de stock \(2 producto\(s\)\)/); assert.deepStrictEqual(r.hechos, []);
 });
 t('3b/3c/3d nombre con tilde, cuarentena y repetidas: la que no adeuda y con más stock', async () => {
   await base(); await ins('p', CEN, 5, { name: 'APOSITO' }); await ins('r', rec.name, 10, { name: ' Apósito ' }); await cons(); assert.strictEqual(await q('p'), 15);
@@ -221,6 +224,47 @@ t('6c crear en lote con la recepción archivada: se ofrece Reactivar y activa la
 t('6d con una homónima archivada de la principal, usa la activa', async () => {
   await base(); await put('Bodegas', 'zzz', { name: CEN, isActive: false, archivada: true }); await put('Bodegas', 'aaa', { name: CEN, isActive: false, archivada: true }); await ins('r', rec.name, 3);
   assert.strictEqual((await BR.planificarConsolidacion(rec)).destino.id, 'cen'); assert.strictEqual((await cons()).unidades, 3);
+});
+
+// ---------------- pendientes de la primera entrega ----------------
+t('SAR: solo se hereda con el mismo ID MP y nombre igual o parecido (función común)', async () => {
+  const l = [{ id: 'f', ...FIS }, { id: 'g', name: 'GUANTE NITRILO TALLA M', codigoMP: '1234567', codigoSAR: 'SAR-000007' }];
+  assert.strictEqual(BF.heredarSAR(l, { nombre: GLU.name, codigoMP: GLU.codigoMP }), ''); assert.strictEqual(BF.heredarSAR(l, { nombre: 'Suero fisiológico 500', codigoMP: '' }), 'SAR-000001');
+  assert.strictEqual(BF.heredarSAR(l, { nombre: 'GUANTES NITRILO TALLA M', codigoMP: '1234567' }), 'SAR-000007'); assert.strictEqual(BF.heredarSAR(l, { nombre: 'GUANTE NITRILO TALLA L', codigoMP: '1234567' }), '');
+});
+t('SAR: el glucosado no toma el del fisiológico al ingresar sin OC, regularizar ni recibir una OC; el fisiológico sí', async () => {
+  const preparar = async () => { await base(); await ins('fis', 'CAM', 100, FIS); }, en = (n) => F.todos('Insumos').find((x) => x.name === n && x.location === CEN), sar = (n) => { const x = en(n); assert.ok(x, 'entró ' + n + ' · ' + toasts.join(' | ')); return x.codigoSAR || ''; };
+  for (const [nombre, esperado] of [[GLU.name, ''], [FIS.name, FIS.codigoSAR]]) {
+    await preparar(); await ingreso({ destino: { nombre: CEN, id: 'cen' }, lineas: [{ nombre, codigoMP: '2239999', modo: 'unidades', cantidad: 5, unidades: 5, lote: 'L9', vence: '01/2029' }] }); assert.strictEqual(sar(nombre), esperado, 'ingreso ' + nombre);
+    await preparar(); Object.assign(dom, camposReg(nombre, CEN, 'cen', '2239999')); await Reg._pruebas.recargar(); await Reg._pruebas.guardar(); Object.keys(dom).forEach((k) => delete dom[k]); assert.strictEqual(sar(nombre), esperado, 'regularización ' + nombre);
+    await preparar(); await put('Seguimiento_OC', 'oc1', { numeroOC: '1-1-SE26', proveedor: 'P', columnas: [{ key: 'SAR', centro: 'SAR' }], lineas: [{ descripcion: nombre, codigoMP: '2239999', dist: { SAR: 100 }, recibido: {}, ingresado: {}, entregado: {} }], recepciones: [] });
+    await SOC.recepcionConStock({ id: 'oc1', ...await ver('Seguimiento_OC', 'oc1') }, { key: 'SAR', incidencias: [], hora: '10:00', fecha: '2026-12-12', ingresaStock: true, central: CEN, texto: 'x', titulo: 'x', notificar: false, det: [{ i: 0, cantidad: 6, insumoName: nombre, lote: 'L1', vence: '2027-06' }], recId: 'REC-1' }); assert.strictEqual(sar(nombre), esperado, 'OC ' + nombre);
+  }
+});
+t('carga masiva de Excel: nada entra a una bodega archivada, ni por la elegida ni por la columna ubicación', async () => {
+  const cargar = async (bod, filas) => {
+    const malas = [], v = { ...F, db, window: { ...window, loadFirstPage() {}, SAR_BodegaRecepcion: BR, SAR_Cola: null, fefoCompare: window.fefoCompare }, auth: window.firebaseAuth, confirm: () => true, console: { error() {}, warn() {} }, showToast: window.showToast, downloadErrorReportCSV: (x) => malas.push(...x) };
+    await new Function(...Object.keys(v), 'return (' + extraer(S, 'async function executeFirestoreMassiveImport') + ')')(...Object.values(v))(filas, bod); return malas;
+  };
+  const fila = (n, u) => ({ descripcion: n, cantidad: 5, lote: 'L1', vencimiento: V, ...(u ? { ubicacion: u } : {}) });
+  await base(); await cargar(rec.name, [fila('GASA')]); assert.strictEqual(F.todos('Insumos')[0].quantity, 5);
+  await base(); await archivarEnOtraSesion(); await cargar(rec.name, [fila('GASA')]); assert.strictEqual(F.todos('Insumos').length, 0); assert.strictEqual(F.todos('Historial_Movimientos').length, 0); assert.ok(toasts.some((x) => ARCH.test(x)));
+  const malas = await cargar('', [fila('GASA', rec.name), fila('JERINGA', CEN)]); assert.match(malas[0].Motivo_Error, ARCH); assert.deepStrictEqual(F.todos('Insumos').map((x) => x.name), ['JERINGA']);
+});
+t('eliminar bodega: con stock, reservas, deuda o bultos no se elimina ni archiva; la de recepción va a Consolidar', async () => {
+  for (const [x, re] of [[{ quantity: 4 }, /4 u\. de stock/], [{ reservado: 3 }, /3 u\. reservadas/], [{ sobregiro: 6 }, /6 u\. adeudadas/]]) {
+    await base(); await ins('p', CEN, 0, x); const r = await eliminarBodega('cen', CEN); assert.match(r.avisos[0], re); assert.deepStrictEqual([r.hechos, r.consolidar], [[], null]);
+  }
+  await base(); await bulto('B1', 'r'); const r = await eliminarBodega(rec.id, rec.name); assert.match(r.avisos[0], /1 bulto\(s\) con etiqueta activa\. Usa «Consolidar» para llevar todo a Central/); assert.deepStrictEqual([r.hechos, r.consolidar], [[], rec.name]);
+  await base(); const g = F.getDocs; F.getDocs = async (y) => { if (y.path === 'Contadores') throw new Error('unavailable'); return g(y); }; assert.deepStrictEqual((await eliminarBodega('cen', CEN)).hechos, []); F.getDocs = g;
+  assert.deepStrictEqual((await eliminarBodega('cen', CEN)).hechos, ['borrar'], 'vacía: sí se elimina');
+});
+t('traspasos: la ficha unida sigue la cadena completa (una línea y lista de bodega)', async () => {
+  for (const n of [1, 4]) {
+    await base(); await ins('o', 'CAM', 40); await ins('tras_gasa__central', CEN, 0, { fusionadoEn: 'B', estado: 'FUSIONADO' }); await ins('B', CEN, 0, { name: 'GASA B', fusionadoEn: 'C', estado: 'FUSIONADO' }); await ins('C', CEN, 7, { name: 'GASA C' });
+    const rs = await T.moverVarios(Array.from({ length: n }, () => ({ id: 'o', desde: 'CAM', hasta: CEN, sel: [{ clave: L1, qty: 2 }], nota: 'x' })));
+    assert.ok(rs.every((r) => r.ok && r.destinoId === 'C'), JSON.stringify(rs)); assert.strictEqual(await q('C'), 7 + 2 * n);
+  }
 });
 
 (async () => {

@@ -125,10 +125,21 @@
     const halladas = (await Promise.all([por('codigoSAR', sar), por('name', d0.name), por('codigoMP', d0.codigoMP)])).flat();
     const x = mismaFicha(d0, [...new Map(halladas.map(y => [y.id, y])).values()]);
     if (x) return x.ref || F.doc(D, 'Insumos', x.id);
-    const base = `tras_${slug(d0.name)}__${slug(hasta)}`; let ref = F.doc(D, 'Insumos', base);
-    for (let n = 2; n < 6; n++) { const sn = await F.getDoc(ref); if (sn.exists() && sn.data().fusionadoEn) { ref = F.doc(D, 'Insumos', sn.data().fusionadoEn); if (info) info.nuevo = false; break; }   /* respaldo unido → la ficha que quedó (misma bodega) */
-      if (!sn.exists() || (sn.data().status !== 'CUARENTENA' && sn.data().estado !== 'FUSIONADO' && sn.data().status !== 'FUSIONADO')) { if (info) info.nuevo = !sn.exists(); break; } ref = F.doc(D, 'Insumos', `${base}_${n}`); }
-    return ref;
+    return fichaPorId(F, D, d0, hasta, halladas, info);
+  }
+  /** Sin coincidencia: la ficha de id fijo tras_… (o la siguiente libre). Una ficha unida lleva, por toda la cadena, a la que quedó
+   *  (resolverIdDestino de bodega-recepcion.js). fichas = [{id, data}] ya leídas; info.nuevo = la ficha todavía no existe. */
+  async function fichaPorId(F, D, d0, hasta, fichas, info) {
+    const BR = recep(), leidas = new Map(fichas.map(x => [x.id, x.data]));
+    const leer = async (id) => { if (!leidas.has(id)) { const s = await F.getDoc(F.doc(D, 'Insumos', id)); leidas.set(id, s.exists() ? s.data() : null); } return leidas.get(id); };
+    let id;
+    if (BR && BR.resolverIdDestino) id = await BR.resolverIdDestino(d0, hasta, BR.indexarFichas([]), leer);
+    else {   /* sin ese módulo: un salto */
+      const base = `tras_${slug(d0.name)}__${slug(hasta)}`; id = base;
+      for (let n = 2; n < 6; n++) { const dx = await leer(id); if (dx && dx.fusionadoEn) { id = dx.fusionadoEn; await leer(id); break; } if (!dx || fichaLibre(dx)) break; id = `${base}_${n}`; }
+    }
+    if (info) info.nuevo = !(await leer(id));
+    return F.doc(D, 'Insumos', id);
   }
   /* ---------------- 4.359 (fase 1): confirmaciones en lote ----------------
    * Antes cada línea era una operación completa en serie (~8-10 viajes a Firestore por línea). Ahora:
@@ -149,10 +160,7 @@
   async function destinoEnLista(F, D, d0, hasta, lista, info) {
     const docs = Array.isArray(lista) ? lista : lista.docs, x = mismaFicha(d0, Array.isArray(lista) ? comoFichas(lista) : lista.fichas);
     if (x) return x.ref || F.doc(D, 'Insumos', x.id);
-    const base = `tras_${slug(d0.name)}__${slug(hasta)}`; let ref = F.doc(D, 'Insumos', base);
-    for (let n = 2; n < 6; n++) { const en = docs.find(y => y.id === ref.id), dx = en ? en.data() : (await F.getDoc(ref)).data(); if (dx && dx.fusionadoEn) { ref = F.doc(D, 'Insumos', dx.fusionadoEn); if (info) info.nuevo = false; break; }
-      if (!dx || (dx.status !== 'CUARENTENA' && dx.estado !== 'FUSIONADO' && dx.status !== 'FUSIONADO')) { if (info) info.nuevo = !dx; break; } ref = F.doc(D, 'Insumos', `${base}_${n}`); }
-    return ref;
+    return fichaPorId(F, D, d0, hasta, docs.map(y => ({ id: y.id, data: y.data() })), info);
   }
   /** Destinos de varias líneas en paralelo. → [{ref} | {err}] */
   async function buscarDestinos(F, D, ls) {

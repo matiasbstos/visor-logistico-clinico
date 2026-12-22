@@ -92,6 +92,15 @@
     return ex.length === 1 ? ex[0] : null;
   }
 
+  /** Puro. Código SAR oficial que hereda una ficha nueva o sin código, de otra ficha (de cualquier bodega) del MISMO producto, o ''.
+   *  El ID de Mercado Público es compartido: solo vale si además el nombre coincide o se parece (el glucosado no toma el SAR del
+   *  fisiológico). Primero la de igual nombre. lista = [{id, name, codigoSAR, codigoMP, …}]; q = {nombre, codigoMP}. */
+  function heredarSAR(lista, q) {
+    const sarDe = (i) => { const s = String((i && i.codigoSAR) || '').trim().toUpperCase(); return s && !['#N/A', 'N/A', 'S/I', 'SIN CODIGO'].includes(s) ? s : ''; };
+    const c = candidatos((lista || []).filter(sarDe), { nombre: q && q.nombre, codigoMP: q && q.codigoMP }).filter(x => x.exacta), h = c.find(x => x.porNombre) || c[0];
+    return h ? sarDe(h.ficha) : '';
+  }
+
   const F = (ctx) => (ctx && ctx.f) || window.firebaseFirestore;
   const D = (ctx) => (ctx && ctx.db) || window.firebaseDb;
   /** Lee las fichas de Insumos de una bodega (por location y por bodegaNombre). */
@@ -185,7 +194,7 @@
     return id;
   }
 
-  const api = { norm, compacto, medidas, excluida, candidatos, automatica, leerBodega, buscar, resolver, preguntar, idLibre, MOTIVO_MIN };
+  const api = { norm, compacto, medidas, excluida, candidatos, automatica, heredarSAR, leerBodega, buscar, resolver, preguntar, idLibre, MOTIVO_MIN };
   window.SAR_BuscarFicha = api;
   if (typeof module !== 'undefined' && module.exports) module.exports = api;
 })(typeof window !== 'undefined' ? window : globalThis);

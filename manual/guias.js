@@ -72,7 +72,6 @@
             titulo: 'Orden fuera de plazo: atraso y multa',
             resumen: 'Qué hacer cuando un proveedor entrega tarde: ver los días de atraso, estimar la multa y seguir el proceso de la Circular N° 01/2026.',
             categoria: 'Ingresos',
-            vistaPrincipal: 'view-seguimiento-oc',
             vistas: ['view-seguimiento-oc'],
             version: '21.361',
             pasos: [

@@ -16,7 +16,7 @@
     /* v21.356: Existencias muestra 4 columnas y el resto va en la ficha del costado; se pueden volver a mostrar con «Columnas». */
     const OCULTAS = { 'inventory-table-body': [1, 3, 7, 8, 9] };
     const KEY = (id) => (OCULTAS[id] ? 'sar_cols_v2_' : 'sar_cols_v1_') + id;
-    const porDefecto = (id) => ({ ocultas: (OCULTAS[id] || []).slice(), anchos: {} });
+    const porDefecto = (id) => ({ ocultas: (OCULTAS[id] || []).concat(OCULTAS[id] && Number(window.innerWidth) <= 480 ? [6] : []), anchos: {} });   /* en el teléfono «Alcanza para» parte oculta */
     const leer = (id) => { try { return JSON.parse(localStorage.getItem(KEY(id))) || porDefecto(id); } catch (e) { return porDefecto(id); } };
     const guardar = (id, v) => { try { localStorage.setItem(KEY(id), JSON.stringify(v)); } catch (e) { /* sin storage */ } };
     const esc = (s) => String(s == null ? '' : s).replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));

@@ -15,7 +15,7 @@
     let previo = '';
     const out = s.split(' ').map((p) => {
       const nucleo = p.replace(/^[^0-9A-ZÁÉÍÓÚÑ]+|[^0-9A-ZÁÉÍÓÚÑ]+$/g, ''), antes = previo; previo = nucleo;
-      if (/\d/.test(p)) return p.replace(/(\d)(ML|MG|CM|MM|KG|GR|CC|MCG|LT|MT)(?![A-Z])/g, (m, d, u) => d + u.toLowerCase()).replace(/(\d)X(?=\d)/g, '$1x');
+      if (/\d/.test(p)) return p.replace(/(\d)(ML|MG|CM|MM|KG|GR|CC|MCG|LT|MT|UN)(?![A-Z])/g, (m, d, u) => d + u.toLowerCase()).replace(/(\d)X(?=\d)/g, '$1x');
       if (nucleo.length <= 1) return nucleo === 'X' || nucleo === 'Y' ? p.toLowerCase() : p;                       /* tallas S, M, L; calibre G */
       if (UNIDADES.has(nucleo)) return /\d$/.test(antes) ? p.toLowerCase() : p;
       if (SIGLAS.has(nucleo) || (nucleo.length <= 4 && !/[AEIOUÁÉÍÓÚ]/.test(nucleo))) return p;                     /* PVC, SNG, KCL */
@@ -31,6 +31,7 @@
   }
   /** Días de stock en palabras: 12 → «12 días»; 95 → «3 meses»; 800 → «más de 2 años». */
   function alcance(dias) {
+    if (dias == null || dias === '') return '';   /* desconocido no es «0 días» */
     const d = Math.floor(Number(dias)); if (!Number.isFinite(d) || d < 0) return '';
     if (d < 60) return `${d} día${d === 1 ? '' : 's'}`;
     if (d < 730) return `${Math.round(d / 30)} meses`;

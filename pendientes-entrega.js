@@ -105,11 +105,11 @@
         return grupos;
     }
 
-    let grupos = [], cargado = false, catalogoDocs = [], porRecibir = [], sinConforme = 0, sinConfirmar = 0;
+    let grupos = [], cargado = false, catalogoDocs = [], porRecibir = [], ocLeidas = false, sinConforme = null, sinConfirmar = 0;
     /** Puro: órdenes abiertas (no históricas) con mercadería recibida y sin su recepción conforme. */
     function contarSinConforme(ocs, pendientes) { return (ocs || []).filter(o => o && !o.cerrada && !o.historica && pendientes(o).length > 0).length; }
     /** Lo que muestra la portada en «Por recibir» y «Por entregar» (null hasta la primera lectura). */
-    const resumenPortada = () => cargado ? { enCamino: porRecibir.length, sinConforme, centrosAdeudados: grupos.length, productosAdeudados: grupos.reduce((t, g) => t + g.items.length, 0), sinConfirmar } : null;
+    const resumenPortada = () => cargado ? { enCamino: ocLeidas ? porRecibir.length : null, sinConforme, centrosAdeudados: grupos.length, productosAdeudados: grupos.reduce((t, g) => t + g.items.length, 0), sinConfirmar } : null;
     async function traer() {
         const f = fs();
         const [sa, si, sc, sb, sg, so] = await Promise.all([
@@ -120,7 +120,7 @@
             f.getDocs(f.query(f.collection(db(), 'Asignaciones_Ubicacion'), f.limit(3000))).catch(() => null),
             f.getDocs(f.query(f.collection(db(), 'Seguimiento_OC'), f.limit(400))).catch(() => null)
         ]);
-        { const ocs = []; if (so) so.forEach(d => ocs.push({ id: d.id, ...d.data() })); porRecibir = calcularPorRecibir(ocs); const S = window.SAR_SeguimientoOC; sinConforme = S && S.recsPendientesDeConforme ? contarSinConforme(ocs, S.recsPendientesDeConforme) : 0; }
+        { const ocs = []; if (so) so.forEach(d => ocs.push({ id: d.id, ...d.data() })); porRecibir = calcularPorRecibir(ocs); const S = window.SAR_SeguimientoOC; ocLeidas = !!so; sinConforme = so && S && S.recsPendientesDeConforme ? contarSinConforme(ocs, S.recsPendientesDeConforme) : null; }   /* si no se pudo leer: null («…»), nunca 0 */
         const actas = [], ins = [], cat = [], bod = [], asg = [];
         sa.forEach(d => actas.push({ id: d.id, ...d.data() })); si.forEach(d => ins.push(d.data())); if (sc) sc.forEach(d => cat.push({ id: d.id, ...d.data() }));
         if (sb) sb.forEach(d => bod.push({ id: d.id, ...d.data() })); if (sg) sg.forEach(d => asg.push(d.data()));

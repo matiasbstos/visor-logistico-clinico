@@ -2011,32 +2011,10 @@ document.addEventListener('DOMContentLoaded', () => {
                         </div>
                     `;
                 } else {
-                    locationsGrid.innerHTML = locKeys.map(key => {
-                        const locData = locationMap[key];
-                        return `
-                            <div class="card" style="border-left: 4px solid var(--primary); padding: 16px 20px;">
-                                <div style="display:flex; justify-content:space-between; align-items:flex-start; margin-bottom:12px;">
-                                    <div>
-                                        <div style="font-size:15px; font-weight:800; color:var(--text-main); display:flex; align-items:center; gap:6px;">
-                                            <i class="ph-fill ph-map-pin" style="color:var(--primary);"></i> ${window.escapeHTML(locData.name)}
-                                        </div>
-                                        <div style="font-size:11.5px; color:var(--text-muted); margin-top:2px;">Centro Logístico Activo</div>
-                                    </div>
-                                    <span class="card-badge green">EN OPERACIÓN</span>
-                                </div>
-                                <div style="display:grid; grid-template-columns: 1fr 1fr; gap:12px; border-top:1px solid #f1f5f9; padding-top:12px;">
-                                    <div>
-                                        <div style="font-size:11px; color:var(--text-muted); font-weight:700;">INSUMOS ÚNICOS</div>
-                                        <div style="font-size:18px; font-weight:800; color:var(--primary);">${locData.count}</div>
-                                    </div>
-                                    <div>
-                                        <div style="font-size:11px; color:var(--text-muted); font-weight:700;">TOTAL UNIDADES</div>
-                                        <div style="font-size:18px; font-weight:800; color:#059669;">${locData.totalStock.toLocaleString('es-CL')} un.</div>
-                                    </div>
-                                </div>
-                            </div>
-                        `;
-                    }).join('');
+                    const _u = (n) => Number(n || 0).toLocaleString('es-CL');
+                    const _fil = locKeys.map(key => locationMap[key]).sort((x, y) => y.totalStock - x.totalStock)
+                        .map(l => `<tr><th scope="row">${window.escapeHTML(l.name)}</th><td>${window.escapeHTML(_u(l.count))}</td><td>${window.escapeHTML(_u(l.totalStock))}</td></tr>`).join('');
+                    locationsGrid.innerHTML = `<table class="ip-ubic"><thead><tr><th scope="col">Bodega</th><th scope="col">Productos</th><th scope="col">Unidades</th></tr></thead><tbody>${_fil /* guardian-ok: escapado arriba */}</tbody></table>`;
                 }
             }
         }, (err) => {
@@ -3405,7 +3383,7 @@ document.addEventListener('DOMContentLoaded', () => {
                     ? 'badge-red-solid'
                     : (isCritical && maestro.contableTotal <= 20 ? 'badge-red-solid' : (isCritical ? 'badge-orange' : 'badge-green'));
                 const badgeDisp = maestro.disponibleTotal <= 0
-                    ? 'badge-red-solid'
+                    ? 'badge-red-solid exl-cero'
                     : (isCritical && maestro.disponibleTotal <= 20 ? 'badge-red-solid' : (isCritical ? 'badge-orange' : 'badge-green'));
 
                 const contableMarkup = `<div style="display:flex;flex-direction:column;align-items:center;gap:2px;"><span class="${badgeContable}">${Number(maestro.contableTotal).toLocaleString('es-CL')}</span>${maestro.sobregiroTotal > 0 ? `<small class="exm-sub">Adeudado: ${Number(maestro.sobregiroTotal).toLocaleString('es-CL')}</small>` : ''}</div>`;

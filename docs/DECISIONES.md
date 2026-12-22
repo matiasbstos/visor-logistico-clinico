@@ -2710,3 +2710,5 @@ Pedido del usuario (12-12): descargar el contable y el disponible en Excel, mand
 - **Nombres:** `SAR_Id.nombre` muestra «Jeringa 5 ml» en vez de «JERINGA 5 ML». Es solo visual: se guarda, se busca y se imprime igual que antes.
 - **RUT:** la tarjeta «Datos de pacientes antiguos» salió de Configuración; la herramienta queda en Configuración → «Secciones en pausa» (superadmin). El RUT del proveedor se mantiene: lo exigen la recepción conforme y las órdenes.
 - Sin cambios en `firestore.rules`.
+- **Revisión de Antigravity (rama `qa/identidad`, 4 roles × 3 anchos, 30 casos nuevos en `tests/identidad`, `existencias-etiqueta` e `inicio-pendientes`):** 8 hallazgos, todos corregidos antes de publicar. Los graves: la ficha decía «No queda en ninguna bodega» con todo el stock reservado (ahora muestra Reservado y En bodega), y el desglose ensanchaba la tabla (`max-width: 0` en su celda y desplazamiento propio). También: un conteo que no se pudo leer queda «…» y no 0; «Alcanza para» se puede activar en el teléfono; contraste AA.
+- «Estado por ubicación» pasó de tarjetas con «EN OPERACIÓN» escrito a mano a una tabla de bodegas, productos y unidades.

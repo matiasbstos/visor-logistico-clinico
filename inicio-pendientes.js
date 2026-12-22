@@ -28,7 +28,7 @@
   function enRecepcion() {
     const B = window.SAR_BodegaRecepcion, items = window.insumosDataCache; if (!B || !B.avisoDe || !Array.isArray(items) || !items.length || !(window.__sarBodegasCache || []).length) return null;
     const memo = new Map(), es = (n) => { if (!memo.has(n)) memo.set(n, !!B.avisoDe(n)); return memo.get(n); };
-    return items.filter(i => Number(i.quantity) > 0 && es(i.location || i.bodegaNombre || '')).length;
+    return items.filter(i => Number(i.quantity) > 0 && !i.fusionadoEn && String(i.estado || i.status || '').toUpperCase() !== 'FUSIONADO' && es(i.location || i.bodegaNombre || '')).length;
   }
   const col = (t, l) => `<section class="ip-col"><h3>${esc(t)}</h3>${l.map(x => `<button type="button" class="ip-fila" data-go="${esc(x.ir)}"><span>${esc(x.t)}</span><b${x.n == null ? ' class="ip-esp"' : ''}>${x.n == null ? '…' : Number(x.n).toLocaleString('es-CL')}</b></button>`).join('')}</section>`;
   function pintar() {

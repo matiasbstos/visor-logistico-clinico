@@ -39,7 +39,7 @@
   /** Texto de «Alcanza para». consumo = { dias, porDia: Map(nombre → unidades/día) } o null si no se puede leer el historial. */
   function alcanza(m, consumo, filtrada) {
     const d = num(m && m.disponibleTotal);
-    if (d <= 0) return { t: 'Sin stock', c: 'cero' };
+    if (d <= 0) return num(m && m.reservadoTotal) > 0 ? { t: 'Todo reservado', c: 'poco' } : { t: 'Sin stock', c: 'cero' };
     if (filtrada) return { t: '—', c: '', ayuda: 'Se calcula con todas las bodegas: quita el filtro de ubicación.' };
     if (!consumo) return { t: '—', c: '' };
     const dia = num(consumo.porDia.get(norm(m.name))); if (!(dia > 0)) return { t: `Sin uso en ${consumo.dias} días`, c: 'suave' };
@@ -86,14 +86,15 @@
     if (!tr || !m) { p.hidden = true; p.textContent = ''; document.body.classList.remove('exl-hoja'); return; }
     const v = vence(m), img = window.SAR_Imagenes ? window.SAR_Imagenes.thumb(m.name, { codigo: m.codigoMP, grande: true }) : '';
     const sar = m.codigoSAR && m.codigoSAR !== '#N/A' ? m.codigoSAR : '', sub = [I().nombre(m.category), m.codigoMP ? 'ID ' + m.codigoMP : '', sar].filter(Boolean).join(', ');
-    const bod = m.fichas.filter(f => num(f.enSistema) > 0 || num(f.sobregiro) > 0).map(f => `<tr data-exl-doc="${esc(f.id)}"><th scope="row">${esc(f.bodega)}</th><td class="exl-ub"></td><td class="exl-n">${fmt(f.disponible)}${num(f.sobregiro) > 0 ? `<small>adeuda ${fmt(f.sobregiro)}</small>` : ''}${num(f.reservado) > 0 ? `<small>${fmt(f.reservado)} reservadas</small>` : ''}</td></tr>`).join('');
-    const difer = num(m.contableTotal) !== num(m.disponibleTotal);
+    const bod = m.fichas.filter(f => num(f.enSistema) > 0 || num(f.sobregiro) > 0 || num(f.reservado) > 0).map(f => `<tr data-exl-doc="${esc(f.id)}"><th scope="row">${esc(f.bodega)}</th><td class="exl-ub"></td><td class="exl-n">${fmt(f.disponible)}${num(f.sobregiro) > 0 ? `<small>adeuda ${fmt(f.sobregiro)}</small>` : ''}${num(f.reservado) > 0 ? `<small>${fmt(f.reservado)} reservadas</small>` : ''}</td></tr>`).join('');
+    const par = (t1, v1, t2, v2) => `<div class="exl-r"><div class="exl-c"><span>${esc(t1)}</span><b>${esc(fmt(v1))}</b></div><div class="exl-c"><span>${esc(t2)}</span><b>${esc(fmt(v2))}</b></div></div>`;
+    const saldos = (num(m.reservadoTotal) > 0 ? par('Reservado', m.reservadoTotal, 'En bodega', m.fisicoTotal) : '') + (num(m.sobregiroTotal) > 0 ? par('Adeudado', m.sobregiroTotal, 'Contable', m.contableTotal) : '');
     p.innerHTML = `<div class="exl-cab"><span>Producto elegido</span><button type="button" class="exl-x" data-exl-cerrar aria-label="Cerrar la ficha">Cerrar</button></div>
       <div class="exl-etq${num(m.disponibleTotal) <= 0 ? ' exl-etq--cero' : ''}">
         <div class="exl-nom"><h2 title="${esc(m.name)}">${esc(I().nombre(m.name))}</h2>${sub ? `<p>${esc(sub)}</p>` : ''}</div>
         <div class="exl-r"><div class="exl-c"><span>Disponible</span><b class="exl-g">${fmt(m.disponibleTotal)}</b></div><div class="exl-c exl-foto">${img /* guardian-ok: SAR_Imagenes.thumb escapa nombre y código */}</div></div>
         <div class="exl-r"><div class="exl-c"><span>Vence primero</span><b>${esc(v.fecha || 'Sin fecha')}</b></div><div class="exl-c"><span>Lote</span><b>${esc(v.lote || 'S/L')}</b></div></div>
-        ${difer ? `<div class="exl-r"><div class="exl-c"><span>Contable</span><b>${esc(fmt(m.contableTotal))}</b></div><div class="exl-c"><span>${num(m.sobregiroTotal) > 0 ? 'Adeudado' : 'Reservado'}</span><b>${fmt(num(m.sobregiroTotal) > 0 ? m.sobregiroTotal : m.reservadoTotal)}</b></div></div>` : ''}
+        ${saldos /* guardian-ok: par() escapa con esc() */}
       </div>
       ${v.aviso ? `<p class="exl-aviso exl-aviso--${esc(v.nivel)}">${esc(v.aviso.toLowerCase().replace(/ d$/, ' días'))}</p>` : ''}
       <h3>Dónde está</h3>${bod ? `<table class="exl-donde"><tbody>${bod /* guardian-ok: escapado arriba */}</tbody></table>` : '<p class="exl-nada">No queda en ninguna bodega.</p>'}

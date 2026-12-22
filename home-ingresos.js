@@ -25,7 +25,7 @@
         const host = document.getElementById('home-ingresos'); if (!host) return;
         const f = ingresos(movs), sem = f.filter(x => Date.now() - x.t < 7 * 86400000), ver = f.slice(0, 8);
         const n = host.querySelector('[data-n]'); n.textContent = sem.length ? `${sem.length} en 7 días` : 'Sin ingresos recientes'; n.className = 'badge ' + (sem.length ? 'badge-sar-green' : 'badge-warning');
-        host.querySelector('[data-lista]').innerHTML = ver.length ? ver.map(x => `<div class="hc-fila hc-fila--info"><strong>+${x.cantidad} · ${esc(x.nombre)}</strong><span>${esc(x.bodega || 'bodega')} · ${esc(x.tipo)}${x.doc ? ' · ' + esc(String(x.doc).slice(0, 48)) : ''} · ${hace(x.t)}</span></div>`).join('')
+        host.querySelector('[data-lista]').innerHTML = ver.length ? ver.map(x => `<div class="hc-fila hc-fila--info"><strong>+${esc(x.cantidad)} ${esc(window.SAR_Id ? window.SAR_Id.nombre(x.nombre) : x.nombre)}</strong><span>${esc(x.bodega || 'bodega')} · ${esc(x.tipo)}${x.doc ? ' · ' + esc(String(x.doc).slice(0, 48)) : ''} · ${esc(hace(x.t))}</span></div>`).join('')
             : '<div class="home-empty">Aún no hay ingresos al stock registrados.</div>';
     }
     function iniciar() {

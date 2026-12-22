@@ -11,6 +11,7 @@
      obtenerPorNombre, listarActivas, avisoDe, badgeHtml, bannerHtml,
      pintarAvisoEn, planificarConsolidacion, ejecutarConsolidacion,
      archivarBodegaRecepcion, abrirModalConsolidar,
+     exigirBodegaActiva, localizarBodega, redirigirFichasArchivadas, elegirFichaDestino, indexarFichas, leerFichasDeBodega, variantesNombre,
      idRecepcion, planificarRecepcionesEnLote, crearRecepcionesEnLote, abrirModalCrearEnLote (v21.353)
    }
    ========================================================================== */
@@ -294,6 +295,131 @@
     return arr;
   }
 
+  // ---------------- Bodega archivada, nombres con espacios y ficha destino (auditoría B.A.) ----------------
+
+  /** El nombre tal cual, el recortado y el que tiene la ficha de la bodega («Bodega Transitoria » / «Bodega Transitoria»). */
+  function variantesNombre(nombre) {
+    const crudo = String(nombre == null ? '' : nombre), cat = obtenerPorNombre(crudo);
+    return [...new Set([crudo, limpio(crudo), String((cat && cat.name) || '')])].filter((x) => x.trim());
+  }
+
+  /** Todas las fichas de Insumos de una bodega (por cada variante del nombre, por páginas y sin duplicar). → {docs, truncado} */
+  async function leerFichasDeBodega(F, D, nombre) {
+    const vistas = new Map();
+    let truncado = false;
+    for (const loc of variantesNombre(nombre)) {
+      let ultimo = null;
+      for (;;) {
+        const conds = [F.where('location', '==', loc)];
+        if (ultimo) conds.push(F.startAfter(ultimo));
+        conds.push(F.limit(LIMITE));
+        const sn = await F.getDocs(F.query(F.collection(D, 'Insumos'), ...conds));
+        const pagina = [];
+        sn.forEach((ds) => pagina.push(ds));
+        pagina.forEach((ds) => { if (!vistas.has(ds.id)) vistas.set(ds.id, { id: ds.id, ref: ds.ref || F.doc(D, 'Insumos', ds.id), data: ds.data() }); });
+        if (pagina.length < LIMITE) break;
+        if (typeof F.startAfter !== 'function') { truncado = true; break; }
+        ultimo = pagina[pagina.length - 1];
+      }
+    }
+    return { docs: [...vistas.values()], truncado };
+  }
+
+  /** Ubica la ficha de una bodega: por el catálogo en memoria o, si no está cargado, leyendo Bodegas. Con dos del mismo nombre, la activa.
+   *  → {ref, id, nombre} o null (nombres sin ficha, como «En tránsito»). */
+  async function localizarBodega(destino, ctx) {
+    const o = destino && typeof destino === 'object' ? destino : { nombre: destino };
+    const F = fs(ctx), D = db(ctx), nombre = limpio(o.nombre || o.name), k = norm(nombre);
+    if (!k && !o.id) return null;
+    const lista = catalogo.length ? catalogo : await (async () => { const l = []; (await F.getDocs(F.collection(D, 'Bodegas'))).forEach((x) => l.push({ id: x.id, ...(x.data() || {}) })); return l; })();
+    const iguales = k ? lista.filter((b) => norm(b.name || b.nombre) === k) : [];
+    const b = iguales.find((x) => !esArchivada(x)) || iguales[0] || (o.id ? { id: String(o.id) } : null);
+    return b && b.id ? { ref: F.doc(D, 'Bodegas', b.id), id: b.id, nombre } : null;
+  }
+
+  function errorArchivada(nombre, bod) {
+    const principal = esRecepcionTransitoria(bod) ? limpio(bod.bodegaDestino) : '';
+    const e = new Error(`La bodega ${limpio(bod.name) || nombre} está archivada: elige ${principal || 'otra bodega'}.`);
+    e.code = 'sar/bodega-archivada';
+    return e;
+  }
+
+  /** ÚNICA comprobación de «no entra stock a una bodega archivada». Lee la bodega en el momento y lanza sar/bodega-archivada.
+   *  destino = nombre | {nombre, id} | lo que devolvió localizarBodega. ctx = {tx?, f?, db?, soloRecepcion?}: con tx, la lectura es parte
+   *  de la transacción (va antes de toda escritura). → la bodega ubicada, o null si el nombre no tiene ficha. */
+  async function exigirBodegaActiva(destino, ctx) {
+    if (!destino) return null;
+    const c = ctx || {}, g = destino.ref ? destino : await localizarBodega(destino, c);
+    if (!g) return null;
+    const s = await (c.tx ? c.tx.get(g.ref) : fs(c).getDoc(g.ref)), b = s.exists() ? s.data() : null;
+    if (b && esArchivada(b) && (!c.soloRecepcion || esRecepcionTransitoria(b))) throw errorArchivada(g.nombre, b);
+    return g;
+  }
+
+  const compacto = (t) => norm(t).replace(/[^a-z0-9]+/g, '');
+  const digitos = (v) => String(v == null ? '' : v).replace(/\D/g, '');
+
+  /** Índice de fichas [{id, ref, data}] por código SAR, ID MP y nombre: evita comparar cada producto con toda la bodega. */
+  function indexarFichas(fichas) {
+    const claves = new Map(), porId = new Map();
+    const clavesDe = (d) => {
+      const s = sarDe(d), mp = digitos(d.codigoMP);
+      return [s && 's:' + s, mp && 'm:' + mp, ...[d.name, ...(Array.isArray(d.nombresAnteriores) ? d.nombresAnteriores : [])].map((n) => compacto(n) && 'n:' + compacto(n))].filter(Boolean);
+    };
+    const idx = {
+      porId,
+      agregar(x) { porId.set(x.id, x); clavesDe(x.data || {}).forEach((k) => { if (!claves.has(k)) claves.set(k, []); claves.get(k).push(x); }); },
+      posibles(d) { return [...new Set(clavesDe({ ...d, nombresAnteriores: [] }).flatMap((k) => claves.get(k) || []))]; }
+    };
+    (fichas || []).forEach(idx.agregar);
+    return idx;
+  }
+
+  /** Puro: la ficha de la bodega destino que ES el mismo producto que d0, o null. Criterio de buscar-ficha.js: el ID de Mercado Público es
+   *  compartido y solo vale si además el nombre coincide o se parece; tallas o medidas distintas nunca. Sin ese módulo: mismo código SAR o
+   *  mismo nombre normalizado. Nunca una en cuarentena ni fusionada; con repetidas, la que no adeuda y con más stock. */
+  function elegirFichaDestino(d0, fichas) {
+    const idx = fichas && fichas.posibles ? fichas : indexarFichas(fichas);
+    const libres = idx.posibles(d0).filter((x) => fichaDestinoLibre(x.data)), sar = sarDe(d0);
+    const BF = window && window.SAR_BuscarFicha;
+    let pool;
+    if (BF && BF.candidatos) {
+      const porId = new Map(libres.map((x) => [x.id, x]));
+      pool = BF.candidatos(libres.map((x) => ({ ...x.data, id: x.id, codigoSAR: sarDe(x.data) })), { nombre: d0.name, codigoSAR: sar, codigoMP: d0.codigoMP })
+        .filter((c) => c.exacta).map((c) => ({ x: porId.get(c.id), mismoSar: c.nivel === 0, mismo: c.nivel === 0 || c.porNombre }));
+    } else {
+      pool = libres.map((x) => ({ x, mismoSar: !!sar && sarDe(x.data) === sar, mismo: compacto(x.data.name) === compacto(d0.name) })).filter((c) => c.mismoSar || c.mismo)
+        .map((c) => ({ ...c, mismo: true }));
+    }
+    /* si una tiene el mismo código SAR, no compite otra con un código SAR distinto */
+    if (pool.some((c) => c.mismoSar)) pool = pool.filter((c) => c.mismoSar || !sarDe(c.x.data));
+    pool.sort((a, b) => (b.mismo - a.mismo) || ((num(a.x.data.sobregiro) > 0) - (num(b.x.data.sobregiro) > 0)) || (b.mismoSar - a.mismoSar) || (num(b.x.data.quantity) - num(a.x.data.quantity)));
+    return pool.length ? pool[0].x : null;
+  }
+
+  /** Lo que vuelve a una ficha de una recepción ARCHIVADA (devolución de préstamo, anulación de acta) entra a la ficha equivalente de su
+   *  bodega principal. FUERA de la transacción. → Map(id → {id, redirigida, desde?, hacia?, error?}); el error lo lanza quien llama si
+   *  todavía tiene algo que devolver. */
+  async function redirigirFichasArchivadas(ids, ctx) {
+    const F = fs(ctx), D = db(ctx), out = new Map(), indices = new Map();
+    for (const id of [...new Set((ids || []).filter(Boolean))]) {
+      const s = await F.getDoc(F.doc(D, 'Insumos', id)), d = s.exists() ? s.data() : null;
+      const g = d && await localizarBodega(d.location || d.bodegaNombre, ctx), bs = g && await F.getDoc(g.ref), b = bs && bs.exists() ? bs.data() : null;
+      if (!b || !esArchivada(b) || !esRecepcionTransitoria(b)) { out.set(id, { id, redirigida: false }); continue; }
+      const desde = limpio(b.name), hacia = limpio(b.bodegaDestino);
+      try {
+        await exigirBodegaActiva(hacia, ctx);
+        if (!indices.has(hacia)) indices.set(hacia, indexarFichas((await leerFichasDeBodega(F, D, hacia)).docs));
+        const x = elegirFichaDestino(d, indices.get(hacia));
+        if (!x) { const e = new Error(`«${d.name || id}» salió de ${desde}, que está archivada, y en ${hacia} no hay una ficha del mismo producto. Crea o reactiva ese producto en ${hacia} y vuelve a intentarlo.`); e.code = 'sar/bodega-archivada'; throw e; }
+        out.set(id, { id: x.id, redirigida: true, desde, hacia });
+      } catch (error) { out.set(id, { id, redirigida: false, desde, hacia, error }); }
+    }
+    return out;
+  }
+
+  const textoDeuda = (producto, adeuda, principal) => `«${producto}» adeuda ${adeuda} u. en ${principal}. Rectifica lo adeudado de ${producto} en ${principal} (Auditoría → Contable o Salud del inventario) y vuelve a consolidar.`;
+
   function esBultoActivoEnBodega(b, nombreBodega) {
     if (!b || typeof b !== 'object') return false;
     if (b.tipo !== 'bulto') return false;
@@ -362,6 +488,7 @@
 
     const totalUnidades = items.reduce((s, it) => s + it.quantity, 0);
     const totalLotes = items.reduce((s, it) => s + it.lotes.length, 0);
+    const deudaDestino = [];   /* lo llena planificarConsolidacion, que lee la bodega principal */
     const bloqueado = reservas.length > 0 || sobregiros.length > 0 || cuarentena.length > 0;
 
     return {
@@ -374,31 +501,42 @@
       totalLotes,
       totalUnidades,
       totalBultos: bultosActivos.length,
-      bloqueos: { reservas, sobregiros, cuarentena },
+      bloqueos: { reservas, sobregiros, cuarentena, deudaDestino },
       bloqueado
     };
   }
 
   // ---------------- Consolidación en Firestore (atómica e idempotente) ----------------
 
-  async function resolverRefDestino(F, D, d0, destName, docsDestino) {
-    const sar = sarDe(d0);
-    const enLista = (pred) => (docsDestino || []).find((x) => { const dx = x.data(); return pred(dx) && fichaDestinoLibre(dx); });
-    let hit = sar ? enLista((dx) => sarDe(dx) === sar) : null;
-    if (!hit) hit = enLista((dx) => dx.name === d0.name);
-    if (!hit && d0.codigoMP) hit = enLista((dx) => dx.codigoMP === d0.codigoMP);
-    if (hit) return hit.ref || F.doc(D, 'Insumos', hit.id);
-
-    const base = `tras_${slug(d0.name)}__${slug(destName)}`;
-    let ref = F.doc(D, 'Insumos', base);
-    for (let n = 2; n < 6; n++) {
-      const en = (docsDestino || []).find((y) => y.id === ref.id);
-      const dx = en ? en.data() : ((await F.getDoc(ref)).exists() ? (await F.getDoc(ref)).data() : null);
-      if (dx && dx.fusionadoEn) { ref = F.doc(D, 'Insumos', dx.fusionadoEn); break; }
-      if (!dx || fichaDestinoLibre(dx)) break;
-      ref = F.doc(D, 'Insumos', `${base}_${n}`);
+  /** Sigue una cadena de fusiones (máx. 6 saltos, como SAR_Fusion.seguir) hasta la ficha vigente. → {id, data} o null */
+  async function seguirFusion(id, data, leer) {
+    for (let i = 0; i < 6 && data; i++) {
+      if (!data.fusionadoEn) return { id, data };
+      id = data.fusionadoEn;
+      data = await leer(id);
     }
-    return ref;
+    return null;
+  }
+
+  /** Id de la ficha de la principal que recibe d0: el mismo producto o, si no hay, el id fijo tras_… (o el siguiente libre). */
+  async function resolverIdDestino(d0, destName, idx, leerDoc) {
+    const hit = elegirFichaDestino(d0, idx);
+    if (hit) return hit.id;
+    const leer = async (id) => (idx.porId.has(id) ? idx.porId.get(id).data : leerDoc(id));
+    const sirve = (d) => fichaDestinoLibre(d) && (!d.location || norm(d.location) === norm(destName));
+    const base = `tras_${slug(d0.name)}__${slug(destName)}`;
+    for (let n = 1; n < 20; n++) {
+      const id = n === 1 ? base : `${base}_${n}`, dx = await leer(id);
+      if (!dx) return id;
+      const v = await seguirFusion(id, dx, leer);
+      /* una ficha unida lleva a la que quedó; una vigente solo sirve si es el mismo producto */
+      if (v && sirve(v.data) && (v.id !== id || elegirFichaDestino(d0, [v]))) return v.id;
+    }
+    throw new Error(`No hay una ficha libre de «${d0.name}» en ${destName}: revisa las fichas en cuarentena o unidas.`);
+  }
+
+  async function resolverRefDestino(F, D, d0, destName, idx) {
+    return F.doc(D, 'Insumos', await resolverIdDestino(d0, destName, idx, async (id) => { const s = await F.getDoc(F.doc(D, 'Insumos', id)); return s.exists() ? s.data() : null; }));
   }
 
   async function listarBultosRecepcion(F, D, nombreBodega) {
@@ -439,29 +577,40 @@
       throw new Error('La bodega de recepción no tiene una bodega destino válida.');
     }
     const F = fs(ctx), D = db(ctx);
-    const [snIns, bultos, snBod] = await Promise.all([
-      F.getDocs(F.query(F.collection(D, 'Insumos'), F.where('location', '==', origen.name), F.limit(LIMITE))),
-      listarBultosRecepcion(F, D, origen.name).catch(() => []),
+    const [lecOrigen, bultos, snBod] = await Promise.all([
+      leerFichasDeBodega(F, D, origen.name),
+      listarBultosRecepcion(F, D, origen.name).catch((e) => { throw new Error(`No se pudieron leer los bultos de ${limpio(origen.name)}: no se consolida para no dejar etiquetas sin bodega. Revisa la conexión y vuelve a intentarlo. (${(e && e.message) || e})`); }),
       F.getDocs(F.collection(D, 'Bodegas')).catch(() => null)
     ]);
     let destDoc = null;
     if (snBod) {
       snBod.forEach((ds) => {
         const b = ds.data();
-        if (b && norm(b.name) === norm(destName)) destDoc = { id: ds.id, ...b };
+        /* con dos del mismo nombre, la activa */
+        if (b && norm(b.name) === norm(destName) && (!destDoc || (esArchivada(destDoc) && !esArchivada(b)))) destDoc = { id: ds.id, ...b };
       });
     }
     if (snBod && (!destDoc || esArchivada(destDoc))) {
       throw new Error(`La bodega destino "${destName}" no existe o está archivada.`);
     }
-    const docsIns = [];
-    snIns.forEach((ds) => docsIns.push({ id: ds.id, data: ds.data() }));
     const plan = evaluarPlanConsolidacion(
       { ...origen, bodegaDestinoId: (destDoc && destDoc.id) || origen.bodegaDestinoId || '' },
-      docsIns,
+      lecOrigen.docs,
       bultos
     );
-    plan.truncado = snIns.size >= LIMITE;
+    plan.truncado = lecOrigen.truncado;
+    /* nombre tal como está en la ficha de la principal: sus productos pueden tenerlo con espacios de más */
+    plan.destino.nombreFicha = (destDoc && destDoc.name) || destName;
+    if (plan.items.length) {
+      const idx = indexarFichas((await leerFichasDeBodega(F, D, plan.destino.nombreFicha)).docs), porId = new Map(lecOrigen.docs.map((x) => [x.id, x.data]));
+      for (const it of plan.items) {
+        /* solo con lo ya leído: si la ficha se resuelve recién al ejecutar, lo revisa la transacción */
+        const x = idx.porId.get(await resolverIdDestino(porId.get(it.id), destName, idx, async () => null));
+        const adeuda = num(x && x.data.sobregiro);
+        if (adeuda > 0) plan.bloqueos.deudaDestino.push({ id: it.id, destinoId: x.id, nombre: it.name, sobregiro: adeuda, mensaje: textoDeuda(it.name, adeuda, destName) });
+      }
+      if (plan.bloqueos.deudaDestino.length) plan.bloqueado = true;
+    }
     return plan;
   }
 
@@ -498,13 +647,20 @@
     }
     const F = fs(o), D = db(o);
     const usr = usuario(o);
-    const plan = o.plan || await planificarConsolidacion(origen, o);
+    /* El plan aprobado dice QUÉ productos se mueven; bultos y bloqueos se releen al ejecutar (pudo entrar mercadería después de abrir la ventana) */
+    const fresco = await planificarConsolidacion(origen, o);
+    let plan = fresco;
+    if (o.plan) {
+      const frescos = new Map(fresco.items.map((x) => [x.id, x]));
+      plan = { ...fresco, items: o.plan.items.map((x) => ({ ...x, bultos: (frescos.get(x.id) || { bultos: [] }).bultos })) };
+    }
     if (plan.bloqueado) {
       const partes = [];
       if (plan.bloqueos.reservas.length) partes.push(`${plan.bloqueos.reservas.length} producto(s) con stock reservado`);
       if (plan.bloqueos.sobregiros.length) partes.push(`${plan.bloqueos.sobregiros.length} producto(s) con sobregiro`);
       if (plan.bloqueos.cuarentena.length) partes.push(`${plan.bloqueos.cuarentena.length} producto(s) en cuarentena`);
-      const err = new Error(`No se puede consolidar: ${partes.join(', ')}. Resuélvelos antes de consolidar.`);
+      const deudas = plan.bloqueos.deudaDestino.map((x) => x.mensaje);
+      const err = new Error([partes.length ? `No se puede consolidar: ${partes.join(', ')}. Resuélvelos antes de consolidar.` : '', ...deudas].filter(Boolean).join(' '));
       err.code = 'sar/consolidacion-bloqueada';
       err.bloqueos = plan.bloqueos;
       throw err;
@@ -522,8 +678,7 @@
     const nota = limpio(o.nota) || `Consolidación desde recepción transitoria ${origenName} hacia ${destName}`;
 
     // Preleer fichas existentes en bodega destino una sola vez
-    const snDest = await F.getDocs(F.query(F.collection(D, 'Insumos'), F.where('location', '==', destName), F.limit(2000)));
-    const docsDest = snDest.docs || [];
+    const idxDest = indexarFichas((await leerFichasDeBodega(F, D, plan.destino.nombreFicha)).docs);
     const UA = window && window.SAR_Ubicar;
     const idsAsigMap = UA && UA.idsAsignaciones && plan.items.length
       ? await UA.idsAsignaciones(plan.items.map((x) => x.id)).catch(() => ({}))
@@ -547,7 +702,7 @@
       try {
         const snO0 = await F.getDoc(refO);
         if (!snO0.exists()) { fallos.push({ name: it.name, error: 'El producto origen ya no existe.' }); continue; }
-        const refD = await resolverRefDestino(F, D, snO0.data(), destName, docsDest);
+        const refD = await resolverRefDestino(F, D, snO0.data(), destName, idxDest);
 
         const rTx = await F.runTransaction(D, async (tx) => {
           const [snO, snD, snH, snBultos, asgDocs] = await Promise.all([
@@ -582,6 +737,17 @@
 
           const movLotes = lotesAMover(dO);
           const dD = snD.exists() ? snD.data() : null;
+          /* la ficha destino pudo cambiar desde que se eligió */
+          if (dD && !fichaDestinoLibre(dD)) {
+            const err = new Error(`La ficha de «${dD.name || dO.name}» en ${destName} quedó en cuarentena o se unió con otra mientras se consolidaba: vuelve a consolidar.`);
+            err.code = 'sar/destino-cambio';
+            throw err;
+          }
+          if (dD && num(dD.sobregiro) > 0) {
+            const err = new Error(textoDeuda(dD.name || dO.name, num(dD.sobregiro), destName));
+            err.code = 'sar/consolidacion-bloqueada';
+            throw err;
+          }
           const dLim = num((dD && (dD.criticalLimit || dD.stock_minimo)) || dO.criticalLimit || dO.stock_minimo || 50);
           const dLotes = juntarLotes(dD ? lotesDeDoc(dD) : [], movLotes);
           const dQty = num(dD && dD.quantity) + qty;
@@ -636,10 +802,9 @@
             if (bd.folio) foliosMovidos.push(String(bd.folio));
           });
 
-          const ubicA = asgDocs.length && UA && UA.bajarAsignacionesTx
-            ? UA.bajarAsignacionesTx(tx, asgDocs, movLotes.map((x) => ({ lote: x.batch, vence: x.expirationDate, q: x.used })), { op: refH.id })
-            : [];
-          const ubicOri = ubicA.length ? [...new Set(ubicA.map((u) => u.codigo).filter(Boolean))].join(', ') : '';
+          /* la ficha de la recepción queda en 0: también todo lo que tenía asignado a sus ubicaciones (mismos campos que ubicar.js) */
+          asgDocs.forEach((a) => tx.update(a.ref, { cantidad: 0, ultimaOp: refH.id, actualizadoPor: usr, actualizadoEn: ahoraISO }));
+          const ubicOri = [...new Set(asgDocs.map((a) => a.codigo).filter(Boolean))].join(', ');
 
           const lotesH = movLotes.map((x) => ({
             batch: x.batch, used: x.used, expirationDate: x.expirationDate,
@@ -689,11 +854,11 @@
           bultosReubicados += rTx.bultos;
           if (rTx.creado) {
             const snNew = await F.getDoc(refD).catch(() => null);
-            if (snNew && snNew.exists()) docsDest.push(snNew);
+            if (snNew && snNew.exists()) idxDest.agregar({ id: refD.id, ref: refD, data: snNew.data() });
           }
         }
       } catch (err) {
-        fallos.push({ name: it.name, error: (err && err.message) || String(err) });
+        fallos.push({ name: it.name, error: (err && err.message) || String(err), ...(err && err.code ? { code: err.code } : {}) });
       }
       if (typeof o.onProgreso === 'function') o.onProgreso(idx + 1, plan.items.length);
     }
@@ -708,10 +873,7 @@
             if (!bs.exists()) return false;
             const bd = bs.data();
             if (!esBultoActivoEnBodega(bd, origenName)) return false;
-            const matchDest = docsDest.find((x) => {
-              const dx = x.data();
-              return fichaDestinoLibre(dx) && ((bd.codigoSAR && sarDe(dx) === sarDe(bd)) || norm(dx.name) === norm(bd.nombre));
-            });
+            const matchDest = elegirFichaDestino({ name: bd.nombre, codigoSAR: bd.codigoSAR }, idxDest);
             const upd = armarUpdateBulto(bd, origenName, destName, matchDest ? matchDest.id : '', folioCons, usr, ahoraISO);
             tx.update(refB, upd);
             return true;
@@ -724,18 +886,10 @@
       if (window.SAR_Bultos && window.SAR_Bultos.invalidarCacheBultos) window.SAR_Bultos.invalidarCacheBultos();
     }
 
-    // Verificar si la bodega quedó completamente en 0 (sin stock, sin reservas ni sobregiros)
-    let restantesStock = 0, restantesReservas = 0, restantesSobregiros = 0;
-    const snPost = await F.getDocs(F.query(F.collection(D, 'Insumos'), F.where('location', '==', origenName), F.limit(LIMITE)));
-    snPost.forEach((ds) => {
-      const d = ds.data();
-      if (!fichaActiva(d)) return;
-      if (num(d.quantity) > 0) restantesStock++;
-      if (num(d.reservado) > 0) restantesReservas++;
-      if (num(d.sobregiro) > 0) restantesSobregiros++;
-    });
-
-    const listaParaArchivar = !fallos.length && restantesStock === 0 && restantesReservas === 0 && restantesSobregiros === 0;
+    // Verificar si la bodega quedó completamente en 0 (sin stock, reservas, sobregiros ni bultos)
+    const resto = await restosDeRecepcion(F, D, origenName);
+    const restantesStock = resto.conStock, restantesReservas = resto.conReserva, restantesSobregiros = resto.conSobregiro, restantesBultos = resto.bultos;
+    const listaParaArchivar = !fallos.length && !resto.truncado && !restantesStock && !restantesReservas && !restantesSobregiros && !restantesBultos;
     return {
       consolidacionId: consolId,
       folio: folioCons,
@@ -749,8 +903,22 @@
       restantesStock,
       restantesReservas,
       restantesSobregiros,
+      restantesBultos,
       listaParaArchivar
     };
+  }
+
+  /** Lo que todavía queda en la recepción (cuenta fichas y suma unidades). sinBultos: no lee las etiquetas. */
+  async function restosDeRecepcion(F, D, nombre, sinBultos) {
+    const [lec, bultos] = await Promise.all([leerFichasDeBodega(F, D, nombre), sinBultos ? [] : listarBultosRecepcion(F, D, nombre)]);
+    const r = { stock: 0, reservas: 0, sobregiros: 0, conStock: 0, conReserva: 0, conSobregiro: 0, bultos: bultos.length, truncado: lec.truncado };
+    lec.docs.forEach(({ data: d }) => {
+      if (!fichaActiva(d)) return;
+      if (num(d.quantity) > 0) { r.stock += num(d.quantity); r.conStock++; }
+      if (num(d.reservado) > 0) { r.reservas += num(d.reservado); r.conReserva++; }
+      if (num(d.sobregiro) > 0) { r.sobregiros += num(d.sobregiro); r.conSobregiro++; }
+    });
+    return r;
   }
 
   async function archivarBodegaRecepcion(origen, opc) {
@@ -762,18 +930,14 @@
     }
     if (!origen || !origen.id || !origen.name) throw new Error('Bodega inválida para archivar.');
     const F = fs(o), D = db(o);
-    const sn = await F.getDocs(F.query(F.collection(D, 'Insumos'), F.where('location', '==', origen.name), F.limit(LIMITE)));
-    let stock = 0, reservas = 0, sobregiros = 0;
-    sn.forEach((ds) => {
-      const d = ds.data();
-      if (!fichaActiva(d)) return;
-      if (num(d.quantity) > 0) stock += num(d.quantity);
-      if (num(d.reservado) > 0) reservas += num(d.reservado);
-      if (num(d.sobregiro) > 0) sobregiros += num(d.sobregiro);
-    });
-    if (stock > 0 || reservas > 0 || sobregiros > 0) {
-      throw new Error(`No se puede archivar "${origen.name}": todavía mantiene stock (${stock} u.), reservas (${reservas} u.) o sobregiro (${sobregiros} u.).`);
-    }
+    const revisar = (r) => {
+      if (r.truncado) throw new Error(`No se puede archivar "${origen.name}": tiene demasiados productos y no se alcanzaron a leer todos.`);
+      if (r.stock > 0 || r.reservas > 0 || r.sobregiros > 0) {
+        throw new Error(`No se puede archivar "${origen.name}": todavía mantiene stock (${r.stock} u.), reservas (${r.reservas} u.) o sobregiro (${r.sobregiros} u.).`);
+      }
+      if (r.bultos > 0) throw new Error(`No se puede archivar "${origen.name}": todavía tiene ${r.bultos} bulto(s) con etiqueta activa. Consolida de nuevo para reubicarlos.`);
+    };
+    revisar(await restosDeRecepcion(F, D, origen.name));
     const usr = usuario(o);
     await F.updateDoc(F.doc(D, 'Bodegas', origen.id), {
       isActive: false,
@@ -783,6 +947,9 @@
       ...(o.consolidacionId ? { consolidacionId: o.consolidacionId } : {}),
       ...(origen.bodegaDestino ? { consolidadaEnDestino: origen.bodegaDestino } : {})
     });
+    /* un ingreso que se confirmó justo antes de archivar: se reabre y se avisa (los que vienen después ya la leen archivada) */
+    try { revisar(await restosDeRecepcion(F, D, origen.name, true)); }
+    catch (e) { await F.updateDoc(F.doc(D, 'Bodegas', origen.id), { isActive: true, archivada: false }); throw e; }
     await cargarBodegas(true, o).catch(() => {});
     return { archivada: true, id: origen.id, name: origen.name };
   }
@@ -850,11 +1017,12 @@
       const filasBloq = [
         ...plan.bloqueos.reservas.map((r) => `<tr><td>${esc(r.nombre)}</td><td><span class="brt-tag-err">Reservado</span></td><td>${Number(r.reservado)} u. (${esc(r.folios.join(', ') || 'acta pendiente')})</td></tr>`),
         ...plan.bloqueos.sobregiros.map((s) => `<tr><td>${esc(s.nombre)}</td><td><span class="brt-tag-err">Sobregiro</span></td><td>${Number(s.sobregiro)} u. adeudadas</td></tr>`),
-        ...plan.bloqueos.cuarentena.map((c) => `<tr><td>${esc(c.nombre)}</td><td><span class="brt-tag-err">Cuarentena</span></td><td>${Number(c.quantity)} u. en cuarentena</td></tr>`)
+        ...plan.bloqueos.cuarentena.map((c) => `<tr><td>${esc(c.nombre)}</td><td><span class="brt-tag-err">Cuarentena</span></td><td>${Number(c.quantity)} u. en cuarentena</td></tr>`),
+        ...plan.bloqueos.deudaDestino.map((x) => `<tr><td>${esc(x.nombre)}</td><td><span class="brt-tag-err">Adeudado en ${esc(bod.bodegaDestino)}</span></td><td>${esc(x.mensaje)}</td></tr>`)
       ].join('');
       bloqHtml = `<div class="brt-alert brt-alert--err" role="alert">
         <b>Consolidación bloqueada por resguardo de integridad</b>
-        <p>Resuelve todas las reservas activas (confirmar o anular actas EMITIDA), sobregiros o cuarentenas en <b>${esc(bod.name)}</b> antes de consolidar.</p>
+        <p>${plan.bloqueos.reservas.length || plan.bloqueos.sobregiros.length || plan.bloqueos.cuarentena.length ? `Resuelve todas las reservas activas (confirmar o anular actas EMITIDA), sobregiros o cuarentenas en <b>${esc(bod.name)}</b> antes de consolidar.` : `Lo adeudado en <b>${esc(bod.bodegaDestino)}</b> absorbería este stock y no quedaría disponible.`}</p>
         <div class="brt-table-wrap"><table class="brt-table"><thead><tr><th>Producto</th><th>Bloqueo</th><th>Detalle</th></tr></thead><tbody>${filasBloq}<!-- guardian-ok: filasBloq escapado con esc() y Number() --></tbody></table></div>
       </div>`;
     }
@@ -911,7 +1079,7 @@
             onProgreso: (n, tot) => { if (prog) prog.textContent = `Consolidando SKU ${n} de ${tot}…`; }
           });
           if (res.fallos.length) {
-            if (prog) prog.innerHTML = `<span class="brt-tag-err">Consolidación parcial: ${Number(res.movidos)} movidos, ${Number(res.fallos.length)} con error. Puedes reintentar sin duplicar lo ya transferido.</span>`;
+            if (prog) prog.innerHTML = `<span class="brt-tag-err">Consolidación parcial: ${Number(res.movidos)} movidos, ${Number(res.fallos.length)} con error. Puedes reintentar sin duplicar lo ya transferido.</span><ul class="act-hint">${res.fallos.slice(0, 8).map((x) => `<li><b>${esc(x.name)}</b>: ${esc(x.error)}</li>`).join('')}</ul>`;
             toast('Consolidación parcial', `${res.movidos} SKUs transferidos; ${res.fallos.length} con error.`, 'warning');
             btnRun.disabled = false;
             return;
@@ -963,43 +1131,51 @@
   const TIPOS_SUGERIDOS = ['principal', 'despacho', 'satelite', 'transitoria', ''];
   const idRecepcion = (destino) => 'rec-' + slug(destino);
 
-  /** Puro: qué bodegas tienen ya su recepción activa y cuáles faltan. → [{destino, destinoId, tipo, nombre, id, existe, sugerida}] */
+  /** Puro: qué bodegas tienen ya su recepción activa y cuáles faltan. → [{destino, destinoId, tipo, nombre, id, existe, reactivar, sugerida}].
+      reactivar: su rec-<slug> ya existe pero está archivada (no se marca sola: alguien la archivó a propósito). */
   function planificarRecepcionesEnLote(bodegas) {
     const l = (Array.isArray(bodegas) ? bodegas : []).filter((b) => b && limpio(b.name || b.nombre));
     const recActivas = l.filter((b) => esRecepcionTransitoria(b) && !esArchivada(b));
     const conRec = new Set(recActivas.map((b) => norm(b.bodegaDestino)));
     const nombresUsados = new Set(l.filter((b) => !esArchivada(b)).map((b) => norm(b.name || b.nombre)));
+    const idsArchivados = new Set(l.filter((b) => esRecepcionTransitoria(b) && esArchivada(b)).map((b) => b.id));
     const vistos = new Set(), plan = [];
     l.filter((b) => !esRecepcionTransitoria(b) && !esArchivada(b)).forEach((b) => {
       const destino = limpio(b.name || b.nombre), k = norm(destino);
       if (!k || vistos.has(k)) return; vistos.add(k);
       const nombre = nombreSugerido(destino), tipo = String(b.type || '').toLowerCase().trim();
       const existe = conRec.has(k) || nombresUsados.has(norm(nombre));
-      plan.push({ destino, destinoId: b.id || '', tipo, encargado: limpio(b.managerName), nombre, id: idRecepcion(destino), existe, sugerida: !existe && TIPOS_SUGERIDOS.includes(tipo) });
+      const id = idRecepcion(destino), reactivar = !existe && idsArchivados.has(id);
+      plan.push({ destino, destinoId: b.id || '', tipo, encargado: limpio(b.managerName), nombre, id, existe, reactivar, sugerida: !existe && !reactivar && TIPOS_SUGERIDOS.includes(tipo) });
     });
     return plan.sort((a, b) => a.destino.localeCompare(b.destino, 'es'));
   }
 
-  /** Crea las recepciones elegidas (solo admin). Cada una en su transacción: si el id ya existe, se omite. → {creadas:[], omitidas:[]} */
+  /** Crea las recepciones elegidas (solo admin). Cada una en su transacción: si el id ya existe activa, se omite; si está archivada y la persona
+      eligió «Reactivar» (it.reactivar), se activa la misma. → {creadas:[], reactivadas:[], omitidas:[]} */
   async function crearRecepcionesEnLote(seleccion, opc) {
     const o = opc || {};
     if (!esAdmin(o)) { const e = new Error('Solo administradores pueden crear bodegas.'); e.code = 'sar/sin-permiso'; throw e; }
     const f = fs(o), d = db(o); if (!f || !d) throw new Error('Firestore no está listo.');
-    const creadas = [], omitidas = [], usr = usuario(o), ahora = new Date().toISOString();
+    const creadas = [], reactivadas = [], omitidas = [], usr = usuario(o), ahora = new Date().toISOString();
     for (const it of (Array.isArray(seleccion) ? seleccion : [])) {
       if (!it || it.existe || !limpio(it.destino)) continue;
       const ref = f.doc(d, 'Bodegas', it.id || idRecepcion(it.destino));
       const base = construirDocBodegaRecepcion({ bodegaDestino: it.destino, bodegaDestinoId: it.destinoId, managerName: it.encargado || '' });
       const r = await f.runTransaction(d, async (tx) => {
         const s = await tx.get(ref);
-        if (s.exists()) return false;
+        if (s.exists()) {
+          if (!it.reactivar || !esRecepcionTransitoria(s.data()) || !esArchivada(s.data())) return omitidas;
+          tx.update(ref, { isActive: true, archivada: false, reactivadaPor: usr, reactivadaEnISO: ahora });
+          return reactivadas;
+        }
         tx.set(ref, { ...base, creadoEnLote: true, creadoPor: usr, creadoEnISO: ahora, createdAt: (f.serverTimestamp ? f.serverTimestamp() : ahora) });
-        return true;
+        return creadas;
       });
-      (r ? creadas : omitidas).push(base.name);
+      r.push(base.name);
     }
-    if (creadas.length) { try { await cargarBodegas(true, o); } catch (_) { /* la lista se refresca sola */ } }
-    return { creadas, omitidas };
+    if (creadas.length || reactivadas.length) { try { await cargarBodegas(true, o); } catch (_) { /* la lista se refresca sola */ } }
+    return { creadas, reactivadas, omitidas };
   }
 
   /** Modal: lista las bodegas sin recepción, con casillas (las sugeridas marcadas), y crea las elegidas. */
@@ -1008,13 +1184,13 @@
     if (!esAdmin(o)) { toast('Acceso denegado', 'Solo administradores pueden crear bodegas.', 'error'); return null; }
     const lista = await cargarBodegas(true, o);
     const plan = planificarRecepcionesEnLote(lista), faltan = plan.filter((p) => !p.existe), tienen = plan.filter((p) => p.existe);
-    if (!faltan.length) { toast('Nada que crear', 'Todas las bodegas ya tienen su bodega de recepción transitoria.', 'success'); return { creadas: [], omitidas: [] }; }
+    if (!faltan.length) { toast('Nada que crear', 'Todas las bodegas ya tienen su bodega de recepción transitoria.', 'success'); return { creadas: [], reactivadas: [], omitidas: [] }; }
     return new Promise((resolve) => {
       const ov = document.createElement('div');
       ov.className = 'sar-conf'; ov.setAttribute('role', 'dialog'); ov.setAttribute('aria-modal', 'true'); ov.setAttribute('aria-label', 'Crear bodegas de recepción');
       const fila = (p, i) => `<label style="display:flex;gap:10px;align-items:flex-start;min-height:44px;padding:8px 4px;border-bottom:1px solid #e2e8f0;cursor:pointer">
           <input type="checkbox" data-i="${i}" ${p.sugerida ? 'checked' : ''} style="margin-top:4px;width:18px;height:18px">
-          <span><strong>${esc(p.nombre)}</strong><br><small class="text-muted">Para ${esc(p.destino)}${p.tipo ? ' · ' + esc(p.tipo) : ''}</small></span></label>`;
+          <span><strong>${esc((p.reactivar ? 'Reactivar ' : '') + p.nombre)}</strong><br><small class="text-muted">${esc(p.reactivar ? 'Está archivada: se vuelve a activar la misma. ' : '')}Para ${esc(p.destino)}${p.tipo ? ' · ' + esc(p.tipo) : ''}</small></span></label>`;
       ov.innerHTML = `<div class="sar-conf__c" style="text-align:left;align-items:stretch;width:min(560px,94vw)">
           <h3 class="sar-conf__t">Crear bodegas de recepción transitoria</h3>
           <p class="sar-conf__x">Se crea una por bodega, vinculada a ella. Las bodegas existentes no se renombran ni cambian. Lo que ingrese a la recepción queda disponible y no lo absorbe lo adeudado de la bodega principal.</p>
@@ -1032,7 +1208,7 @@
         a.disabled = true; a.textContent = 'Creando…';
         try {
           const r = await crearRecepcionesEnLote(sel, o);
-          toast('Bodegas de recepción', `${r.creadas.length} creada(s)${r.omitidas.length ? ` · ${r.omitidas.length} ya existían` : ''}.`, 'success');
+          toast('Bodegas de recepción', `${r.creadas.length} creada(s)${r.reactivadas.length ? ` · ${r.reactivadas.length} reactivada(s)` : ''}${r.omitidas.length ? ` · ${r.omitidas.length} ya existían` : ''}.`, 'success');
           cerrar(r);
         } catch (err) { a.disabled = false; a.textContent = 'Crear seleccionadas'; toast('No se pudo crear', (err && err.message) || 'Error al crear.', 'error'); }
       });
@@ -1091,6 +1267,15 @@
     ejecutarConsolidacion,
     archivarBodegaRecepcion,
     abrirModalConsolidar,
+    variantesNombre,
+    leerFichasDeBodega,
+    localizarBodega,
+    exigirBodegaActiva,
+    indexarFichas,
+    elegirFichaDestino,
+    resolverIdDestino,
+    listarBultosRecepcion,
+    redirigirFichasArchivadas,
     idRecepcion,
     planificarRecepcionesEnLote,
     crearRecepcionesEnLote,

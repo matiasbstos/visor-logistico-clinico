@@ -3877,6 +3877,11 @@ document.addEventListener('DOMContentLoaded', () => {
             /* v21.231: cada fila en UNA transacción (stock + lotes + historial); se suma al registro de esa bodega (sin cambiarle la
                bodega ni el lote al producto entero); filas en orden (dos filas del mismo producto no chocan); un mismo archivo no se
                carga dos veces sin confirmar. */
+            /* no entra stock a una bodega archivada (bodega-recepcion.js): la elegida se revisa antes de empezar; cada fila, dentro de su transacción */
+            const BRec = window.SAR_BodegaRecepcion, conBRec = !!(BRec && BRec.exigirBodegaActiva), guardias = new Map();
+            if (conBRec && bodegaDestino) {
+                try { await BRec.exigirBodegaActiva(bodegaDestino); } catch (e) { showToast('No se cargó nada', e.message || String(e), 'error'); return; }
+            }
             const huella = (() => { let h = 5381; const t = JSON.stringify(data) + '|' + String(bodegaDestino || ''); for (let k = 0; k < t.length; k++) h = ((h << 5) + h + t.charCodeAt(k)) | 0; return 'import-' + (h >>> 0).toString(36) + '-' + data.length; })();
             const importId = 'XLSX-' + new Date().toISOString().slice(0, 10).replace(/-/g, '') + '-' + Math.random().toString(36).slice(2, 6).toUpperCase();
             try {
@@ -3907,7 +3912,9 @@ document.addEventListener('DOMContentLoaded', () => {
                         .sort((a, b) => (Number(b.data().quantity) || 0) - (Number(a.data().quantity) || 0));
                     const ref = cand.length ? cand[0].ref : doc(insumosRef);
                     let nuevo = false;
+                    if (conBRec && !guardias.has(bodega)) guardias.set(bodega, await BRec.localizarBodega(bodega));
                     await runTransaction(db, async (tx) => {
+                        if (guardias.get(bodega)) await BRec.exigirBodegaActiva(guardias.get(bodega), { tx });
                         const ds = cand.length ? await tx.get(ref) : null, d = ds && ds.exists() ? ds.data() : null; nuevo = !d;
                         const lotes = d ? lotesDe(d) : [], ex = lotes.find(b => b.batch === cleanBatch && String(b.expirationDate || 'N/A') === String(vence));
                         if (ex) ex.quantity = (Number(ex.quantity) || 0) + addedQty; else lotes.push({ batch: cleanBatch, quantity: addedQty, expirationDate: vence });
@@ -5298,9 +5305,12 @@ document.addEventListener('DOMContentLoaded', () => {
         const codigoLote = window.SAR_CodigoSAR ? await window.SAR_CodigoSAR.asignarLote(nombreInput.trim(), cleanBatch, formattedDate === 'N/A' ? '' : formattedDate) : '';
         /* el código ING se toma una sola vez por operación (alCodigo lo guarda en la cola): un reintento no gasta otro número */
         let codigoIngreso = p.codigoIngreso || ''; if (!codigoIngreso) { codigoIngreso = window.SAR_Gobernanza ? await window.SAR_Gobernanza.codigo('ING').catch(() => '') : ''; if (codigoIngreso && alCodigo) alCodigo(codigoIngreso); }
+        /* no entra stock a una bodega archivada (bodega-recepcion.js): se ubica aquí y se lee dentro de la transacción */
+        const BRec = window.SAR_BodegaRecepcion, guardiaBod = BRec && BRec.exigirBodegaActiva ? await BRec.localizarBodega({ nombre: destinoNombre || 'Bodega Central', id: destinoId }) : null;
         await runTransaction(db, async (transaction) => {
             const insumoRef = doc(db, 'Insumos', insumoId);
             const yaHecho = await transaction.get(auditRef); if (yaHecho.exists()) { repetido = true; return; }
+            if (guardiaBod) await BRec.exigirBodegaActiva(guardiaBod, { tx: transaction });
             let cuadradoIng = 0;   /* 4.325: lo adeudado que se cuadró con este ingreso (baja el saldo después) */
             const insumoSnap = await transaction.get(insumoRef);
 
@@ -6612,28 +6622,27 @@ document.addEventListener('DOMContentLoaded', () => {
                 const bodegaId = modal.dataset.currentBodegaId;
                 const bodegaName = modal.dataset.currentBodegaName;
 
-                // Regla: una bodega solo se elimina si no tiene stock. Con stock, se archiva (no se pierde nada).
-                let stockTotal = 0, lineasConStock = 0;
+                // Regla: con stock, reservas, deuda o bultos activos no se elimina ni se archiva: primero se vacía.
+                const BRec = window.SAR_BodegaRecepcion, queda = { stock: 0, reservas: 0, deuda: 0, bultos: 0, productos: 0 };
                 try {
-                    const snapStock = await getDocs(query(collection(db, 'Insumos'), where('location', '==', bodegaName), limit(600)));
-                    snapStock.forEach(d => { const q = (Number(d.data().quantity) || 0) + (Number(d.data().reservado) || 0) + (Number(d.data().sobregiro) || 0); if (q > 0) { stockTotal += q; lineasConStock++; } });   /* v21.235: también lo reservado y lo adeudado */
+                    if (!BRec || !BRec.listarBultosRecepcion) throw new Error('módulo de bodegas no cargado');
+                    /* el nombre de la bodega puede tener espacios de más («Bodega Transitoria »): se consulta tal cual y recortado, sin repetir fichas */
+                    const fichasBod = new Map(), pos = (v) => Math.max(0, Number(v) || 0);
+                    for (const loc of new Set([String(bodegaName || ''), String(bodegaName || '').trim().replace(/\s+/g, ' ')])) (await getDocs(query(collection(db, 'Insumos'), where('location', '==', loc)))).forEach(d => fichasBod.set(d.id, d.data()));
+                    fichasBod.forEach(d => { const s = pos(d.quantity), r = pos(d.reservado), g = pos(d.sobregiro); queda.stock += s; queda.reservas += r; queda.deuda += g; if (s + r + g > 0) queda.productos++; });
+                    queda.bultos = (await BRec.listarBultosRecepcion(window.firebaseFirestore, db, bodegaName)).length;
                 } catch (err) {
-                    showToast('No se pudo verificar', 'No se pudo comprobar el stock de la bodega; no se elimina nada.', 'error');
+                    showToast('No se pudo verificar', 'No se pudo comprobar el stock y los bultos de la bodega; no se elimina nada.', 'error');
                     return;
                 }
-                if (stockTotal > 0) {
-                    if (confirm(`La bodega "${bodegaName}" todavía tiene stock (${lineasConStock} productos, ${stockTotal} unidades), por eso no se puede eliminar.\n\n¿Quieres ARCHIVARLA? Queda inactiva, conserva su stock e historial y se puede reactivar.`)) {
-                        try {
-                            await updateDoc(doc(db, 'Bodegas', bodegaId), { isActive: false, archivada: true });
-                            showToast('Archivada', 'La bodega quedó inactiva; su stock e historial se conservan.', 'success');
-                            modal.classList.remove('active');
-                        } catch (err) {
-                            showToast('Error', 'No se pudo archivar: ' + (err.code || err.message), 'error');
-                        }
-                    }
+                if (queda.stock || queda.reservas || queda.deuda || queda.bultos) {
+                    const det = [queda.stock && `${queda.stock} u. de stock`, queda.reservas && `${queda.reservas} u. reservadas en actas`, queda.deuda && `${queda.deuda} u. adeudadas`, queda.bultos && `${queda.bultos} bulto(s) con etiqueta activa`].filter(Boolean).join(', ');
+                    const bodDoc = BRec.obtenerPorNombre(bodegaName), esRec = BRec.esRecepcionTransitoria(bodDoc);
+                    showToast('No se puede eliminar ni archivar', `La bodega "${String(bodegaName).trim()}" todavía tiene ${det}${queda.productos ? ` (${queda.productos} producto(s))` : ''}. ${esRec ? `Usa «Consolidar» para llevar todo a ${bodDoc.bodegaDestino}; al terminar podrás archivarla.` : 'Traspasa o regulariza todo antes de eliminarla.'}`, 'warning');
+                    if (esRec) { modal.classList.remove('active'); BRec.abrirModalConsolidar(bodDoc); }
                     return;
                 }
-                if (confirm(`¿Está seguro de eliminar la bodega "${bodegaName}"?\nNo tiene stock. Se perderá el registro de su infraestructura.`)) {
+                if (confirm(`¿Está seguro de eliminar la bodega "${bodegaName}"?\nNo tiene stock, reservas, deuda ni bultos. Se perderá el registro de su infraestructura.`)) {
                     try {
                         await deleteDoc(doc(db, 'Bodegas', bodegaId));
                         showToast('Eliminado', 'Bodega removida del sistema.', 'success');

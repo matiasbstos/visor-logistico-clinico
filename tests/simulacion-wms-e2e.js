@@ -1370,6 +1370,10 @@ const _watchdog = setTimeout(() => {
     () => BR.ejecutarConsolidacion(bodRecObj, { rol: 'operador', usuario: 'op@sar.cl', consolidacionId: 'e2e-cons-67' }),
     (err) => err && err.code === 'sar/sin-permiso'
   );
+  // La principal adeuda: la consolidación se bloquea hasta rectificar (antes pasaba y el stock quedaba absorbido por lo adeudado)
+  const planDeuda67 = await BR.planificarConsolidacion(bodRecObj);
+  assert.ok(planDeuda67.bloqueado && planDeuda67.bloqueos.deudaDestino.length === 1, '6.7 la principal con sobregiro debe bloquear la consolidación');
+  await window.SAR_Saldos.rectificarSobregiro(fichaTrans.id, { stockFisicoReal: num((await ver('Insumos', fichaTrans.id)).quantity), motivo: 'Conteo fisico E2E antes de consolidar la recepcion', confirmadoConteo: true, idMov: 'e2e-rect-67' });
   const planOk67 = await BR.planificarConsolidacion(bodRecObj);
   const rCons67 = await BR.ejecutarConsolidacion(bodRecObj, { rol: 'superadmin', usuario: EMAIL, consolidacionId: 'e2e-cons-67', plan: planOk67 });
   const rCons67Dup = await BR.ejecutarConsolidacion(bodRecObj, { rol: 'superadmin', usuario: EMAIL, consolidacionId: 'e2e-cons-67', plan: planOk67 });

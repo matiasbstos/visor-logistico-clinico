@@ -257,9 +257,10 @@
     /* Leslie (fase A): con SAR_BuscarFicha, «¿Es este producto?» (ID MP → código de barras → nombre → alias → parecido) en la bodega destino */
     const BF = ctx && ctx.buscarFicha !== undefined ? ctx.buscarFicha : window.SAR_BuscarFicha, decididas = new Map();
     const sarValido = (d) => { if (!d || d.fusionadoEn || d.status === 'CUARENTENA' || String(d.estado || '').toUpperCase() === 'FUSIONADO') return ''; const s = limpio(d.codigoSAR).toUpperCase(); return (s && !['#N/A', 'N/A', 'S/I', 'SIN CODIGO'].includes(s)) ? s : ''; };
+    /* mismo criterio que la ficha (buscar-ficha.js): el ID MP solo no basta; sin ese módulo, solo el mismo nombre */
     const heredarSAR = (l) => {
-      const cod = String(l.codigoMP || '').replace(/\D/g, ''), kNom = norm(l.nombre);
-      const hit = (lista || []).find(i => sarValido(i) && ((cod && String(i.codigoMP || '').replace(/\D/g, '') === cod) || norm(i.name) === kNom));
+      const H = window.SAR_BuscarFicha; if (H && H.heredarSAR) return H.heredarSAR(lista, l);
+      const kNom = norm(l.nombre), hit = (lista || []).find(i => sarValido(i) && norm(i.name) === kNom);
       return hit ? sarValido(hit) : '';
     };
     for (const [k, l] of rec.lineas.entries()) {
@@ -355,7 +356,13 @@
       } catch (_) { /* si falla la lectura previa, la tx garantiza idempotencia */ }
     }
 
+    /* No entra stock a una bodega archivada (bodega-recepcion.js). Devolución: la ficha del préstamo manda; si era de una recepción ya
+       archivada, vuelve a la ficha equivalente de su bodega principal. */
+    const BR = ctx.recepcion !== undefined ? ctx.recepcion : window.SAR_BodegaRecepcion, cBR = { f, db }, conBR = !!(BR && BR.exigirBodegaActiva);
+    if (conBR && rec.motivo !== 'devolucion') await BR.exigirBodegaActiva({ nombre: destino, id: destinoId }, cBR);   /* antes de gastar folios */
     const fichas = await resolverFichas({ ...rec, lineas }, ctx);
+    const redir = conBR ? await BR.redirigirFichasArchivadas([...fichas.values()].filter(x => x.fija).map(x => x.id), cBR) : new Map();
+    fichas.forEach((fi, k) => { const r = fi.fija && redir.get(fi.id); if (r && (r.redirigida || r.error)) fichas.set(k, { ...fi, id: r.id, original: fi.id, ...(r.error ? { errorBodega: r.error } : {}) }); });
     const CS = window.SAR_CodigoSAR, codSAR = new Map(), codLote = new Map();
     if (CS && CS.asignar) for (const l of lineas) {
       try { if (!codSAR.has(l.nombre)) codSAR.set(l.nombre, await CS.asignar(l.nombre)); if (CS.asignarLote) codLote.set(l.k, await CS.asignarLote(l.nombre, l.lote, l.vence === 'N/A' ? '' : l.vence)); } catch (e) { /* sin código: se asigna después */ }
@@ -384,7 +391,7 @@
     };
 
     const grupos = new Map();   /* id de ficha → { id, ref, nueva, lineas[] } */
-    lineas.forEach(l => { const fi = fichas.get(l.k); const g = grupos.get(fi.id) || { id: fi.id, ref: ref('Insumos', fi.id), nueva: fi.nueva, fija: !!fi.fija, pareceControlado: fi.pareceControlado, motivo: fi.motivo || '', lineas: [] }; g.lineas.push(l); grupos.set(fi.id, g); });
+    lineas.forEach(l => { const fi = fichas.get(l.k); const g = grupos.get(fi.id) || { id: fi.id, ref: ref('Insumos', fi.id), nueva: fi.nueva, fija: !!fi.fija, pareceControlado: fi.pareceControlado, motivo: fi.motivo || '', lineas: [], originales: new Set(), errorBodega: null }; g.lineas.push(l); if (fi.original) g.originales.add(fi.original); if (fi.errorBodega) g.errorBodega = fi.errorBodega; grupos.set(fi.id, g); });
     const conGtin = lineas.filter(l => l.gtin && /^\d{14}$/.test(String(l.gtin.gtin14 || '')));
     const idCat = (l) => l.codigoMP ? String(l.codigoMP).replace(/\D/g, '') : (slug(l.nombre) || 'manual');
     const usarLotesBultos = totalFoliosBultos > 180 && !!(B && B.escribirBultosEnLotes);
@@ -409,6 +416,12 @@
       const catSnaps = new Map(); for (const l of conGtin) if (!catSnaps.has(idCat(l))) catSnaps.set(idCat(l), await tx.get(ref('Catalogo_Productos', idCat(l))));
       const retornos = new Map(); if (rec.motivo === 'devolucion') for (const l of lineas) if (!retornos.has(l.prestamoId)) retornos.set(l.prestamoId, await PO.leerParaRetorno(tx, l.prestamoId, { f, db }));
 
+      const guardias = new Map();   /* id de ficha → error de su bodega (archivada), leída en esta misma transacción */
+      if (conBR) for (const g of grupos.values()) {
+        const s = snaps.get(g.id), bod = g.fija ? (s.exists() ? { nombre: s.data().location || s.data().bodegaNombre } : null) : { nombre: destino, id: destinoId };
+        try { await BR.exigirBodegaActiva(bod, { ...cBR, tx, soloRecepcion: g.fija }); } catch (e) { if (e.code !== 'sar/bodega-archivada') throw e; guardias.set(g.id, e); }
+      }
+
       // ===== REVISIONES con lo leído (antes de escribir nada) =====
       for (const g of grupos.values()) {
         const s = snaps.get(g.id), d = s.exists() ? s.data() : null;
@@ -428,10 +441,14 @@
       const yaRet = ya;
       for (const l of lineas) if (rec.motivo === 'devolucion') {
         const e = retornos.get(l.prestamoId); if (!e || !e.existe) throw error('El préstamo que te devuelven ya no existe.', 'sar/sin-prestamo');
-        const pid = e.datos && e.datos.insumoId; if (pid && grupos.has(pid) === false) throw error('La línea no corresponde a la ficha del préstamo.', 'sar/prestamo-ficha');
+        const pid = e.datos && e.datos.insumoId; if (pid && ![...grupos.values()].some(g => g.id === pid || g.originales.has(pid))) throw error('La línea no corresponde a la ficha del préstamo.', 'sar/prestamo-ficha');
         if ((Array.isArray(e.datos.retornos) ? e.datos.retornos : []).some(x => x && x.op === `${rec.opId}-${l.idL}-0`)) yaRet.add(l.k);
       }
       if (rec.motivo === 'devolucion' && yaRet.size === lineas.length) { res.repetido = true; return; }
+      for (const g of grupos.values()) if (g.lineas.some(l => !ya.has(l.k))) {
+        const e = g.errorBodega || guardias.get(g.id); if (e) throw error(e.message, e.code);
+        if (g.originales.size && snaps.get(g.id).exists() && (esCuarentena(snaps.get(g.id).data()) || snaps.get(g.id).data().fusionadoEn)) throw error(`${g.lineas[0].nombre}: su ficha cambió mientras se confirmaba. Vuelve a confirmar.`, 'sar/ficha-cambio');
+      }
       res.yaEstaban = lineas.filter(l => ya.has(l.k)).map(l => l.nombre);
       res.unidades = lineas.filter(l => !ya.has(l.k)).reduce((t, l) => t + l.q, 0);
 

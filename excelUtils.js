@@ -45,7 +45,7 @@ export const INVENTORY_SCHEMA = [
  */
 export function generarPlantillaExcel() {
     if (typeof XLSX === 'undefined') {
-        console.error("La librería XLSX no está cargada.");
+        if (window.showToast) window.showToast('Excel', 'El generador de Excel aún no carga. Revisa la conexión e intenta de nuevo.', 'warning');
         return;
     }
     

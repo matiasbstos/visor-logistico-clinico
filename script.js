@@ -2467,14 +2467,6 @@ document.addEventListener('DOMContentLoaded', () => {
             if (btn.type === 'submit' && btn.closest('form')) return;
             if (btn.id === 'btn-ia-analisis') return;
 
-            if (btn.classList.contains('page-btn')) {
-                e.preventDefault();
-                const paginationContainer = btn.parentElement;
-                paginationContainer.querySelectorAll('.page-btn').forEach(b => b.classList.remove('active'));
-                if (!btn.querySelector('i')) { btn.classList.add('active'); }
-                showToast('Paginación', 'Cambiando de página de resultados a la número ' + btn.textContent.trim(), 'info');
-                return;
-            }
         });
 
         /* ----------------------------------------------------
@@ -5939,6 +5931,7 @@ document.addEventListener('DOMContentLoaded', () => {
                     };
                 });
 
+                if (typeof XLSX === 'undefined') return showToast('Excel', 'El generador de Excel aún no carga. Revisa la conexión e intenta de nuevo.', 'warning');
                 const ws = XLSX.utils.json_to_sheet(rows);
                 const wb = XLSX.utils.book_new();
                 XLSX.utils.book_append_sheet(wb, ws, "Historial_Movimientos");
@@ -5951,6 +5944,7 @@ document.addEventListener('DOMContentLoaded', () => {
         if (btnExportPdfHistorial) {
             btnExportPdfHistorial.addEventListener('click', () => {
                 if (globalHistoryData.length === 0) return showToast('Error', 'No hay datos para exportar.', 'warning');
+                if (!window.jspdf || !window.jspdf.jsPDF) return showToast('PDF', 'El generador de PDF aún no carga. Revisa la conexión e intenta de nuevo.', 'warning');
                 showToast('Generando', 'El documento PDF se está procesando...', 'info');
 
                 const { jsPDF } = window.jspdf;
@@ -7292,6 +7286,7 @@ document.addEventListener('DOMContentLoaded', () => {
                 });
             }
 
+            if (typeof XLSX === 'undefined') return showToast('Excel', 'El generador de Excel aún no carga. Revisa la conexión e intenta de nuevo.', 'warning');
             const ws = XLSX.utils.json_to_sheet(rows);
             const wb = XLSX.utils.book_new();
             XLSX.utils.book_append_sheet(wb, ws, "Reporte");
@@ -7306,6 +7301,7 @@ document.addEventListener('DOMContentLoaded', () => {
             }
             if (!globalReportData || globalReportData.length === 0) return showToast('Error', 'No hay datos para exportar.', 'warning');
 
+            if (!window.jspdf || !window.jspdf.jsPDF) return showToast('PDF', 'El generador de PDF aún no carga. Revisa la conexión e intenta de nuevo.', 'warning');
             showToast('PDF', 'El resguardo en PDF se está procesando...', 'info');
 
             const { jsPDF } = window.jspdf;
@@ -15087,7 +15083,7 @@ function doGet(e) {
         }
 
         // 1. Transferencia Masiva al Nuevo Google Sheets
-        const btnPushAll = document.getElementById('btn-push-all-to-sheets');
+        const btnPushAll = document.getElementById('btn-push-all-to-sheets-config');
         if (btnPushAll) {
             btnPushAll.addEventListener('click', async () => {
                 const url = (inputSheetsUrl ? inputSheetsUrl.value.trim() : '') || getSheetsUrl();

@@ -1837,7 +1837,7 @@ document.addEventListener('DOMContentLoaded', () => {
                 const n = document.getElementById('dash-bandejas-count'); if (n) n.textContent = total;
                 const m = document.getElementById('dash-bandejas-meta');
                 if (m) m.innerHTML = total > 0
-                    ? `<i class="ph-bold ph-first-aid-kit"></i> ${c.EN_USO} en uso • ${c.CREADA} sin recibir • ${c.EN_RECEPCION} por cerrar`
+                    ? `<i class="ph-bold ph-first-aid-kit"></i> ${Number(c.EN_USO)} en uso • ${Number(c.CREADA)} sin recibir • ${Number(c.EN_RECEPCION)} por cerrar`
                     : '<i class="ph-bold ph-first-aid-kit"></i> Sin bandejas en curso';
                 window.renderDashboardAcciones();
             }, (err) => console.warn('[Dashboard] Bandejas no disponibles:', err.message));

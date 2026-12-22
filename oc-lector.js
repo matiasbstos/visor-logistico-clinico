@@ -428,13 +428,139 @@
         return { columnas: dist.columnas, dist: out, avisos };
     }
 
-    /** Lee el correo pegado (opcional): plazo de aceptación y de entrega. */
+    /** Extrae una oración o línea acotada alrededor de una coincidencia para mostrar el texto de origen. */
+    function extractoOrigen(texto, idx, len, max) {
+        const s = String(texto || '');
+        if (!s || idx < 0) return '';
+        let ini = Math.max(0, idx - 60);
+        const salAntes = Math.max(s.lastIndexOf('\n', idx), s.lastIndexOf('.', Math.max(0, idx - 1)));
+        if (salAntes >= ini) ini = salAntes + 1;
+        let fin = Math.min(s.length, idx + (len || 0) + 140);
+        const salDesp = s.indexOf('\n', idx + (len || 0));
+        if (salDesp > idx && salDesp < fin) fin = salDesp;
+        const ptoDesp = s.indexOf('.', idx + (len || 0) + 12);
+        if (ptoDesp > idx && ptoDesp < fin) fin = ptoDesp + 1;
+        return limpiar(s.slice(ini, fin)).slice(0, max || 260);
+    }
+
+    /** Valida fecha ISO real (evita fechas imposibles como 2026-02-31). */
+    function fechaValidaISO(raw) {
+        const iso = fechaFlexibleISO(raw);
+        const m = /^(\d{4})-(\d{2})-(\d{2})$/.exec(iso || '');
+        if (!m) return '';
+        const y = Number(m[1]), mo = Number(m[2]), d = Number(m[3]);
+        if (y < 2020 || y > 2035 || mo < 1 || mo > 12 || d < 1 || d > 31) return '';
+        const dt = new Date(y, mo - 1, d);
+        return (dt.getFullYear() === y && dt.getMonth() === mo - 1 && dt.getDate() === d) ? iso : '';
+    }
+
+    /** Regla de multa por atraso, con su texto literal: porcentaje por día, tipo de día, topes, entregas parciales y plazos. null si no hay un porcentaje por día.
+        Se busca primero bajo el título «MULTAS Y SANCIONES:» (en los TDR de la Corporación, el mismo tema aparece antes en «forma de pago»). */
+    function reglaMultas(texto) {
+        const t = String(texto || ''), i = t.search(/(?:^|\n)\s*(?:[IVX]{1,5}\.|\d{1,2}[.)])?\s*MULTAS(?:\s+Y\s+SANCIONES)?\s*:/), sec = i >= 0 ? t.slice(i, i + 6000) : t;
+        const n = (x) => Number(String(x).replace(',', '.'));
+        /* Dos órdenes posibles: «1% … por cada día hábil» y «por cada día de atraso … 1%». La cola corta antes de la fila siguiente de la tabla (« 2 Por incumplimiento…»). */
+        const cola = '(?:(?!\\s\\d{1,2}\\s+(?:Por|Incumpl|Realiz|Entreg|Atras)\\b)(?:[^.;\\n]|\\.(?=\\d))){0,110}', N = '(\\d+(?:[.,]\\d+)?)\\s*%';
+        const d = new RegExp(N + '(?:[^%.;\\n]|\\.(?=\\d)){0,90}?(?:por\\s+cada\\s+d[ií]a|por\\s+d[ií]a|diari[oa])' + cola, 'i').exec(sec)
+            || new RegExp('por\\s+cada\\s+d[ií]a(?:[^%.;\\n]|\\.(?=\\d)){0,140}?' + N + cola, 'i').exec(sec);
+        if (!d || !(n(d[1]) > 0 && n(d[1]) <= 20)) return null;
+        const r = { pct: n(d[1]), pctTxt: d[1], habiles: !/corrid/i.test(d[0]), topeDias: 0, topePct: 0, parcialPct: 0, base: /neto/i.test(d[0]) ? 'neto' : '', descargosDias: 0, pagoDias: 0, texto: '' };
+        const td = /tope\s+(?:m[aá]ximo\s+)?(?:de\s+)?(\d{1,3})\s+d[ií]as/i.exec(d[0]); if (td) r.topeDias = Number(td[1]);
+        const resto = sec.slice(0, d.index) + ' '.repeat(d[0].length) + sec.slice(d.index + d[0].length);
+        const tp = /(?:no\s+podr[aá]n?\s+exceder|tope(?:\s+m[aá]ximo)?|m[aá]ximo)[^%\n]{0,70}?(\d+(?:[.,]\d+)?)\s*%(?:[^.\n]|\.(?=\w\.?)){0,75}/i.exec(resto) || /(?:tope(?:\s+m[aá]ximo)?|m[aá]ximo)[^%\n]{0,40}?(\d+(?:[.,]\d+)?)\s*%/i.exec(d[0]); if (tp) r.topePct = n(tp[1]);
+        const pa = /entregas?\s+parcial[^%\n]{0,120}?(\d+(?:[.,]\d+)?)\s*%/i.exec(sec) || /(\d+(?:[.,]\d+)?)\s*%[^%\n]{0,80}entregas?\s+parcial/i.exec(sec); if (pa) r.parcialPct = n(pa[1]);
+        const de = /(\d{1,2})\s+d[ií]as\s+h[aá]biles[^.\n]{0,40}descargos/i.exec(t); if (de) r.descargosDias = Number(de[1]);
+        const pg = /multas?\s+deber[aá]n?\s+ser\s+pagadas?[^.\n]{0,60}?(\d{1,2})\s+d[ií]as/i.exec(t); if (pg) r.pagoDias = Number(pg[1]);
+        r.texto = [limpiar(d[0]), tp && !d[0].includes(tp[0]) ? limpiar(tp[0]) : ''].filter(Boolean).join(' […] ').slice(0, 400);
+        return r;
+    }
+
+    /** Lee correo pegado, correos previos o PDF de Términos de Referencia (TDR): plazos, aceptación, multas, contraparte y horario, con su texto de origen. Dato no encontrado = vacío, nunca inventado. */
     function extraerCorreo(texto) {
-        const t = String(texto || ''), out = {};
-        let m = /plazo\s+para\s+aceptar[^:]*:\s*(\d+)\s*horas?/i.exec(t); if (m) out.aceptarHoras = Number(m[1]);
-        m = /(?:d[ií]as\s+de\s+entrega)[^:]*:\s*(\d+)\s*d[ií]as?\s*h[aá]biles?/i.exec(t) || /entrega[^.\n]{0,40}?(\d+)\s*d[ií]as?\s*h[aá]biles?/i.exec(t); if (m) out.entregaDias = Number(m[1]);
-        m = /contraparte\s+t[eé]cnica\s*:?\s*([^\n.]+)/i.exec(t); if (m) out.contraparte = limpiar(m[1]);
-        m = /horario\s*:?\s*([^\n]+)/i.exec(t); if (m) out.horario = limpiar(m[1]);
+        const crudo = String(texto || ''), out = {}, origenes = {};
+        /* El PDF corta las frases en varias líneas: se unen (1 carácter por 1, para no mover posiciones) si la siguiente sigue en minúscula, cifra o paréntesis. */
+        const t = crudo.replace(/([^\n.:;])\n(?=[a-záéíóúñ0-9(%])/g, '$1 ');
+        const n = t.replace(/\((\s*\d{1,3}\s*)\)/g, ' $1 ');   // «tres (3) días» → «tres  3  días», mismo largo
+        const reg = (campo, val, match) => {
+            out[campo] = val;
+            if (match && typeof match.index === 'number') origenes[campo] = extractoOrigen(t, match.index, match[0].length);
+        };
+        let m = /plazo\s+para\s+aceptar[^:\n]{0,40}:\s*(\d{1,3})\s*(?:horas?|hrs?\.?)/i.exec(n)
+            || /plazo\s+(?:m[aá]ximo\s+)?(?:de|para)\s+aceptaci[oó]n[^.\n]{0,60}?(\d{1,3})\s*(?:\([^)]*\)\s*)?(?:horas?|hrs?\.?)/i.exec(n)
+            || /aceptar\s+(?:la\s+)?(?:orden(?:\s+de\s+compra)?|oc)[^.\n]{0,70}?(\d{1,3})\s*(?:\([^)]*\)\s*)?(?:horas?|hrs?\.?)/i.exec(n)
+            || /(\d{1,3})\s*(?:horas?|hrs?\.?)\s*(?:h[aá]biles|corridas)?\s*(?:para\s+(?:aceptar|la\s+aceptaci[oó]n)|contadas\s+desde\s+la\s+emisi[oó]n[^.\n]{0,30}?acept)/i.exec(n);
+        if (m) {
+            const h = Number(m[1]);
+            if (h >= 1 && h <= 720) reg('aceptarHoras', h, m);
+        }
+
+        /* Primera coincidencia que hable de la entrega de la orden: no de la reposición por rechazo ni de facturas o pagos. */
+        const deEntrega = (fuentes) => {
+            for (const f of fuentes) {
+                const re = new RegExp(f, 'gi'); let x;
+                while ((x = re.exec(n)) !== null) {
+                    const frase = extractoOrigen(t, x.index, x[0].length);
+                    if (!/rechaz|reemplaz|reposici|repon|devoluci|canje/i.test(frase) && !/factur|pago/i.test(x[0])) return x;
+                    if (re.lastIndex === x.index) re.lastIndex++;
+                }
+            }
+            return null;
+        };
+        const N = '(\\d{1,3})\\s*(?:\\([^)]*\\)\\s*)?d[ií]as?\\s*';
+        m = deEntrega(['(?:d[ií]as\\s+de\\s+entrega)[^:\\n]{0,35}:\\s*' + N + 'h[aá]biles?',
+            'plazo\\s+(?:m[aá]ximo\\s+)?(?:de\\s+)?(?:entrega|despacho)[^.\\n]{0,80}?' + N + 'h[aá]biles?',
+            '(?:entrega|despacho|entregar[aá]?|despachar[aá]?)[^.\\n]{0,60}?' + N + 'h[aá]biles?']);
+        if (m) {
+            const d = Number(m[1]);
+            if (d >= 1 && d <= 180) reg('entregaDias', d, m);
+        } else {
+            const mc = deEntrega(['(?:plazo\\s+(?:m[aá]ximo\\s+)?(?:de\\s+)?(?:entrega|despacho)|entrega|despacho)[^.\\n]{0,70}?' + N + 'corridos?']);
+            if (mc) {
+                const dc = Number(mc[1]);
+                if (dc >= 1 && dc <= 365) reg('entregaDiasCorridos', dc, mc);
+            }
+        }
+
+        const reF = '(\\d{4}-\\d{1,2}-\\d{1,2}|\\d{1,2}[\\/\\-.]\\d{1,2}[\\/\\-.]\\d{4}|\\d{1,2}\\s+de\\s+[a-z\u00e1\u00e9\u00ed\u00f3\u00fa\u00f1]{3,10}\\s+(?:del?\\s+)?\\d{4})';
+        const mAc = new RegExp('(?:fecha\\s+(?:de\\s+)?aceptaci[oó]n(?:\\s+(?:de\\s+la\\s+)?(?:oc|orden(?:\\s+de\\s+compra)?))?|orden\\s+(?:de\\s+compra\\s+)?aceptada(?:\\s+por\\s+el\\s+proveedor)?(?:\\s+el|\\s+con\\s+fecha)?|aceptada\\s+(?:por\\s+el\\s+proveedor\\s+)?(?:el|con\\s+fecha))\\s*[:\\-]?\\s*' + reF, 'i').exec(t);
+        if (mAc && !/\b(?:no|sin|a[uú]n|todav[ií]a|rechazada)\b[^.\n]{0,30}$/i.test(t.slice(Math.max(0, mAc.index - 40), mAc.index))) {
+            const iso = fechaValidaISO(mAc[1]);
+            if (iso) reg('aceptada', iso, mAc);
+        }
+
+        const regla = reglaMultas(t);
+        if (regla) { out.multas = regla.texto; origenes.multas = regla.texto; out.multaRegla = regla; out.multaPct = regla.pctTxt + '%'; delete regla.pctTxt; if (regla.topePct) out.multaTope = regla.topePct + '%'; }
+        else {
+            const mMul = /(?:multas?|sanci[oó]n(?:es)?\s+por\s+atraso|penalidad(?:es)?)[^.\n]{0,220}?(?:\d+(?:[.,]\d+)?\s*%|\b(?:utm|uf)\b|por\s+cada\s+d[ií]a|tope\s+(?:m[aá]ximo)?|atraso|incumplimiento)(?:[^.\n]|\.(?=\d)){0,220}/i.exec(t);
+            if (mMul) {
+                const sig = /^[.\s]{1,3}[^.\n]{0,60}\b(?:tope|m[aá]ximo)[^.\n]{0,60}\d+(?:[.,]\d+)?\s*%/i.exec(t.slice(mMul.index + mMul[0].length));   // el tope suele venir en la frase siguiente
+                const txtM = extractoOrigen(t, mMul.index, mMul[0].length + (sig ? sig[0].length : 0), 400);
+                if (txtM) {
+                    out.multas = txtM; origenes.multas = txtM;
+                    const mPct = /(\d+(?:[.,]\d+)?\s*%)\s*(?:por\s+cada\s+d[ií]a|diari[oa]|del\s+(?:valor|monto|neto|total))/i.exec(txtM) || /(\d+(?:[.,]\d+)?\s*%)/i.exec(txtM);
+                    if (mPct) out.multaPct = mPct[1].replace(/\s+/g, '');
+                    const mTop = /(?:tope(?:\s+m[aá]ximo)?|m[aá]ximo|hasta\s+un)\s*(?:del?\s+(?:un\s+)?)?(\d+(?:[.,]\d+)?\s*%)/i.exec(txtM);
+                    if (mTop) out.multaTope = mTop[1].replace(/\s+/g, '');
+                }
+            }
+        }
+
+        m = /contraparte\s+t[eé]cnica\s*:?\s*([^\n.]+)/i.exec(t);
+        if (m) {
+            let v = limpiar(m[1]);
+            const q = /contraparte\s+t[eé]cnica[^.\n]{0,160}?\bser[aá]\s+(?:el\s+|la\s+)?([A-ZÁÉÍÓÚÑ][^,.;\n]{2,60}?)(?=\s+(?:director|encargad|jef[ea]|coordinador|contacto|correo|fono)|[,.;\n])/.exec(t);   // «…será Nombre Apellido directora técnica…»
+            if (q) v = limpiar(q[1]);
+            if (v && v.length <= 90) reg('contraparte', v, m);
+        }
+        m = /horario(?:\s+de\s+(?:recepci[oó]n|atenci[oó]n|entrega))?\s*:?\s*([^\n]+)/i.exec(t); if (m) reg('horario', limpiar(m[1]), m);
+        /* «Identificación del oferente», al pie del TDR firmado: el contacto directo del proveedor */
+        const iOf = t.search(/identificaci[oó]n\s+del\s+oferente/i);
+        if (iOf >= 0) {
+            const of = t.slice(iOf, iOf + 1200), co = /[\w.+-]+@[\w-]+(?:\.[\w-]+)+/.exec(of), te = /(?:tel[eé]fono|fono|celular)\s*:?\s*(\+?[\d][\d\s()-]{6,16}\d)/i.exec(of);
+            const partes = []; if (co) { out.proveedorCorreo = co[0].toLowerCase(); partes.push(out.proveedorCorreo); } if (te) { out.proveedorTelefono = te[1].replace(/[^\d+]/g, ''); partes.push(out.proveedorTelefono); }
+            if (partes.length) { out.proveedorContacto = partes.join(' / '); origenes.proveedorContacto = 'Identificación del oferente: ' + partes.join(' / '); }
+        }
+        if (Object.keys(origenes).length) out.origenes = origenes;
         return out;
     }
 
@@ -1979,11 +2105,12 @@
         });
         return pdfjsP;
     }
-    async function itemsDePDF(buffer) {
+    async function itemsDePDF(buffer, maxPaginas) {
         const lib = await cargarPdfJs();
         const pdf = await lib.getDocument({ data: buffer.slice(0) }).promise;
         const out = []; let offset = 0;
-        for (let p = 1; p <= Math.min(pdf.numPages, 12); p++) {
+        const limite = Math.min(pdf.numPages, Number(maxPaginas) > 0 ? Number(maxPaginas) : 12);
+        for (let p = 1; p <= limite; p++) {
             const page = await pdf.getPage(p), vp = page.getViewport({ scale: 1 }), tc = await page.getTextContent();
             const m = vp.transform;
             tc.items.forEach(i => {
@@ -2356,6 +2483,56 @@
     }
     async function leerDistribucion(file) { const r = await leerArchivo(file); if (r.tipo === 'OC_MP') throw new Error('Ese archivo es una orden de compra: súbelo en el primer recuadro (el cuadro va aquí).'); if (r.tipo !== 'DIST_OC') throw new Error('Ese archivo no es un cuadro de distribución (busco columnas "MEMO N° …", FINANCIAMIENTO y CDP).'); return r; }
 
-    window.SAR_Lector = { cargarPdfJs, cargarTesseract, leerHoja, extraerDistribucionExcel, extraerOCExcel, esExcel, esImagen, leer, leerArchivo, leerDistribucion, leerOCEscaneada, leerConOCRBrowser, itemsDeTesseract, normalizarOCEscaneada, separarFinanciamientoYCentro, esOCGenerica, parsearSublineaEnsus, folioDesdeNombreArchivo, contarRuidoOCR, limpiarDescripcionOCR, guiaConTextoConfiable, puntajeGuia, fusionarGuiasOCR, reconoceGuiaEnsus, extraerGuiaEnsus, reconoceGuiaSII, extraerGuiaSII, consolidarGuiasEnOC, reconoceOC_OCR, extraerOC_OCR, reconoceFacturaReutter, extraerFacturaReutter, reconoceFacturaSII, extraerFacturaSII, paginaConContenido, paginasDeArchivo, canvasesDeArchivo, montoOCR, fechaFlexibleISO, extraerDistribucion, extraerDistribucionB, unirDistribucion, detectar, extraerOC, extraerCorreo, lineas, LECTORES };
+    /** Lee un PDF o imagen de Términos de Referencia (TDR) usando pdf.js (y OCR local si viene escaneado) y propone plazos/multas con extraerCorreo. */
+    async function leerTDR(file, opts) {
+        if (!file) throw new Error('Falta el archivo de Términos de Referencia.');
+        const onProgreso = opts && typeof opts.onProgreso === 'function' ? opts.onProgreso : null;
+        let texto = '', modo = 'PDF', paginas = 0;
+        const avisos = [];
+        const buf = await file.arrayBuffer();
+        if (!esImagen(file)) {
+            if (onProgreso) onProgreso('Leyendo texto del PDF de Términos de Referencia…');
+            try {
+                const items = await itemsDePDF(buf, 20);
+                texto = lineas(items).map(l => l.texto).join('\n');
+            } catch (e) {
+                avisos.push('No se pudo leer la capa de texto del PDF; intentando OCR local.');
+            }
+        }
+        if (texto.trim().length < 80) {
+            modo = 'OCR';
+            if (onProgreso) onProgreso('TDR escaneado o imagen: ejecutando OCR local en el navegador…');
+            const pags = await canvasesDeArchivo(file, buf, 2.0);
+            paginas = pags.length;
+            if (!pags.length) throw new Error('No se encontraron páginas legibles en el archivo TDR.');
+            const T = await cargarTesseract();
+            const worker = await T.createWorker('spa', 1, {
+                logger: (m) => {
+                    if (!onProgreso || !m) return;
+                    if (m.status === 'recognizing text') {
+                        onProgreso(`Leyendo TDR con OCR local (${Math.round((Number(m.progress) || 0) * 100)}%)…`);
+                    }
+                }
+            });
+            const partes = [];
+            try {
+                for (let i = 0; i < pags.length; i++) {
+                    if (onProgreso) onProgreso(`Leyendo página ${i + 1} de ${pags.length} del TDR con OCR local…`);
+                    const res = await worker.recognize(pags[i].canvas);
+                    const tx = (res && res.data && res.data.text) || '';
+                    if (tx.trim()) partes.push(tx);
+                }
+            } finally {
+                await worker.terminate().catch(() => {});
+            }
+            texto = partes.join('\n');
+        }
+        const datos = extraerCorreo(texto);
+        const encontrados = ['aceptarHoras', 'entregaDias', 'entregaDiasCorridos', 'aceptada', 'multas', 'proveedorContacto', 'contraparte', 'horario'].filter(k => datos[k] != null && datos[k] !== '');
+        if (!encontrados.length) avisos.push('No se detectaron plazos, aceptación ni cláusula de multas explícitas en este TDR. El archivo igual quedará adjunto a la orden.');
+        return { tipo: 'TDR_OC', modo, paginas, textoLen: texto.length, datos, avisos };
+    }
+
+    window.SAR_Lector = { cargarPdfJs, cargarTesseract, leerHoja, extraerDistribucionExcel, extraerOCExcel, esExcel, esImagen, leer, leerArchivo, leerDistribucion, leerTDR, leerOCEscaneada, leerConOCRBrowser, itemsDeTesseract, normalizarOCEscaneada, separarFinanciamientoYCentro, esOCGenerica, parsearSublineaEnsus, folioDesdeNombreArchivo, contarRuidoOCR, limpiarDescripcionOCR, guiaConTextoConfiable, puntajeGuia, fusionarGuiasOCR, reconoceGuiaEnsus, extraerGuiaEnsus, reconoceGuiaSII, extraerGuiaSII, consolidarGuiasEnOC, reconoceOC_OCR, extraerOC_OCR, reconoceFacturaReutter, extraerFacturaReutter, reconoceFacturaSII, extraerFacturaSII, paginaConContenido, paginasDeArchivo, canvasesDeArchivo, montoOCR, fechaFlexibleISO, extraerDistribucion, extraerDistribucionB, unirDistribucion, detectar, extraerOC, extraerCorreo, reglaMultas, lineas, LECTORES };
     if (typeof module !== 'undefined') module.exports = window.SAR_Lector;
 })(typeof window !== 'undefined' ? window : globalThis, typeof document !== 'undefined' ? document : {});

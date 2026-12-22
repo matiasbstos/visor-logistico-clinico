@@ -67,6 +67,23 @@
             ]
         },
 
+        {
+            id: 'atraso-multa',
+            titulo: 'Orden fuera de plazo: atraso y multa',
+            resumen: 'Qué hacer cuando un proveedor entrega tarde: ver los días de atraso, estimar la multa y seguir el proceso de la Circular N° 01/2026.',
+            categoria: 'Ingresos',
+            vistas: ['view-seguimiento-oc'],
+            version: '21.361',
+            pasos: [
+                { t: 'Mira el aviso', x: 'La campana y el Inicio muestran las órdenes fuera de plazo, las que vencen hoy o mañana y las multas detenidas.', img: null },
+                { t: 'Abre la orden', x: 'El bloque «Atraso y multa» cuenta los días hábiles de cada entrega. Necesita la fecha de aceptación de la orden.', img: null },
+                { t: 'Revisa la regla del TDR', x: 'Copia el porcentaje por día y los topes del TDR. Escribe el neto de cada entrega (está en la guía). El monto es una estimación. Si el TDR no tiene cláusula de multa, consulta a Jurídica.', img: null },
+                { t: 'Notifica al proveedor', x: '«Copiar notificación» entrega el texto listo para el correo. Completa lo que diga «[completar]», envíalo tú y luego toca «Ya notifiqué al proveedor».', img: null },
+                { t: 'Espera los descargos', x: 'El proveedor tiene 5 días hábiles. El Visor avisa cuando vencen.', img: null },
+                { t: 'Envía el informe técnico', x: '«Copiar informe técnico» trae las 7 secciones que pide la Circular. Después registra la resolución y el pago.', img: null }
+            ]
+        },
+
         // ---------------- INVENTARIO Y EXISTENCIAS ----------------
         {
             id: 'existencias-lote-oc',

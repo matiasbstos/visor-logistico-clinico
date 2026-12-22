@@ -202,5 +202,17 @@ p('aceptación: solo frases afirmativas, y la fecha del correo en hora de Chile'
   assert.deepStrictEqual(de('Orden aceptada', '2026-12-23T01:30:00.000Z'), ['2026-12-22']);
 });
 
+p('TDR con el formato de la Corporación: tabla de multas, topes, plazos y contacto del oferente', () => {
+  const t = ['II. CONTRAPARTE TÉCNICA:', 'La contraparte técnica para coordinar la entrega de los productos, certificar su cumplimiento técnico y', 'la recepción conforme, será Persona Ejemplo directora técnica del centro, contacto 220000000', 'IV. PRESUPUESTO Y PLAZOS:', '- Plazo de entrega: 5 días hábiles desde la aceptación de la OC',
+    'Pago en caso de aplicación de multas y sanciones; En caso que la presente contratación cuente con detección de incumplimientos (con tope del', '20% del total de la contratación) se procederá así:',
+    'VIII. MULTAS Y SANCIONES:', 'N° INCUMPLIMIENTO MONTO', '1 Incumplimiento en plazo de entrega de los productos 1% de la contratación, por cada día', 'hábil de atraso, con tope 20 días', '2 Por incumplimiento de cualquier requerimiento indicado 5% del total de la contratación',
+    'Con todo, la aplicación de las multas al proveedor no podrá exceder del 20% del monto total de la', 'contratación (I.V.A incluido).', 'A contar de la notificación, el proveedor tiene un plazo de 5 días hábiles para efectuar sus descargos por escrito.', 'Las multas deberán ser pagadas en el plazo máximo de 10 días hábiles contados desde la notificación.',
+    'IDENTIFICACIÓN DEL OFERENTE', 'Razón social : EJEMPLO SPA', 'Teléfono     : 9 1234 5678', 'Correo electrónico: ventas@ejemplo.cl'].join('\n');
+  const r = L.extraerCorreo(t), m = r.multaRegla;
+  assert.strictEqual(r.entregaDias, 5); assert.strictEqual(r.contraparte, 'Persona Ejemplo'); assert.strictEqual(r.proveedorContacto, 'ventas@ejemplo.cl / 912345678');
+  assert.deepStrictEqual([m.pct, m.habiles, m.topeDias, m.topePct, m.descargosDias, m.pagoDias], [1, true, 20, 20, 5, 10]);
+  assert.ok(/^1% de la contratación, por cada día hábil de atraso, con tope 20 días/.test(r.multas), r.multas);
+});
+
 console.log(`\n${ok} ok, ${mal} con falla`);
 process.exit(mal ? 1 : 0);

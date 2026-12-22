@@ -937,7 +937,7 @@
                 ${(oc.incidencias || []).filter(i => i.estado === 'ABIERTA').map(i => `<button type="button" class="btn btn-outline btn-sm" data-resolver="${esc(i.id)}">Resolver: ${esc(i.producto.slice(0, 30))}</button>`).join(' ')}</div>
             <details class="erp-card soc-det"><summary><h3>Datos de la orden, memos y distribución</h3></summary>
             ${oc.datos ? `<div class="erp-card soc-datos"><h3>Datos de la orden</h3><div class="soc-datos__g">
-                ${[['Despacho', oc.datos.direccionDespacho], ['Contraparte técnica', oc.datos.contraparte], ['Contacto', oc.datos.contacto], ['Horario', oc.datos.horario], ['Forma de pago', oc.datos.formaPago], ['Factura a', oc.datos.emailFactura], ['Memo', oc.datos.memo ? 'N° ' + oc.datos.memo + (oc.descripcion ? ' · ' + oc.descripcion : '') : ''], ['Cláusula de multas (TDR)', oc.datos.clausulaMultas], ['Total (con IVA)', oc.datos.total ? peso(oc.datos.total) : '']].filter(x => x[1]).map(x => `<div><small>${esc(x[0])}</small><span>${esc(x[1])}</span></div>`).join('')}</div></div>` : ''}
+                ${[['Despacho', oc.datos.direccionDespacho], ['Contraparte técnica', oc.datos.contraparte], ['Contacto', oc.datos.contacto], ['Horario', oc.datos.horario], ['Forma de pago', oc.datos.formaPago], ['Factura a', oc.datos.emailFactura], ['Memo', oc.datos.memo ? 'N° ' + oc.datos.memo + (oc.descripcion ? ' · ' + oc.descripcion : '') : ''], ['Contacto del proveedor', oc.datos.proveedorContacto], ['Cláusula de multas (TDR)', oc.datos.clausulaMultas], ['Total (con IVA)', oc.datos.total ? peso(oc.datos.total) : '']].filter(x => x[1]).map(x => `<div><small>${esc(x[0])}</small><span>${esc(x[1])}</span></div>`).join('')}</div></div>` : ''}
             ${memosCDPHTML(oc)}${entregasHTML(oc)}
             </details>
             <details class="erp-card soc-det" open><summary><h3>Archivos de la orden</h3></summary>
@@ -1393,7 +1393,7 @@
             ...(cuadroF && cuadroF.desdePDF ? { distribucionPDF: true } : {}),
             ...(otrosCentros.length ? { otrosCentros } : {}),
             memos: memosDe(v),
-            datos: { direccionDespacho: v.direccionDespacho || (propia && propia.direccion) || '', contraparte: v.contraparte || (propia && propia.contraparte) || '', contacto: v.contacto || (propia && propia.contacto) || '', horario: v.horario || (propia && propia.horario) || '', formaPago: v.formaPago || '', emailFactura: v.emailFactura || '', memo: v.memo || '', ...(clausulaMultas ? { clausulaMultas } : {}), total: num(v.total), totalNeto: num(v.totalNeto) },
+            datos: { direccionDespacho: v.direccionDespacho || (propia && propia.direccion) || '', contraparte: v.contraparte || (propia && propia.contraparte) || '', contacto: v.contacto || (propia && propia.contacto) || '', horario: v.horario || (propia && propia.horario) || '', formaPago: v.formaPago || '', emailFactura: v.emailFactura || '', memo: v.memo || '', ...(clausulaMultas ? { clausulaMultas, ...(v.multaRegla ? { multaRegla: v.multaRegla } : {}) } : {}), ...(String(v.proveedorContacto || '').trim() ? { proveedorContacto: String(v.proveedorContacto).trim().slice(0, 160) } : {}), total: num(v.total), totalNeto: num(v.totalNeto) },
             incidencias: [], multa: { estado: 'por_evaluar' }, cerrada: false
         };
     }
@@ -1513,7 +1513,8 @@
             if (datos.entregaDias) list.push({ campo: 'entregaDias', valor: datos.entregaDias, origen: org.entregaDias || '', fuente, ...ex });
             if (datos.entregaDiasCorridos && !datos.entregaDias) list.push({ campo: 'entregaDiasCorridos', valor: datos.entregaDiasCorridos, origen: org.entregaDiasCorridos || '', fuente, soloAviso: true, ...ex });
             if (datos.aceptada) list.push({ campo: 'aceptada', valor: datos.aceptada, origen: org.aceptada || '', fuente, ...ex });
-            if (datos.multas) list.push({ campo: 'multas', valor: datos.multas, origen: org.multas || datos.multas, fuente, nota: 'Solo referencia en datos de la orden; el estado de multa sigue en «Por evaluar».', ...ex });
+            if (datos.multas) list.push({ campo: 'multas', valor: datos.multas, origen: org.multas || datos.multas, fuente, nota: 'Solo referencia en datos de la orden; el estado de multa sigue en «Por evaluar».', regla: datos.multaRegla || null, ...ex });
+            if (datos.proveedorContacto) list.push({ campo: 'proveedorContacto', valor: datos.proveedorContacto, origen: org.proveedorContacto || '', fuente, ...ex });
             if (datos.contraparte) list.push({ campo: 'contraparte', valor: datos.contraparte, origen: org.contraparte || '', fuente, ...ex });
             if (datos.horario) list.push({ campo: 'horario', valor: datos.horario, origen: org.horario || '', fuente, ...ex });
             return list;
@@ -1524,6 +1525,7 @@
             entregaDiasCorridos: ['Plazo en días corridos (informativo)', (v) => `${v} días corridos`],
             aceptada: ['Fecha de aceptación', (v) => fmtFecha(v)],
             multas: ['Cláusula de multas (referencia)', (v) => String(v).slice(0, 140) + (String(v).length > 140 ? '…' : '')],
+            proveedorContacto: ['Contacto del proveedor', (v) => String(v)],
             contraparte: ['Contraparte técnica', (v) => String(v)],
             horario: ['Horario de recepción', (v) => String(v)]
         };
@@ -1573,6 +1575,7 @@
                 let antes = rev[claveRev];
                 propsAplicadas.forEach((x, k) => { if (x.claveRev === claveRev) { antes = x.antes; propsAplicadas.delete(k); } });   // una sola propuesta vigente por campo
                 rev[claveRev] = p.valor;
+                if (p.campo === 'multas') rev.multaRegla = p.regla || null;
                 propsAplicadas.set(p._id, { claveRev, antes, valor: p.valor });
                 pintarRev(avisosRev);
                 pintarPropuestas();
@@ -1582,6 +1585,7 @@
                 const prev = propsAplicadas.get(p._id); if (!prev) return;
                 leerRev(ov);
                 if (String(rev[prev.claveRev]) === String(prev.valor)) rev[prev.claveRev] = prev.antes;   // si se corrigió a mano, se respeta
+                if (prev.claveRev === 'clausulaMultas') rev.multaRegla = null;
                 propsAplicadas.delete(p._id);
                 pintarRev(avisosRev);
                 pintarPropuestas();
@@ -1668,7 +1672,7 @@
 
         function leerRev(o) {
             const g = (id) => { const e = o.querySelector('#' + id); return e ? e.value : ''; };
-            ['numeroOC', 'proveedor', 'rutProveedor', 'emitida', 'emitidaHora', 'aceptarHoras', 'entregaDias', 'aceptada', 'memo', 'descripcion', 'direccionDespacho', 'contraparte', 'contacto', 'horario', 'formaPago', 'emailFactura', 'clausulaMultas'].forEach(k => { if (o.querySelector('#v-' + k)) rev[k] = g('v-' + k); });
+            ['numeroOC', 'proveedor', 'rutProveedor', 'emitida', 'emitidaHora', 'aceptarHoras', 'entregaDias', 'aceptada', 'memo', 'descripcion', 'direccionDespacho', 'contraparte', 'contacto', 'horario', 'formaPago', 'emailFactura', 'clausulaMultas', 'proveedorContacto'].forEach(k => { if (o.querySelector('#v-' + k)) rev[k] = g('v-' + k); });
             rev.lineas = [...o.querySelectorAll('[data-fila]')].map(tr => ({ ...(rev.lineas[Number(tr.dataset.fila)] || {}), descripcion: tr.querySelector('.v-d').value, cantidad: num(tr.querySelector('.v-c').value), valorNeto: num(tr.querySelector('.v-v').value) }));
         }
         function pintarRev(avisos) {
@@ -1680,6 +1684,7 @@
                 <div class="soc-fila">${campo('v-aceptada', 'Fecha de aceptación (opcional)', rev.aceptada, 'date') /* guardian-ok: campo() escapa el valor con esc() */}<label>Fecha límite de entrega (calculada)<span id="v-fechaLimite-txt" class="soc-calc-val">${esc(lim ? fmtFecha(lim) : '— (sin fecha de aceptación)')}</span></label></div>
                 <div class="soc-fila">${campo('v-memo', 'Memo N°', rev.memo)}${campo('v-descripcion', 'Descripción', rev.descripcion)}</div>
                 ${rev.clausulaMultas ? `<div class="soc-fila">${campo('v-clausulaMultas', 'Cláusula de multas (referencia TDR · estado sigue en «Por evaluar»)', rev.clausulaMultas) /* guardian-ok: campo() escapa el valor con esc() */}</div>` : ''}
+                ${rev.proveedorContacto ? `<div class="soc-fila">${campo('v-proveedorContacto', 'Contacto del proveedor', rev.proveedorContacto) /* guardian-ok: campo() escapa el valor con esc() */}</div>` : ''}
                 <div class="soc-fila">${campo('v-direccionDespacho', 'Dirección de despacho', rev.direccionDespacho)}${campo('v-contraparte', 'Contraparte técnica', rev.contraparte)}</div>
                 <div class="soc-fila">${campo('v-contacto', 'Contacto', rev.contacto)}${campo('v-horario', 'Horario de recepción', rev.horario)}</div>
                 <div class="soc-fila">${campo('v-formaPago', 'Forma de pago', rev.formaPago)}${campo('v-emailFactura', 'Email envío factura', rev.emailFactura)}</div>

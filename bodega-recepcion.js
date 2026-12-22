@@ -10,7 +10,8 @@
      construirDocBodegaRecepcion, actualizarCatalogo, cargarBodegas,
      obtenerPorNombre, listarActivas, avisoDe, badgeHtml, bannerHtml,
      pintarAvisoEn, planificarConsolidacion, ejecutarConsolidacion,
-     archivarBodegaRecepcion, abrirModalConsolidar
+     archivarBodegaRecepcion, abrirModalConsolidar,
+     idRecepcion, planificarRecepcionesEnLote, crearRecepcionesEnLote, abrirModalCrearEnLote (v21.353)
    }
    ========================================================================== */
 (function (window, document) {
@@ -956,6 +957,117 @@
     }
   }
 
+  // ---------------- Creación en lote (v21.353) ----------------
+  /* Una «Recepción · X» por cada bodega que la necesite. Id determinista (rec-<slug del destino>): crearla dos veces no duplica.
+     Tipos que se sugieren marcados; carro de paro, centros externos y otras recepciones no. */
+  const TIPOS_SUGERIDOS = ['principal', 'despacho', 'satelite', 'transitoria', ''];
+  const idRecepcion = (destino) => 'rec-' + slug(destino);
+
+  /** Puro: qué bodegas tienen ya su recepción activa y cuáles faltan. → [{destino, destinoId, tipo, nombre, id, existe, sugerida}] */
+  function planificarRecepcionesEnLote(bodegas) {
+    const l = (Array.isArray(bodegas) ? bodegas : []).filter((b) => b && limpio(b.name || b.nombre));
+    const recActivas = l.filter((b) => esRecepcionTransitoria(b) && !esArchivada(b));
+    const conRec = new Set(recActivas.map((b) => norm(b.bodegaDestino)));
+    const nombresUsados = new Set(l.filter((b) => !esArchivada(b)).map((b) => norm(b.name || b.nombre)));
+    const vistos = new Set(), plan = [];
+    l.filter((b) => !esRecepcionTransitoria(b) && !esArchivada(b)).forEach((b) => {
+      const destino = limpio(b.name || b.nombre), k = norm(destino);
+      if (!k || vistos.has(k)) return; vistos.add(k);
+      const nombre = nombreSugerido(destino), tipo = String(b.type || '').toLowerCase().trim();
+      const existe = conRec.has(k) || nombresUsados.has(norm(nombre));
+      plan.push({ destino, destinoId: b.id || '', tipo, encargado: limpio(b.managerName), nombre, id: idRecepcion(destino), existe, sugerida: !existe && TIPOS_SUGERIDOS.includes(tipo) });
+    });
+    return plan.sort((a, b) => a.destino.localeCompare(b.destino, 'es'));
+  }
+
+  /** Crea las recepciones elegidas (solo admin). Cada una en su transacción: si el id ya existe, se omite. → {creadas:[], omitidas:[]} */
+  async function crearRecepcionesEnLote(seleccion, opc) {
+    const o = opc || {};
+    if (!esAdmin(o)) { const e = new Error('Solo administradores pueden crear bodegas.'); e.code = 'sar/sin-permiso'; throw e; }
+    const f = fs(o), d = db(o); if (!f || !d) throw new Error('Firestore no está listo.');
+    const creadas = [], omitidas = [], usr = usuario(o), ahora = new Date().toISOString();
+    for (const it of (Array.isArray(seleccion) ? seleccion : [])) {
+      if (!it || it.existe || !limpio(it.destino)) continue;
+      const ref = f.doc(d, 'Bodegas', it.id || idRecepcion(it.destino));
+      const base = construirDocBodegaRecepcion({ bodegaDestino: it.destino, bodegaDestinoId: it.destinoId, managerName: it.encargado || '' });
+      const r = await f.runTransaction(d, async (tx) => {
+        const s = await tx.get(ref);
+        if (s.exists()) return false;
+        tx.set(ref, { ...base, creadoEnLote: true, creadoPor: usr, creadoEnISO: ahora, createdAt: (f.serverTimestamp ? f.serverTimestamp() : ahora) });
+        return true;
+      });
+      (r ? creadas : omitidas).push(base.name);
+    }
+    if (creadas.length) { try { await cargarBodegas(true, o); } catch (_) { /* la lista se refresca sola */ } }
+    return { creadas, omitidas };
+  }
+
+  /** Modal: lista las bodegas sin recepción, con casillas (las sugeridas marcadas), y crea las elegidas. */
+  async function abrirModalCrearEnLote(opc) {
+    const o = opc || {};
+    if (!esAdmin(o)) { toast('Acceso denegado', 'Solo administradores pueden crear bodegas.', 'error'); return null; }
+    const lista = await cargarBodegas(true, o);
+    const plan = planificarRecepcionesEnLote(lista), faltan = plan.filter((p) => !p.existe), tienen = plan.filter((p) => p.existe);
+    if (!faltan.length) { toast('Nada que crear', 'Todas las bodegas ya tienen su bodega de recepción transitoria.', 'success'); return { creadas: [], omitidas: [] }; }
+    return new Promise((resolve) => {
+      const ov = document.createElement('div');
+      ov.className = 'sar-conf'; ov.setAttribute('role', 'dialog'); ov.setAttribute('aria-modal', 'true'); ov.setAttribute('aria-label', 'Crear bodegas de recepción');
+      const fila = (p, i) => `<label style="display:flex;gap:10px;align-items:flex-start;min-height:44px;padding:8px 4px;border-bottom:1px solid #e2e8f0;cursor:pointer">
+          <input type="checkbox" data-i="${i}" ${p.sugerida ? 'checked' : ''} style="margin-top:4px;width:18px;height:18px">
+          <span><strong>${esc(p.nombre)}</strong><br><small class="text-muted">Para ${esc(p.destino)}${p.tipo ? ' · ' + esc(p.tipo) : ''}</small></span></label>`;
+      ov.innerHTML = `<div class="sar-conf__c" style="text-align:left;align-items:stretch;width:min(560px,94vw)">
+          <h3 class="sar-conf__t">Crear bodegas de recepción transitoria</h3>
+          <p class="sar-conf__x">Se crea una por bodega, vinculada a ella. Las bodegas existentes no se renombran ni cambian. Lo que ingrese a la recepción queda disponible y no lo absorbe lo adeudado de la bodega principal.</p>
+          <div style="max-height:46vh;overflow:auto">${faltan.map(fila).join('') /* guardian-ok: fila() escapa con esc() */}</div>
+          ${tienen.length ? `<p class="sar-conf__x" style="font-size:.85rem">Ya tienen la suya: ${tienen.map((p) => esc(p.destino)).join(', ')}.</p>` : ''}
+          <div class="sar-conf__b"><button type="button" class="btn btn-secondary" data-a="no">Cancelar</button><button type="button" class="btn btn-primary" data-a="si">Crear seleccionadas</button></div></div>`;
+      const cerrar = (v) => { document.removeEventListener('keydown', tecla); ov.remove(); resolve(v); };
+      const tecla = (e) => { if (e.key === 'Escape') cerrar(null); };
+      document.addEventListener('keydown', tecla);
+      ov.addEventListener('click', async (e) => {
+        const a = e.target && e.target.closest ? e.target.closest('[data-a]') : null; if (!a) return;
+        if (a.dataset.a === 'no') { cerrar(null); return; }
+        const sel = [...ov.querySelectorAll('input[data-i]:checked')].map((c) => faltan[Number(c.dataset.i)]);
+        if (!sel.length) { toast('Nada seleccionado', 'Marca al menos una bodega.', 'warning'); return; }
+        a.disabled = true; a.textContent = 'Creando…';
+        try {
+          const r = await crearRecepcionesEnLote(sel, o);
+          toast('Bodegas de recepción', `${r.creadas.length} creada(s)${r.omitidas.length ? ` · ${r.omitidas.length} ya existían` : ''}.`, 'success');
+          cerrar(r);
+        } catch (err) { a.disabled = false; a.textContent = 'Crear seleccionadas'; toast('No se pudo crear', (err && err.message) || 'Error al crear.', 'error'); }
+      });
+      document.body.appendChild(ov);
+      const b = ov.querySelector('[data-a="si"]'); if (b && b.focus) b.focus();
+    });
+  }
+
+  if (document && typeof document.addEventListener === 'function') {
+    document.addEventListener('click', (e) => {
+      const b = e.target && e.target.closest ? e.target.closest('#btn-recepcion-lote') : null;
+      if (b) { e.preventDefault(); abrirModalCrearEnLote(); }
+    });
+  }
+
+  /* Busca la bodega de recepción transitoria activa vinculada a una bodega principal. Pura sobre el catálogo en memoria. */
+  function recepcionDe(nombrePrincipal) {
+    const esObj = nombrePrincipal && typeof nombrePrincipal === 'object';
+    const nom = esObj ? (nombrePrincipal.name || nombrePrincipal.nombre || '') : nombrePrincipal;
+    const k = norm(nom);
+    if (!k) return null;
+    const actual = esObj ? nombrePrincipal : obtenerPorNombre(nom);
+    if (actual && esRecepcionTransitoria(actual)) return null;
+    const idDest = actual && actual.id ? String(actual.id).trim() : (esObj && nombrePrincipal.id ? String(nombrePrincipal.id).trim() : '');
+    const fuente = catalogo.length
+      ? catalogo
+      : (window && Array.isArray(window.__sarBodegasCache) ? window.__sarBodegasCache : []);
+    const hit = fuente.find((b) => {
+      if (!b || !esRecepcionTransitoria(b) || esArchivada(b)) return false;
+      if (norm(b.bodegaDestino || '') === k) return true;
+      return !!(idDest && b.bodegaDestinoId && String(b.bodegaDestinoId).trim() === idDest);
+    });
+    return hit ? { ...hit } : null;
+  }
+
   const api = {
     TIPO,
     TYPE_LOWER,
@@ -978,7 +1090,12 @@
     planificarConsolidacion,
     ejecutarConsolidacion,
     archivarBodegaRecepcion,
-    abrirModalConsolidar
+    abrirModalConsolidar,
+    idRecepcion,
+    planificarRecepcionesEnLote,
+    crearRecepcionesEnLote,
+    abrirModalCrearEnLote,
+    recepcionDe
   };
 
   if (typeof module !== 'undefined' && module.exports) module.exports = api;

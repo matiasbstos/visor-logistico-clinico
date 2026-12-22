@@ -2657,3 +2657,21 @@ Pedido del usuario (12-12): descargar el contable y el disponible en Excel, mand
 - **Resolución automática de `FALTANTE` (`seguimiento-oc.js`):**
   - `aplicarRecepcion()` y `recepcionConStock()` resuelven automáticamente en la misma transacción las incidencias `FALTANTE` abiertas cuyo producto llega a pendiente `0`, dejando evento `INCIDENCIA` en `Seguimiento_OC/{id}/Eventos` (`resueltaAutomaticamente: true`, `resueltaConRecId`). Al anular esa recepción (`anularRecepcion`), las incidencias cerradas automáticamente por ella vuelven a `ABIERTA`.
 - **Pruebas y verificación:** nueva suite `tests/oc-recepcion-parcial.js` (`5 ok`, incluyendo cuadre en `bitacora-oc.js` y reversa por anulación), regresión de `tests/oc-guia-adicional.js` y `tests/unidad.js`, verificación visual en Chromium (`tools/verificar.js`, `ok: true`, `0` errores, `scrollHorizontal: false`) y Guardián en `0 AVISO · 0 FALLA`. Sin cambios en `firestore.rules` ni índices.
+
+### 4.383 Una bodega de recepción transitoria por cada bodega, creada en lote (v21.353)
+- **Pedido:** que cada bodega tenga su bodega de recepción transitoria (4.372), para que lo que ingresa o se traspasa no lo absorba lo adeudado de la principal, sin crearlas una por una. Trabajo en paralelo con Antigravity (4.384: los flujos de entrada sugieren la recepción).
+- **`bodega-recepcion.js`:** `planificarRecepcionesEnLote(bodegas)` (puro) lista las bodegas activas que no son recepción ni están archivadas e indica si ya tienen la suya (por `bodegaDestino` de una recepción activa o por el nombre «Recepción · X» ya usado). Se sugieren marcadas principal, despacho, satélite y transitoria; carro de paro y centros externos quedan sin marcar. `crearRecepcionesEnLote(seleccion)` (solo admin) crea cada una con `construirDocBodegaRecepcion` en su propia transacción con id determinista `rec-<slug del destino>`: si ya existe se omite, así repetirlo no duplica. Copia el encargado de la principal; guarda `creadoEnLote`, `creadoPor`, `creadoEnISO`. Las bodegas existentes no se tocan.
+- **Pantalla:** botón «Crear recepción transitoria para cada bodega» en Gestión de Bodegas → modal con casillas, Esc para cerrar, botones de 44 px, todo escapado.
+- Sin cambios en `firestore.rules` (Bodegas: escritura de admin). Prueba 7 nueva en `tests/bodega-recepcion.js`. Guía del manual actualizada.
+
+### 4.384 Sugerencia opcional de Bodega de Recepción Transitoria en flujos de entrada y traspasos (v21.353, Antigravity)
+
+- **Helper puro `SAR_BodegaRecepcion.recepcionDe(nombrePrincipal)` (`bodega-recepcion.js`):**
+  - Consulta en memoria (`catalogo` / `__sarBodegasCache`) la bodega `RECEPCION_TRANSITORIA` activa vinculada por `bodegaDestino` (o `bodegaDestinoId`) a una bodega principal. Devuelve `null` si no existe, si está archivada o si se consulta una bodega que ya es de recepción transitoria.
+- **Aviso contextual con botón opcional «Ingresar en Recepción · X» (sin forzar destino):**
+  - Cuando el usuario elige como destino una bodega principal que posee una bodega de recepción transitoria activa, se muestra un aviso `.brt-banner` con el botón **«Ingresar en Recepción · X»** que cambia el selector de destino (y refresca el aviso al banner activo de recepción transitoria) únicamente si la persona decide pulsarlo:
+    - `seguimiento-oc.js`: recepción de OC cuando está marcado «Ingresar lo recibido al stock» (`#r-stock` y `#r-dest`).
+    - `ingresos-sin-oc-ui.js`: cabecera de Ingresos sin OC (`#movimiento-destino`, omitido en devolución de préstamo).
+    - `regularizacion-ingresos.js`: selector `#reg-bodega`.
+    - `traspaso-bodegas.js`: destino `#tb-hasta` (actualizando `#tb-recep-aviso` al cambiar destino sin perder selección/cantidades y evitando sugerirla si el origen ya es esa misma bodega de recepción).
+- **Pruebas:** nueva suite `tests/recepcion-sugerida.js` sobre `tests/apoyo/fsmem.js` (lookup `recepcionDe`, `sugerirRecepcionDestino`, traspaso hacia recepción preservando 100 % disponibilidad ante sobregiro en la principal y verificación de escape/selector en los 4 flujos). Sin cambios en `firestore.rules`, índices ni versión (versión diferida a integración).

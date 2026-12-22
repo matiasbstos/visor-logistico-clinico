@@ -108,6 +108,7 @@
             version: '21.342',
             pasos: [
                 { t: 'Crear la bodega de recepción transitoria', x: 'En Gestión de Bodegas (solo administradores), elige Tipo «Bodega de recepción transitoria», selecciona la bodega principal destino sin renombrarla y ajusta el aviso operativo si lo requieres.', img: null },
+                { t: 'Crear una para cada bodega de una vez', x: 'En Gestión de Bodegas, «Crear recepción transitoria para cada bodega» lista las bodegas que aún no tienen la suya, con las habituales ya marcadas (carro de paro y centros externos quedan sin marcar). Revisa, desmarca las que no correspondan y presiona «Crear seleccionadas». Repetirlo no duplica nada.', img: null },
                 { t: 'Operar con aviso contextual permanente', x: 'Todo stock ingresado a esta bodega queda 100 % disponible de inmediato sin ser absorbido por sobregiros históricos de la bodega principal. Existencias, Ingresos, Traspasos, Actas, Solicitudes, Bultos, Auditoría y Monitor de Salud muestran permanentemente el aviso y su destino.', img: null },
                 { t: 'Consolidar en la bodega destino y archivar', x: 'Al concluir el inventario físico, presiona «Consolidar en <destino>». El pre-chequeo muestra SKUs, lotes y bultos LPN y bloquea si hay reservas o sobregiros pendientes. Al confirmar, traslada stock y reubica los bultos LPN sin duplicar etiquetas, ofreciendo archivar la bodega en un clic conservando el Kardex.', img: null }
             ]

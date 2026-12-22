@@ -535,9 +535,16 @@
   }
   async function cargarItems(desde) {
     if (!desde) { items = []; return; }
-    const F = fs(); const s = await F.getDocs(F.query(F.collection(db(), 'Insumos'), F.where('location', '==', desde)));
-    items = []; s.forEach(x => { const d = x.data(); if (!d.fusionadoEn && d.estado !== 'FUSIONADO' && num(d.quantity) > 0) items.push({ id: x.id, d }); });
+    items = (await fichasConStock(desde));
     items.sort((a, b) => String(a.d.name).localeCompare(String(b.d.name), 'es'));
+  }
+  /** Productos con stock de una bodega. El nombre de la bodega puede tener espacios de más («Bodega Transitoria »): se consulta tal cual y
+      recortado, sin repetir fichas. → [{id, d}] */
+  async function fichasConStock(desde) {
+    const F = fs(), vistas = new Map();
+    for (const loc of new Set([String(desde), limpiaB(desde)])) (await F.getDocs(F.query(F.collection(db(), 'Insumos'), F.where('location', '==', loc)))).forEach(x => { if (!vistas.has(x.id)) vistas.set(x.id, x.data()); });
+    const out = []; vistas.forEach((d, id) => { if (!d.fusionadoEn && d.estado !== 'FUSIONADO' && num(d.quantity) > 0) out.push({ id, d }); });
+    return out;
   }
   /* 4.384: devuelve la bodega de recepción sugerida para el destino del traspaso (nunca si ya es el origen o si el destino ya es recepción). Pura. */
   function sugerirRecepcionDestino(origen, destino, br) {
@@ -763,6 +770,6 @@
     document.querySelectorAll('.menu-item[data-target="view-transferencias"]').forEach(m => m.addEventListener('click', () => setTimeout(abrir, 50)));
   }
   if (document.readyState === 'loading') document.addEventListener('DOMContentLoaded', iniciar); else iniciar();
-  if (typeof module !== 'undefined' && module.exports) module.exports = { moverUno, moverVarios, salidaVarios, sacarFEFO, sacarLotes, juntarLotes, armarMetaDestino, buscarDestino, destinoEnLista, validarBodegaBultoTraspaso, prepararLineasBultosTraspaso, sugerirRecepcionDestino };
-  window.SAR_Traspaso = { moverUno, moverVarios, salidaVarios, acreditarDestinoYaDescontado, salidaUno, abrir, sacarFEFO, sacarLotes, juntarLotes, armarMetaDestino, buscarDestino, destinoEnLista, validarBodegaBultoTraspaso, prepararLineasBultosTraspaso, sugerirRecepcionDestino };
+  if (typeof module !== 'undefined' && module.exports) module.exports = { moverUno, moverVarios, salidaVarios, sacarFEFO, sacarLotes, juntarLotes, armarMetaDestino, buscarDestino, destinoEnLista, fichasConStock, validarBodegaBultoTraspaso, prepararLineasBultosTraspaso, sugerirRecepcionDestino };
+  window.SAR_Traspaso = { moverUno, moverVarios, salidaVarios, acreditarDestinoYaDescontado, salidaUno, abrir, sacarFEFO, sacarLotes, juntarLotes, armarMetaDestino, buscarDestino, destinoEnLista, fichasConStock, validarBodegaBultoTraspaso, prepararLineasBultosTraspaso, sugerirRecepcionDestino };
 })(typeof window !== 'undefined' ? window : {}, typeof document !== 'undefined' ? document : {});

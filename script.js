@@ -6826,8 +6826,10 @@ document.addEventListener('DOMContentLoaded', () => {
                 // Regla: una bodega solo se elimina si no tiene stock. Con stock, se archiva (no se pierde nada).
                 let stockTotal = 0, lineasConStock = 0;
                 try {
-                    const snapStock = await getDocs(query(collection(db, 'Insumos'), where('location', '==', bodegaName), limit(600)));
-                    snapStock.forEach(d => { const q = (Number(d.data().quantity) || 0) + (Number(d.data().reservado) || 0) + (Number(d.data().sobregiro) || 0); if (q > 0) { stockTotal += q; lineasConStock++; } });   /* v21.235: también lo reservado y lo adeudado */
+                    /* el nombre de la bodega puede tener espacios de más («Bodega Transitoria »): se consulta tal cual y recortado, sin repetir fichas */
+                    const fichasBod = new Map();
+                    for (const loc of new Set([String(bodegaName || ''), String(bodegaName || '').trim().replace(/\s+/g, ' ')])) (await getDocs(query(collection(db, 'Insumos'), where('location', '==', loc)))).forEach(d => fichasBod.set(d.id, d));
+                    fichasBod.forEach(d => { const q = (Number(d.data().quantity) || 0) + (Number(d.data().reservado) || 0) + (Number(d.data().sobregiro) || 0); if (q > 0) { stockTotal += q; lineasConStock++; } });   /* v21.235: también lo reservado y lo adeudado */
                 } catch (err) {
                     showToast('No se pudo verificar', 'No se pudo comprobar el stock de la bodega; no se elimina nada.', 'error');
                     return;

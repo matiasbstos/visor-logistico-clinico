@@ -507,6 +507,17 @@ service cloud.firestore {
       allow write: if isAdmin();
     }
 
+    // Directorio de proveedores (v21.360, DECISIONES 4.391): id = RUT normalizado
+    // «Correos por atender» (v21.362): clave de la bandeja y estado de cada hilo. Son correos completos de compras: solo administradores.
+    match /Bandeja_Correo/{id} {
+      allow read, write: if isAdmin();
+    }
+
+    match /Proveedores/{rutId} {
+      allow read, create, update: if isStaff();
+      allow delete: if isAdmin();
+    }
+
     match /ajustes_sistema/{id} {
        allow read, write: if isAdmin(); // Solo admin
     }

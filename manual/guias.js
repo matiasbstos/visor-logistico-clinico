@@ -66,6 +66,54 @@
                 { t: 'Lee la guía y recibe', x: 'El N° de guía es obligatorio. Si esa guía ya se recibió en esta orden, el sistema impide duplicarla. Si llega de más, queda anotado.', img: 'otra-guia-3.webp' }
             ]
         },
+        {
+            id: 'proveedores-correo',
+            titulo: 'Directorio de proveedores y lectura automática de correos',
+            resumen: 'Consultar correos, teléfonos y ejecutivos de cada proveedor armados desde las órdenes de compra y los correos revisados cada 15 minutos, confirmando o descartando cada dato nuevo.',
+            categoria: 'Ingresos',
+            vistaPrincipal: 'view-proveedores',
+            vistas: ['view-proveedores', 'view-seguimiento-oc', 'view-bitacora-oc'],
+            version: '21.360',
+            pasos: [
+                { t: 'Abre Proveedores en el menú Compras', x: 'Usa el buscador por razón social, RUT, correo, teléfono, contacto o N° de OC, o filtra los proveedores con datos nuevos por confirmar.', img: null },
+                { t: 'Confirma, corrige o descarta los datos del correo', x: 'Todo correo o teléfono detectado desde Gmail entra como «Nuevo, sin confirmar» junto con su origen y fecha. Nunca pisa datos ya confirmados ni escritos a mano; si descartas un dato erróneo, no vuelve a reaparecer.', img: null },
+                { t: 'Consulta el contacto directo desde la ficha de cada OC', x: 'Al abrir una orden en Seguimiento de OC verás el bloque «Contacto del proveedor» con sus correos/teléfonos y el enlace «Ver ficha del proveedor».', img: null },
+                { t: 'Mantén el correo al día cada 15 minutos', x: 'En Bitácora de órdenes → Configurar puedes copiar el script actualizado (v3): revisa solo lo nuevo cada 15 minutos con margen de 1 día, hace una pasada completa de 10 días cada madrugada y refresca automáticamente al ingresar una OC.', img: null }
+            ]
+        },
+
+        {
+            id: 'correos-por-atender',
+            titulo: 'Correos por atender',
+            resumen: 'La bandeja de compras ordenada por lo que hay que hacer: qué te piden, para cuándo, qué falta que te respondan y qué es solo informativo.',
+            categoria: 'Ingresos',
+            vistaPrincipal: 'view-correos',
+            vistas: ['view-correos', 'view-seguimiento-oc'],
+            version: '21.362',
+            pasos: [
+                { t: 'Empieza por «Por responder»', x: 'Primero sale lo urgente y lo que vence. Cada línea muestra la frase del correo donde te piden algo.', img: null },
+                { t: 'Abre el correo y responde en Gmail', x: 'El Visor no envía correos. Con «Responder en Gmail» se abre esa misma conversación.', img: null },
+                { t: 'Marca cómo quedó', x: '«Resuelto» lo saca de la lista, «Espero a otro» lo deja en seguimiento y «Recordar mañana» lo trae de vuelta. Si llega un correo nuevo en la conversación, vuelve solo.', img: null },
+                { t: 'Busca cuando lo necesites', x: 'Escribe la orden, el proveedor, la guía o una palabra. «Buscar ahora» revisa el correo en el momento.', img: null },
+                { t: 'Mira las novedades en la orden', x: 'Al abrir una orden, arriba aparece lo último que avisaron por correo (atraso, despacho, sin stock o entrega fallida) con el botón «Ver correo».', img: null }
+            ]
+        },
+        {
+            id: 'atraso-multa',
+            titulo: 'Orden fuera de plazo: atraso y multa',
+            resumen: 'Qué hacer cuando un proveedor entrega tarde: ver los días de atraso, estimar la multa y seguir el proceso de la Circular N° 01/2026.',
+            categoria: 'Ingresos',
+            vistas: ['view-seguimiento-oc'],
+            version: '21.361',
+            pasos: [
+                { t: 'Mira el aviso', x: 'La campana y el Inicio muestran las órdenes fuera de plazo, las que vencen hoy o mañana y las multas detenidas.', img: null },
+                { t: 'Abre la orden', x: 'El bloque «Atraso y multa» cuenta los días hábiles de cada entrega. Necesita la fecha de aceptación de la orden.', img: null },
+                { t: 'Revisa la regla del TDR', x: 'Copia el porcentaje por día y los topes del TDR. Escribe el neto de cada entrega (está en la guía). El monto es una estimación. Si el TDR no tiene cláusula de multa, consulta a Jurídica.', img: null },
+                { t: 'Notifica al proveedor', x: '«Copiar notificación» entrega el texto listo para el correo. Completa lo que diga «[completar]», envíalo tú y luego toca «Ya notifiqué al proveedor».', img: null },
+                { t: 'Espera los descargos', x: 'El proveedor tiene 5 días hábiles. El Visor avisa cuando vencen.', img: null },
+                { t: 'Envía el informe técnico', x: '«Copiar informe técnico» trae las 7 secciones que pide la Circular. Después registra la resolución y el pago.', img: null }
+            ]
+        },
 
         // ---------------- INVENTARIO Y EXISTENCIAS ----------------
         {

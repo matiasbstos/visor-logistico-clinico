@@ -2150,6 +2150,8 @@ document.addEventListener('DOMContentLoaded', () => {
             'view-salud-inventario': 'Repetidos y salud del inventario',
             'view-solicitudes-insumos': 'Solicitudes recibidas',
             'view-bitacora-oc': 'Bitácora de órdenes',
+            'view-proveedores': 'Proveedores',
+            'view-correos': 'Correos por atender',
             'view-duplicados': 'Revisar productos parecidos',
             'view-errores': 'Directorio',
             'view-manual': 'Manual del Visor',
@@ -2197,7 +2199,7 @@ document.addEventListener('DOMContentLoaded', () => {
             // Control de acceso por rol (espejo de las reglas CSS del menú; la barrera real son las reglas de Firestore)
             const VISTAS_BLOQUEADAS = {
                 enfermero: ['view-tendencias', 'view-movimientos', 'view-regularizacion', 'view-historial', 'view-ajustes', 'view-compras', 'view-informes', 'view-bodegas',
-                            'view-usuarios', 'view-configuracion', 'view-transferencias', 'view-ubicar', 'view-punto-uso', 'view-erp-adquisiciones', 'view-seguimiento-oc', 'view-compras-agiles', 'view-ingreso-rapido', 'view-pendientes-entrega', 'view-distribucion-centros', 'view-transitoria', 'view-sustituciones', 'view-solicitudes-insumos', 'view-bultos', 'view-etiquetas', 'view-tags-conteo', 'view-salud-inventario', 'view-bitacora-oc', 'view-duplicados', 'view-actas-entrega', 'view-auditoria', 'view-oxigeno', 'view-errores'],
+                            'view-usuarios', 'view-configuracion', 'view-transferencias', 'view-ubicar', 'view-punto-uso', 'view-erp-adquisiciones', 'view-seguimiento-oc', 'view-proveedores', 'view-correos', 'view-compras-agiles', 'view-ingreso-rapido', 'view-pendientes-entrega', 'view-distribucion-centros', 'view-transitoria', 'view-sustituciones', 'view-solicitudes-insumos', 'view-bultos', 'view-etiquetas', 'view-tags-conteo', 'view-salud-inventario', 'view-bitacora-oc', 'view-duplicados', 'view-actas-entrega', 'view-auditoria', 'view-oxigeno', 'view-errores'],
                 operador: ['view-compras', 'view-usuarios', 'view-configuracion', 'view-errores', 'view-salud-inventario', 'view-tags-conteo']
             };
             const rolActual = String(document.body.dataset.userRole || '').toLowerCase();
@@ -2281,6 +2283,10 @@ document.addEventListener('DOMContentLoaded', () => {
                     if (window.SAR_Duplicados) window.SAR_Duplicados.abrir();
                 } else if (hash === 'view-bitacora-oc') {
                     if (window.SAR_Bitacora) window.SAR_Bitacora.abrir();
+                } else if (hash === 'view-correos') {
+                    if (window.SAR_CorreosBandeja) window.SAR_CorreosBandeja.abrir();
+                } else if (hash === 'view-proveedores') {
+                    if (window.SAR_Proveedores) window.SAR_Proveedores.abrir();
                 } else if (hash === 'view-fotos') {
                     if (window.SAR_FotosTel && window.SAR_FotosTel.abrirVista) window.SAR_FotosTel.abrirVista(document.getElementById('fv-root'));
                 } else if (hash === 'view-bultos') {

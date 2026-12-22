@@ -1,0 +1,111 @@
+/* ==========================================================================
+   Lectura de correos de compras (v21.362): qué piden, para cuándo y a quién le toca responder. Todo puro, sin red ni pantalla.
+   La usan «Correos por atender» (correos-bandeja.js) y las novedades de la ficha de la orden (novedades-oc.js).
+   Son reglas escritas, no inteligencia artificial: por eso cada resultado muestra la frase original del correo y nunca un resumen inventado.
+   window.SAR_CorreoLectura = { pedidoDe, plazoDe, temaDe, analizarHilo, ordenar, novedades, claves, coincide }
+   ========================================================================== */
+(function (window) {
+    'use strict';
+    const norm = (t) => String(t || '').normalize('NFD').replace(/[\u0300-\u036f]/g, '').toLowerCase().replace(/\s+/g, ' ').trim();
+    const dia = (iso) => { const d = new Date(iso); return isNaN(d) ? '' : new Intl.DateTimeFormat('en-CA', { timeZone: 'America/Santiago', year: 'numeric', month: '2-digit', day: '2-digit' }).format(d); };
+    const MESES = ['enero', 'febrero', 'marzo', 'abril', 'mayo', 'junio', 'julio', 'agosto', 'septiembre', 'octubre', 'noviembre', 'diciembre'];
+    const RE_RELLENO = /antes de imprimir|medio ambiente|^(estimad|junto con saludar|buenos dias|buenas tardes|saludos|atentamente|atte|cordialmente|muchas gracias|gracias)\b[^?]{0,60}$|cualquier (consulta|duda)|quedo atent[ao]s?( a sus comentarios)?\.?$|espero que se encuentre|no (requiere|es necesario) respond|no responder/;
+    const RE_CIERRE = /\b(acuso recibo|acusamos recibo|recibido conforme|dejar sin efecto|no es necesario|para su conocimiento|psi\b|psc\b|muchas gracias|gracias por)\b/;
+    const RE_PIDE = [
+        [/\?/, 4],
+        [/\b(le|les|te) (pido|pedimos|solicito|solicitamos|agradeceria)\b|\bresponder a mas tardar\b/, 4],
+        [/\bagradecer(e|ia|emos|iamos)\b.{0,40}\b[a-z]+(ar|er|ir|arnos|ernos|irnos|arme|erme|irme)\b/, 3],
+        [/\b(favor|por favor)\b.{0,30}\b[a-z]+(ar|er|ir|arnos|ernos|irnos|arme|erme|irme)\b/, 3],
+        [/\b(solicito|solicitamos|se solicita|necesito|necesitamos|requerimos|debera|deberan|deben|falta enviar)\b/, 3],
+        [/\b(podria|podrian|puede|pueden|podrias)\b.{0,30}\b(confirmar|enviar|indicar|informar|revisar|ayudar|coordinar|gestionar)/, 3],
+        [/\bpara (su|tu) (revision|evaluacion|aprobacion|visto bueno|v b)\b|\bdar vb|\bsu ayuda\b/, 3],
+        [/\bquedo atent[ao] a (su|tu|la) (respuesta|confirmacion)\b/, 2]
+    ];
+    const RE_URGE = /\burgente\b|a la brevedad|lo antes posible|chofer|esta cerrado|estaba cerrado|no (hay|habia) nadie|contraloria|solo podemos esperar|ultimo plazo|plazo es muy breve/;
+
+    /** Frases del texto, sin cortar en «N°», «Atte.», montos ni códigos. El salto de línea simple es del ancho del correo; la línea en blanco separa párrafos. */
+    function frases(t) {
+        return String(t || '').replace(/\[\[REENVIADO\]\]/g, '\n\n').split(/\n\s*\n/).flatMap(p => p.replace(/\s*\n\s*/g, ' ').split(/(?<=[^\s.]{2,}[.]|[!?])(?<!\b(?:[Pp]ob|POB|[Aa]v|AV|[Aa]vda|AVDA|[Dd]e?pto|DPTO|[Oo]f|OF|[Ss]ra?|[Dd]ra?|[Nn]ro|NRO|[Cc]od|[Ll]tda|LTDA|[Aa]tte|[Aa]rt|[Tt]el)\.)\s+(?=[A-ZÁÉÍÓÚÑ¿¡])/)).map(x => x.replace(/\*/g, '').replace(/\s+/g, ' ').trim()).filter(x => x.length > 3);
+    }
+    /** La frase que pide algo, tal como viene en el correo. '' si no pide nada. */
+    function pedidoDe(texto) {
+        let mejor = '', max = 0;
+        frases(texto).forEach(f => { const n = norm(f); if (RE_RELLENO.test(n)) return; const p = RE_PIDE.reduce((t, [re, x]) => t + (re.test(n) ? x : 0), 0) + (p2(n)); if (p > max && RE_PIDE.some(([re]) => re.test(n))) { max = p; mejor = f; } });
+        return mejor.length > 260 ? mejor.slice(0, 257).replace(/\s\S*$/, '') + '…' : mejor;
+    }
+    const p2 = (n) => (RE_URGE.test(n) ? 1 : 0) + (/\bmas tardar\b/.test(n) ? 1 : 0);
+    /** Fecha límite escrita en el texto (AAAA-MM-DD) o ''. Solo con palabras de plazo delante: una fecha suelta no es un plazo. */
+    function plazoDe(texto, fechaCorreo) {
+        const n = norm(texto), base = dia(fechaCorreo) || dia(new Date().toISOString()), anio = Number(base.slice(0, 4));
+        const arma = (a, m, d) => { m = Number(m); d = Number(d); if (!(m >= 1 && m <= 12 && d >= 1 && d <= 31)) return ''; let y = a ? Number(a) : anio; if (y < 100) y += 2000; let f = `${y}-${String(m).padStart(2, '0')}-${String(d).padStart(2, '0')}`; if (!a && f < base && Number(base.slice(5, 7)) - m > 6) f = `${y + 1}${f.slice(4)}`; return f; };
+        const PRE = '(?:a mas tardar|plazo (?:maximo |hasta )?|antes del|hasta el|finaliza|vence|para el)[^.\\n]{0,40}?';
+        let m = new RegExp(PRE + '\\b(\\d{1,2}) de (' + MESES.join('|') + ')(?: (?:de|del) (\\d{4}))?').exec(n);
+        if (m) return arma(m[3], MESES.indexOf(m[2]) + 1, m[1]);
+        m = new RegExp(PRE + '\\b(\\d{1,2})[/-](\\d{1,2})(?:[/-](\\d{2,4}))?\\b').exec(n);
+        if (m) return arma(m[3], m[2], m[1]);
+        return /\b(a mas tardar|para|antes de) (hoy|el dia de hoy)\b/.test(n) ? base : '';
+    }
+    const TEMAS = [
+        ['multa', 'Multa', /\bmultas?\b|descargos|contraloria|incumplimiento/], ['atraso', 'Atraso o problema', /atraso|retras|no (han|ha) llegado|sin stock|quiebre|pendientes? de (entrega|despacho)|cerrado|rechaz|no cuenta con|faltante/],
+        ['oferta', 'Oferta por revisar', /oferta admisible|cotizacion admisible|unica oferta|adjunto cotizacion|envio (oferta|cotizacion)|aumento de/], ['conforme', 'Recepción conforme', /recepcion(es)? conforme|\brc\b/],
+        ['despacho', 'Despacho', /despach|chilexpress|starken|transporte|entrega|chofer|en camino/], ['factura', 'Factura y pago', /factur|\bpago\b|devengar|nota de credito/],
+        ['orden', 'Orden de compra', /orden de compra|\boc\b/], ['compra', 'Compra ágil', /compra agil|segundo llamado|publicacion/]
+    ];
+    function temaDe(texto) { const n = norm(texto), t = TEMAS.find(x => x[2].test(n)); return t ? { id: t[0], txt: t[1] } : { id: 'otro', txt: 'Otro' }; }
+    function claves(texto) { const s = new Set(), re = /(\d{4})\s?-?\s?(\d{3})\s?-\s?(\d{1,5})\s?-\s?([A-Za-z]{2}\d{2})(?!\d)/g; let m; while ((m = re.exec(String(texto || ''))) !== null) s.add(`${m[1]}${m[2]}-${parseInt(m[3], 10)}-${m[4].toUpperCase()}`); return [...s]; }
+    const habilesDesde = (a, b) => { if (!a || !b || b <= a) return 0; let n = 0; const d = new Date(a + 'T12:00:00Z'); while (n < 400) { d.setUTCDate(d.getUTCDate() + 1); const x = d.toISOString().slice(0, 10); if (x > b) break; if (![0, 6].includes(d.getUTCDay())) n++; } return n; };
+    const nombreDe = (de) => { const s = String(de || ''), n = s.replace(/<[^>]*>/g, '').replace(/"/g, '').trim(); return n && !n.includes('@') ? n : (/([^<>\s]+@[^<>\s]+)/.exec(s) || ['', s])[1]; };
+
+    /** Estado de un hilo. h = { hilo, asunto, mensajes:[{ id, fecha, dir, de, para, cc, texto, adjuntos }] }; marca = lo que decidió la persona.
+        Una marca vale solo hasta que llega un correo nuevo en el hilo: así nada queda enterrado por haberlo resuelto antes. */
+    function analizarHilo(h, ahora, marca, op) {
+        const hoy = dia(ahora || new Date().toISOString()), ms = (h.mensajes || []).slice().sort((a, b) => String(a.fecha).localeCompare(String(b.fecha))), ult = ms[ms.length - 1] || {}, rec = [...ms].reverse().find(m => m.dir !== 'ENVIADO') || ult;
+        const todo = [h.asunto, ...ms.map(m => m.texto)].join('\n'), propio = String(rec.texto || ''), nProp = norm(propio), pide = pedidoDe(propio), plazo = plazoDe(propio, rec.fecha), tema = temaDe([h.asunto, propio].join('\n'));
+        const dias = op && op.entre ? op.entre(dia(ult.fecha), hoy) : habilesDesde(dia(ult.fecha), hoy), publi = /oferta(s)? (navidena|imperdible|cm)|ver ofertas|catalogo (convenio|flexing|\d{4})|disponible en convenio marco|unsubscribe|darse de baja/.test(norm(h.asunto + ' ' + propio));
+        const paraMi = /compras\.sar@/i.test(rec.para || '') || /@?compras sar\b|\bmatias\b/.test(nProp), aProveedor = /^\s*estimad[oa]s? proveedor/.test(nProp), urge = RE_URGE.test(norm(h.asunto + ' ' + propio));
+        const vencePronto = plazo && plazo <= sumaDia(hoy, 1), vencido = plazo && plazo < hoy;
+        const base = { hilo: h.hilo, asunto: h.asunto || '(sin asunto)', ultimo: ult, recibido: rec, de: nombreDe(rec.de), pide, plazo, vencido: !!vencido, tema, ocs: claves(todo), dias, paraMi, urgente: false, mensajes: ms, nota: (marca && marca.nota) || '' };
+        const vale = marca && marca.hastaMsg === ult.id;
+        if (vale && marca.estado === 'RESUELTO') return { ...base, estado: 'RESUELTO', porque: 'Lo marcaste resuelto' };
+        if (vale && marca.estado === 'ESPERANDO') return { ...base, estado: 'ESPERANDO', porque: marca.nota || 'Esperas a otra persona' };
+        if (vale && marca.estado === 'POSPUESTO' && marca.fecha > hoy) return { ...base, estado: 'ESPERANDO', porque: 'Pospuesto', vuelve: marca.fecha };
+        if (ult.dir === 'ENVIADO') { const pedi = pedidoDe(ult.texto) || /\?/.test(ult.texto || ''); return pedi ? { ...base, estado: 'ESPERANDO', pide: typeof pedi === 'string' ? pedi : '', porque: dias >= 2 ? `Preguntaste hace ${dias} días hábiles y no responden` : 'Preguntaste y falta la respuesta', insistir: dias >= 2, plazo: '', vencido: false } : { ...base, estado: 'AL_DIA', porque: 'Tú escribiste el último correo' }; }
+        if (publi) return { ...base, estado: 'INFORMATIVO', pide: '', porque: 'Publicidad' };
+        if (!pide && urge && !aProveedor && !RE_CIERRE.test(nProp)) return { ...base, estado: 'RESPONDER', urgente: true, porque: 'Dice que es urgente: ábrelo' };
+        if (!pide || aProveedor || (RE_CIERRE.test(nProp) && !/\?/.test(pide) && !plazo && !urge)) return { ...base, estado: 'INFORMATIVO', pide: '', porque: aProveedor ? 'Le escriben al proveedor' : 'No pide nada' };
+        if (!paraMi && !urge && !vencePronto) return { ...base, estado: 'INFORMATIVO', porque: 'Va dirigido a otra persona; estás en copia' };
+        return { ...base, estado: 'RESPONDER', urgente: !!(urge || vencePronto), porque: vencido ? 'El plazo ya pasó' : vencePronto ? (plazo === hoy ? 'Vence hoy' : 'Vence mañana') : urge ? 'Urgente' : paraMi ? 'Te lo piden a ti' : 'Estás en copia' };
+    }
+    function sumaDia(iso, n) { const d = new Date(iso + 'T12:00:00Z'); d.setUTCDate(d.getUTCDate() + n); return d.toISOString().slice(0, 10); }
+    /** Primero lo urgente, luego por plazo y luego lo que lleva más tiempo esperando. */
+    const ordenar = (l) => l.slice().sort((a, b) => (b.urgente - a.urgente) || (!!b.insistir - !!a.insistir) || String(a.plazo || '9999').localeCompare(String(b.plazo || '9999')) || (a.estado === 'RESPONDER' ? String(a.ultimo.fecha).localeCompare(String(b.ultimo.fecha)) : String(b.ultimo.fecha).localeCompare(String(a.ultimo.fecha))));
+    /** Búsqueda sin acentos: todas las palabras deben aparecer en el asunto, las personas, el texto, los adjuntos o las órdenes. */
+    function coincide(c, q) { const p = norm(q).split(' ').filter(Boolean); if (!p.length) return true; const t = norm([c.asunto, c.tema.txt, c.ocs.join(' '), ...c.mensajes.flatMap(m => [m.de, m.para, m.cc, m.texto, (m.adjuntos || []).join(' ')])].join(' ')); return p.every(x => t.includes(x)); }
+
+    const AVISOS = [
+        ['ENTREGA_FALLIDA', 'No pudieron entregar', 'alto', /(chofer|transportista|despach|entrega).{0,120}(cerrado|no (hay|habia) nadie|no (se )?pudo|rechaz)|(cerrado|no (hay|habia) nadie).{0,80}(despach|entreg)/],
+        ['SIN_STOCK', 'Sin stock o quiebre', 'alto', /sin stock|quiebre|no (contamos|disponemos|tenemos) (con )?(stock|disponib)|agotad|descontinuad/],
+        ['ATRASO', 'Avisan un atraso', 'alto', /\b(atraso|retraso|retrasad|atrasad|demora|reprogram|nueva fecha de (entrega|despacho)|tardan? \d+ dias|no alcanz)/],
+        ['CAMBIO', 'Proponen un cambio', 'medio', /reemplaz|sustitu|cambio de (marca|producto|formato|codigo)|producto (similar|alternativo|equivalente)/],
+        ['RECHAZO', 'Orden rechazada o cancelada', 'alto', /(orden|oc)\b.{0,60}(rechazad|cancelad|anulad)|solicita(mos)? (la )?(cancelacion|anulacion)/],
+        ['DESPACHADA', 'Despachada', 'bien', /(fue|ha sido|esta|va|sera) (despachad|enviad)a?|en (camino|ruta|transito)|numero de (seguimiento|orden de transporte)|n(°|º|ro)? de seguimiento|despachad[ao] (a traves|por|via)/],
+        ['EN_GESTION', 'En preparación', 'medio', /en gestion para ser despachad|en preparacion|en proceso de despacho|sera despachad/],
+        ['MULTA', 'Trámite de multa', 'medio', /\bmultas?\b|descargos/]
+    ];
+    /** Lo que han avisado por correo sobre una orden: el último aviso de cada tipo, con la frase original. Un correo propio o una pregunta no son avisos. */
+    function novedades(eventos) {
+        const out = new Map();
+        (eventos || []).slice().sort((a, b) => String(b.fecha).localeCompare(String(a.fecha))).forEach(e => {
+            if (e.dir === 'ENVIADO') return;
+            frases([e.asunto && /^(re|rv|fwd?)\s*:/i.test(e.asunto) ? '' : e.asunto, e.texto || e.resumen].filter(Boolean).join('\n\n')).forEach(f => {
+                const n = norm(f); if (/\b(si|existe) (existe )?algun|ya fueron despachad|\bno (hay|existe|presenta) (atraso|retraso|demora)/.test(n)) return;
+                const a = AVISOS.find(x => x[3].test(n)); if (!a || out.has(a[0]) || (/\?/.test(f) && a[0] !== 'ENTREGA_FALLIDA')) return;
+                out.set(a[0], { tipo: a[0], titulo: a[1], nivel: a[2], frase: f.length > 240 ? f.slice(0, 237).replace(/\s\S*$/, '') + '…' : f, fecha: e.fecha, de: nombreDe(e.de), hilo: e.hilo || '', id: e.id });
+            });
+        });
+        const l = [...out.values()], des = out.get('DESPACHADA');
+        return l.map(x => ({ ...x, superada: !!(des && x.fecha < des.fecha && ['ATRASO', 'SIN_STOCK', 'EN_GESTION'].includes(x.tipo)) })).filter(x => !x.superada || x.tipo !== 'EN_GESTION').sort((a, b) => String(b.fecha).localeCompare(String(a.fecha)));
+    }
+    const api = { pedidoDe, plazoDe, temaDe, analizarHilo, ordenar, novedades, claves, coincide, frases, dia, sumaDia, nombreDe };
+    window.SAR_CorreoLectura = api; if (typeof module !== 'undefined' && module.exports) module.exports = api;
+})(typeof window !== 'undefined' ? window : globalThis);

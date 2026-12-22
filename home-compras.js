@@ -48,7 +48,7 @@
         card.innerHTML = '<div class="hc-cab"><h3>Compras y órdenes en curso</h3><span data-n class="badge">…</span></div><div data-lista><div class="home-empty">Cargando…</div></div>';
         anchor.parentNode.insertBefore(card, anchor);
         const ok = (setter) => (snap) => { const a = []; snap.forEach(d => a.push({ id: d.id, ...d.data() })); setter(a); pintar(); };
-        try { fs.onSnapshot(fs.collection(db, 'Seguimiento_OC'), ok(a => { ocs = a; }), () => { }); } catch (e) { /* sin permiso */ }
+        try { fs.onSnapshot(fs.collection(db, 'Seguimiento_OC'), ok(a => { ocs = a; window.SAR_OrdenesVivas = a; try { window.dispatchEvent(new Event('sar-avisos')); } catch (e) { /* sin eventos */ } }), () => { }); } catch (e) { /* sin permiso */ }
         try { fs.onSnapshot(fs.collection(db, 'Compras_Agiles'), ok(a => { cas = a; }), () => { }); } catch (e) { /* sin permiso */ }
         pintar();
     }

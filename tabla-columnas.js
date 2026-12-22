@@ -13,8 +13,11 @@
         'tabla-usuarios-body': 'Usuarios', 'bodegas-tbody': 'Bodegas', 'report-table-body': 'Informes', 'critico-table-body': 'Stock crítico',
         'erp-recepcion-tbody': 'Recepciones', 'tabla-solicitudes-criticas': 'Solicitudes críticas'
     };
-    const KEY = (id) => 'sar_cols_v1_' + id;
-    const leer = (id) => { try { return JSON.parse(localStorage.getItem(KEY(id))) || {}; } catch (e) { return {}; } };
+    /* v21.356: Existencias muestra 4 columnas y el resto va en la ficha del costado; se pueden volver a mostrar con «Columnas». */
+    const OCULTAS = { 'inventory-table-body': [1, 3, 7, 8, 9] };
+    const KEY = (id) => (OCULTAS[id] ? 'sar_cols_v2_' : 'sar_cols_v1_') + id;
+    const porDefecto = (id) => ({ ocultas: (OCULTAS[id] || []).slice(), anchos: {} });
+    const leer = (id) => { try { return JSON.parse(localStorage.getItem(KEY(id))) || porDefecto(id); } catch (e) { return porDefecto(id); } };
     const guardar = (id, v) => { try { localStorage.setItem(KEY(id), JSON.stringify(v)); } catch (e) { /* sin storage */ } };
     const esc = (s) => String(s == null ? '' : s).replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
 
@@ -63,7 +66,7 @@
             else if (c.dataset.f) cfg[c.dataset.f] = c.checked;
             aplicar(); pintar();
         });
-        menu.querySelector('.tc-reset').addEventListener('click', () => { cfg = { ocultas: [], anchos: {} }; aplicar(); pintar(); });
+        menu.querySelector('.tc-reset').addEventListener('click', () => { cfg = porDefecto(id); aplicar(); pintar(); });
         // ancho: manija en el borde derecho de cada encabezado
         ths.forEach((th, i) => {
             const m = document.createElement('span'); m.className = 'tc-grip'; m.setAttribute('aria-hidden', 'true'); th.style.position = th.style.position || 'relative'; th.appendChild(m);

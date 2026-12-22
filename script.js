@@ -3138,7 +3138,7 @@ document.addEventListener('DOMContentLoaded', () => {
             if (!inventoryTableBody) return;
 
             try {
-                inventoryTableBody.innerHTML = '<tr><td colspan="8" style="text-align:center; padding:32px;"><i class="ph-spinner ph-spin" style="font-size:24px;"></i><br>Cargando inventario...</td></tr>';
+                inventoryTableBody.innerHTML = '<tr><td colspan="9" style="text-align:center; padding:32px;"><i class="ph-spinner ph-spin" style="font-size:24px;"></i><br>Cargando inventario...</td></tr>';
 
                 const insumosRef = collection(db, 'Insumos');
                 let snapshot = await getDocs(insumosRef);
@@ -3308,6 +3308,7 @@ document.addEventListener('DOMContentLoaded', () => {
                 filteredInventorySnapshots.sort((a, b) => tsMod(b.data()) - tsMod(a.data()));
             }
 
+            { const _o = document.getElementById('inv-filter-orden')?.value || 'reciente'; if (window.SAR_ExistenciasMaestro && window.SAR_ExistenciasEtiqueta) filteredInventorySnapshots = window.SAR_ExistenciasEtiqueta.ordenar(filteredInventorySnapshots, _o); }
             currentPageIndex = 0;
             renderCurrentPage();
         }
@@ -3375,7 +3376,8 @@ document.addEventListener('DOMContentLoaded', () => {
             inventoryTableBody.innerHTML = ''; // Limpiamos la vista actual
 
             if (snapshot.empty) {
-                inventoryTableBody.innerHTML = '<tr><td colspan="8" style="text-align:center;">No hay insumos registrados.</td></tr>';
+                inventoryTableBody.innerHTML = '<tr><td colspan="9" style="text-align:center;">Ningún producto coincide. Cambia la búsqueda o los filtros.</td></tr>';
+                if (window.SAR_ExistenciasEtiqueta && window.SAR_ExistenciasEtiqueta.trasPintar) window.SAR_ExistenciasEtiqueta.trasPintar();
                 return;
             }
 
@@ -3408,8 +3410,8 @@ document.addEventListener('DOMContentLoaded', () => {
 
                 const contableMarkup = `<div style="display:flex;flex-direction:column;align-items:center;gap:2px;"><span class="${badgeContable}">${Number(maestro.contableTotal).toLocaleString('es-CL')}</span>${maestro.sobregiroTotal > 0 ? `<small class="exm-sub">Adeudado: ${Number(maestro.sobregiroTotal).toLocaleString('es-CL')}</small>` : ''}</div>`;
                 const dispSub = maestro.disponibleTotal <= 0
-                    ? `<span class="text-danger" style="font-size:8px;font-weight:700;">AGOTADO</span>`
-                    : (isCritical && maestro.disponibleTotal <= 20 ? `<span class="text-danger" style="font-size:8px;font-weight:700;">STOCK CRÍTICO</span>` : '');
+                    ? ''
+                    : (maestro.criticalLimit !== 50 && maestro.disponibleTotal <= maestro.criticalLimit ? `<small class="exl-min">Bajo el mínimo de ${Number(maestro.criticalLimit).toLocaleString('es-CL')}</small>` : '');   /* 50 es el valor por defecto, no un mínimo decidido (4.385) */
                 const lockTooltip = maestro.bloqueoTotal
                     ? `Bloqueado por reserva: 0 u. disponibles (${Number(maestro.reservadoTotal).toLocaleString('es-CL')} u. reservadas). Libera o confirma el acta origen.`
                     : '';
@@ -3431,9 +3433,10 @@ document.addEventListener('DOMContentLoaded', () => {
                     ? window.SAR_AliasInsumos.htmlEtiqueta({ ...repFicha, ...aliasInfo, name: maestro.name }, 'div')
                     : '';
                 const thumbMarkup = window.SAR_Imagenes ? window.SAR_Imagenes.thumb(maestro.name, { codigo: maestro.codigoMP }) : '';
+                const nombreVis = window.SAR_Id ? window.SAR_Id.nombre(maestro.name) : maestro.name;
                 const nameMarkup = maestro.enCuarentena
-                    ? `<div class="item-name text-danger">${thumbMarkup}${esc(maestro.name)} (CUARENTENA)</div>${aliasSubMarkup}`
-                    : `<div class="item-name">${thumbMarkup}${esc(maestro.name)}${maestro.codigoMP ? ` <small class="soc-id">ID ${esc(maestro.codigoMP)}</small>` : ''}</div>${aliasSubMarkup}`;
+                    ? `<div class="item-name text-danger">${thumbMarkup}<span class="exl-nombre" title="${esc(maestro.name)}">${esc(nombreVis)}</span> (CUARENTENA)</div>${aliasSubMarkup}`
+                    : `<div class="item-name">${thumbMarkup}<span class="exl-nombre" title="${esc(maestro.name)}">${esc(nombreVis)}</span>${maestro.codigoMP ? ` <small class="soc-id">ID ${esc(maestro.codigoMP)}</small>` : ''}</div>${aliasSubMarkup}`;
 
                 const hitsArr = [];
                 if (window.SAR_ExistBusq) {
@@ -3447,12 +3450,11 @@ document.addEventListener('DOMContentLoaded', () => {
                 const pv = maestro.proxVencimiento;
                 let vtoMarkup = '<span class="exm-sub">Sin lotes</span>';
                 if (pv) {
-                    const colAl = pv.alerta ? ({ vencido: 'var(--danger, #dc2626)', urgente: '#ea580c', precaucion: '#b45309' }[pv.alerta.nivel] || '') : '';
-                    const tagAl = pv.alerta && pv.alerta.texto ? ` · <b style="color:${colAl || 'inherit'};">${esc(pv.alerta.texto)}</b>` : '';
-                    vtoMarkup = `<div class="item-category" style="font-size:11px;${colAl ? 'color:' + colAl + ';' : ''}"><strong>${esc(pv.lote || 'S/L')}</strong> · ${esc(formatDateExistencias(pv.vencimiento))}${tagAl}</div>`;
+                    const vN = pv.alerta && ['vencido', 'urgente', 'precaucion'].includes(pv.alerta.nivel) ? pv.alerta.nivel : 'ok', vF = pv.vencimiento && pv.vencimiento !== 'N/A' ? (window.SAR_Id ? window.SAR_Id.fechaCorta(pv.vencimiento) : formatDateExistencias(pv.vencimiento)) : 'Sin fecha';
+                    vtoMarkup = `<span class="exl-vto exl-vto--${esc(vN)}">${esc(vF)}</span><small class="exm-sub">Lote ${esc(pv.lote || 'S/L')}${pv.alerta && pv.alerta.texto ? ', ' + esc(String(pv.alerta.texto).toLowerCase().replace(/ d$/, ' días')) : ''}</small>`;
                 }
-                if (maestro.criticoUtil) {
-                    vtoMarkup += `<div style="font-size:10px;font-weight:700;color:var(--danger,#dc2626);">Vigente bajo mínimo: ${Number(maestro.utilVigente || 0).toLocaleString('es-CL')} u.</div>`;
+                if (maestro.criticoUtil && maestro.criticalLimit !== 50) {
+                    vtoMarkup += `<small class="exl-min">Vigente bajo el mínimo: ${Number(maestro.utilVigente || 0).toLocaleString('es-CL')} u.</small>`;
                 }
 
                 const nBod = maestro.bodegasActivas.length;
@@ -3475,24 +3477,21 @@ document.addEventListener('DOMContentLoaded', () => {
 
                 const lockAttr = maestro.bloqueoTotal ? ' disabled aria-disabled="true"' : '';
                 const lockCls = maestro.bloqueoTotal ? ' is-locked-res' : '';
-                const altBtnHtml = isCritical
-                    ? `<button class="btn btn-primary text-sm font-bold" style="background-color: #3730a3;"><i class="ph-fill ph-sparkle"></i> ALTERNATIVA</button>`
-                    : `<button class="btn btn-outline text-primary text-sm font-bold"><i class="ph-fill ph-sparkle"></i> ALTERNATIVA</button>`;
                 const verResBtnHtml = maestro.reservadoTotal > 0
                     ? `<button type="button" class="btn btn-icon btn-ver-reservas" data-master-key="${esc(maestro.clave)}" title="Ver reservas activas e ir al acta"><i class="ph ph-lock-key"></i></button>`
                     : '';
 
                 tr.innerHTML = `
                 <td><div class="${esc(codeClass)} font-bold text-sm">${esc(maestro.codigoSAR || '#N/A')}</div>${maestro.provisional ? '<span class="exm-tag-prov">Provisional</span>' : ''}</td>
-                <td>${nameMarkup}${hitMarkup}<div class="item-category">${esc(maestro.category || '')}</div><button type="button" class="btn btn-outline btn-sm btn-desglose" data-id="${esc(maestro.clave)}" aria-expanded="false" style="margin-top:6px; padding:2px 8px; font-size:11px;"><i class="ph ph-caret-down"></i> Ver desglose</button></td><!-- guardian-ok: nameMarkup y hitMarkup ya vienen escapados -->
+                <td>${nameMarkup}${hitMarkup}<div class="item-category">${esc(window.SAR_ExistenciasEtiqueta ? window.SAR_ExistenciasEtiqueta.textoBodegas(maestro) : (maestro.category || ''))}</div><button type="button" class="btn btn-outline btn-sm btn-desglose" data-id="${esc(maestro.clave)}" aria-expanded="false" style="margin-top:6px; padding:2px 8px; font-size:11px;"><i class="ph ph-caret-down"></i> Ver desglose</button></td><!-- guardian-ok: nameMarkup y hitMarkup ya vienen escapados -->
                 <td>${contableMarkup}</td><!-- guardian-ok: contableMarkup armado con Number() -->
                 <td>${dispMarkup}</td><!-- guardian-ok: dispMarkup armado con Number() -->
                 <td>${vtoMarkup}</td><!-- guardian-ok: vtoMarkup escapado con esc() y Number() -->
+                <td class="exl-alc"></td>
                 <td>${presenciaMarkup}</td><!-- guardian-ok: presenciaMarkup escapado con esc() y Number() -->
                 <td class="font-bold">${esc(formattedTotal)}<span class="exm-sub">Unit.: ${esc(formattedPrice)}</span></td>
                 <td>
                     <div style="display:flex;gap:8px">
-                        ${altBtnHtml}<!-- guardian-ok: HTML estático sin datos dinámicos -->
                         ${verResBtnHtml}<!-- guardian-ok: verResBtnHtml escapado con esc() -->
                         <button class="btn btn-icon btn-mover-bodega${esc(lockCls)}"${lockAttr} title="${esc(maestro.bloqueoTotal ? lockTooltip : 'Mover a otra bodega')}" aria-label="Mover a otra bodega"><i class="ph ph-arrows-left-right"></i></button><!-- guardian-ok: lockAttr es constante estática -->
                         <button type="button" class="btn btn-icon btn-ficha-producto" title="Detalle del producto: lotes, cuándo llegó y con qué OC" aria-label="Detalle del producto"><i class="ph ph-info"></i></button>
@@ -3508,6 +3507,7 @@ document.addEventListener('DOMContentLoaded', () => {
                 if (window.__desgloseAbiertos && window.__desgloseAbiertos.has(maestro.clave) && window.__desglosePintar) window.__desglosePintar(tr, true);
             });
             if (window.SAR_Ubicar && window.SAR_Ubicar.marcarExistencias) window.SAR_Ubicar.marcarExistencias(inventoryTableBody);
+            if (window.SAR_ExistenciasEtiqueta && window.SAR_ExistenciasEtiqueta.trasPintar) window.SAR_ExistenciasEtiqueta.trasPintar();
 
             if (window.requestIdleCallback) {
                 window.requestIdleCallback(processPredictiveColumns);
@@ -3664,7 +3664,7 @@ document.addEventListener('DOMContentLoaded', () => {
 
             const nueva = document.createElement('tr');
             nueva.className = 'desglose-row';
-            nueva.innerHTML = `<td colspan="8" class="exm-desglose-box">
+            nueva.innerHTML = `<td colspan="9" class="exm-desglose-box">
                 <div class="exm-desglose-head">
                     <div class="exm-desglose-title">${esc(maestro.name)} · Contable: ${Number(maestro.contableTotal).toLocaleString('es-CL')} · Disponible: ${Number(maestro.disponibleTotal).toLocaleString('es-CL')}</div>
                     ${toggleHtml}<!-- guardian-ok: toggleHtml escapado con esc() y Number() -->
@@ -3776,7 +3776,7 @@ document.addEventListener('DOMContentLoaded', () => {
             });
         }
 
-        ['inv-filter-location', 'inv-filter-category', 'inv-filter-status'].forEach(id => {
+        ['inv-filter-location', 'inv-filter-category', 'inv-filter-status', 'inv-filter-orden'].forEach(id => {
             const el = document.getElementById(id);
             if (el) {
                 el.addEventListener('change', () => {
@@ -3791,7 +3791,7 @@ document.addEventListener('DOMContentLoaded', () => {
             await esperar();
             try {
                 const f = document.getElementById('inv-filter-category');
-                if (f) { const v = f.value; await window.SAR_Categorias.llenar(f, v === 'all' ? '' : v, { todas: 'Todas las Categorías', sinCrear: true }); f.value = v || 'all'; }
+                if (f) { const v = f.value; await window.SAR_Categorias.llenar(f, v === 'all' ? '' : v, { todas: 'Todas', sinCrear: true }); f.value = v || 'all'; }
                 await window.SAR_Categorias.llenar(document.getElementById('movimiento-categoria'), 'General', {});
             } catch (e) { /* las listas quedan como estaban */ }
         })();

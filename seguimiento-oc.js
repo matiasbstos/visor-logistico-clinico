@@ -860,7 +860,7 @@
     }
     /** Agrega a la orden un archivo que se cargó antes (orden de compra, cuadro, guía, factura…). */
     function formAgregarArchivo() {
-        const cats = ['Orden de compra', 'Cuadro de distribución', 'Guía de despacho', 'Factura', 'Recepción conforme', 'Otro'];
+        const cats = ['Orden de compra', 'Cuadro de distribución', 'Términos de referencia', 'Guía de despacho', 'Factura', 'Recepción conforme', 'Otro'];
         modal('Agregar archivo a la orden', `<p class="cierre-hint">Queda guardado en esta orden y se puede abrir cuando se necesite. Máximo 8 MB.</p>
             <label>Tipo de documento<select id="aa-cat">${cats.map(c => `<option>${esc(c)}</option>`).join('')}</select></label>
             <label>Archivo (PDF, Excel o imagen)<input type="file" id="aa-file" accept="application/pdf,.xlsx,.xls,image/*"></label>
@@ -937,7 +937,7 @@
                 ${(oc.incidencias || []).filter(i => i.estado === 'ABIERTA').map(i => `<button type="button" class="btn btn-outline btn-sm" data-resolver="${esc(i.id)}">Resolver: ${esc(i.producto.slice(0, 30))}</button>`).join(' ')}</div>
             <details class="erp-card soc-det"><summary><h3>Datos de la orden, memos y distribución</h3></summary>
             ${oc.datos ? `<div class="erp-card soc-datos"><h3>Datos de la orden</h3><div class="soc-datos__g">
-                ${[['Despacho', oc.datos.direccionDespacho], ['Contraparte técnica', oc.datos.contraparte], ['Contacto', oc.datos.contacto], ['Horario', oc.datos.horario], ['Forma de pago', oc.datos.formaPago], ['Factura a', oc.datos.emailFactura], ['Memo', oc.datos.memo ? 'N° ' + oc.datos.memo + (oc.descripcion ? ' · ' + oc.descripcion : '') : ''], ['Total (con IVA)', oc.datos.total ? peso(oc.datos.total) : '']].filter(x => x[1]).map(x => `<div><small>${x[0]}</small><span>${esc(x[1])}</span></div>`).join('')}</div></div>` : ''}
+                ${[['Despacho', oc.datos.direccionDespacho], ['Contraparte técnica', oc.datos.contraparte], ['Contacto', oc.datos.contacto], ['Horario', oc.datos.horario], ['Forma de pago', oc.datos.formaPago], ['Factura a', oc.datos.emailFactura], ['Memo', oc.datos.memo ? 'N° ' + oc.datos.memo + (oc.descripcion ? ' · ' + oc.descripcion : '') : ''], ['Contacto del proveedor', oc.datos.proveedorContacto], ['Cláusula de multas (TDR)', oc.datos.clausulaMultas], ['Total (con IVA)', oc.datos.total ? peso(oc.datos.total) : '']].filter(x => x[1]).map(x => `<div><small>${esc(x[0])}</small><span>${esc(x[1])}</span></div>`).join('')}</div></div>` : ''}
             ${memosCDPHTML(oc)}${entregasHTML(oc)}
             </details>
             <details class="erp-card soc-det" open><summary><h3>Archivos de la orden</h3></summary>
@@ -1360,7 +1360,9 @@
         if (!v.emitida) throw new Error('Falta la fecha de envío de la orden.');
         const lineas = (v.lineas || []).filter(l => String(l.descripcion || '').trim() && num(l.cantidad) > 0);
         if (!lineas.length) throw new Error('Agrega al menos un producto con cantidad.');
-        const horas = num(v.aceptarHoras) || 48, dias = num(v.entregaDias) || 2;
+        const horas = num(v.aceptarHoras) || 48, dias = num(v.entregaDias != null && v.entregaDias !== '' ? v.entregaDias : v.plazoDiasHabiles) || 2;
+        const aceptada = /^\d{4}-\d{2}-\d{2}$/.test(String(v.aceptada || '').trim()) ? String(v.aceptada).trim() : '';
+        const fechaLimite = aceptada ? sumarHabiles(aceptada, dias) : '';
         // cuadro por centro tomado de la compra ágil: solo si calza con las líneas (misma cantidad)
         let cuadro0 = v.cuadro;
         if (v.distrib && window.SAR_Lector) {           // cuadro de distribución en PDF (v20.55): manda sobre la compra ágil
@@ -1380,22 +1382,26 @@
             const claves = propias.map(c => c.key);
             cuadroF = { ...cuadro, columnas: propias, dist: cuadro.dist.map(d => { const o = {}; claves.forEach(k => { if (k in d) o[k] = d[k]; }); return o; }) };
         }
+        const clausulaMultas = String(v.clausulaMultas || '').trim().slice(0, 400);
         return {
             numeroOC: numero, proveedor: String(v.proveedor || '').trim(), rutProveedor: String(v.rutProveedor || '').trim(), descripcion: String(v.descripcion || '').trim(),
-            emitida: v.emitida, emitidaHora: v.emitidaHora || '', aceptarHoras: horas, aceptarLimite: sumarDias(v.emitida, Math.ceil(horas / 24)), aceptada: '',
-            plazoDiasHabiles: dias, fechaLimite: '', origen: v.origen || 'MANUAL',
+            emitida: v.emitida, emitidaHora: v.emitidaHora || '', aceptarHoras: horas, aceptarLimite: sumarDias(v.emitida, Math.ceil(horas / 24)), aceptada,
+            plazoDiasHabiles: dias, fechaLimite, origen: v.origen || 'MANUAL',
             columnas: cuadroF ? cuadroF.columnas : [{ memo: String(v.memo || '').trim() || 's/n', centro: CENTRO_PROPIO, cdp: '', key: 'sar' }],
             lineas: lineas.map((l, i) => ({ descripcion: String(l.descripcion).trim(), codigoMP: l.codigoMP || '', licitacion: l.licitacion || '', valorNeto: num(l.valorNeto), dist: cuadroF ? { ...cuadroF.dist[i] } : { sar: num(l.cantidad) }, recibido: {}, entregado: {}, ingresado: {} })),
             ...(cuadroF && cuadroF.compra ? { compraAgil: cuadroF.compra } : {}),
             ...(cuadroF && cuadroF.desdePDF ? { distribucionPDF: true } : {}),
             ...(otrosCentros.length ? { otrosCentros } : {}),
             memos: memosDe(v),
-            datos: { direccionDespacho: v.direccionDespacho || (propia && propia.direccion) || '', contraparte: v.contraparte || (propia && propia.contraparte) || '', contacto: v.contacto || (propia && propia.contacto) || '', horario: v.horario || (propia && propia.horario) || '', formaPago: v.formaPago || '', emailFactura: v.emailFactura || '', memo: v.memo || '', total: num(v.total), totalNeto: num(v.totalNeto) },
+            datos: { direccionDespacho: v.direccionDespacho || (propia && propia.direccion) || '', contraparte: v.contraparte || (propia && propia.contraparte) || '', contacto: v.contacto || (propia && propia.contacto) || '', horario: v.horario || (propia && propia.horario) || '', formaPago: v.formaPago || '', emailFactura: v.emailFactura || '', memo: v.memo || '', ...(clausulaMultas ? { clausulaMultas, ...(v.multaRegla ? { multaRegla: v.multaRegla } : {}) } : {}), ...(String(v.proveedorContacto || '').trim() ? { proveedorContacto: String(v.proveedorContacto).trim().slice(0, 160) } : {}), total: num(v.total), totalNeto: num(v.totalNeto) },
             incidencias: [], multa: { estado: 'por_evaluar' }, cerrada: false
         };
     }
     function formDesdePDF() {
-        let rev = { lineas: [], guiasDetalle: [], aceptarHoras: 48, entregaDias: 2, origen: 'MANUAL' };
+        let rev = { lineas: [], guiasDetalle: [], aceptarHoras: 48, entregaDias: 2, aceptada: '', clausulaMultas: '', tdrFile: null, origen: 'MANUAL' };
+        let bitacoraRes = null, bitacoraCargando = false, bitacoraVerTodos = false, bitacoraTimer = null;
+        let propsTDR = [], propsCorreoPegado = [], propsCorreosPrevios = [];
+        const propsAplicadas = new Map(); let avisosRev = [];
         const campo = (id, et, v, tipo) => `<label>${et}<input type="${tipo || 'text'}" id="${id}" value="${esc(v == null ? '' : v)}"></label>`;
         const ov = modal('Ingresar orden de compra', `
             <label>Orden de compra (Mercado Público) o Factura Electrónica: PDF (digital o escaneado), foto o Excel<input type="file" id="p-file" accept="application/pdf,image/*,.xlsx,.xls,application/vnd.openxmlformats-officedocument.spreadsheetml.sheet,application/vnd.ms-excel"></label>
@@ -1403,14 +1409,18 @@
             <div id="p-guias-est" class="cierre-hint"></div>
             <label>Cuadro de distribución (PDF o Excel, opcional): lee memos, CDP, cantidades por centro y montos<input type="file" id="p-dist" accept="application/pdf,.xlsx,.xls,application/vnd.openxmlformats-officedocument.spreadsheetml.sheet,application/vnd.ms-excel"></label>
             <div id="p-dist-est" class="cierre-hint"></div>
+            <label>Términos de referencia (PDF o escaneo, opcional): propone plazos y cláusula de multas con texto de origen<input type="file" id="p-tdr" accept="application/pdf,image/*"></label>
+            <div id="p-tdr-est" class="cierre-hint"></div>
             <label class="soc-hist-chk"><input type="checkbox" id="p-hist"> <b>Orden histórica</b>: ya se recibió y procesó antes; se carga solo para trazabilidad (no suma ni descuenta stock)</label>
             <div id="p-hist-box" hidden class="soc-hist">
                 <div class="soc-fila"><label>Fecha de recepción<input type="date" id="p-hist-fecha"></label><label>Guía / factura N°<input type="text" id="p-hist-doc"></label></div>
                 <label>Recepción conforme (PDF, opcional)<input type="file" id="p-hist-rc" accept="application/pdf,image/*"></label>
                 <label>Acta de entrega a centros (PDF, opcional)<input type="file" id="p-hist-acta" accept="application/pdf,image/*"></label>
             </div>
-            <label>Correo del despacho (opcional: pega el texto para leer los plazos)<textarea id="p-correo" rows="3" placeholder="Pega aquí el correo con el plazo de aceptación y los días de entrega"></textarea></label>
+            <label>Correo del despacho (opcional: pega el texto para proponer plazos o aceptación)<textarea id="p-correo" rows="3" placeholder="Pega aquí el correo con el plazo de aceptación, días de entrega o fecha de aceptación"></textarea></label>
             <div id="p-estado" class="cierre-hint">Sube el PDF y revisa lo que se leyó. También puedes completar todo a mano.</div>
+            <div id="p-propuestas"></div>
+            <div id="p-correos-previos"></div>
             <div id="p-rev"></div>`, async (o) => {
             leerRev(o);
             const conTiempo = (p, ms, msg) => Promise.race([p, new Promise((_, r) => setTimeout(() => r(new Error(msg || 'Tiempo de espera agotado.')), ms))]);
@@ -1453,7 +1463,8 @@
             await conTiempo(fs().runTransaction(db(), async (tx) => {
                 tx.set(ref, oc);
                 if (hist) tx.set(fs().doc(fs().collection(db(), 'Seguimiento_OC', id, 'Eventos')), { tipo: 'ESTADO', texto: `Orden HISTÓRICA cargada para trazabilidad: recibida el ${fmtFecha(hFecha)}${oc.recepcionHistorica.documento ? ' (' + oc.recepcionHistorica.documento + ')' : ''}. No movió stock.`, autor: usuario(), fecha: fs().serverTimestamp() });
-                tx.set(fs().doc(fs().collection(db(), 'Seguimiento_OC', id, 'Eventos')), { tipo: 'CREACION', texto: `Orden ingresada${oc.origen === 'OC_MP' ? ' desde el PDF' : ''}: ${oc.lineas.length} producto(s). El proveedor debe aceptarla hasta el ${fmtFecha(oc.aceptarLimite)}; entrega en ${oc.plazoDiasHabiles} días hábiles desde la aceptación.`, autor: usuario(), fecha: fs().serverTimestamp() });
+                const plazoTxt = oc.aceptada ? `Aceptada el ${fmtFecha(oc.aceptada)}; entrega hasta el ${fmtFecha(oc.fechaLimite)} (${oc.plazoDiasHabiles} días hábiles).` : `El proveedor debe aceptarla hasta el ${fmtFecha(oc.aceptarLimite)}; entrega en ${oc.plazoDiasHabiles} días hábiles desde la aceptación.`;
+                tx.set(fs().doc(fs().collection(db(), 'Seguimiento_OC', id, 'Eventos')), { tipo: 'CREACION', texto: `Orden ingresada${oc.origen === 'OC_MP' ? ' desde el PDF' : ''}: ${oc.lineas.length} producto(s). ${plazoTxt}`, autor: usuario(), fecha: fs().serverTimestamp() });
             }), 25000, 'La conexión con la base de datos tardó demasiado. Revisa tu internet o cierra otras pestañas del Visor e intenta de nuevo.');
             if (usoCuadro) window.SAR_ComprasAgiles.vincularOC(usoCuadro.id, oc.numeroOC);
             prog.paso('Buscando fotos y catálogo en segundo plano…');
@@ -1462,6 +1473,7 @@
             const fOC = (o.querySelector('#p-file') || {}).files, fDist = (o.querySelector('#p-dist') || {}).files;
             const catDocPrincipal = (rev.origenLectura === 'FACTURA_SII' || rev.origenLectura === 'FACTURA_REUTTER') ? 'Factura' : 'Orden de compra';
             await guardarFile(id, fOC && fOC[0], catDocPrincipal); await guardarFile(id, fDist && fDist[0], 'Cuadro de distribución');
+            if (rev.tdrFile) await guardarFile(id, rev.tdrFile, 'Términos de referencia');
             for (const g of (rev.guiasDetalle || [])) {
                 if (g && g._file) await guardarFile(id, g._file, `Guía de despacho${g.numeroGuia ? ' N° ' + g.numeroGuia : ''}`);
             }
@@ -1469,19 +1481,210 @@
             prog.listo(`Orden ${oc.numeroOC} ingresada`, true); await new Promise(r => setTimeout(r, 1300)); prog.error();
             } catch (e) { prog.error(); throw e; }
             abrirCuando(id);
-            toast('Orden ingresada', `Acepta hasta el ${fmtFecha(oc.aceptarLimite)}.${oc.distribucionPDF ? ' Distribución por centro leída del PDF.' : ''}${usoCuadro && !oc.distribucionPDF ? ' Cuadro por centro tomado de la compra ágil ' + usoCuadro.compra + '.' : ''}`, 'success');
+            toast('Orden ingresada', `${oc.aceptada ? 'Vence el ' + fmtFecha(oc.fechaLimite) : 'Acepta hasta el ' + fmtFecha(oc.aceptarLimite)}.${oc.distribucionPDF ? ' Distribución por centro leída del PDF.' : ''}${usoCuadro && !oc.distribucionPDF ? ' Cuadro por centro tomado de la compra ágil ' + usoCuadro.compra + '.' : ''}`, 'success');
         }, { ok: 'Ingresar orden' });
         const q = (s) => ov.querySelector(s);
+        const calcLimite = () => {
+            const ac = String(rev.aceptada || '').trim();
+            const d = num(rev.entregaDias);
+            return (/^\d{4}-\d{2}-\d{2}$/.test(ac) && d > 0) ? sumarHabiles(ac, d) : '';
+        };
+        const actualizarLimiteUI = () => {
+            const el = q('#v-fechaLimite-txt'); if (!el) return;
+            const lim = calcLimite();
+            el.textContent = lim ? fmtFecha(lim) : '— (sin fecha de aceptación)';
+        };
+        const sdcsEn = (txt) => {
+            const out = [], re = /\bsdc\s*(?:n(?:°|º|ro\.?)?\s*)?[:#.\-]?\s*(\d{1,6})/gi; let m;
+            while ((m = re.exec(String(txt || ''))) !== null) out.push(m[1]);
+            return out;
+        };
+        const criteriosCorreos = () => {
+            const distCols = (rev.distrib && Array.isArray(rev.distrib.columnas)) ? rev.distrib.columnas : [];
+            const memos = [...memosDe(rev), ...distCols.map(c => c.memo).filter(Boolean)];
+            const cdps = distCols.map(c => c.cdp).filter(Boolean);
+            const sdcs = [...sdcsEn(rev.memo), ...sdcsEn(rev.descripcion), ...distCols.flatMap(c => sdcsEn(c.memo))];
+            return { numeroOC: rev.numeroOC || '', memos, sdcs, cdps };
+        };
+        const armarPropuestasDeDatos = (datos, fuente, extra) => {
+            if (!datos) return [];
+            const org = datos.origenes || {}, list = [], ex = extra || {};
+            if (datos.aceptarHoras) list.push({ campo: 'aceptarHoras', valor: datos.aceptarHoras, origen: org.aceptarHoras || '', fuente, ...ex });
+            if (datos.entregaDias) list.push({ campo: 'entregaDias', valor: datos.entregaDias, origen: org.entregaDias || '', fuente, ...ex });
+            if (datos.entregaDiasCorridos && !datos.entregaDias) list.push({ campo: 'entregaDiasCorridos', valor: datos.entregaDiasCorridos, origen: org.entregaDiasCorridos || '', fuente, soloAviso: true, ...ex });
+            if (datos.aceptada) list.push({ campo: 'aceptada', valor: datos.aceptada, origen: org.aceptada || '', fuente, ...ex });
+            if (datos.multas) list.push({ campo: 'multas', valor: datos.multas, origen: org.multas || datos.multas, fuente, nota: 'Solo referencia en datos de la orden; el estado de multa sigue en «Por evaluar».', regla: datos.multaRegla || null, ...ex });
+            if (datos.proveedorContacto) list.push({ campo: 'proveedorContacto', valor: datos.proveedorContacto, origen: org.proveedorContacto || '', fuente, ...ex });
+            if (datos.contraparte) list.push({ campo: 'contraparte', valor: datos.contraparte, origen: org.contraparte || '', fuente, ...ex });
+            if (datos.horario) list.push({ campo: 'horario', valor: datos.horario, origen: org.horario || '', fuente, ...ex });
+            return list;
+        };
+        const ETIQ_PROP = {
+            aceptarHoras: ['Plazo para aceptar', (v) => `${v} horas`],
+            entregaDias: ['Plazo de entrega', (v) => `${v} días hábiles`],
+            entregaDiasCorridos: ['Plazo en días corridos (informativo)', (v) => `${v} días corridos`],
+            aceptada: ['Fecha de aceptación', (v) => fmtFecha(v)],
+            multas: ['Cláusula de multas (referencia)', (v) => String(v).slice(0, 140) + (String(v).length > 140 ? '…' : '')],
+            proveedorContacto: ['Contacto del proveedor', (v) => String(v)],
+            contraparte: ['Contraparte técnica', (v) => String(v)],
+            horario: ['Horario de recepción', (v) => String(v)]
+        };
+        function pintarPropuestas() {
+            const host = q('#p-propuestas'); if (!host) return;
+            const todas = [...propsTDR, ...propsCorreoPegado, ...propsCorreosPrevios];
+            const unicas = [], vistas = new Set();
+            todas.forEach(p => {
+                const k = `${p.campo}|${String(p.valor)}|${p.fuente}`;
+                if (vistas.has(k)) return;
+                vistas.add(k);
+                unicas.push({ ...p, _id: k });
+            });
+            if (!unicas.length) { host.innerHTML = ''; return; }
+            host.innerHTML = `<section class="soc-prev soc-prop-box" aria-label="Propuestas detectadas">
+                <div class="soc-prev__head">
+                    <span class="soc-dot soc-dot--info" aria-hidden="true"></span>
+                    <i class="ph-bold ph-list-checks" aria-hidden="true"></i>
+                    <h4>Propuestas detectadas (${num(unicas.length)})</h4>
+                    <small>Revisa el texto de origen y confirma antes de aplicar. Ningún dato se aplica sin tu confirmación.</small>
+                </div>
+                <ul class="soc-prop-lista">${unicas.map((p, idx) => {
+                    const meta = ETIQ_PROP[p.campo] || [p.campo, (v) => String(v)];
+                    const apl = propsAplicadas.has(p._id);
+                    return `<li class="soc-prop-it${apl ? ' is-applied' : ''}">
+                        <div class="soc-prop-it__top">
+                            <span class="soc-prop-it__campo">${esc(meta[0])}: <strong>${esc(meta[1](p.valor))}</strong></span>
+                            <span class="soc-prev__chip">${esc(p.fuente)}${p.archivo ? ' · ' + esc(p.archivo) : ''}${p.fecha ? ' · ' + esc(fmtFecha(String(p.fecha).slice(0, 10))) : ''}</span>
+                        </div>
+                        ${p.origen && String(p.origen) !== String(p.valor) ? `<blockquote class="soc-prop__cita">«${esc(p.origen)}»</blockquote>` : ''}
+                        ${p.nota ? `<p class="cierre-hint">${esc(p.nota)}</p>` : ''}
+                        <div class="soc-prop-it__acc">
+                            ${p.soloAviso
+                                ? '<span class="cierre-hint">Solo informativo: el plazo de la orden usa días hábiles.</span>'
+                                : (apl
+                                    ? `<span class="soc-prev__ok"><i class="ph-bold ph-check-circle"></i> Aplicada</span><button type="button" class="btn btn-outline btn-sm" data-prop-undo="${Number(idx)}">Deshacer</button>`
+                                    : `<button type="button" class="btn btn-primary btn-sm" data-prop-ok="${Number(idx)}">Confirmar y aplicar</button>`)}
+                            ${p.gmailUrl ? `<a class="soc-prev__gm" target="_blank" rel="noopener" href="${esc(p.gmailUrl)}">Abrir en Gmail</a>` : ''}
+                        </div>
+                    </li>`;
+                }).join('')}</ul>
+            </section>`;
+            host.querySelectorAll('[data-prop-ok]').forEach(btn => btn.addEventListener('click', () => {
+                const p = unicas[Number(btn.dataset.propOk)]; if (!p) return;
+                leerRev(ov);
+                const claveRev = p.campo === 'multas' ? 'clausulaMultas' : p.campo;
+                let antes = rev[claveRev];
+                propsAplicadas.forEach((x, k) => { if (x.claveRev === claveRev) { antes = x.antes; propsAplicadas.delete(k); } });   // una sola propuesta vigente por campo
+                rev[claveRev] = p.valor;
+                if (p.campo === 'multas') rev.multaRegla = p.regla || null;
+                propsAplicadas.set(p._id, { claveRev, antes, valor: p.valor });
+                pintarRev(avisosRev);
+                pintarPropuestas();
+            }));
+            host.querySelectorAll('[data-prop-undo]').forEach(btn => btn.addEventListener('click', () => {
+                const p = unicas[Number(btn.dataset.propUndo)]; if (!p) return;
+                const prev = propsAplicadas.get(p._id); if (!prev) return;
+                leerRev(ov);
+                if (String(rev[prev.claveRev]) === String(prev.valor)) rev[prev.claveRev] = prev.antes;   // si se corrigió a mano, se respeta
+                if (prev.claveRev === 'clausulaMultas') rev.multaRegla = null;
+                propsAplicadas.delete(p._id);
+                pintarRev(avisosRev);
+                pintarPropuestas();
+            }));
+        }
+        function pintarCorreosPrevios() {
+            const host = q('#p-correos-previos'); if (!host) return;
+            const crit = criteriosCorreos();
+            const tieneCrit = !!(crit.numeroOC.trim() || crit.memos.length || crit.sdcs.length || crit.cdps.length);
+            if (!tieneCrit) { propsCorreosPrevios = []; host.innerHTML = ''; pintarPropuestas(); return; }
+            if (bitacoraCargando) {
+                host.innerHTML = `<section class="soc-prev" aria-live="polite"><div class="soc-prev__head"><span class="soc-dot soc-dot--info" aria-hidden="true"></span><i class="ph-bold ph-envelope-simple" aria-hidden="true"></i><h4>Correos previos</h4></div><div class="soc-prev__skel"><span class="r-prog__spin r-prog__spin--s"></span> Buscando correos previos en la bitácora…</div></section>`;
+                return;
+            }
+            if (!bitacoraRes) return;
+            if (bitacoraRes.estado === 'sin_configurar') {
+                propsCorreosPrevios = [];
+                host.innerHTML = `<section class="soc-prev soc-prev--muted"><div class="soc-prev__head"><span class="soc-dot" aria-hidden="true"></span><i class="ph-bold ph-envelope-simple" aria-hidden="true"></i><h4>Correos previos</h4></div><p class="cierre-hint">Bitácora de correo no configurada; puedes ingresar la orden normalmente.</p></section>`;
+                pintarPropuestas();
+                return;
+            }
+            if (!bitacoraRes.ok || !bitacoraRes.datos) {
+                propsCorreosPrevios = [];
+                host.innerHTML = `<section class="soc-prev soc-prev--warn"><div class="soc-prev__head"><span class="soc-dot soc-dot--warn" aria-hidden="true"></span><i class="ph-bold ph-warning-circle" aria-hidden="true"></i><h4>Correos previos no disponibles</h4><button type="button" class="btn btn-outline btn-sm" id="p-bit-reintentar">Reintentar</button></div><p class="cierre-hint">No se pudo leer la bitácora (${esc(bitacoraRes.error || 'sin conexión')}). Puedes ingresar la orden igual.</p></section>`;
+                const br = host.querySelector('#p-bit-reintentar');
+                if (br) br.addEventListener('click', () => consultarCorreosPrevios(true));
+                pintarPropuestas();
+                return;
+            }
+            const B = window.SAR_Bitacora;
+            const res = B && B.buscarCorreosPrevios ? B.buscarCorreosPrevios(bitacoraRes.datos, crit) : { total: 0, eventos: [], ultima: '' };
+            propsCorreosPrevios = B && B.extraerPropuestasDeCorreos && window.SAR_Lector
+                ? B.extraerPropuestasDeCorreos(res.eventos, window.SAR_Lector.extraerCorreo)
+                : [];
+            pintarPropuestas();
+            const fHora = (iso) => { const d = new Date(iso); return isNaN(d) ? '' : d.toLocaleString('es-CL', { day: '2-digit', month: '2-digit', year: 'numeric', hour: '2-digit', minute: '2-digit' }); };
+            if (!res.total) {
+                host.innerHTML = `<section class="soc-prev"><div class="soc-prev__head"><span class="soc-dot" aria-hidden="true"></span><i class="ph-bold ph-envelope-simple" aria-hidden="true"></i><h4>Correos previos encontrados (0)</h4></div><p class="cierre-hint">No hay coincidencias exactas por OC, memo, SDC o CDP en la última revisión${res.ultima ? ' (' + esc(fHora(res.ultima)) + ')' : ''}.</p></section>`;
+                return;
+            }
+            const visibles = bitacoraVerTodos ? res.eventos : res.eventos.slice(0, 4);
+            const rest = res.eventos.length - visibles.length;
+            host.innerHTML = `<section class="soc-prev" aria-label="Correos previos encontrados">
+                <div class="soc-prev__head">
+                    <span class="soc-dot soc-dot--ok" aria-hidden="true"></span>
+                    <i class="ph-bold ph-envelope-simple" aria-hidden="true"></i>
+                    <h4>Correos previos encontrados (${num(res.total)})</h4>
+                    ${res.ultima ? `<small>Revisión del correo: ${esc(fHora(res.ultima))}</small>` : ''}
+                </div>
+                <ul class="soc-prev__lista">${visibles.map(ev => `<li class="soc-prev__item">
+                    <div class="soc-prev__meta">
+                        <span class="soc-prev__dir ${ev.dir === 'ENVIADO' ? 'is-env' : 'is-rec'}">${esc(ev.dir === 'ENVIADO' ? (ev.reenviado ? 'Reenviado' : 'Enviado') : 'Recibido')}</span>
+                        <b>${esc(ev.claseTxt || 'Correo')}</b>
+                        <span class="soc-prev__chip">${esc(ev.motivo || '')}</span>
+                        <small>${esc(fHora(ev.fecha))}</small>
+                    </div>
+                    <div class="soc-prev__asunto">${esc(ev.asunto || '(Sin asunto)')}</div>
+                    <small class="soc-prev__quien">${ev.dir === 'ENVIADO' ? 'Para: ' + esc(ev.para || '—') : 'De: ' + esc(ev.de || '—')}</small>
+                    ${ev.resumen ? `<p class="soc-prev__ext">${esc(ev.resumen)}</p>` : ''}
+                    <div class="soc-prev__pie">
+                        ${(ev.adjuntos || []).length ? `<span class="soc-prev__adjs">${ev.adjuntos.map(a => `<span class="soc-prev__adj"><i class="ph-bold ph-paperclip" aria-hidden="true"></i> ${esc(a)}</span>`).join('')}</span>` : ''}
+                        ${ev.gmailUrl ? `<a class="soc-prev__gm" target="_blank" rel="noopener" href="${esc(ev.gmailUrl)}">Abrir en Gmail</a>` : ''}
+                    </div>
+                </li>`).join('')}</ul>
+                ${rest > 0 ? `<button type="button" class="btn btn-outline btn-sm" id="p-bit-mas">Ver los ${num(rest)} correos restantes</button>` : ''}
+            </section>`;
+            const bm = host.querySelector('#p-bit-mas');
+            if (bm) bm.addEventListener('click', () => { bitacoraVerTodos = true; pintarCorreosPrevios(); });
+        }
+        async function consultarCorreosPrevios(forzar) {
+            const crit = criteriosCorreos();
+            if (!(crit.numeroOC.trim() || crit.memos.length || crit.sdcs.length || crit.cdps.length)) { pintarCorreosPrevios(); return; }
+            if (!forzar && bitacoraRes) { pintarCorreosPrevios(); return; }
+            const B = window.SAR_Bitacora;
+            if (!B || !B.leerDatosCache) { bitacoraRes = { ok: false, estado: 'sin_configurar', datos: null }; pintarCorreosPrevios(); return; }
+            bitacoraCargando = true;
+            pintarCorreosPrevios();
+            try { bitacoraRes = await B.leerDatosCache({ forzar: !!forzar }); }
+            catch (e) { bitacoraRes = { ok: false, estado: 'error', error: String((e && e.message) || e), datos: null }; }
+            bitacoraCargando = false;
+            pintarCorreosPrevios();
+        }
+        const programarCorreosPrevios = () => { clearTimeout(bitacoraTimer); bitacoraTimer = setTimeout(() => { leerRev(ov); consultarCorreosPrevios(false); }, 300); };
+
         function leerRev(o) {
             const g = (id) => { const e = o.querySelector('#' + id); return e ? e.value : ''; };
-            ['numeroOC', 'proveedor', 'rutProveedor', 'emitida', 'emitidaHora', 'aceptarHoras', 'entregaDias', 'memo', 'descripcion', 'direccionDespacho', 'contraparte', 'contacto', 'horario', 'formaPago', 'emailFactura'].forEach(k => { if (o.querySelector('#v-' + k)) rev[k] = g('v-' + k); });
+            ['numeroOC', 'proveedor', 'rutProveedor', 'emitida', 'emitidaHora', 'aceptarHoras', 'entregaDias', 'aceptada', 'memo', 'descripcion', 'direccionDespacho', 'contraparte', 'contacto', 'horario', 'formaPago', 'emailFactura', 'clausulaMultas', 'proveedorContacto'].forEach(k => { if (o.querySelector('#v-' + k)) rev[k] = g('v-' + k); });
             rev.lineas = [...o.querySelectorAll('[data-fila]')].map(tr => ({ ...(rev.lineas[Number(tr.dataset.fila)] || {}), descripcion: tr.querySelector('.v-d').value, cantidad: num(tr.querySelector('.v-c').value), valorNeto: num(tr.querySelector('.v-v').value) }));
         }
         function pintarRev(avisos) {
+            avisosRev = avisos || [];
+            const lim = calcLimite();
             q('#p-rev').innerHTML = `${(avisos || []).length ? '<ul class="cierre-error">' + avisos.map(a => `<li>${esc(a)}</li>`).join('') + '</ul>' : ''}
                 <div class="soc-fila">${campo('v-numeroOC', 'N° de orden', rev.numeroOC)}${campo('v-proveedor', 'Proveedor', rev.proveedor)}${campo('v-rutProveedor', 'RUT proveedor', rev.rutProveedor)}</div>
                 <div class="soc-fila">${campo('v-emitida', 'Orden enviada el', rev.emitida, 'date')}${campo('v-emitidaHora', 'Hora', rev.emitidaHora, 'time')}${campo('v-aceptarHoras', 'Plazo para aceptar (horas)', rev.aceptarHoras, 'number')}${campo('v-entregaDias', 'Entrega (días hábiles desde aceptación)', rev.entregaDias, 'number')}</div>
+                <div class="soc-fila">${campo('v-aceptada', 'Fecha de aceptación (opcional)', rev.aceptada, 'date') /* guardian-ok: campo() escapa el valor con esc() */}<label>Fecha límite de entrega (calculada)<span id="v-fechaLimite-txt" class="soc-calc-val">${esc(lim ? fmtFecha(lim) : '— (sin fecha de aceptación)')}</span></label></div>
                 <div class="soc-fila">${campo('v-memo', 'Memo N°', rev.memo)}${campo('v-descripcion', 'Descripción', rev.descripcion)}</div>
+                ${rev.clausulaMultas ? `<div class="soc-fila">${campo('v-clausulaMultas', 'Cláusula de multas (referencia TDR · estado sigue en «Por evaluar»)', rev.clausulaMultas) /* guardian-ok: campo() escapa el valor con esc() */}</div>` : ''}
+                ${rev.proveedorContacto ? `<div class="soc-fila">${campo('v-proveedorContacto', 'Contacto del proveedor', rev.proveedorContacto) /* guardian-ok: campo() escapa el valor con esc() */}</div>` : ''}
                 <div class="soc-fila">${campo('v-direccionDespacho', 'Dirección de despacho', rev.direccionDespacho)}${campo('v-contraparte', 'Contraparte técnica', rev.contraparte)}</div>
                 <div class="soc-fila">${campo('v-contacto', 'Contacto', rev.contacto)}${campo('v-horario', 'Horario de recepción', rev.horario)}</div>
                 <div class="soc-fila">${campo('v-formaPago', 'Forma de pago', rev.formaPago)}${campo('v-emailFactura', 'Email envío factura', rev.emailFactura)}</div>
@@ -1489,9 +1692,30 @@
                 <button type="button" class="btn btn-outline btn-sm" id="v-add">+ Producto</button>${rev.totalNeto ? ` <small>Neto de la orden: ${peso(rev.totalNeto)} · Total con IVA: ${peso(rev.total)}</small>` : ''}`;
             q('#v-add').addEventListener('click', () => { leerRev(ov); rev.lineas.push({ descripcion: '', cantidad: 0, valorNeto: 0 }); pintarRev(avisos); });
             ov.querySelectorAll('[data-del]').forEach(b => b.addEventListener('click', () => { leerRev(ov); rev.lineas.splice(Number(b.dataset.del), 1); pintarRev(avisos); }));
+            ['#v-aceptada', '#v-entregaDias'].forEach(sel => { const el = q(sel); if (el) el.addEventListener('input', () => { leerRev(ov); actualizarLimiteUI(); }); });
+            ['#v-numeroOC', '#v-memo'].forEach(sel => { const el = q(sel); if (el) el.addEventListener('input', programarCorreosPrevios); });
         }
         pintarRev([]);
         q('#p-hist').addEventListener('change', (e) => { q('#p-hist-box').hidden = !e.target.checked; });
+        q('#p-tdr').addEventListener('change', async (e) => {
+            const f = e.target.files && e.target.files[0], est = q('#p-tdr-est');
+            rev.tdrFile = f || null;
+            propsTDR = [];
+            if (!f) { est.textContent = ''; pintarPropuestas(); return; }
+            est.innerHTML = '<span class="r-prog__spin r-prog__spin--s"></span> Leyendo Términos de referencia…';
+            try {
+                if (!window.SAR_Lector || !window.SAR_Lector.leerTDR) throw new Error('El lector de TDR no está cargado.');
+                const res = await window.SAR_Lector.leerTDR(f, {
+                    onProgreso: (msg) => { est.innerHTML = `<span class="r-prog__spin r-prog__spin--s"></span> ${esc(msg)}`; }
+                });
+                propsTDR = armarPropuestasDeDatos(res.datos, 'TDR', { archivo: f.name });
+                est.innerHTML = `<strong>TDR leído${res.modo === 'OCR' ? ' (OCR local)' : ''}:</strong> ${esc(f.name)} · ${num(propsTDR.length)} propuesta${propsTDR.length === 1 ? '' : 's'} para confirmar.${res.avisos && res.avisos.length ? ' <span class="cierre-hint">' + esc(res.avisos.join(' ')) + '</span>' : ''}`;
+                pintarPropuestas();
+            } catch (err) {
+                est.innerHTML = `<span class="cierre-error">${esc(err.message || err)}</span>`;
+                pintarPropuestas();
+            }
+        });
         q('#p-file').addEventListener('change', async (e) => {
             const f = e.target.files[0]; if (!f) return;
             const est = q('#p-estado'); est.innerHTML = '<span class="r-prog__spin r-prog__spin--s"></span> Leyendo el archivo…';
@@ -1504,18 +1728,23 @@
                 });
                 if (r.tipo === 'DIST_OC') {             // pusieron el cuadro en el recuadro de la orden: se acomoda solo
                     leerRev(ov); rev.distrib = r; mostrarDist(r); q('#p-file').value = '';
-                    est.innerHTML = '<strong>Ese archivo es el cuadro de distribución</strong>: lo puse en el recuadro del cuadro. Falta subir la orden de compra.'; return;
+                    est.innerHTML = '<strong>Ese archivo es el cuadro de distribución</strong>: lo puse en el recuadro del cuadro. Falta subir la orden de compra.';
+                    consultarCorreosPrevios(false);
+                    return;
                 }
                 if (r.tipo === 'GUIA_OC') {             // subieron una guía en el primer recuadro: la suma a las guías de detalle
                     leerRev(ov);
                     agregarGuiaDetalle(r, f);
                     q('#p-file').value = '';
                     est.innerHTML = `<strong>Guía${r.numeroGuia ? ' N° ' + esc(r.numeroGuia) : ''} agregada al detalle</strong> (${r.lineas.length} producto(s)). Puedes subir más guías arriba o cargar el PDF de la orden de compra.`;
+                    consultarCorreosPrevios(false);
                     return;
                 }
                 const c = window.SAR_Lector.extraerCorreo(q('#p-correo').value);
+                propsCorreoPegado = armarPropuestasDeDatos(c, 'Correo pegado');
                 const guiasPrev = Array.isArray(rev.guiasDetalle) ? rev.guiasDetalle : [];
-                rev = { ...rev, ...r, guiasDetalle: guiasPrev, aceptarHoras: c.aceptarHoras || rev.aceptarHoras || 48, entregaDias: c.entregaDias || rev.entregaDias || 2, contraparte: c.contraparte || r.contraparte, horario: c.horario || r.horario, origen: 'OC_MP' };
+                const tdrPrev = rev.tdrFile || null;
+                rev = { ...rev, ...r, guiasDetalle: guiasPrev, tdrFile: tdrPrev, origen: 'OC_MP' };
                 const esGen = !!(window.SAR_Lector.esOCGenerica && window.SAR_Lector.esOCGenerica(r));
                 const modo = r.origenLectura === 'ESCANEADA_IA' ? ' (escaneada · IA)' : (r.origenLectura === 'ESCANEADA_OCR_NAV' ? ' (escaneada · OCR local)' : (r.origenLectura === 'ESCANEADA_OCR' ? ' (escaneada · OCR)' : (r.origenLectura === 'FACTURA_REUTTER' ? ' (Factura REUTTER)' : (r.origenLectura === 'FACTURA_SII' ? ` (Factura Electrónica${r.numeroFactura ? ' N° ' + r.numeroFactura : ''})` : ''))));
                 if (guiasPrev.length && esGen) {
@@ -1526,6 +1755,8 @@
                     pintarRev(r.avisos);
                 }
                 if (rev.distrib) mostrarDist(rev.distrib);
+                pintarPropuestas();
+                consultarCorreosPrevios(false);
             } catch (err) { est.innerHTML = `<span class="cierre-error">${esc(err.message)}</span>`; }
         });
         function agregarGuiaDetalle(g, file) {
@@ -1603,12 +1834,13 @@
             }
         });
         q('#p-dist').addEventListener('change', async (e) => {
-            const f = e.target.files[0], est = q('#p-dist-est'); rev.distrib = null; if (!f) { est.textContent = ''; return; }
+            const f = e.target.files[0], est = q('#p-dist-est'); rev.distrib = null; if (!f) { est.textContent = ''; pintarCorreosPrevios(); return; }
             est.innerHTML = '<span class="r-prog__spin r-prog__spin--s"></span> Leyendo el cuadro…';
             try {
                 if (!window.SAR_Lector) throw new Error('El lector de documentos no está cargado.');
                 leerRev(ov);
                 const d = await window.SAR_Lector.leerDistribucion(f); rev.distrib = d; mostrarDist(d);
+                consultarCorreosPrevios(false);
             } catch (err) { rev.distrib = null; est.innerHTML = `<span class="cierre-error">${esc(err.message)}</span>`; }
         });
         function mostrarDist(d) {
@@ -1628,7 +1860,11 @@
                 if (todos) todos.addEventListener('change', () => { cajas.forEach(c => { c.checked = todos.checked; }); guardarSel(); });
             }
         }
-        q('#p-correo').addEventListener('change', () => { const c = window.SAR_Lector && window.SAR_Lector.extraerCorreo(q('#p-correo').value); if (!c) return; leerRev(ov); if (c.aceptarHoras) rev.aceptarHoras = c.aceptarHoras; if (c.entregaDias) rev.entregaDias = c.entregaDias; if (c.contraparte && !rev.contraparte) rev.contraparte = c.contraparte; if (c.horario && !rev.horario) rev.horario = c.horario; pintarRev([]); });
+        q('#p-correo').addEventListener('change', () => {
+            const c = window.SAR_Lector && window.SAR_Lector.extraerCorreo(q('#p-correo').value);
+            propsCorreoPegado = armarPropuestasDeDatos(c, 'Correo pegado');
+            pintarPropuestas();
+        });
     }
 
     function formAceptacion() {

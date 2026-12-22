@@ -445,6 +445,18 @@
     // ---------------------------------------------------------------
     let lista = [], unsubLista = null, unsubEventos = null, ocActual = null, eventos = [];
     const root = () => document.getElementById('soc-root');
+    /* Lista y ficha conviven (v21.363): en pantalla ancha la orden se abre al lado y la lista sigue a la vista; en pantalla angosta la ficha ocupa el lugar de la lista
+       y al volver se recupera el punto donde estaba. */
+    const panel = (cual) => { const r = root(); if (!r) return null; if (!r.querySelector(':scope > .soc-doble')) r.innerHTML = '<div class="soc-doble"><div class="soc-izq"></div><div class="soc-der" role="region" aria-label="Ficha de la orden" hidden></div></div>'; return r.querySelector(cual === 'der' ? '.soc-der' : '.soc-izq'); };
+    let scrollLista = 0; const desplazable = () => { const m = document.querySelector('.main-content'); return m && m.scrollHeight > m.clientHeight + 2 && getComputedStyle(m).overflowY !== 'visible' ? m : document.scrollingElement || document.documentElement; };
+    function mostrarFicha(on) {
+        const d = root() && root().querySelector(':scope > .soc-doble'); if (!d) return; const antes = d.classList.contains('abierta'), sc = desplazable();
+        if (on && !antes) scrollLista = sc.scrollTop;
+        d.classList.toggle('abierta', !!on); d.querySelector('.soc-der').hidden = !on; if (!on) d.querySelector('.soc-der').innerHTML = '';
+        d.querySelectorAll('.soc-izq [data-oc]').forEach(b => { if (on && ocActual && b.dataset.oc === ocActual.id) b.setAttribute('aria-current', 'true'); else b.removeAttribute('aria-current'); });
+        if (!on && antes) sc.scrollTop = scrollLista;
+    }
+    function cerrarFicha() { const id = ocActual && ocActual.id; ocActual = null; if (unsubEventos) { try { unsubEventos(); } catch (e) { /* noop */ } unsubEventos = null; } pintarLista(); mostrarFicha(false); const b = id && root().querySelector(`.soc-izq [data-oc="${CSS.escape(id)}"]`); if (b) b.focus({ preventScroll: true }); }
     const usuario = () => (window.firebaseAuth && window.firebaseAuth.currentUser && window.firebaseAuth.currentUser.email) || 'Usuario';
     const ETIQ = { EN_PLAZO: 'En plazo', ATRASADA: 'Atrasada', COMPLETA: 'Completa', CERRADA: 'Cerrada' };
 
@@ -457,8 +469,8 @@
         unsubLista = fs().onSnapshot(fs().collection(db(), 'Seguimiento_OC'), (snap) => {
             lista = []; snap.forEach(d => lista.push({ id: d.id, ...d.data() }));
             lista.sort((a, b) => String(b.aceptada || '').localeCompare(String(a.aceptada || '')));
-            if (!ocActual) pintarLista();
-            else { const nueva = lista.find(x => x.id === ocActual.id); if (nueva) { ocActual = nueva; pintarDetalle(); } }
+            if (!ocActual) { pintarLista(); mostrarFicha(false); }
+            else { pintarCuerpo(); const nueva = lista.find(x => x.id === ocActual.id); if (nueva) { ocActual = nueva; pintarDetalle(); } }
         }, (e) => { root().innerHTML = `<div class="home-empty">No se pudo leer el seguimiento: ${esc(e.code || e.message)}</div>`; });
     }
 
@@ -527,13 +539,15 @@
             const r = g.grupos.recibidas;
             host.innerHTML = r.length ? `<div class="soc-arch-lista">${r.slice(0, vista.topeArch).map(filaArchivo).join('')}</div>${r.length > vista.topeArch ? `<button type="button" class="btn btn-outline soc-mas-arch" data-mas-arch="1">Ver ${Math.min(60, r.length - vista.topeArch)} más (${r.length - vista.topeArch} restantes)</button>` : ''}`
                 : vacioTab('recibidas', g, q);
-            return;
+            marcarElegida(); return;
         }
         const ks = vista.tab === 'curso' ? EN_CURSO : [vista.tab];
         const html = ks.map(k => { const xs = g.grupos[k]; if (!xs.length) return '';
             return `<details class="soc-grupo" data-grupo="${k}"${vista.cerrados.has(k) ? '' : ' open'}><summary><span class="soc-dot soc-cat--${k}" aria-hidden="true"></span>${nombre(k)} <small>${xs.length}</small></summary><div class="soc-ocards">${xs.map(tarjetaOC).join('')}</div></details>`; }).join('');
         host.innerHTML = html || vacioTab(vista.tab, g, q);
+        marcarElegida();
     }
+    function marcarElegida() { const b = ocActual && root() && root().querySelector(`#soc-cuerpo [data-oc="${CSS.escape(ocActual.id)}"]`); if (b) b.setAttribute('aria-current', 'true'); }
     /** Pestaña vacía: si lo buscado está en otra categoría, se ofrece ir ahí. */
     function vacioTab(tab, g, q) {
         const otras = [...(tab === 'curso' ? [] : [['curso', 'En curso']]), ...CATEGORIAS_OC.map(c => [c.k, c.t])].filter(([k]) => k !== tab && !(tab === 'curso' && EN_CURSO.includes(k)) && g.cuenta[k] > 0);
@@ -541,10 +555,10 @@
         return `<div class="soc-vacio"><i class="ph-bold ph-check-circle" aria-hidden="true"></i><p>${base}.</p>${otras.length && (q || vista.disc || vista.semana) ? `<p class="soc-vacio__ir">Está en: ${otras.map(([k, t]) => `<button type="button" class="soc-link" data-tab="${k}">${t} (${g.cuenta[k]})</button>`).join(' · ')}</p>` : ''}</div>`;
     }
     function pintarLista() {
-        ocActual = null; if (unsubEventos) { try { unsubEventos(); } catch (e) { /* noop */ } unsubEventos = null; }
+        const izq = panel('izq'); if (!izq) return;
         const ae = document.activeElement, conFoco = ae && ae.id === 'soc-buscar', sel = conFoco ? [ae.selectionStart, ae.selectionEnd] : null;
         const menuAbierto = !!(root() && root().querySelector('#soc-otras-menu:not([hidden])'));   /* un cambio en tiempo real no cierra «Otras formas» */
-        root().innerHTML = `
+        izq.innerHTML = `
             <div class="page-header mb-24"><div class="page-title"><h1>Seguimiento de órdenes de compra</h1>
                 <p>Lo pendiente arriba, ordenado por plazo. Lo recibido queda en «Recibidas».</p></div>
                 <div class="soc-acc"><button type="button" class="btn btn-primary" id="soc-pdf"><i class="ph-bold ph-file-pdf"></i> Ingresar desde PDF</button>
@@ -554,7 +568,7 @@
                         <button type="button" role="menuitem" id="soc-catalogo"><i class="ph-bold ph-images" aria-hidden="true"></i><span><b>Catálogo de productos</b><small>Fotos y nombres de lo comprado</small></span></button>
                     </div></div></div></div>
             <div class="soc-kpis" id="soc-kpis" aria-label="Resumen de las órdenes"></div>
-            <div class="soc-fija">
+            <div class="soc-lat"><div class="soc-fija">
                 <div class="soc-filtros"><label class="soc-buscar"><i class="ph-bold ph-magnifying-glass" aria-hidden="true"></i><input type="search" id="soc-buscar" placeholder="Buscar OC, proveedor o producto" aria-label="Buscar orden, proveedor o producto, en todas las categorías (también en Recibidas)" title="Busca en todas las categorías, también en Recibidas" autocomplete="off"></label>
                     <label class="soc-check"><input type="checkbox" id="soc-f-disc"> Solo con discrepancias</label>
                     <label class="soc-check"><input type="checkbox" id="soc-f-sem"> Vencen esta semana</label></div>
@@ -562,9 +576,9 @@
             </div>
             <div id="soc-cuerpo" role="tabpanel" aria-live="polite"></div>
             ${pendienteHTML()}
-            ${window.SAR_CDP ? `<details class="soc-det soc-det--cdp"><summary>Presupuesto por CDP (opcional)</summary>${window.SAR_CDP.cardHTML(lista)}</details>` : ''}`;
+            ${window.SAR_CDP ? `<details class="soc-det soc-det--cdp"><summary>Presupuesto por CDP (opcional)</summary>${window.SAR_CDP.cardHTML(lista)}</details>` : ''}</div>`;
         if (window.SAR_CDP) window.SAR_CDP.enlazar(root(), lista, modal, toast, pintarLista);
-        const r = root(), bus = r.querySelector('#soc-buscar'), fDisc = r.querySelector('#soc-f-disc'), fSem = r.querySelector('#soc-f-sem');
+        const r = izq, bus = r.querySelector('#soc-buscar'), fDisc = r.querySelector('#soc-f-disc'), fSem = r.querySelector('#soc-f-sem');
         const menu = r.querySelector('#soc-otras-menu'), btnOtras = r.querySelector('#soc-otras');
         const cerrarMenu = () => { menu.hidden = true; btnOtras.setAttribute('aria-expanded', 'false'); };
         btnOtras.addEventListener('click', (e) => { e.stopPropagation(); menu.hidden = !menu.hidden; btnOtras.setAttribute('aria-expanded', String(!menu.hidden)); if (!menu.hidden) menu.querySelector('button').focus(); });
@@ -606,7 +620,7 @@
         if (fija && tb) fija.style.setProperty('--soc-fija-top', tb.offsetHeight + 'px');
         if (fija) fija.style.setProperty('--soc-borde', (parseFloat(getComputedStyle(r).paddingLeft) || 0) + 'px');   /* el fondo fijo llega de borde a borde */
         pintarCuerpo();
-        marcarMigas(false);
+        marcarMigas(!!ocActual);
         if (menuAbierto) { menu.hidden = false; btnOtras.setAttribute('aria-expanded', 'true'); }
         if (conFoco) { bus.focus(); try { bus.setSelectionRange(sel[0], sel[1]); } catch (e) { /* noop */ } }
     }
@@ -625,7 +639,12 @@
         unsubArchivos = fs().onSnapshot(fs().query(fs().collection(db(), 'Seguimiento_OC', id, 'Archivos'), fs().orderBy('fecha', 'desc'), fs().limit(100)), (snap) => {
             archivos = []; snap.forEach(d => archivos.push({ id: d.id, ...d.data() })); if (ocActual) pintarArchivos();
         }, () => { /* sin permiso */ });
-        pintarDetalle();
+        if (!root().querySelector('#soc-cuerpo')) pintarLista();
+        mostrarFicha(true); pintarDetalle();
+        const der = panel('der'), fila = root().querySelector('.soc-izq [aria-current="true"]'), lat = root().querySelector('.soc-lat'), tope = (document.querySelector('.topbar') || {}).offsetHeight || 0;
+        const fr = fila && fila.getBoundingClientRect(), lr = lat && lat.getBoundingClientRect();
+        if (fr && lat.scrollHeight > lat.clientHeight + 2 && (fr.top < lr.top || fr.bottom > lr.bottom)) lat.scrollTop += fila.getBoundingClientRect().top - lat.getBoundingClientRect().top - lat.clientHeight / 3;   /* la orden elegida queda a la vista en la lista */
+        const y = der.getBoundingClientRect().top; if (y < tope || y > window.innerHeight * .6) desplazable().scrollTop += y - tope - 14;
     }
 
     // ---------------------------------------------------------------
@@ -882,6 +901,20 @@
         host.querySelectorAll('[data-arch]').forEach(b => b.addEventListener('click', () => { const a = archivos.find(x => x.id === b.dataset.arch); if (a) verArchivo(a).catch(e => toast('No se pudo abrir', e.message || String(e), 'error')); }));
     }
 
+    /** Puro. Recorrido de la orden en 5 pasos con su fecha. estado: hecho | ahora | alerta | falta. «—» si el dato no se conoce. */
+    function etapasOC(oc, pl) {
+        const f = (x) => x ? fmtFecha(x) : '—', tot = totalesPorCentro(oc), t = tot.find(x => x.centro === CENTRO_PROPIO) || tot[0] || { pedido: 0, recibido: 0 }, vivas = (oc.recepciones || []).filter(r => r && !r.anulada && r.fecha);
+        const rcs = Array.isArray(oc.recepcionesConformes) && oc.recepcionesConformes.length ? oc.recepcionesConformes : (oc.recepcionConforme ? [oc.recepcionConforme] : []), rc = rcs[rcs.length - 1];
+        const completa = t.pedido > 0 && t.recibido >= t.pedido, algo = t.recibido > 0, atras = pl.codigo === 'ATRASADA', ultima = vivas.map(r => String(r.fecha)).sort().pop(), conf = rc && !rc.parcial;
+        const l = [
+            { t: 'Enviada', d: f(oc.emitida), ok: true },
+            { t: 'Aceptada', d: oc.aceptada ? f(oc.aceptada) : oc.aceptarLimite ? 'hasta el ' + f(oc.aceptarLimite) : 'sin fecha', ok: !!oc.aceptada || algo, mal: pl.codigo === 'ACEPT_VENCIDA' },
+            { t: completa ? 'Recibida' : algo ? 'Recibida en parte' : 'Por recibir', d: completa ? (ultima ? f(ultima) : 'completa') : (algo ? `${num(t.recibido).toLocaleString('es-CL')} de ${num(t.pedido).toLocaleString('es-CL')} u.` : oc.aceptada && pl.limite ? 'vence el ' + f(pl.limite) : 'sin plazo aún'), ok: completa, mal: atras && !completa },
+            { t: 'Recepción conforme', d: rc ? f(rc.fecha) + (rc.parcial ? ', parcial' : '') : 'falta enviar', ok: !!conf },
+            { t: 'Cerrada', d: oc.cerrada ? 'sí' : 'abierta', ok: !!oc.cerrada }
+        ];
+        let actual = false; return l.map(e => { const estado = e.ok || oc.cerrada ? 'hecho' : actual ? 'falta' : (actual = true, e.mal ? 'alerta' : 'ahora'); return { t: e.t, d: oc.cerrada && !e.ok ? (e.d === 'falta enviar' ? 'sin registro' : e.d) : e.d, estado }; });
+    }
     let verTodos = false, verPedido = false, soloNotas = false;
     const ETAPAS = ['En proceso', 'Aceptada', 'Despachada', 'En tránsito', 'Recibida parcial', 'Recibida', 'Con inconveniente', 'Reclamo al proveedor'];
     function pintarDetalle() {
@@ -889,20 +922,13 @@
         const pl = estadoPlazo(oc), tot = totalesPorCentro(oc), disc = discrepancias(oc);
         const cols = verTodos ? (oc.columnas || []) : columnasPropias(oc);
         const colsVis = cols.length ? cols : (oc.columnas || []);
-        root().innerHTML = `
-            <div class="page-header mb-24"><div class="page-title"><button type="button" class="btn btn-outline btn-sm" id="soc-volver">← Órdenes</button>
-                <h1>OC ${esc(oc.numeroOC)}</h1><p>${esc(oc.proveedor || '')}${oc.descripcion ? ' · ' + esc(oc.descripcion) : ''}</p></div></div>
+        panel('der').innerHTML = `
+            <div class="page-header mb-24"><div class="page-title"><button type="button" class="btn btn-outline btn-sm" id="soc-volver"><span class="soc-v-angosto">← Órdenes</span><span class="soc-v-ancho"><i class="ph-bold ph-x" aria-hidden="true"></i> Cerrar ficha</span></button>
+                <h1>OC ${esc(oc.numeroOC)}</h1><p>${esc(oc.proveedor || '')}${oc.descripcion ? ', ' + esc(oc.descripcion) : ''}</p></div></div>
+            <div class="erp-card soc-ruta"><div class="soc-ruta__top"><h2>Recorrido de la orden</h2>${chip(pl)}</div>
+                <ol>${etapasOC(oc, pl).map(e => `<li class="soc-ruta--${esc(e.estado)}"${e.estado === 'ahora' || e.estado === 'alerta' ? ' aria-current="step"' : ''}><b>${esc(e.t)}</b><span>${esc(e.d)}</span></li>`).join('')}</ol>
+                <p>Plazo de entrega: <b>${num(oc.plazoDiasHabiles) || 5} días hábiles</b>. Multa: <b>${esc(({ por_evaluar: 'por evaluar', no_se_cursa: 'no se cursa', cursada: 'cursada' })[(oc.multa && oc.multa.estado) || 'por_evaluar'])}${oc.multa && oc.multa.monto ? ', ' + peso(oc.multa.monto) : ''}</b>.</p></div>
             <div id="soc-nov-host"></div>
-            <div class="erp-card soc-resumen-orden">
-                <div class="soc-resumen-orden__top"><span class="soc-resumen-orden__t">Plazo de la orden</span>${chip(pl)}</div>
-                <div class="soc-fechas">
-                    <div><small>Emitida</small><strong>${fmtFecha(oc.emitida)}</strong></div>
-                    <div><small>Aceptada (opcional)</small>${oc.aceptada ? `<strong>${fmtFecha(oc.aceptada)}</strong>` : `<strong>—</strong>${oc.aceptarLimite ? `<small>hasta el ${fmtFecha(oc.aceptarLimite)}</small>` : ''}`}</div>
-                    <div><small>Plazo de entrega</small><strong>${num(oc.plazoDiasHabiles) || 5} días hábiles</strong></div>
-                    <div><small>Vence</small><strong>${oc.aceptada ? fmtFecha(pl.limite) : '—'}</strong></div>
-                    <div><small>Multa</small><strong>${esc(({ por_evaluar: 'Por evaluar', no_se_cursa: 'No se cursa', cursada: 'Cursada' })[(oc.multa && oc.multa.estado) || 'por_evaluar'])}${oc.multa && oc.multa.monto ? ' · ' + peso(oc.multa.monto) : ''}</strong></div>
-                </div>
-            </div>
             ${bannerSiguiente(oc, pl)}
             <div id="soc-plazos-host"></div>
             <div id="soc-prov-contacto"></div>
@@ -960,7 +986,7 @@
         const q = (s) => root().querySelector(s);
         if (window.SAR_NovedadesOC) window.SAR_NovedadesOC.montar(q('#soc-nov-host'), oc, pl.codigo === 'COMPLETA' || !!oc.cerrada);
         if (window.SAR_Proveedores && window.SAR_Proveedores.pintarBloqueOC) window.SAR_Proveedores.pintarBloqueOC(q('#soc-prov-contacto'), oc);
-        q('#soc-volver').addEventListener('click', () => { ocActual = null; pintarLista(); });
+        q('#soc-volver').addEventListener('click', cerrarFicha);
         if (window.SAR_PlazosOC && window.SAR_PlazosOC.montar) window.SAR_PlazosOC.montar(q('#soc-plazos-host'), oc, { admin: esAdmin(), toast, registrar: async (cambios, texto) => { await registrarEvento(oc, { tipo: 'MULTA', texto, cambiosOC: cambios }); toast('Registrado', texto, 'success'); } });
         marcarMigas(true);
         const ped = q('#soc-ped'); if (ped) ped.addEventListener('toggle', () => { verPedido = ped.open; });
@@ -1036,7 +1062,7 @@
     /** Banner con el siguiente paso según el estado de la orden. */
     /** El título de la ruta superior ("Seguimiento de OC") vuelve a la lista cuando hay una ficha abierta. */
     function marcarMigas(on) { const bc = document.getElementById('erp-breadcrumb-current'); if (bc) { bc.classList.toggle('soc-bc-link', !!on); bc.title = on ? 'Volver a la lista de órdenes' : ''; } }
-    document.addEventListener('click', (e) => { if (ocActual && e.target.closest && e.target.closest('#erp-breadcrumb-current.soc-bc-link')) { ocActual = null; pintarLista(); } });
+    document.addEventListener('click', (e) => { if (ocActual && e.target.closest && e.target.closest('#erp-breadcrumb-current.soc-bc-link')) cerrarFicha(); });
     /** Elimina una orden ingresada por error (solo administrador). No toca el stock: si ya hubo recepciones con ingreso a bodega, primero hay que anularlas. */
     async function eliminarOrden(oc) {
         if (!oc || !esAdmin()) return; const f = fs();
@@ -1049,7 +1075,7 @@
             const ar = await f.getDocs(f.collection(db(), 'Seguimiento_OC', oc.id, 'Archivos'));
             for (const d of ar.docs) { const ps = await f.getDocs(f.collection(db(), 'Seguimiento_OC', oc.id, 'Archivos', d.id, 'Partes')); for (const p of ps.docs) await f.deleteDoc(p.ref); await f.deleteDoc(d.ref); }
             prog.paso('Borrando la orden…'); await f.deleteDoc(f.doc(f.collection(db(), 'Seguimiento_OC'), oc.id));
-            prog.listo(`Orden ${oc.numeroOC} eliminada`); ocActual = null; lista = lista.filter(x => x.id !== oc.id); pintarLista();
+            prog.listo(`Orden ${oc.numeroOC} eliminada`); lista = lista.filter(x => x.id !== oc.id); cerrarFicha();
         } catch (e) { prog.error(); toast('No se pudo eliminar', (e && e.message) || String(e), 'error'); }
     }
     const hayRecibido = (oc) => (oc.lineas || []).some(l => Object.values(l.recibido || {}).some(v => num(v) > 0));
@@ -2829,6 +2855,6 @@ function imagenesWeb(q, n) {   // busca la descripcion en imagenes de internet (
         if (t.dataset.tab === 'script') setTimeout(() => pantallaConfig(document.getElementById('cfg-script')), 0);
     });
 
-    window.SAR_SeguimientoOC = { clasificarOC, agruparOC, CATEGORIAS_OC, buscarFotosFaltantes, enHorarioCorreo, proximoHorarioHabil, HORARIO_CORREO, vaciarCola, abrirCuando, anularRecepcion, eliminarArchivosCategoria, eliminarArchivosActa, formCatalogo, registrarCatalogo, guardarArchivo, abrir, pendientesDe, estadoEntregas, pendientesDeRecepcion, armarOCdesdeRevision, mezclarIngreso, aplicarRecepcion, recepcionConStock, recsPendientesDeConforme, bannerSiguiente, _setOcActual: (o) => { ocActual = o; }, sumarHabiles, habilesEntre, estadoPlazo, estadoLinea, totalesPorCentro, discrepancias, parsearCuadro, armarCorreo, resumenTexto, setFeriadosExtra, emailValido, enviarCorreo, cargarConfig, configurado: () => !!(configCorreo.webhookUrl && configCorreo.token), _setConfig: (c) => { configCorreo = { ...configCorreo, ...c }; } };
+    window.SAR_SeguimientoOC = { etapasOC, clasificarOC, agruparOC, CATEGORIAS_OC, buscarFotosFaltantes, enHorarioCorreo, proximoHorarioHabil, HORARIO_CORREO, vaciarCola, abrirCuando, anularRecepcion, eliminarArchivosCategoria, eliminarArchivosActa, formCatalogo, registrarCatalogo, guardarArchivo, abrir, pendientesDe, estadoEntregas, pendientesDeRecepcion, armarOCdesdeRevision, mezclarIngreso, aplicarRecepcion, recepcionConStock, recsPendientesDeConforme, bannerSiguiente, _setOcActual: (o) => { ocActual = o; }, sumarHabiles, habilesEntre, estadoPlazo, estadoLinea, totalesPorCentro, discrepancias, parsearCuadro, armarCorreo, resumenTexto, setFeriadosExtra, emailValido, enviarCorreo, cargarConfig, configurado: () => !!(configCorreo.webhookUrl && configCorreo.token), _setConfig: (c) => { configCorreo = { ...configCorreo, ...c }; } };
     if (typeof module !== 'undefined') module.exports = window.SAR_SeguimientoOC;
 })(window, document);

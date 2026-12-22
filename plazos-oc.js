@@ -111,7 +111,7 @@
         const mc = oc.multaCalculo || {}, regla = reglaDe(oc) || {}, ent = entregasDe(oc), neto = netoOrden(oc), c = calcular({ entregas: ent, regla, base: mc.base || 'entrega', netoTotal: neto, parcial: mc.parcial }), i = PASOS.findIndex(x => x[0] === m.paso), p = oc.multaProceso || {}, dis = ctx.admin ? '' : ' disabled';
         const fechas = { NOTIFICAR: p.notificada, DESCARGOS: p.descargos ? (p.descargos === 'con' ? 'con descargos' : 'sin descargos') : '', INFORME: p.informe, RESOLUCION: p.resolucion, PAGO: p.pago };
         const campo = (id, et, v, paso) => `<label>${esc(et)}<input type="number" id="${esc(id)}" min="0" step="${esc(paso || 'any')}" value="${esc(v == null || v === 0 ? '' : v)}"${esc(dis)}></label>`;
-        host.innerHTML = `<details class="erp-card soc-det plz" id="soc-plazos"${hay ? ' open' : ''}><summary><h3>Atraso y multa</h3><span class="plz-est plz-est--${hay ? 'alto' : 'ok'}">${esc(m.texto)}</span></summary>
+        host.innerHTML = `<details class="erp-card soc-det plz" id="soc-plazos"${api._abierto === oc.id ? ' open' : ''}><summary><h3>Atraso y multa</h3><span class="plz-est plz-est--${hay ? 'alto' : 'ok'}">${esc(m.texto)}</span></summary>
             ${m.paso === 'CERRADA' ? '' : `<ol class="plz-pasos">${PASOS.map((x, k) => `<li class="${esc(k < i ? 'hecho' : k === i ? 'ahora' : '')}"${k === i ? ' aria-current="step"' : ''}><b>${esc(x[1])}</b><small>${esc(/^\d{4}-/.test(fechas[x[0]] || '') ? f(fechas[x[0]]) : fechas[x[0]] || '')}</small></li>`).join('')}</ol>
             <div class="plz-cols"><div>
                 <h4>Entregas</h4>
@@ -145,6 +145,7 @@
         q('#plz-cnot').addEventListener('click', () => { const t = textoNotificacion(conLoEscrito(), hoy); copiar(`Asunto: ${t.asunto}\n\n${t.cuerpo}`, 'Notificación copiada'); });
         q('#plz-cinf').addEventListener('click', () => copiar(textoInforme(conLoEscrito(), hoy), 'Informe copiado'));
         const hacer = async (b, cambios, texto) => { b.disabled = true; try { await ctx.registrar(cambios, texto); } catch (e) { b.disabled = false; ctx.toast('No se guardó', (e && e.message) || String(e), 'error'); } };
+        const det = host.querySelector('#soc-plazos'); if (det) det.addEventListener('toggle', () => { api._abierto = det.open ? oc.id : api._abierto === oc.id ? '' : api._abierto; });   /* parte plegado (el resumen ya dice el atraso) y sigue abierto mientras se trabaja en él */
         const g = q('#plz-guardar'); if (g) g.addEventListener('click', () => { const x = leer(), r = calcular({ entregas: entregasDe({ ...oc, multaCalculo: x }), regla: x.regla, base: x.base, netoTotal: neto, parcial: x.parcial }); hacer(g, { multaCalculo: x }, `Cálculo de multa guardado: ${r.falta ? 'falta el neto de una entrega' : peso(r.total) + ' estimados'}.`); });
         host.querySelectorAll('[data-paso]').forEach(b => b.addEventListener('click', () => {
             const d = q('#plz-fecha').value; if (!/^\d{4}-\d{2}-\d{2}$/.test(d) || d > hoy) { ctx.toast('Revisa la fecha', 'Debe ser hoy o un día anterior.', 'warning'); return; }

@@ -131,13 +131,13 @@
         <div class="bit-barra bit-barra-q"><input type="search" id="bit-q" class="form-control" placeholder="Buscar por N° de orden o proveedor" value="${esc(texto)}" aria-label="Buscar orden"></div>
         <div class="bit-chips" role="group" aria-label="Filtrar por estado">${chips.map(c => `<button type="button" class="bit-chip${filtro === c[0] ? ' on' : ''}" data-f="${c[0]}">${c[1]} <em>${c[2]}</em></button>`).join('')}</div>
         <p class="bit-ley">Sin gestión = sin correos o más de ${DIAS_SIN_GESTION} días sin movimiento. Discrepancia = la recepción conforme enviada no coincide con lo que el Visor tiene recibido.</p>
-        <div class="bit-lista">${lista.length ? lista.map(c => { const e = ESTADOS[c.estado], pct = c.pedido ? Math.round(c.recibido * 100 / c.pedido) : 0; return `
+        <div class="bit-doble"><div class="bit-lista">${lista.length ? lista.map(c => { const e = ESTADOS[c.estado], pct = c.pedido ? Math.round(c.recibido * 100 / c.pedido) : 0; return `
           <button type="button" class="bit-fila" data-k="${esc(c.clave)}">
             <span class="bit-f1"><strong>${esc(c.clave)}</strong><small>${esc(tipoDe(c.clave))}${c.oc && c.oc.proveedor ? ' · ' + esc(c.oc.proveedor) : ''}</small></span>
             <span class="bit-f2"><span class="bit-est ${e.cls}" ${e.tip ? 'title="' + esc(e.tip) + '"' : ''}><i class="ph-bold ${e.ico}"></i> ${e.txt}</span></span>
             <span class="bit-f3">${c.pedido ? `<span class="bit-barra-av" aria-hidden="true"><i style="width:${pct}%"></i></span><small>${c.recibido}/${c.pedido} u. · ${c.falta ? 'faltan ' + c.falta : 'completo'}</small>` : `<small>Etapa: ${esc(c.etapaActual)}</small>${c.dividida ? '<small class="bit-avf">Posible compra compartida</small>' : ''}`}</span>
             <span class="bit-f4"><small>${c.ultimo ? esc(hace(c.diasSin)) + ' · ' + esc((CLASES[c.ultimo.clase] || CLASES.otro)[1]) : 'Sin correos todavía'}</small>${c.alertas.length ? `<small class="bit-avf"><i class="ph-bold ph-warning-circle"></i> ${c.alertas.length} alerta${c.alertas.length > 1 ? 's' : ''}</small>` : ''}</span></button>`; }).join('') : '<p class="act-hint" style="padding:16px;">No hay órdenes en este filtro.</p>'}</div>
-        <div id="bit-panel"></div>`;
+        <div id="bit-panel"></div></div>`;
         r.querySelectorAll('.bit-chip').forEach(b => b.addEventListener('click', () => { filtro = b.dataset.f; pintar(); }));
         const qi = r.querySelector('#bit-q'); if (qi) qi.addEventListener('input', () => { texto = qi.value; const pos = qi.selectionStart; pintar(); const n = root().querySelector('#bit-q'); if (n) { n.focus(); n.setSelectionRange(pos, pos); } });
         r.querySelectorAll('.bit-fila').forEach(b => b.addEventListener('click', () => { window.__bitOrigen = b; abierto = b.dataset.k; vistaCron = false; panel(); }));
@@ -246,15 +246,16 @@
           ${ev.hilo ? `<a class="bit-gm" target="_blank" rel="noopener" href="https://mail.google.com/mail/?authuser=${encodeURIComponent(CUENTA)}#all/${encodeURIComponent(ev.hilo)}">Abrir en Gmail</a>` : ''}</div></li>`;
     }
     const REDUCE = () => !!(window.matchMedia && window.matchMedia('(prefers-reduced-motion: reduce)').matches);
-    let vistaCron = false;
+    let vistaCron = false, soltarTeclas = null;
     function panel() {
         const c = casos.find(x => x.clave === abierto), p = document.getElementById('bit-panel'); if (!c || !p) return;
-        const e = ESTADOS[c.estado], ev = c.eventos;
+        const acoplada = !!(window.matchMedia && window.matchMedia('(min-width: 1200px)').matches);   /* en pantalla ancha la ficha va al lado de la lista, no encima (v21.363) */
+        const e = ESTADOS[c.estado], ev = c.eventos; if (soltarTeclas) soltarTeclas();
         const porEtapa = [...ETAPAS.map(x => ({ id: x.id, t: x.t, ico: x.ico })), { id: 'consultas', t: 'Consultas, reclamos y otros', ico: 'ph-chat-circle' }].map(x => ({ ...x, evs: ev.filter(y => etapaDeEv(y) === x.id) }));
         const EST = { hecho: ['ph-check-circle', 'Listo'], curso: ['ph-circle-half', 'En curso'], pend: ['ph-clock', 'Pendiente'], alerta: ['ph-warning-octagon', 'Revisar'], nd: ['ph-minus-circle', 'Sin datos'] };
         const hall = ['bad', 'warn', 'info', 'ok'].map(n => ({ n, items: c.hallazgos.filter(h => h.nivel === n) })).filter(g => g.items.length);
-        p.innerHTML = `<div class="bit-full" role="dialog" aria-modal="true" aria-labelledby="bit-h3" tabindex="-1">
-          <header class="bit-fh"><button type="button" class="btn btn-outline" id="bit-x"><i class="ph-bold ph-arrow-left"></i> Volver a la lista</button>
+        p.innerHTML = `<div class="bit-full" ${/* guardian-ok: constante */ acoplada ? 'role="region"' : 'role="dialog" aria-modal="true"'} aria-labelledby="bit-h3" tabindex="-1">
+          <header class="bit-fh"><button type="button" class="btn btn-outline" id="bit-x"><i class="ph-bold ph-${/* guardian-ok: constante */ acoplada ? 'x' : 'arrow-left'}"></i> ${/* guardian-ok: constante */ acoplada ? 'Cerrar ficha' : 'Volver a la lista'}</button>
             <div class="bit-ft"><h3 id="bit-h3">${esc(c.clave)}</h3><small>${esc(tipoDe(c.clave))}${c.oc && c.oc.proveedor ? ' · ' + esc(c.oc.proveedor) : ''}</small></div>
             <span class="bit-est ${e.cls}"><i class="ph-bold ${e.ico}"></i> ${e.txt}</span>${(() => { const g = c.hallazgos.filter(h => h.nivel === 'bad').length, w = c.hallazgos.filter(h => h.nivel === 'warn').length; return g || w ? `<span class="bit-etp">${g} discrepancia${g === 1 ? '' : 's'} · ${w} por revisar</span>` : ''; })()}
             ${c.oc ? '<button type="button" class="btn btn-outline" id="bit-ir"><i class="ph-bold ph-arrow-square-out"></i> Abrir en Seguimiento de OC</button>' : ''}</header>
@@ -271,22 +272,22 @@
               ${c.productos.length ? `<h5 class="bit-h5">Qué falta recibir al SAR (${c.productos.length})</h5><div class="bit-sc" tabindex="0" role="region" aria-label="Tabla de detalle"><table class="bit-tabla"><thead><tr><th scope="col">Producto</th><th scope="col">Pedido</th><th scope="col">Recibido</th><th scope="col">Falta</th></tr></thead><tbody>${c.productos.map(x => `<tr><td>${esc(x.producto)}</td><td>${x.pedido}</td><td>${x.recibido}</td><td><b>${x.pendiente}</b></td></tr>`).join('')}</tbody></table></div>` : ''}</section>
           </div></div>`;
         animarRuta(p);
-        const dr = p.querySelector('.bit-full'), origen = window.__bitOrigen || null; document.body.style.overflow = 'hidden';
-        const cerrar = () => { document.removeEventListener('keydown', teclas); document.body.style.overflow = ''; abierto = null; p.innerHTML = ''; if (origen && document.contains(origen)) origen.focus(); };
+        const dr = p.querySelector('.bit-full'), origen = window.__bitOrigen || null; document.body.style.overflow = acoplada ? '' : 'hidden'; const doble = p.closest('.bit-doble'); if (doble) { doble.classList.toggle('abierta', acoplada); doble.querySelectorAll('.bit-fila').forEach(b => { if (b.dataset.k === abierto) b.setAttribute('aria-current', 'true'); else b.removeAttribute('aria-current'); }); }
+        const cerrar = () => { document.removeEventListener('keydown', teclas); document.body.style.overflow = ''; abierto = null; p.innerHTML = ''; if (doble) { doble.classList.remove('abierta'); doble.querySelectorAll('[aria-current]').forEach(b => b.removeAttribute('aria-current')); } if (origen && document.contains(origen)) origen.focus(); };
         const teclas = (k) => {
             if (k.key === 'Escape') { cerrar(); return; }
-            if (k.key !== 'Tab') return;
+            if (k.key !== 'Tab' || acoplada) return;
             const fs2 = [...dr.querySelectorAll('button, a[href], summary, input')].filter(el => el.offsetParent !== null); if (!fs2.length) return;
             const a0 = fs2[0], z = fs2[fs2.length - 1];
             if (k.shiftKey && (document.activeElement === a0 || document.activeElement === dr)) { k.preventDefault(); z.focus(); } else if (!k.shiftKey && document.activeElement === z) { k.preventDefault(); a0.focus(); }
         };
-        document.addEventListener('keydown', teclas);
+        document.addEventListener('keydown', teclas); soltarTeclas = () => { document.removeEventListener('keydown', teclas); soltarTeclas = null; };
         p.querySelector('#bit-x').addEventListener('click', cerrar);
         p.querySelectorAll('.bit-seg button').forEach(b => b.addEventListener('click', () => { vistaCron = b.dataset.v === 'cron'; const y = dr.querySelector('.bit-fb').scrollTop; document.removeEventListener('keydown', teclas); panel(); const n = document.querySelector('.bit-fb'); if (n) n.scrollTop = y; const nb = document.querySelector('.bit-seg button.on'); if (nb) nb.focus(); }));
         p.querySelectorAll('.bit-fnav a').forEach(a => a.addEventListener('click', (k) => { k.preventDefault(); const t = p.querySelector(a.getAttribute('href')); if (t) t.scrollIntoView({ behavior: REDUCE() ? 'auto' : 'smooth', block: 'start' }); }));
         p.querySelectorAll('[data-ev]').forEach(a => a.addEventListener('click', (k) => { k.preventDefault(); const t = document.getElementById('ev-' + a.dataset.ev); if (t) { const g = t.closest('details'); if (g) g.open = true; t.tabIndex = -1; t.focus({ preventScroll: true }); t.scrollIntoView({ behavior: REDUCE() ? 'auto' : 'smooth', block: 'center' }); t.classList.add('bit-flash'); setTimeout(() => t.classList.remove('bit-flash'), 1800); } }));
         const ir = p.querySelector('#bit-ir'); if (ir) ir.addEventListener('click', () => { const so = window.SAR_SeguimientoOC; const m = document.querySelector('.menu-item[data-target="view-seguimiento-oc"]'); cerrar(); if (m) m.click(); if (so && so.abrirCuando) so.abrirCuando(c.oc.id); });
-        p.querySelector('#bit-x').focus();
+        if (!acoplada) p.querySelector('#bit-x').focus();
     }
 
     // ---------------------------------------------------------------

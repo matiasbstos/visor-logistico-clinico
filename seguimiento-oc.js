@@ -2302,8 +2302,27 @@
         }));
         const pintarAvisoDestOC = () => {
             const box = ov.querySelector('#r-dest-recep-aviso');
-            if (box && window.SAR_BodegaRecepcion) {
-                window.SAR_BodegaRecepcion.pintarAvisoEn(box, central, { contexto: 'Recepción OC', compacto: true, conAccionConsolidar: false });
+            const BR = window.SAR_BodegaRecepcion;
+            if (!box || !BR) return;
+            const conStock = !!(ov.querySelector('#r-stock') && ov.querySelector('#r-stock').checked);
+            const esRec = BR.pintarAvisoEn(box, central, { contexto: 'Recepción OC', compacto: true, conAccionConsolidar: false });
+            if (esRec || !conStock) return;
+            /* 4.384: sugerir la bodega de recepción transitoria activa de la principal (sin forzar) */
+            const recSug = BR.recepcionDe ? BR.recepcionDe(central) : null;
+            if (!recSug || !recSug.name) return;
+            box.innerHTML = `<div class="brt-banner brt-banner--compact" role="status"><div class="brt-banner__body"><div class="brt-banner__head"><span class="brt-pill">RECEPCIÓN SUGERIDA</span><strong class="brt-banner__title">${esc(central)} tiene bodega de recepción activa: ${esc(recSug.name)}</strong></div><p class="brt-banner__text">Ingresar en ${esc(recSug.name)} evita que lo adeudado (sobregiro) de ${esc(central)} absorba este stock mientras se completa su inventario.</p></div><div class="brt-banner__actions"><button type="button" class="btn btn-primary btn-sm brt-btn-usar-recep" data-brt-dest="${esc(recSug.name)}">Ingresar en ${esc(recSug.name)}</button></div></div>`;
+            box.hidden = false;
+            const btnUsar = box.querySelector('.brt-btn-usar-recep');
+            if (btnUsar) {
+                btnUsar.addEventListener('click', () => {
+                    const selD = ov.querySelector('#r-dest'); if (!selD) return;
+                    if (!bodegasLista.includes(recSug.name)) bodegasLista.push(recSug.name);
+                    if (![...selD.options].some(o => o.value === recSug.name)) {
+                        const opN = document.createElement('option'); opN.value = recSug.name; opN.textContent = recSug.name; selD.appendChild(opN);
+                    }
+                    selD.value = recSug.name;
+                    selD.dispatchEvent(new Event('change'));
+                });
             }
         };
         ov.querySelector('#r-dest').addEventListener('change', async (e) => {
@@ -2312,7 +2331,7 @@
             const w = ov.querySelector('#r-stock-w'); if (w && w.lastChild) w.lastChild.textContent = ` Ingresar lo recibido al stock de ${central} (así se descuenta al entregarlo por acta)`;
             pintarAvisoDestOC();
         });
-        ov.querySelectorAll('.r-mc').forEach(c => c.addEventListener('change', () => { sincronizarMemo(); pintar(); resumen(); })); { const t = ov.querySelector('#r-mc-todos'); if (t) t.addEventListener('change', () => { ov.querySelectorAll('.r-mc').forEach(c => { c.checked = t.checked; }); sincronizarMemo(); pintar(); resumen(); }); } ov.querySelector('#r-stock').addEventListener('change', () => { pintar(); resumen(); }); ov.querySelector('#r-lv').addEventListener('change', () => { pintar(); resumen(); });
+        ov.querySelectorAll('.r-mc').forEach(c => c.addEventListener('change', () => { sincronizarMemo(); pintar(); resumen(); })); { const t = ov.querySelector('#r-mc-todos'); if (t) t.addEventListener('change', () => { ov.querySelectorAll('.r-mc').forEach(c => { c.checked = t.checked; }); sincronizarMemo(); pintar(); resumen(); }); } ov.querySelector('#r-stock').addEventListener('change', () => { pintar(); resumen(); pintarAvisoDestOC(); }); ov.querySelector('#r-lv').addEventListener('change', () => { pintar(); resumen(); });
         const sel = ov.querySelector('#r-col'); const iPropia = cols.findIndex(esCentroPropio); if (iPropia > 0) { sel.selectedIndex = iPropia; ov.querySelectorAll('.r-mc').forEach((c, n) => { c.checked = n === iPropia; }); }
         sincronizarMemo(); pintar(); resumen();
         cargaInv.then(() => {

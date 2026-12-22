@@ -1048,6 +1048,26 @@
     });
   }
 
+  /* Busca la bodega de recepción transitoria activa vinculada a una bodega principal. Pura sobre el catálogo en memoria. */
+  function recepcionDe(nombrePrincipal) {
+    const esObj = nombrePrincipal && typeof nombrePrincipal === 'object';
+    const nom = esObj ? (nombrePrincipal.name || nombrePrincipal.nombre || '') : nombrePrincipal;
+    const k = norm(nom);
+    if (!k) return null;
+    const actual = esObj ? nombrePrincipal : obtenerPorNombre(nom);
+    if (actual && esRecepcionTransitoria(actual)) return null;
+    const idDest = actual && actual.id ? String(actual.id).trim() : (esObj && nombrePrincipal.id ? String(nombrePrincipal.id).trim() : '');
+    const fuente = catalogo.length
+      ? catalogo
+      : (window && Array.isArray(window.__sarBodegasCache) ? window.__sarBodegasCache : []);
+    const hit = fuente.find((b) => {
+      if (!b || !esRecepcionTransitoria(b) || esArchivada(b)) return false;
+      if (norm(b.bodegaDestino || '') === k) return true;
+      return !!(idDest && b.bodegaDestinoId && String(b.bodegaDestinoId).trim() === idDest);
+    });
+    return hit ? { ...hit } : null;
+  }
+
   const api = {
     TIPO,
     TYPE_LOWER,
@@ -1074,7 +1094,8 @@
     idRecepcion,
     planificarRecepcionesEnLote,
     crearRecepcionesEnLote,
-    abrirModalCrearEnLote
+    abrirModalCrearEnLote,
+    recepcionDe
   };
 
   if (typeof module !== 'undefined' && module.exports) module.exports = api;

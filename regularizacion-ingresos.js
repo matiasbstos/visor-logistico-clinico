@@ -696,9 +696,29 @@
         const o = document.createElement('option'); o.value = prev; o.textContent = prev; selBod.prepend(o); selBod.value = prev;
       }
       const pintarAvReg = () => {
-        const bx = $('reg-recep-aviso');
-        if (bx && window.SAR_BodegaRecepcion) {
-          window.SAR_BodegaRecepcion.pintarAvisoEn(bx, selBod.value || '', { contexto: 'Regularización', compacto: true, conAccionConsolidar: false });
+        const bx = $('reg-recep-aviso'), BR = window.SAR_BodegaRecepcion;
+        if (!bx || !BR) return;
+        const destNom = selBod.value || '';
+        const esRec = BR.pintarAvisoEn(bx, destNom, { contexto: 'Regularización', compacto: true, conAccionConsolidar: false });
+        if (esRec || !destNom) return;
+        /* 4.384: sugerir la bodega de recepción transitoria activa de la principal (sin forzar) */
+        const recSug = BR.recepcionDe ? BR.recepcionDe(destNom) : null;
+        if (!recSug || !recSug.name) return;
+        bx.innerHTML = `<div class="brt-banner brt-banner--compact" role="status"><div class="brt-banner__body"><div class="brt-banner__head"><span class="brt-pill">RECEPCIÓN SUGERIDA</span><strong class="brt-banner__title">${esc(destNom)} tiene bodega de recepción activa: ${esc(recSug.name)}</strong></div><p class="brt-banner__text">Ingresar en ${esc(recSug.name)} evita que lo adeudado (sobregiro) de ${esc(destNom)} absorba este stock mientras se completa su inventario.</p></div><div class="brt-banner__actions"><button type="button" class="btn btn-primary btn-sm brt-btn-usar-recep" data-brt-dest="${esc(recSug.name)}">Ingresar en ${esc(recSug.name)}</button></div></div>`;
+        bx.hidden = false;
+        const btnUsar = bx.querySelector('.brt-btn-usar-recep');
+        if (btnUsar) {
+          btnUsar.addEventListener('click', () => {
+            if (![...selBod.options].some(o => o.value === recSug.name)) {
+              const opN = document.createElement('option');
+              opN.value = recSug.name;
+              opN.textContent = recSug.name;
+              if (recSug.id) opN.dataset.id = recSug.id;
+              selBod.appendChild(opN);
+            }
+            selBod.value = recSug.name;
+            selBod.dispatchEvent(new Event('change', { bubbles: true }));
+          });
         }
       };
       if (!selBod.dataset.brtBound) {

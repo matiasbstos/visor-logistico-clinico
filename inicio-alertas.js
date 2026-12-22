@@ -70,11 +70,11 @@
   // ---------------- pantalla ----------------
   const st = { items: null, movs: null, estadoMovs: '', sel: '', todas: false, r: null };
   const TIPOS = [
-    { k: 'sinStock', t: 'sin stock', d: 'Se usan y no queda ninguno', h: 'Sin stock: hay que pedirlos', c: 'rojo' },
-    { k: 'vencidos', t: 'vencidos', d: 'con unidades en bodega', h: 'Vencidos: hay que sacarlos de bodega', c: 'rojo' },
-    { k: 'pronto', t: 'se acaban pronto', d: `alcanzan ${PRONTO} días o menos`, h: 'Se acaban pronto', c: 'ambar' },
-    { k: 'porVencer', t: 'por vencer', d: 'en los próximos 6 meses', h: 'Por vencer: úsalos primero', c: 'ambar' },
-    { k: 'corregir', t: 'fechas por corregir', d: 'año de vencimiento imposible', h: 'Fechas por corregir', c: 'gris' }];
+    { k: 'sinStock', t: 'sin stock', i: 'ph-package', d: 'Se usan y no queda ninguno', h: 'Sin stock: hay que pedirlos', c: 'rojo' },
+    { k: 'vencidos', t: 'vencidos', i: 'ph-calendar-x', d: 'con unidades en bodega', h: 'Vencidos: hay que sacarlos de bodega', c: 'rojo' },
+    { k: 'pronto', t: 'se acaban pronto', i: 'ph-hourglass-medium', d: `alcanzan ${PRONTO} días o menos`, h: 'Se acaban pronto', c: 'ambar' },
+    { k: 'porVencer', t: 'por vencer', i: 'ph-calendar-blank', d: 'en los próximos 6 meses', h: 'Por vencer: úsalos primero', c: 'ambar' },
+    { k: 'corregir', t: 'fechas por corregir', i: 'ph-pencil-simple', d: 'año de vencimiento imposible', h: 'Fechas por corregir', c: 'gris' }];
   const plazo = (d) => d < 60 ? `${d} día${d === 1 ? '' : 's'}` : `${Math.round(d / 30)} meses`;
   const fechaCl = (f) => { const d = fechaDe(f); return d ? d.toLocaleDateString('es-CL') : String(f || ''); };
 
@@ -86,7 +86,8 @@
     else if (k === 'pronto') { dato = x.alcanza != null ? `Alcanza ${x.alcanza} día${x.alcanza === 1 ? '' : 's'}` : 'Bajo el mínimo'; tono = x.alcanza != null && x.alcanza <= 7 ? 'rojo' : ''; uni = x.disp; sub = `Se usaron ${fmt(x.consumo)} en ${st.r.dias} días${x.minimo ? `, mínimo ${fmt(x.minimo)}` : ''}`; }
     else if (k === 'corregir') { dato = `Dice ${(fechaDe(x.fecha) || new Date()).getFullYear()}`; uni = x.unidades; sub = `Lote ${x.lote}, ${x.bodega}`; }
     else { const v = x.dias < 0; dato = v ? `Venció hace ${plazo(-x.dias)}` : (x.dias === 0 ? 'Vence hoy' : `Vence en ${plazo(x.dias)}`); tono = v || x.dias <= 30 ? 'rojo' : ''; uni = x.unidades; sub = `Lote ${x.lote}, ${x.bodega}`; }
-    return `<li class="ia-fila"><span class="ia-txt"><b title="${esc(x.nombre)}">${esc(nom(x.nombre))}</b><small>${esc(sub)}${x.clinico ? '' : ', no clínico'}</small></span>
+    const foto = window.SAR_Imagenes && window.SAR_Imagenes.thumb ? window.SAR_Imagenes.thumb(x.nombre, { codigo: x.codigo }) : '';
+    return `<li class="ia-fila"><span class="ia-prod">${foto /* guardian-ok: SAR_Imagenes.thumb escapa nombre y código */}<span class="ia-txt"><b title="${esc(x.nombre)}">${esc(nom(x.nombre))}</b><small>${esc(sub)}${x.clinico ? '' : ', no clínico'}</small></span></span>
       <span class="ia-dato${tono ? ' ia-dato--' + esc(tono) : ''}">${esc(dato)}</span>
       <span class="ia-uni">${uni == null ? '' : `<b>${fmt(uni)}</b><small>unidades</small>`}</span>
       <button type="button" class="btn btn-outline btn-sm ia-ver" data-nombre="${esc(x.nombre)}" data-codigo="${esc(x.codigo)}" aria-label="Ver ficha de ${esc(x.nombre)}">Ver ficha</button></li>`;
@@ -99,12 +100,12 @@
     if (!vis.some(t => t.k === st.sel)) { const p = vis.find(t => r[t.k] && r[t.k].length); st.sel = (p || vis[0]).k; }
     const sel = vis.find(t => t.k === st.sel), lista = r[st.sel], ver = lista ? (st.todas ? lista : lista.slice(0, VER)) : [];
     const mosaico = vis.map(t => { const n = r[t.k] ? r[t.k].length : null;
-      return `<button type="button" class="ia-tile ia-tile--${esc(n ? t.c : 'ok')}" data-ia="${esc(t.k)}" aria-pressed="${t.k === st.sel ? 'true' : 'false'}"><b>${n == null ? '…' : Number(n)}</b><span><strong>${esc(t.t)}</strong><small>${esc(t.d)}</small></span></button>`; }).join('');
+      return `<button type="button" class="ia-tile ia-tile--${esc(n ? t.c : 'ok')}" data-ia="${esc(t.k)}" aria-pressed="${t.k === st.sel ? 'true' : 'false'}"><b>${n == null ? '…' : Number(n)}</b><span><strong>${esc(t.t)}</strong><small>${esc(t.d)}</small></span><span class="et-ico" aria-hidden="true"><i class="ph-bold ${esc(t.i)}"></i></span></button>`; }).join('');
     const cuerpo = !lista ? '<div class="home-empty">Calculando el consumo…</div>' : !lista.length ? '<p class="ia-nada">Nada pendiente aquí.</p>' : `<ul class="ia-lista">${ver.map(x => filaHtml(st.sel, x)).join('') /* guardian-ok: filaHtml escapa con esc() */}</ul>`;
     const accion = { sinStock: ['tend', 'Ver proyección de compra'], pronto: ['tend', 'Ver proyección de compra'], vencidos: ['descarte', 'Reporte de descarte'], porVencer: ['rotacion', 'Planificar rotación'] }[st.sel];
     const nota = (st.sel === 'sinStock' || st.sel === 'pronto') && r.dias ? `Según el consumo de los últimos ${Number(r.dias)} días.${st.sel === 'sinStock' && r.cerosSinUso ? ` Otros ${Number(r.cerosSinUso)} productos están en cero, pero nadie los usó.` : ''}` : (st.sel === 'corregir' ? 'Es un error al escribir la fecha: corrígela en la ficha del producto.' : '');
-    host.innerHTML = `<div class="ia-tiles" role="group" data-n="${vis.length}" aria-label="Tipos de alerta">${mosaico /* guardian-ok: escapado arriba */}</div><h3 class="ia-tit">${esc(sel.h)}</h3>${cuerpo /* guardian-ok: escapado arriba */}
-      <div class="ia-pie"><small>${esc(nota)}</small><span>${lista && lista.length > VER ? `<button type="button" class="btn btn-outline btn-sm" data-ia-todas="1">${st.todas ? 'Ver menos' : `Ver las ${Number(lista.length)}`}</button>` : ''}${accion && lista && lista.length ? `<button type="button" class="btn btn-primary btn-sm" data-ia-acc="${esc(accion[0])}">${esc(accion[1])}</button>` : ''}</span></div>`;
+    host.innerHTML = `<div class="ia-tiles" role="group" data-n="${vis.length}" aria-label="Tipos de alerta">${mosaico /* guardian-ok: escapado arriba */}</div><div class="ia-det"><h3 class="ia-tit">${esc(sel.h)}</h3>${cuerpo /* guardian-ok: escapado arriba */}
+      <div class="ia-pie"><small>${esc(nota)}</small><span>${lista && lista.length > VER ? `<button type="button" class="btn btn-outline btn-sm" data-ia-todas="1">${st.todas ? 'Ver menos' : `Ver las ${Number(lista.length)}`}</button>` : ''}${accion && lista && lista.length ? `<button type="button" class="btn btn-primary btn-sm" data-ia-acc="${esc(accion[0])}">${esc(accion[1])}</button>` : ''}</span></div></div>`;
   }
   async function leerConsumo() {
     if (st.estadoMovs) return; st.estadoMovs = 'cargando';

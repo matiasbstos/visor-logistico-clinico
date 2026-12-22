@@ -1837,8 +1837,8 @@ document.addEventListener('DOMContentLoaded', () => {
                 const n = document.getElementById('dash-bandejas-count'); if (n) n.textContent = total;
                 const m = document.getElementById('dash-bandejas-meta');
                 if (m) m.innerHTML = total > 0
-                    ? `<i class="ph-bold ph-briefcase-medical"></i> ${c.EN_USO} en uso • ${c.CREADA} sin recibir • ${c.EN_RECEPCION} por cerrar`
-                    : '<i class="ph-bold ph-briefcase-medical"></i> Sin bandejas en curso';
+                    ? `<i class="ph-bold ph-first-aid-kit"></i> ${Number(c.EN_USO)} en uso • ${Number(c.CREADA)} sin recibir • ${Number(c.EN_RECEPCION)} por cerrar`
+                    : '<i class="ph-bold ph-first-aid-kit"></i> Sin bandejas en curso';
                 window.renderDashboardAcciones();
             }, (err) => console.warn('[Dashboard] Bandejas no disponibles:', err.message));
         } catch (e) { console.warn('[Dashboard] Bandejas:', e); }
@@ -4106,7 +4106,7 @@ document.addEventListener('DOMContentLoaded', () => {
                     html += `
                         <div class="card" style="padding: 15px; border-top: 4px solid var(--warning); cursor: pointer;" onclick="window.filterInventoryByLocation('${window.escapeHTML(bName)}')">
                             <h4 style="margin: 0 0 15px 0; color: var(--text-main); display: flex; align-items: center; gap: 8px; font-size: 1.1rem;">
-                                <i class="ph-fill ph-briefcase-medical" style="color: var(--warning);"></i> ${window.escapeHTML(bName)}
+                                <i class="ph-fill ph-first-aid-kit" style="color: var(--warning);"></i> ${window.escapeHTML(bName)}
                             </h4>
                             <div style="display: flex; justify-content: space-between; font-size: 0.9em; margin-bottom: 8px; color: var(--text-muted);">
                                 <span>Estado:</span> <span class="badge-orange" style="font-size: 0.75rem;">${window.escapeHTML(stats.estado)}</span>

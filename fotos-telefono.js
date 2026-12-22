@@ -98,7 +98,7 @@
     async function leer() {
         const f = fs(), ins = [], cat = [];
         (await f.getDocs(f.query(f.collection(db(), 'Insumos'), f.limit(10000)))).forEach(d => ins.push(d.data()));
-        (await f.getDocs(f.query(f.collection(db(), 'Catalogo_Productos'), f.limit(5000)))).forEach(d => cat.push({ __id: d.id, ...d.data() }));
+        (await (window.SAR_CatalogoVivo ? window.SAR_CatalogoVivo.leer() : f.getDocs(f.query(f.collection(db(), 'Catalogo_Productos'), f.limit(5000))))).forEach(d => cat.push({ __id: d.id, ...d.data() }));
         return { ins, cat };
     }
     /** Guarda una foto en el catálogo. tipo: 'producto' | 'caja' | 'extra'. */

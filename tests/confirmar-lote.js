@@ -89,14 +89,16 @@ t('salidaVarios: salida por lote con marca; salidaUno sigue igual', async () => 
   assert.strictEqual(ver('Insumos', pid(1)).quantity, 26);
 });
 
-t('B.A.: dos fichas de nombre distinto y mismo ID MP a un destino sin ficha → una sola ficha destino (como en serie)', async () => {
+/* El ID MP es compartido (glucosado / fisiológico): por sí solo ya no junta dos productos de nombre distinto (auditoría de recepciones). */
+t('B.A.: dos fichas de nombre distinto y mismo ID MP a un destino sin ficha → cada producto en su ficha (en un lote o en varios)', async () => {
   nuevo(); await sembrar(3); await F.updateDoc(F.doc(F.db, 'Insumos', pid(2)), { name: 'PROD 1 ESTERIL', codigoMP: 'MP1' }); await F.updateDoc(F.doc(F.db, 'Insumos', pid(1)), { codigoMP: 'MP1' });
   const mk = (i, q) => ({ id: pid(i), desde: BC, hasta: 'Pabellón', sel: [{ clave: 'A' + i + '|2027-01-31', qty: q }], nota: 'n', marca: { folio: 'TRA-X' } });
-  const rs = await T.moverVarios([mk(1, 2), mk(2, 3)]); assert.ok(rs.every(r => r.ok)); assert.strictEqual(rs[0].destinoId, rs[1].destinoId);
-  assert.deepStrictEqual(F.todos('Insumos').filter(x => x.id.startsWith('tras')).map(x => [x.id, x.quantity]), [['tras_prod-1__pabellon', 5]]);
+  const rs = await T.moverVarios([mk(1, 2), mk(2, 3)]); assert.ok(rs.every(r => r.ok)); assert.notStrictEqual(rs[0].destinoId, rs[1].destinoId);
+  const dos = [['tras_prod-1-esteril__pabellon', 3], ['tras_prod-1__pabellon', 2]], quedan = () => F.todos('Insumos').filter(x => x.id.startsWith('tras')).map(x => [x.id, x.quantity]).sort((a, b) => (a[0] < b[0] ? -1 : 1));
+  assert.deepStrictEqual(quedan(), dos);
   // también entre lotes distintos (tam 1)
   nuevo(); await sembrar(3); await F.updateDoc(F.doc(F.db, 'Insumos', pid(2)), { name: 'PROD 1 ESTERIL', codigoMP: 'MP1' }); await F.updateDoc(F.doc(F.db, 'Insumos', pid(1)), { codigoMP: 'MP1' });
-  await T.moverVarios([mk(1, 2), mk(2, 3)], { tam: 1 }); assert.deepStrictEqual(F.todos('Insumos').filter(x => x.id.startsWith('tras')).map(x => x.quantity), [5]);
+  await T.moverVarios([mk(1, 2), mk(2, 3)], { tam: 1 }); assert.deepStrictEqual(quedan(), dos);
 });
 
 t('B.A.: dos interiores de la misma caja grande en dos líneas → la caja grande baja ambas (lotes distintos)', async () => {

@@ -1729,66 +1729,8 @@ document.addEventListener('DOMContentLoaded', () => {
     // ---- Inicio: bandejas activas, flujo semanal y acción inmediata (datos reales) ----
     window.globalDashboardBandejas = { CREADA: 0, EN_USO: 0, EN_RECEPCION: 0 };
 
-    window.renderDashboardAcciones = function () {
-        const list = document.getElementById('dash-acciones-list');
-        const badge = document.getElementById('dash-acciones-badge');
-        if (!list) return;
-        const esc = window.escapeHTML;
-        const acciones = [];
-
-        (window.globalDashboardUrgenciasItems || []).slice().sort((a, b) => a.diffDays - b.diffDays).slice(0, 3).forEach(u => {
-            const vencido = u.diffDays < 0;
-            acciones.push({
-                nivel: vencido ? 'red' : 'orange',
-                codigo: vencido ? 'VENCIDO' : 'POR VENCER',
-                tag: vencido ? `${Math.abs(u.diffDays)} d vencido` : `Vence en ${u.diffDays} d`,
-                titulo: u.name || 'Insumo',
-                sub: `Lote ${u.batch || 'S/L'} • ${u.location || 'Bodega Central'}`,
-                boton: 'Ver', scroll: 'card-dash-urgencias'
-            });
-        });
-        (window.globalDashboardCriticalItems || []).slice().sort((a, b) => (a.quantity / (a.criticalLimit || 1)) - (b.quantity / (b.criticalLimit || 1))).slice(0, 3).forEach(c => {
-            acciones.push({
-                nivel: 'orange', codigo: 'STOCK CRÍTICO', tag: `${c.quantity} / ${c.criticalLimit}`,
-                titulo: c.name || 'Insumo', sub: `Bajo su límite crítico • ${c.location || 'Bodega Central'}`,
-                boton: 'Reponer', go: 'view-inventario'
-            });
-        });
-        const b = window.globalDashboardBandejas || {};
-        if (b.EN_RECEPCION > 0) {
-            acciones.push({ nivel: 'orange', codigo: 'BANDEJAS', tag: `${b.EN_RECEPCION} por cerrar`,
-                titulo: 'Bandejas esperando cierre en bodega', sub: 'Retornaron del turno y falta cuadrarlas', boton: 'Cerrar', go: 'view-bandejas' });
-        }
-        const totalUrg = (window.globalDashboardUrgenciasItems || []).length;
-        const totalCrit = (window.globalDashboardCriticalItems || []).length;
-        const ocultos = Math.max(0, totalUrg - 3) + Math.max(0, totalCrit - 3);
-        const visibles = acciones.slice(0, 7);
-        if (badge) {
-            const totalPend = acciones.length + ocultos;
-            badge.textContent = `${totalPend} pendiente${totalPend === 1 ? '' : 's'}`;
-            badge.className = acciones.length > 0 ? 'badge badge-sar-red' : 'badge badge-sar-green';
-        }
-        if (visibles.length === 0) {
-            list.innerHTML = '<div class="home-empty"><i class="ph-fill ph-check-circle" style="color:var(--sar-green); font-size:24px;"></i><br>Sin acciones pendientes.</div>';
-            return;
-        }
-        list.innerHTML = visibles.map(a => {
-            const attr = a.go ? `data-go="${a.go}"` : `data-scroll="${a.scroll}"`;
-            const cls = a.nivel === 'red' ? 'erp-alert-item erp-alert-item--red' : 'erp-alert-item erp-alert-item--orange';
-            const btn = a.nivel === 'red' ? 'erp-btn--danger' : 'erp-btn--warning';
-            return `<div class="${cls}">
-                <div style="display:flex; justify-content:space-between; align-items:center; gap:8px;">
-                    <span style="font-size:11px; font-weight:800; color:${a.nivel === 'red' ? 'var(--sar-red)' : 'var(--sar-orange-strong)'};">${esc(a.codigo)}</span>
-                    <span class="badge ${a.nivel === 'red' ? 'badge-sar-red' : 'badge-sar-orange'}">${esc(a.tag)}</span>
-                </div>
-                <div style="font-size:13px; font-weight:800; color:#0F172A;">${esc(a.titulo)}</div>
-                <div style="display:flex; justify-content:space-between; align-items:center; gap:8px; margin-top:4px;">
-                    <span style="font-size:11.5px; color:#64748B;">${esc(a.sub)}</span>
-                    <button type="button" class="erp-btn ${btn}" style="padding:4px 10px; font-size:11px;" ${attr}>${esc(a.boton)}</button>
-                </div>
-            </div>`;
-        }).join('') + (ocultos > 0 ? `<div class="home-more"><button type="button" class="erp-btn erp-btn--outline" style="padding:6px 12px; font-size:12px;" data-scroll="card-dash-urgencias">+${ocultos} más: ver listado completo</button></div>` : '');
-    };
+    /* v21.354: las alertas de la portada viven en inicio-alertas.js */
+    window.renderDashboardAcciones = function () { if (window.SAR_InicioAlertas) window.SAR_InicioAlertas.pintar(); };
 
     // Fecha de un registro del Historial (dos formatos: date | fechaHora; Timestamp, ISO o Date)
     function fechaDeMovimiento(m) {
@@ -1922,62 +1864,6 @@ document.addEventListener('DOMContentLoaded', () => {
         const esAdminDash = ['admin', 'administrador', 'global', 'superadmin'].includes(rolDash);
         const esStaffDash = esAdminDash || rolDash === 'operador';
 
-        // Solicitudes de compra pendientes (solo administrador): borradores + solicitudes del módulo de compras
-        if (esAdminDash) {
-            const cuenta = { borr: 0, otras: 0, erp: 0 };
-            const pintarSdc = () => {
-                const pend = cuenta.borr + cuenta.erp;
-                const n = document.getElementById('dash-sdc-pend'); if (n) n.textContent = pend;
-                const m = document.getElementById('dash-sdc-meta');
-                if (m) m.innerHTML = `<i class="ph-bold ph-shopping-cart"></i> ${cuenta.borr} borrador${cuenta.borr === 1 ? '' : 'es'} • ${cuenta.erp} en curso`;
-            };
-            try {
-                activeListeners.dashboard_sdc = onSnapshot(collection(db, 'Solicitudes_Compra'), (snap) => {
-                    const cerrados = ['COMPLETADA', 'CERRADA', 'RECHAZADA', 'ANULADA', 'RECIBIDA'];
-                    cuenta.borr = 0;
-                    snap.forEach(d => { const e = String(d.data().estado || '').toUpperCase(); if (!cerrados.includes(e)) cuenta.borr++; });
-                    pintarSdc();
-                }, (err) => console.warn('[Dashboard] Solicitudes no disponibles:', err.message));
-                activeListeners.dashboard_erp_sdc = onSnapshot(collection(db, 'ERP_SDC'), (snap) => {
-                    cuenta.erp = 0;
-                    snap.forEach(d => { const e = String(d.data().estado || ''); if (e !== 'RECEPCIONADA' && e !== 'CANCELLED') cuenta.erp++; });
-                    pintarSdc();
-                }, (err) => console.warn('[Dashboard] ERP_SDC no disponible:', err.message));
-            } catch (e) { console.warn('[Dashboard] SDC:', e); }
-        }
-
-        // Despachos fuera de fecha y recepciones (administrador y administrador de bodega)
-        if (esStaffDash) {
-            try {
-                activeListeners.dashboard_oc = onSnapshot(collection(db, 'ERP_OC'), (snap) => {
-                    const ahora = Date.now();
-                    let tarde = 0, activas = 0;
-                    snap.forEach(d => {
-                        const o = d.data();
-                        const est = String(o.estado || o.estadoRecepcion || '');
-                        if (est === 'TOTAL' || est === 'CANCELLED') return;
-                        activas++;
-                        const lim = new Date(o.deadlineDespacho).getTime();
-                        if (!isNaN(lim) && lim < ahora) tarde++;
-                    });
-                    const n = document.getElementById('dash-desp-count'); if (n) n.textContent = tarde;
-                    const m = document.getElementById('dash-desp-meta'); if (m) m.innerHTML = `<i class="ph-bold ph-truck"></i> ${activas} órden${activas === 1 ? '' : 'es'} esperando entrega`;
-                    const card = n && n.closest('.erp-kpi-card'); if (card) card.classList.toggle('erp-kpi-card--red', tarde > 0);
-                }, (err) => console.warn('[Dashboard] ERP_OC no disponible:', err.message));
-                activeListeners.dashboard_rec = onSnapshot(collection(db, 'ERP_Recepciones'), (snap) => {
-                    const mes = new Date(); mes.setDate(1); mes.setHours(0, 0, 0, 0);
-                    let total = 0, conf = 0, obs = 0;
-                    snap.forEach(d => {
-                        const r = d.data(); const f = new Date(r.fecha);
-                        if (!isNaN(f.getTime()) && f < mes) return;
-                        total++;
-                        if (r.actaConforme === false) obs++; else conf++;
-                    });
-                    const n = document.getElementById('dash-recep-count'); if (n) n.textContent = total;
-                    const m = document.getElementById('dash-recep-meta'); if (m) m.innerHTML = `<i class="ph-bold ph-package"></i> Este mes • Conformes: ${conf} • Con observación: ${obs}`;
-                }, (err) => console.warn('[Dashboard] ERP_Recepciones no disponible:', err.message));
-            } catch (e) { console.warn('[Dashboard] Compras:', e); }
-        }
         if (rolDash === 'enfermero') return; // el enfermero no ve flujo ni movimientos
         try {
             const desde = new Date(); desde.setHours(0, 0, 0, 0); desde.setDate(desde.getDate() - 6);
@@ -2003,10 +1889,6 @@ document.addEventListener('DOMContentLoaded', () => {
         const criticalCountEl = document.getElementById('dash-critical-count');
         const expiringCountEl = document.getElementById('dash-expiring-count');
         const capitalValueEl = document.getElementById('dash-capital-value');
-        const urgenciasTbody = document.getElementById('dash-urgencias-tbody') || document.querySelector('#view-panel .data-table-header.danger')?.closest('.data-table-card')?.querySelector('tbody');
-        const urgenciasBadge = document.getElementById('dash-urgencias-badge') || document.querySelector('#view-panel .data-table-header.danger .header-badge');
-        const precaucionTbody = document.getElementById('dash-precaucion-tbody') || document.querySelector('#view-panel .data-table-header.warning')?.closest('.data-table-card')?.querySelector('tbody');
-        const precaucionBadge = document.getElementById('dash-precaucion-badge') || document.querySelector('#view-panel .data-table-header.warning .header-badge');
         const locationsGrid = document.getElementById('dashboard-locations-grid');
 
         const q = query(collection(db, 'Insumos'));
@@ -2113,101 +1995,9 @@ document.addEventListener('DOMContentLoaded', () => {
                     : `<i class="ph-bold ph-clock"></i> Sin lotes en precaución`;
             }
             window.globalDashboardLocations = locationMap;
-            if (typeof window.renderDashboardAcciones === 'function') window.renderDashboardAcciones();
+            if (window.SAR_InicioAlertas) window.SAR_InicioAlertas.actualizar(items);
             if (capitalValueEl) {
                 capitalValueEl.textContent = capitalTotal > 0 ? ('$' + Math.round(capitalTotal).toLocaleString('es-CL')) : '$0';
-            }
-
-            // Render Tabla Urgencias (< 30 días o Vencidos)
-            if (urgenciasBadge) {
-                urgenciasBadge.textContent = `${urgencias.length} REPORTADOS`;
-                urgenciasBadge.className = urgencias.length > 0 ? 'header-badge danger' : 'header-badge';
-            }
-            if (urgenciasTbody) {
-                if (urgencias.length === 0) {
-                    urgenciasTbody.innerHTML = `
-                        <tr>
-                            <td colspan="4" style="text-align:center; padding:24px; color:var(--text-muted); font-size:12.5px;">
-                                <i class="ph ph-check-circle" style="color:var(--success); font-size:22px; display:block; margin-bottom:4px;"></i>
-                                Sin urgencias reportadas (0 fármacos vencidos o &lt; 30 días).
-                            </td>
-                        </tr>
-                    `;
-                } else {
-                    urgenciasTbody.innerHTML = urgencias.map(u => {
-                        const isExpired = u.diffDays < 0;
-                        const badgeText = isExpired ? `VENCIDO (${Math.abs(u.diffDays)}d)` : `VENCE EN ${u.diffDays}d`;
-                        const badgeClass = isExpired ? 'action-badge danger' : 'action-badge warning';
-                        return `
-                            <tr class="${isExpired ? 'table-row-danger' : ''}">
-                                <td>
-                                    <div style="font-weight:700; font-size:13px; color:var(--text-main);">${window.escapeHTML(u.name)}</div>
-                                    <div style="font-size:11px; color:var(--text-muted);">${window.escapeHTML(u.category || 'General')} | Stock: <strong>${u.quantity || 0} un.</strong></div>
-                                </td>
-                                <td><code style="background:#f1f5f9; padding:2px 6px; border-radius:4px; font-weight:700; font-size:11px;">${window.escapeHTML(u.batch || 'N/A')}</code></td>
-                                <td><span class="${badgeClass}">${badgeText}</span></td>
-                                <td>
-                                    <button type="button" class="btn btn-outline btn-sm" onclick="window.location.hash='view-toma-inventario'" style="padding:4px 8px; font-size:11px;">
-                                        <i class="ph ph-eye"></i> Ver
-                                    </button>
-                                </td>
-                            </tr>
-                        `;
-                    }).join('');
-                }
-            }
-
-            // Render Tabla Precaución (1 a 6 meses)
-            if (precaucionBadge) {
-                precaucionBadge.textContent = `${precauciones.length} REPORTADOS`;
-                precaucionBadge.className = precauciones.length > 0 ? 'header-badge warning' : 'header-badge';
-            }
-            if (precaucionTbody) {
-                if (precauciones.length === 0) {
-                    precaucionTbody.innerHTML = `
-                        <tr>
-                            <td colspan="4" style="text-align:center; padding:24px; color:var(--text-muted); font-size:12.5px;">
-                                <i class="ph ph-check-circle" style="color:var(--success); font-size:22px; display:block; margin-bottom:4px;"></i>
-                                Sin precauciones reportadas (Todos los lotes con vigencia superior a 6 meses).
-                            </td>
-                        </tr>
-                    `;
-                } else {
-                    precaucionTbody.innerHTML = precauciones.map(p => {
-                        const meses = Math.round(p.diffDays / 30);
-                        return `
-                            <tr>
-                                <td>
-                                    <div style="font-weight:700; font-size:13px; color:var(--text-main);">${window.escapeHTML(p.name)}</div>
-                                    <div style="font-size:11px; color:var(--text-muted);">${window.escapeHTML(p.category || 'General')} | Stock: <strong>${p.quantity || 0} un.</strong></div>
-                                </td>
-                                <td><code style="background:#f1f5f9; padding:2px 6px; border-radius:4px; font-weight:700; font-size:11px;">${window.escapeHTML(p.batch || 'N/A')}</code></td>
-                                <td><span class="action-badge warning"><i class="ph ph-clock"></i> ~${meses} meses (${p.expirationDate || 'N/A'})</span></td>
-                                <td>
-                                    <button type="button" class="btn btn-outline btn-sm" onclick="window.location.hash='view-toma-inventario'" style="padding:4px 8px; font-size:11px;">
-                                        <i class="ph ph-arrows-left-right"></i> Rotar
-                                    </button>
-                                </td>
-                            </tr>
-                        `;
-                    }).join('');
-                }
-            }
-
-            // Botón Reporte de Descarte y Planificar Rotación
-            const btnDescarte = document.getElementById('btn-reporte-descarte');
-            if (btnDescarte) {
-                btnDescarte.onclick = (e) => {
-                    e.preventDefault();
-                    window.openReporteDescarteModal();
-                };
-            }
-            const btnRot = document.getElementById('btn-planificar-rotacion');
-            if (btnRot) {
-                btnRot.onclick = (e) => {
-                    e.preventDefault();
-                    window.handlePlanificarRotacion();
-                };
             }
 
             // Render Estado por Ubicación Grid
@@ -4087,6 +3877,11 @@ document.addEventListener('DOMContentLoaded', () => {
             /* v21.231: cada fila en UNA transacción (stock + lotes + historial); se suma al registro de esa bodega (sin cambiarle la
                bodega ni el lote al producto entero); filas en orden (dos filas del mismo producto no chocan); un mismo archivo no se
                carga dos veces sin confirmar. */
+            /* no entra stock a una bodega archivada (bodega-recepcion.js): la elegida se revisa antes de empezar; cada fila, dentro de su transacción */
+            const BRec = window.SAR_BodegaRecepcion, conBRec = !!(BRec && BRec.exigirBodegaActiva), guardias = new Map();
+            if (conBRec && bodegaDestino) {
+                try { await BRec.exigirBodegaActiva(bodegaDestino); } catch (e) { showToast('No se cargó nada', e.message || String(e), 'error'); return; }
+            }
             const huella = (() => { let h = 5381; const t = JSON.stringify(data) + '|' + String(bodegaDestino || ''); for (let k = 0; k < t.length; k++) h = ((h << 5) + h + t.charCodeAt(k)) | 0; return 'import-' + (h >>> 0).toString(36) + '-' + data.length; })();
             const importId = 'XLSX-' + new Date().toISOString().slice(0, 10).replace(/-/g, '') + '-' + Math.random().toString(36).slice(2, 6).toUpperCase();
             try {
@@ -4117,7 +3912,9 @@ document.addEventListener('DOMContentLoaded', () => {
                         .sort((a, b) => (Number(b.data().quantity) || 0) - (Number(a.data().quantity) || 0));
                     const ref = cand.length ? cand[0].ref : doc(insumosRef);
                     let nuevo = false;
+                    if (conBRec && !guardias.has(bodega)) guardias.set(bodega, await BRec.localizarBodega(bodega));
                     await runTransaction(db, async (tx) => {
+                        if (guardias.get(bodega)) await BRec.exigirBodegaActiva(guardias.get(bodega), { tx });
                         const ds = cand.length ? await tx.get(ref) : null, d = ds && ds.exists() ? ds.data() : null; nuevo = !d;
                         const lotes = d ? lotesDe(d) : [], ex = lotes.find(b => b.batch === cleanBatch && String(b.expirationDate || 'N/A') === String(vence));
                         if (ex) ex.quantity = (Number(ex.quantity) || 0) + addedQty; else lotes.push({ batch: cleanBatch, quantity: addedQty, expirationDate: vence });
@@ -5453,6 +5250,8 @@ document.addEventListener('DOMContentLoaded', () => {
                     select.parentElement.appendChild(avisoIng);
                 }
                 const pintarAvisoIng = () => {
+                    /* v21.354: Ingresos sin OC pinta su propio aviso (incluye «Ingresar en Recepción · X»); este lo borraba */
+                    if (window.SAR_IngresosSinOCUI && window.SAR_IngresosSinOCUI.pintarAvisoRecepcion) { window.SAR_IngresosSinOCUI.pintarAvisoRecepcion(); return; }
                     if (avisoIng && window.SAR_BodegaRecepcion) {
                         window.SAR_BodegaRecepcion.pintarAvisoEn(avisoIng, select.value || '', { contexto: 'Destino de ingreso', compacto: true, conAccionConsolidar: false });
                     }
@@ -5506,9 +5305,12 @@ document.addEventListener('DOMContentLoaded', () => {
         const codigoLote = window.SAR_CodigoSAR ? await window.SAR_CodigoSAR.asignarLote(nombreInput.trim(), cleanBatch, formattedDate === 'N/A' ? '' : formattedDate) : '';
         /* el código ING se toma una sola vez por operación (alCodigo lo guarda en la cola): un reintento no gasta otro número */
         let codigoIngreso = p.codigoIngreso || ''; if (!codigoIngreso) { codigoIngreso = window.SAR_Gobernanza ? await window.SAR_Gobernanza.codigo('ING').catch(() => '') : ''; if (codigoIngreso && alCodigo) alCodigo(codigoIngreso); }
+        /* no entra stock a una bodega archivada (bodega-recepcion.js): se ubica aquí y se lee dentro de la transacción */
+        const BRec = window.SAR_BodegaRecepcion, guardiaBod = BRec && BRec.exigirBodegaActiva ? await BRec.localizarBodega({ nombre: destinoNombre || 'Bodega Central', id: destinoId }) : null;
         await runTransaction(db, async (transaction) => {
             const insumoRef = doc(db, 'Insumos', insumoId);
             const yaHecho = await transaction.get(auditRef); if (yaHecho.exists()) { repetido = true; return; }
+            if (guardiaBod) await BRec.exigirBodegaActiva(guardiaBod, { tx: transaction });
             let cuadradoIng = 0;   /* 4.325: lo adeudado que se cuadró con este ingreso (baja el saldo después) */
             const insumoSnap = await transaction.get(insumoRef);
 
@@ -5997,6 +5799,8 @@ document.addEventListener('DOMContentLoaded', () => {
             }).length;
 
             if (countHoyEl) countHoyEl.textContent = countHoy;
+            const ayer = new Date(Date.now() - 86400000).toLocaleDateString('es-CL'), trendEl = document.getElementById('historial-ayer');
+            if (trendEl) { const nAyer = data.filter(m => { const r = m.date || m.timestamp || m.fecha, d = r?.toDate ? r.toDate() : (r ? new Date(r) : null); return d && !isNaN(d.getTime()) && d.toLocaleDateString('es-CL') === ayer; }).length; trendEl.textContent = `Ayer: ${nAyer}`; }
 
             tbody.innerHTML = '';
             if (!data.length) {
@@ -6820,28 +6624,27 @@ document.addEventListener('DOMContentLoaded', () => {
                 const bodegaId = modal.dataset.currentBodegaId;
                 const bodegaName = modal.dataset.currentBodegaName;
 
-                // Regla: una bodega solo se elimina si no tiene stock. Con stock, se archiva (no se pierde nada).
-                let stockTotal = 0, lineasConStock = 0;
+                // Regla: con stock, reservas, deuda o bultos activos no se elimina ni se archiva: primero se vacía.
+                const BRec = window.SAR_BodegaRecepcion, queda = { stock: 0, reservas: 0, deuda: 0, bultos: 0, productos: 0 };
                 try {
-                    const snapStock = await getDocs(query(collection(db, 'Insumos'), where('location', '==', bodegaName), limit(600)));
-                    snapStock.forEach(d => { const q = (Number(d.data().quantity) || 0) + (Number(d.data().reservado) || 0) + (Number(d.data().sobregiro) || 0); if (q > 0) { stockTotal += q; lineasConStock++; } });   /* v21.235: también lo reservado y lo adeudado */
+                    if (!BRec || !BRec.listarBultosRecepcion) throw new Error('módulo de bodegas no cargado');
+                    /* el nombre de la bodega puede tener espacios de más («Bodega Transitoria »): se consulta tal cual y recortado, sin repetir fichas */
+                    const fichasBod = new Map(), pos = (v) => Math.max(0, Number(v) || 0);
+                    for (const loc of new Set([String(bodegaName || ''), String(bodegaName || '').trim().replace(/\s+/g, ' ')])) (await getDocs(query(collection(db, 'Insumos'), where('location', '==', loc)))).forEach(d => fichasBod.set(d.id, d.data()));
+                    fichasBod.forEach(d => { const s = pos(d.quantity), r = pos(d.reservado), g = pos(d.sobregiro); queda.stock += s; queda.reservas += r; queda.deuda += g; if (s + r + g > 0) queda.productos++; });
+                    queda.bultos = (await BRec.listarBultosRecepcion(window.firebaseFirestore, db, bodegaName)).length;
                 } catch (err) {
-                    showToast('No se pudo verificar', 'No se pudo comprobar el stock de la bodega; no se elimina nada.', 'error');
+                    showToast('No se pudo verificar', 'No se pudo comprobar el stock y los bultos de la bodega; no se elimina nada.', 'error');
                     return;
                 }
-                if (stockTotal > 0) {
-                    if (confirm(`La bodega "${bodegaName}" todavía tiene stock (${lineasConStock} productos, ${stockTotal} unidades), por eso no se puede eliminar.\n\n¿Quieres ARCHIVARLA? Queda inactiva, conserva su stock e historial y se puede reactivar.`)) {
-                        try {
-                            await updateDoc(doc(db, 'Bodegas', bodegaId), { isActive: false, archivada: true });
-                            showToast('Archivada', 'La bodega quedó inactiva; su stock e historial se conservan.', 'success');
-                            modal.classList.remove('active');
-                        } catch (err) {
-                            showToast('Error', 'No se pudo archivar: ' + (err.code || err.message), 'error');
-                        }
-                    }
+                if (queda.stock || queda.reservas || queda.deuda || queda.bultos) {
+                    const det = [queda.stock && `${queda.stock} u. de stock`, queda.reservas && `${queda.reservas} u. reservadas en actas`, queda.deuda && `${queda.deuda} u. adeudadas`, queda.bultos && `${queda.bultos} bulto(s) con etiqueta activa`].filter(Boolean).join(', ');
+                    const bodDoc = BRec.obtenerPorNombre(bodegaName), esRec = BRec.esRecepcionTransitoria(bodDoc);
+                    showToast('No se puede eliminar ni archivar', `La bodega "${String(bodegaName).trim()}" todavía tiene ${det}${queda.productos ? ` (${queda.productos} producto(s))` : ''}. ${esRec ? `Usa «Consolidar» para llevar todo a ${bodDoc.bodegaDestino}; al terminar podrás archivarla.` : 'Traspasa o regulariza todo antes de eliminarla.'}`, 'warning');
+                    if (esRec) { modal.classList.remove('active'); BRec.abrirModalConsolidar(bodDoc); }
                     return;
                 }
-                if (confirm(`¿Está seguro de eliminar la bodega "${bodegaName}"?\nNo tiene stock. Se perderá el registro de su infraestructura.`)) {
+                if (confirm(`¿Está seguro de eliminar la bodega "${bodegaName}"?\nNo tiene stock, reservas, deuda ni bultos. Se perderá el registro de su infraestructura.`)) {
                     try {
                         await deleteDoc(doc(db, 'Bodegas', bodegaId));
                         showToast('Eliminado', 'Bodega removida del sistema.', 'success');
@@ -7079,56 +6882,18 @@ document.addEventListener('DOMContentLoaded', () => {
                 totalValEl.innerText = new Intl.NumberFormat('es-CL', { style: 'currency', currency: 'CLP', maximumFractionDigits: 0 }).format(totalVal);
             }
 
-            // Stock Crítico
-            const critico = items.filter(i => (i.quantity || 0) <= (i.criticalLimit || 50)).length;
-            const criticoEl = document.getElementById('info-stock-critico');
-            if (criticoEl) {
-                criticoEl.innerText = `${critico} SKU`;
-            }
-
-            // Por Vencer (30D)
-            const hoy = new Date();
-            const limite30d = new Date();
-            limite30d.setDate(hoy.getDate() + 30);
-            const venciendo = items.filter(i => {
-                const dateStr = i.expirationDate;
-                const date = dateStr ? new Date(dateStr) : null;
-                if (date && date <= limite30d && date >= hoy) return true;
-                
-                const batches = i.batches || [];
-                return batches.some(b => {
-                    const bDateStr = b.expirationDate;
-                    const bDate = bDateStr ? new Date(bDateStr) : null;
-                    return bDate && bDate <= limite30d && bDate >= hoy;
-                });
-            }).length;
-            const venciendoEl = document.getElementById('info-vencimientos-30d');
-            if (venciendoEl) {
-                venciendoEl.innerText = `${venciendo} Lotes`;
-            }
-
-            // Rotación Promedio
-            const rotacionEl = document.getElementById('info-rotacion-prom');
-            if (rotacionEl) {
-                rotacionEl.innerText = '8.2 Días';
-            }
-
-            // Stock Inmovilizado (Stock > 0 sin salidas en los últimos 30 días)
-            const muertoEl = document.getElementById('info-stock-muerto');
-            if (muertoEl) {
-                const itemsWithStock = items.filter(i => (i.quantity || 0) > 0);
-                const recentOutputs = new Set();
-                if (window.globalMovimientosPredictivos) {
-                    window.globalMovimientosPredictivos.forEach(m => {
-                        if (m.type === 'salida' || m.type === 'egreso' || m.type === 'despacho') {
-                            recentOutputs.add((m.item || m.insumoName || "").toLowerCase());
-                        }
-                    });
-                }
-                const inmovilizados = itemsWithStock.filter(i => !recentOutputs.has((i.name || "").toLowerCase())).length;
-                muertoEl.innerText = `${inmovilizados} SKU`;
-            }
+            if (totalValEl && !(totalVal > 0)) totalValEl.innerText = 'Sin precios';
+            /* v21.354: mismos números que la portada (inicio-alertas.js). Antes: «crítico» contra un mínimo de 50 por defecto y una rotación fija de «8.2 Días» inventada */
+            const IA = window.SAR_InicioAlertas, poner = (id, v) => { const e = document.getElementById(id); if (e) e.innerText = v == null ? '…' : String(v); };
+            if (!IA) return;
+            const pintarKpi = (movs) => { const r = IA.calcular(items, movs), n = (l) => l == null ? null : l.length; poner('info-sin-stock', n(r.sinStock)); poner('info-pronto', n(r.pronto)); poner('info-vencidos', n(r.vencidos)); poner('info-por-vencer', n(r.porVencer)); };
+            pintarKpi(null);
+            if (window.SAR_Tendencias) window.SAR_Tendencias.leerMovs(60).then(pintarKpi).catch(() => { poner('info-sin-stock', '—'); poner('info-pronto', '—'); });
         };
+
+        /* v21.354: movimientos antiguos (planilla de Sheets) usan fecha/insumo_nombre/tipo/cantidad/usuario: se leen igual que los nuevos */
+        const _fechaMov = (m) => { const r = m.date || m.timestamp || m.fecha; const d = r && r.toDate ? r.toDate() : (r ? new Date(r) : null); return d && !isNaN(d.getTime()) ? d : null; };
+        const _filaMov = (m) => { const d = _fechaMov(m); return { ms: d ? d.getTime() : 0, fechaHora: d ? d.toLocaleString('es-CL') : 'Sin fecha', fecha: d ? d.toLocaleDateString('es-CL') : 'Sin fecha', insumo: m.insumoName || m.item || m.insumo_nombre || 'S/N', tipo: String(m.type || m.tipo || 'mov'), cantidad: Number(m.quantity != null ? m.quantity : m.cantidad) || 0, usuario: m.user || m.usuario || 'Sistema', documento: m.document || m.origin || m.observaciones || 'S/N' }; };
 
         window.renderInformesTable = function () {
             const tbody = document.getElementById('report-table-body');
@@ -7142,15 +6907,11 @@ document.addEventListener('DOMContentLoaded', () => {
                 thead.innerHTML = `<tr><th>FECHA</th><th>INSUMO</th><th>TIPO</th><th>CANTIDAD</th><th>OPERADOR</th><th>DOCUMENTO</th></tr>`;
                 
                 const logsSorted = [...globalReportData];
-                logsSorted.sort((a, b) => {
-                    const dateA = a.date?.toDate?.() || new Date(a.date || 0);
-                    const dateB = b.date?.toDate?.() || new Date(b.date || 0);
-                    return dateB - dateA;
-                });
+                logsSorted.sort((a, b) => _filaMov(b).ms - _filaMov(a).ms);
 
                 const filtered = logsSorted.filter(m => {
-                    const name = (m.insumoName || m.item || "").toLowerCase();
-                    const op = (m.user || "").toLowerCase();
+                    const fm = _filaMov(m), name = String(fm.insumo).toLowerCase();
+                    const op = String(fm.usuario).toLowerCase();
                     return name.includes(term) || op.includes(term);
                 });
 
@@ -7161,16 +6922,16 @@ document.addEventListener('DOMContentLoaded', () => {
 
                 filtered.forEach(m => {
                     const tr = document.createElement('tr');
-                    const dateStr = m.date?.toDate?.() ? m.date.toDate().toLocaleString('es-CL') : new Date(m.date).toLocaleString('es-CL');
-                    const badgeColor = m.type === 'entrada' || m.type === 'ingreso' || m.type === 'recepcion' ? 'green-badge' : 'orange-badge';
-                    const qn = Number(m.quantity) || 0, qtyFormatted = qn > 0 ? `+${qn}` : qn;
+                    const fm = _filaMov(m), dateStr = fm.fechaHora;
+                    const badgeColor = ['entrada', 'ingreso', 'recepcion'].includes(fm.tipo) ? 'green-badge' : 'orange-badge';
+                    const qn = fm.cantidad;
                     tr.innerHTML = `
                         <td class="text-xs">${window.escapeHTML(dateStr)}</td>
-                        <td class="font-bold">${window.escapeHTML(m.insumoName || m.item || 'S/N')}</td>
-                        <td><span class="action-badge ${badgeColor}">${window.escapeHTML(String(m.type || 'mov').toUpperCase())}</span></td>
-                        <td class="font-bold">${qtyFormatted}</td>
-                        <td>${window.escapeHTML(m.user || 'Sistema')}</td>
-                        <td class="text-muted">${window.escapeHTML(m.document || m.origin || 'S/N')}</td>
+                        <td class="font-bold">${window.escapeHTML(String(fm.insumo))}</td>
+                        <td><span class="action-badge ${badgeColor}">${window.escapeHTML(fm.tipo.toUpperCase())}</span></td>
+                        <td class="font-bold">${Number(qn) > 0 ? '+' : ''}${Number(qn)}</td>
+                        <td>${window.escapeHTML(String(fm.usuario))}</td>
+                        <td class="text-muted">${window.escapeHTML(String(fm.documento))}</td>
                     `;
                     tbody.appendChild(tr);
                 });
@@ -7203,7 +6964,7 @@ document.addEventListener('DOMContentLoaded', () => {
                 });
             }
             else if (currentReportType === 'rotacion') {
-                thead.innerHTML = `<tr><th>INSUMO</th><th>ÚLT. INGRESO</th><th>ÚLT. EGRESO</th><th>ESTADÍA PROM.</th><th>RITMO (MENSUAL)</th><th>EFICIENCIA</th></tr>`;
+                thead.innerHTML = `<tr><th>INSUMO</th><th>ÚLT. INGRESO</th><th>ÚLT. EGRESO</th><th>RITMO (MENSUAL)</th><th>EFICIENCIA</th></tr>`;
                 
                 const filtered = globalReportData.filter(m => {
                     const name = (m.insumoName || m.item || "").toLowerCase();
@@ -7242,7 +7003,6 @@ document.addEventListener('DOMContentLoaded', () => {
                         <td class="font-bold">${window.escapeHTML(name)}</td>
                         <td>${lastIn}</td>
                         <td>${lastOut}</td>
-                        <td><span class="badge-purple">8.2 Días</span></td>
                         <td><span class="badge-gray">${monthlyOut} Salidas/Mes</span></td>
                         <td><div class="status-dot ${efficiencyClass}">${efficiencyText}</div></td>
                     `;
@@ -7478,14 +7238,14 @@ document.addEventListener('DOMContentLoaded', () => {
             let rows = [];
 
             if (currentReportType === 'movimientos') {
-                rows = globalReportData.map(m => ({
-                    "Fecha": m.date?.toDate?.() ? m.date.toDate().toLocaleString('es-CL') : new Date(m.date).toLocaleString('es-CL'),
-                    "Insumo": m.insumoName || m.item || 'S/N',
-                    "Tipo": (m.type || 'S/T').toUpperCase(),
-                    "Cantidad": m.quantity,
-                    "Operador": m.user || 'Sistema',
-                    "Documento": m.document || m.origin || 'S/N'
-                }));
+                rows = globalReportData.map(m => { const fm = _filaMov(m); return {
+                    "Fecha": fm.fechaHora,
+                    "Insumo": fm.insumo,
+                    "Tipo": fm.tipo.toUpperCase(),
+                    "Cantidad": fm.cantidad,
+                    "Operador": fm.usuario,
+                    "Documento": fm.documento
+                }; });
             } else if (currentReportType === 'valorizado') {
                 rows = globalReportData.map(i => ({
                     "Insumo": i.name,
@@ -7508,7 +7268,6 @@ document.addEventListener('DOMContentLoaded', () => {
                     "Insumo": name,
                     "Entradas": data.in.length,
                     "Salidas": data.out.length,
-                    "Estadía Promedio": "8.2 Días",
                     "Ritmo Mensual": `${data.out.length} Salidas`
                 }));
             } else if (currentReportType === 'vencimientos') {
@@ -7578,14 +7337,14 @@ document.addEventListener('DOMContentLoaded', () => {
             if (currentReportType === 'movimientos') {
                 head = [['Fecha', 'Insumo', 'Tipo', 'Cantidad', 'Operador', 'Documento']];
                 body = globalReportData.map(m => {
-                    const dateStr = m.date?.toDate?.() ? m.date.toDate().toLocaleDateString('es-CL') : new Date(m.date).toLocaleDateString('es-CL');
-                    return [dateStr, m.insumoName || m.item || 'S/N', (m.type || 'S/T').toUpperCase(), m.quantity, m.user || 'Sistema', m.document || m.origin || 'S/N'];
+                    const fm = _filaMov(m);
+                    return [fm.fecha, fm.insumo, fm.tipo.toUpperCase(), fm.cantidad, fm.usuario, fm.documento];
                 });
             } else if (currentReportType === 'valorizado') {
                 head = [['Insumo', 'Stock', 'P. Unit', 'Total', 'Ubicación']];
                 body = globalReportData.map(i => [i.name, i.quantity, `$${(i.unitPrice || 0).toLocaleString('es-CL')}`, `$${((i.quantity || 0) * (i.unitPrice || 0)).toLocaleString('es-CL')}`, i.location || 'S/U']);
             } else if (currentReportType === 'rotacion') {
-                head = [['Insumo', 'Entradas', 'Salidas', 'Estadía Prom.', 'Eficiencia']];
+                head = [['Insumo', 'Entradas', 'Salidas', 'Eficiencia']];
                 const rotationMap = {};
                 globalReportData.forEach(m => {
                     const name = m.insumoName || m.item;
@@ -7594,7 +7353,7 @@ document.addEventListener('DOMContentLoaded', () => {
                     if (m.type === 'entrada' || m.type === 'ingreso' || m.type === 'recepcion') rotationMap[name].in++;
                     else rotationMap[name].out++;
                 });
-                body = Object.entries(rotationMap).map(([name, data]) => [name, data.in, data.out, '8.2 Días', data.out > 10 ? 'ALTA' : (data.out > 2 ? 'MEDIA' : 'BAJA')]);
+                body = Object.entries(rotationMap).map(([name, data]) => [name, data.in, data.out, data.out > 10 ? 'ALTA' : (data.out > 2 ? 'MEDIA' : 'BAJA')]);
             } else if (currentReportType === 'vencimientos') {
                 head = [['Insumo', 'Lote', 'Stock', 'Vencimiento']];
                 globalReportData.forEach(i => {
@@ -10436,25 +10195,30 @@ document.addEventListener('DOMContentLoaded', () => {
             unsubscribeUsuarios();
         }
 
-        const q = query(collection(db, 'Usuarios'), orderBy('fechaRegistro', 'desc'));
+        /* v21.354: sin orderBy en la consulta: Firestore dejaba FUERA las cuentas sin fechaRegistro (7 de 11). Se ordena aquí. */
+        const q = collection(db, 'Usuarios');
 
         unsubscribeUsuarios = onSnapshot(q, (snapshot) => {
             tbody.innerHTML = '';
+            const cuenta = document.getElementById('ui-users-count-display');
+            if (cuenta) cuenta.textContent = `${snapshot.size} usuario(s) registrado(s)`;
             if (snapshot.empty) {
                 tbody.innerHTML = '<tr><td colspan="4" class="text-center">No hay usuarios registrados.</td></tr>';
                 return;
             }
 
-            snapshot.forEach((docSnap) => {
-                const data = docSnap.data();
+            const fechaUsr = (u) => { const r = u.fechaRegistro || u.fechaCreacion || u.createdAt, d = r && r.toDate ? r.toDate() : (r ? new Date(r) : null); return d && !isNaN(d.getTime()) ? d : null; };
+            const docsUsr = []; snapshot.forEach(x => docsUsr.push(x));
+            docsUsr.sort((a, b) => (fechaUsr(b.data()) || 0) - (fechaUsr(a.data()) || 0));
+            docsUsr.forEach((docSnap) => {
+                const crudo = docSnap.data(), antiguo = !String(docSnap.id).includes('@');   /* perfiles antiguos: el id es el código de la cuenta y el rol está en «role» */
+                const data = { ...crudo, nombre: crudo.nombre || crudo.fullName, rol: crudo.rol || crudo.role || '' };
                 const tr = document.createElement('tr');
 
-                let fechaStr = 'N/A';
-                if (data.fechaRegistro && data.fechaRegistro.toDate) {
-                    fechaStr = data.fechaRegistro.toDate().toLocaleString();
-                }
+                const fUsr = fechaUsr(crudo), fechaStr = fUsr ? fUsr.toLocaleString() : 'fecha sin registrar';
 
                 let opcionesRol = '';
+                if (!ROLES_SISTEMA.some(r => r.id === data.rol)) opcionesRol += `<option value="" selected disabled>${window.escapeHTML(data.rol ? 'Rol antiguo: ' + data.rol : 'Sin rol')}</option>`;
                 ROLES_SISTEMA.forEach(r => {
                     const seleccionado = (r.id === data.rol) ? 'selected' : '';
                     opcionesRol += `<option value="${r.id}" ${seleccionado}>${r.label}</option>`;
@@ -10462,7 +10226,7 @@ document.addEventListener('DOMContentLoaded', () => {
                 const selectHtml = `<select class="form-control select-editar-rol" data-email="${window.escapeHTML(docSnap.id)}" style="padding: 4px; font-size: 13px;">${opcionesRol}</select>`;
 
                 tr.innerHTML = `
-                    <td><strong>${window.escapeHTML(data.nombre || 'No registrado')}</strong><br><small class="text-muted" style="font-size:11px;">Agregado el ${fechaStr}</small></td>
+                    <td><strong>${window.escapeHTML(data.nombre || 'No registrado')}</strong>${antiguo ? ' <span class="action-badge orange-badge">PERFIL ANTIGUO</span>' : ''}<br><small class="text-muted" style="font-size:11px;">Agregado el ${fechaStr}</small></td>
                     <td>${window.escapeHTML(data.email || docSnap.id)}</td>
                     <td>${selectHtml}</td>
                     <td>

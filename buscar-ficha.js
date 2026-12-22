@@ -36,6 +36,9 @@
   const medidas = (t) => norm(t).replace(/(\d)([a-z])/g, '$1 $2').replace(/([a-z])(\d)/g, '$1 $2').split(' ')
     .filter(w => /^\d+$/.test(w) || UNIDADES.has(w)).map(w => /^\d+$/.test(w) ? String(Number(w)) : w).sort().join(',');
 
+  /* con el MISMO código SAR solo separan los números y la talla; la unidad escrita distinta («500 ML»/«500 CC», «10X10»/«10X10 CM») es el mismo producto */
+  const numerosYTalla = (t) => { const n = norm(t), tl = (n.match(/\btalla\s+([a-z]{1,4}|\d+)\b/) || [])[1] || (n.match(/\b(xs|xl|xxl|xxxl)\b/) || [])[1] || ''; return (n.match(/\d+/g) || []).map(Number).sort((x, y) => x - y).join(',') + '|' + tl; };
+
   const excluida = (i) => !i || i.status === 'FUSIONADO' || i.estado === 'FUSIONADO' || !!i.fusionadoEn || i.status === 'CUARENTENA';
   const bodegaDe = (i) => i.location || i.bodegaNombre || i.ubicacion || 'Bodega Central';
   const gtinsDe = (i) => {
@@ -71,7 +74,7 @@
       let nivel = -1, exacta = false;
       const sarI = String(i.codigoSAR || '').trim().toUpperCase();
       /* Bloque 2 WMS: coincidencia prioritaria por codigoSAR oficial */
-      if (!choca && sarValido && sarI === sarValido) { nivel = 0; exacta = true; }
+      if (sarValido && sarI === sarValido && (!choca || numerosYTalla(nombre) === numerosYTalla(q.nombre || ''))) { nivel = 0; exacta = true; }
       /* B.A.: un ID MP puede ser compartido (glucosado/fisiológico 500, nitrilo/látex): solo es exacta si además el nombre coincide o se parece */
       else if (!choca && mp.length >= 4 && digitos(i.codigoMP) === mp) { nivel = 1; exacta = porNombre || rel === 'parecido'; }
       else if (!choca && g && (gtinsDe(i).has(g) || (q.gtinInsumoId && i.id === q.gtinInsumoId))) nivel = 2;
@@ -90,6 +93,15 @@
   function automatica(cands) {
     const ex = (cands || []).filter(x => x.exacta);
     return ex.length === 1 ? ex[0] : null;
+  }
+
+  /** Puro. Código SAR oficial que hereda una ficha nueva o sin código, de otra ficha (de cualquier bodega) del MISMO producto, o ''.
+   *  El ID de Mercado Público es compartido: solo vale si además el nombre coincide o se parece (el glucosado no toma el SAR del
+   *  fisiológico). Primero la de igual nombre. lista = [{id, name, codigoSAR, codigoMP, …}]; q = {nombre, codigoMP}. */
+  function heredarSAR(lista, q) {
+    const sarDe = (i) => { const s = String((i && i.codigoSAR) || '').trim().toUpperCase(); return s && !['#N/A', 'N/A', 'S/I', 'SIN CODIGO'].includes(s) ? s : ''; };
+    const c = candidatos((lista || []).filter(sarDe), { nombre: q && q.nombre, codigoMP: q && q.codigoMP }).filter(x => x.exacta), h = c.find(x => x.porNombre) || c[0];
+    return h ? sarDe(h.ficha) : '';
   }
 
   const F = (ctx) => (ctx && ctx.f) || window.firebaseFirestore;
@@ -185,7 +197,7 @@
     return id;
   }
 
-  const api = { norm, compacto, medidas, excluida, candidatos, automatica, leerBodega, buscar, resolver, preguntar, idLibre, MOTIVO_MIN };
+  const api = { norm, compacto, medidas, excluida, candidatos, automatica, heredarSAR, leerBodega, buscar, resolver, preguntar, idLibre, MOTIVO_MIN };
   window.SAR_BuscarFicha = api;
   if (typeof module !== 'undefined' && module.exports) module.exports = api;
 })(typeof window !== 'undefined' ? window : globalThis);

@@ -13,8 +13,7 @@
         ADMINISTRACIÓN: ['view-informes', 'view-usuarios']
     };
     const SUBMENUS = {
-        MOVIMIENTOS: { titulo: 'Revisión y control', icono: 'ph-magnifying-glass', items: ['view-sustituciones', 'view-duplicados', 'view-oxigeno', 'view-auditoria'] },
-        COMPRAS: { titulo: 'Flujo y plazos', icono: 'ph-calendar-check', items: ['view-erp-adquisiciones', 'view-adquisiciones'] }
+        MOVIMIENTOS: { titulo: 'Revisión y control', icono: 'ph-magnifying-glass', items: ['view-sustituciones', 'view-duplicados', 'view-oxigeno', 'view-auditoria'] }
     };
     // Orden de los bloques: inventario → movimientos → compras → turno clínico → administración
     const BLOQUES = ['INVENTARIO', 'MOVIMIENTOS', 'COMPRAS', 'TURNO CLÍNICO', 'ADMINISTRACIÓN'];

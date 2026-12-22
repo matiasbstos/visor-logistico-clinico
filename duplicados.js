@@ -52,7 +52,7 @@
         const f = fs();
         const [si, sc] = await Promise.all([
             f.getDocs(f.query(f.collection(db(), 'Insumos'), f.limit(4000))),
-            f.getDocs(f.query(f.collection(db(), 'Catalogo_Productos'), f.limit(4000))).catch(() => null)
+            (window.SAR_CatalogoVivo ? window.SAR_CatalogoVivo.leer() : f.getDocs(f.query(f.collection(db(), 'Catalogo_Productos'), f.limit(4000)))).catch(() => null)
         ]);
         const items = [];
         si.forEach(d => { const x = d.data(); if (x.fusionadoEn || x.estado === 'FUSIONADO' || x.status === 'FUSIONADO') return; items.push({ fuente: 'Stock', id: d.id, nombre: x.name || '', codigo: x.codigoMP || '', bodega: x.location || '', qty: num(x.quantity), sobregiro: num(x.sobregiro), provisional: !!x.provisional, estado: x.status || '' }); });

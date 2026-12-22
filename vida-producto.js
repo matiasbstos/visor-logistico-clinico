@@ -132,7 +132,7 @@
   let catalogo = null;
   async function cargarCatalogo() {
     if (catalogo) return catalogo; catalogo = [];
-    try { const sn = await fs().getDocs(fs().query(fs().collection(db(), 'Catalogo_Productos'), fs().limit(3000))); sn.forEach(d => catalogo.push(d.data())); } catch (e) { /* sin catálogo */ }
+    try { const sn = await (window.SAR_CatalogoVivo ? window.SAR_CatalogoVivo.leer() : fs().getDocs(fs().query(fs().collection(db(), 'Catalogo_Productos'), fs().limit(3000)))); sn.forEach(d => catalogo.push(d.data())); } catch (e) { /* sin catálogo */ }
     return catalogo;
   }
   /** Sugerencias por ID o nombre: [{nombre, codigo}] sin repetir. */

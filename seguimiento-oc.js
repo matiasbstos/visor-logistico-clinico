@@ -684,7 +684,7 @@
         }
     }
     async function cargarCatalogo() {
-        const m = new Map(); try { const sn = await fs().getDocs(fs().query(fs().collection(db(), 'Catalogo_Productos'), fs().limit(3000))); sn.forEach(d => m.set(d.id, { id: d.id, ...d.data() })); } catch (e) { /* sin catálogo */ }
+        const m = new Map(); try { const sn = await (window.SAR_CatalogoVivo ? window.SAR_CatalogoVivo.leer() : fs().getDocs(fs().query(fs().collection(db(), 'Catalogo_Productos'), fs().limit(3000)))); sn.forEach(d => m.set(d.id, { id: d.id, ...d.data() })); } catch (e) { /* sin catálogo */ }
         return m;
     }
     /** Reduce la foto a ~220 px (JPEG) para guardarla dentro del producto. */
@@ -1833,25 +1833,22 @@
             }
             const sarValOC = (d) => { const s = String((d && d.codigoSAR) || '').trim().toUpperCase(); return s && !['#N/A', 'N/A', 'S/I', 'SIN CODIGO'].includes(s) && !d.fusionadoEn && d.status !== 'CUARENTENA' && String(d.estado || '').toUpperCase() !== 'FUSIONADO' ? s : ''; };
             const normOC = (t) => String(t || '').normalize('NFD').replace(/[\u0300-\u036f]/g, '').toLowerCase().replace(/\s+/g, ' ').trim();
+            /* el ID MP es compartido: hereda solo si además el nombre coincide o se parece (buscar-ficha.js); sin ese módulo, solo el mismo nombre */
+            const heredar = (lista, g) => { const H = window.SAR_BuscarFicha; if (H && H.heredarSAR) return H.heredarSAR(lista, { nombre: g.nombre, codigoMP: g.codigo }); const x = lista.find(y => sarValOC(y) && normOC(y.name) === normOC(g.nombre)); return x ? sarValOC(x) : ''; };
             await Promise.all([...grupos.values()].map(async g => {
-                const cache = Array.isArray(window.insumosDataCache) ? window.insumosDataCache : [];
-                let hit = cache.find(x => sarValOC(x) && ((g.codigo && String(x.codigoMP || '') === g.codigo) || normOC(x.name) === normOC(g.nombre)));
-                if (hit) { g.codigoSAR = sarValOC(hit); return; }
+                g.codigoSAR = heredar(Array.isArray(window.insumosDataCache) ? window.insumosDataCache : [], g);
+                if (g.codigoSAR) return;
                 try {
-                    if (g.codigo) {
-                        const s1 = await f.getDocs(f.query(f.collection(db(), 'Insumos'), f.where('codigoMP', '==', g.codigo), f.limit(10)));
-                        s1.forEach(x => { if (!g.codigoSAR) { const s = sarValOC(x.data()); if (s) g.codigoSAR = s; } });
-                    }
-                    if (!g.codigoSAR && g.nombre) {
-                        const s2 = await f.getDocs(f.query(f.collection(db(), 'Insumos'), f.where('name', '==', g.nombre), f.limit(10)));
-                        s2.forEach(x => { if (!g.codigoSAR) { const s = sarValOC(x.data()); if (s) g.codigoSAR = s; } });
-                    }
+                    const por = async (campo, v) => (v ? (await f.getDocs(f.query(f.collection(db(), 'Insumos'), f.where(campo, '==', v), f.limit(10)))).docs.map(x => ({ id: x.id, ...x.data() })) : []);
+                    g.codigoSAR = heredar((await Promise.all([por('codigoMP', g.codigo), por('name', g.nombre)])).flat(), g);
                 } catch (e) { /* herencia opcional */ }
             }));
         }
         paso(`Guardando la recepción ${recId} y subiendo ${det.reduce((t, d) => t + d.cantidad, 0)} unidades al stock…`);
         let yaRegistrada = false, intentoPropio = false;
         const colsList = Array.isArray(columnas) && columnas.length > 1 ? columnas : null;
+        /* no entra stock a una bodega archivada: se ubica aquí y se lee dentro de la transacción */
+        const BR = window.SAR_BodegaRecepcion, guardia = ingresaStock && BR && BR.exigirBodegaActiva ? await BR.localizarBodega(central, { f, db: db() }) : null;
         await f.runTransaction(db(), async (tx) => {
             /* 4.359: la orden y todas las fichas se leen a la vez */
             const [os, lecturas] = await Promise.all([tx.get(ocRef), Promise.all([...grupos.values()].map(async g => [g, await tx.get(g.ref)]))]);
@@ -1859,6 +1856,7 @@
             const fresca = os.data();
             /* v21.230: si esta recepción (mismo N° REC) ya quedó guardada —reintento tras un corte—, no se vuelve a ingresar */
             if ((fresca.recepciones || []).some(r => r && r.recId === recId)) { yaRegistrada = true; return; }
+            if (guardia) await BR.exigirBodegaActiva(guardia, { f, db: db(), tx });
             intentoPropio = true;   // si Firestore reintenta tras confirmar, la vuelta siguiente la ve registrada pero el correo igual debe salir
             if (extras && extras.length) {   // productos agregados en la recepción: se suman a las líneas de la orden
                 if ((fresca.lineas || []).length !== baseN) throw new Error('La orden cambió mientras recibías. Cierra la ventana y vuelve a abrir la recepción.');

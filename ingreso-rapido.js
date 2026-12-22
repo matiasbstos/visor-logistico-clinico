@@ -55,7 +55,7 @@
 
     async function cargarDatos() {
         const f = fs();
-        const [b, c] = await Promise.all([f.getDocs(f.collection(db(), 'Bodegas')), f.getDocs(f.query(f.collection(db(), 'Catalogo_Productos'), f.limit(3000))).catch(() => null)]);
+        const [b, c] = await Promise.all([f.getDocs(f.collection(db(), 'Bodegas')), (window.SAR_CatalogoVivo ? window.SAR_CatalogoVivo.leer() : f.getDocs(f.query(f.collection(db(), 'Catalogo_Productos'), f.limit(3000)))).catch(() => null)]);
         bodegas = []; b.forEach(d => { const x = d.data(); if (x.isActive !== false) bodegas.push({ id: d.id, name: x.name || '' }); }); bodegas.sort((a, z) => a.name.localeCompare(z.name, 'es'));
         catalogo = []; if (c) c.forEach(d => catalogo.push({ id: d.id, ...d.data() }));
         try { const s = await f.getDoc(f.doc(f.collection(db(), 'Config_Correo'), 'principal')); cfg = s.exists() ? s.data() : null; } catch (e) { cfg = null; }

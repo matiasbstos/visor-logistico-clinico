@@ -3,6 +3,12 @@
  "agentes": {
   "ba": [
    {
+    "fecha": "2026-12-21",
+    "tarea": "Auditó la recepción transitoria con simulación: 15 hallazgos corregidos",
+    "ref": "v21.354",
+    "resultado": "aprobado"
+   },
+   {
     "fecha": "2026-12-12",
     "tarea": "Revisó duplicados: 15 hallazgos corregidos antes de publicar",
     "ref": "v21.331",
@@ -134,6 +140,13 @@
   ],
   "sherlock": [
    {
+    "fecha": "2026-12-21",
+    "tarea": "Recorrió las 43 secciones en computador y teléfono: 11 con problema, 1 falla alta en Ingresos sin OC",
+    "ref": "v21.354",
+    "resultado": "observado",
+    "nota": "Se pasó un poco del presupuesto; informado"
+   },
+   {
     "fecha": "2026-12-07",
     "tarea": "Reprodujo el scroll de Ingresos (no reproducible) y capturas del antes",
     "ref": ""
@@ -192,6 +205,11 @@
    }
   ],
   "leslie": [
+   {
+    "fecha": "2026-12-21",
+    "tarea": "El ID de Mercado Público compartido ya no mezcla productos al consolidar, traspasar ni heredar código SAR",
+    "ref": "v21.354"
+   },
    {
     "fecha": "2026-12-12",
     "tarea": "Duplicados: buscar antes de crear y unión segura con deshacer",

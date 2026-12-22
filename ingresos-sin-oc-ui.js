@@ -35,10 +35,32 @@
   // ---------------- paso 1: motivo y cabecera común ----------------
   const hayPO = () => !!(window.SAR_PrestamosOtorgados && window.SAR_PrestamosOtorgados.leerParaRetorno && window.SAR_PrestamosOtorgados.aplicarRetorno);
   function pintarAvisoRecepcion() {
-    const box = $('ing-recep-aviso'), sel = $('movimiento-destino');
-    if (box && window.SAR_BodegaRecepcion) {
-      window.SAR_BodegaRecepcion.pintarAvisoEn(box, (sel && sel.value) || (rec.destino && rec.destino.nombre) || '', {
-        contexto: 'Destino de ingreso', compacto: true, conAccionConsolidar: false
+    const box = $('ing-recep-aviso'), sel = $('movimiento-destino'), BR = window.SAR_BodegaRecepcion;
+    if (!box || !BR) return;
+    if (rec.motivo === 'devolucion') { box.innerHTML = ''; box.hidden = true; return; }
+    const destNom = (sel && sel.value) || (rec.destino && rec.destino.nombre) || '';
+    const esRec = BR.pintarAvisoEn(box, destNom, {
+      contexto: 'Destino de ingreso', compacto: true, conAccionConsolidar: false
+    });
+    if (esRec || !destNom) return;
+    /* 4.384: sugerir la bodega de recepción transitoria activa de la principal (sin forzar) */
+    const recSug = BR.recepcionDe ? BR.recepcionDe(destNom) : null;
+    if (!recSug || !recSug.name) return;
+    box.innerHTML = `<div class="brt-banner brt-banner--compact" role="status"><div class="brt-banner__body"><div class="brt-banner__head"><span class="brt-pill">RECEPCIÓN SUGERIDA</span><strong class="brt-banner__title">${esc(destNom)} tiene bodega de recepción activa: ${esc(recSug.name)}</strong></div><p class="brt-banner__text">Ingresar en ${esc(recSug.name)} evita que lo adeudado (sobregiro) de ${esc(destNom)} absorba este stock mientras se completa su inventario.</p></div><div class="brt-banner__actions"><button type="button" class="btn btn-primary btn-sm brt-btn-usar-recep" data-brt-dest="${esc(recSug.name)}">Ingresar en ${esc(recSug.name)}</button></div></div>`;
+    box.hidden = false;
+    const btnUsar = box.querySelector('.brt-btn-usar-recep');
+    if (btnUsar) {
+      btnUsar.addEventListener('click', () => {
+        if (!sel) return;
+        if (![...sel.options].some(o => o.value === recSug.name)) {
+          const opN = document.createElement('option');
+          opN.value = recSug.name;
+          opN.textContent = recSug.name;
+          if (recSug.id) opN.dataset.id = recSug.id;
+          sel.appendChild(opN);
+        }
+        sel.value = recSug.name;
+        leerEncabezado();
       });
     }
   }
@@ -83,6 +105,7 @@
       if (lblDoc) lblDoc.innerHTML = 'Orden de compra o documento <small>(opcional)</small>';
       if (nota) nota.hidden = true;
     }
+    pintarAvisoRecepcion();
     const av = $('ing-motivo-aviso'); if (av) av.hidden = true;
     pintarAvisoRecepcion();
     pintarResumen();

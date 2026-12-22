@@ -525,6 +525,62 @@
     items = []; s.forEach(x => { const d = x.data(); if (!d.fusionadoEn && d.estado !== 'FUSIONADO' && num(d.quantity) > 0) items.push({ id: x.id, d }); });
     items.sort((a, b) => String(a.d.name).localeCompare(String(b.d.name), 'es'));
   }
+  /* 4.384: devuelve la bodega de recepción sugerida para el destino del traspaso (nunca si ya es el origen o si el destino ya es recepción). Pura. */
+  function sugerirRecepcionDestino(origen, destino, br) {
+    const BR = br || window.SAR_BodegaRecepcion;
+    if (!BR || !destino || normBod(origen) === normBod(destino)) return null;
+    if (BR.avisoDe && BR.avisoDe(destino)) return null;
+    const rec = BR.recepcionDe ? BR.recepcionDe(destino) : null;
+    if (!rec || !rec.name || normBod(rec.name) === normBod(origen)) return null;
+    return rec;
+  }
+  function pintarAvisoRecepcionTraspaso() {
+    const box = document.getElementById('tb-recep-aviso');
+    const BR = window.SAR_BodegaRecepcion;
+    if (!box || !BR) return;
+    const desde = origenSel, hasta = destinoSel;
+    const partes = [];
+    if (desde) {
+      const hO = BR.bannerHtml(desde, { contexto: 'Origen del traspaso', compacto: true, conAccionConsolidar: true });
+      if (hO) partes.push(hO);
+    }
+    if (hasta && normBod(hasta) !== normBod(desde)) {
+      const hD = BR.bannerHtml(hasta, { contexto: 'Destino del traspaso', compacto: true, conAccionConsolidar: false });
+      if (hD) {
+        partes.push(hD);
+      } else {
+        const recSug = sugerirRecepcionDestino(desde, hasta, BR);
+        if (recSug) {
+          partes.push(`<div class="brt-banner brt-banner--compact" role="status"><div class="brt-banner__body"><div class="brt-banner__head"><span class="brt-pill">RECEPCIÓN SUGERIDA</span><strong class="brt-banner__title">${esc(hasta)} tiene bodega de recepción activa: ${esc(recSug.name)}</strong></div><p class="brt-banner__text">Ingresar en ${esc(recSug.name)} evita que lo adeudado (sobregiro) de ${esc(hasta)} absorba este traspaso mientras se completa su inventario.</p></div><div class="brt-banner__actions"><button type="button" class="btn btn-primary btn-sm brt-btn-usar-recep" data-brt-dest="${esc(recSug.name)}">Ingresar en ${esc(recSug.name)}</button></div></div>`);
+        }
+      }
+    }
+    box.innerHTML = partes.join('');
+    box.hidden = !partes.length;
+    if (!partes.length) return;
+    box.querySelectorAll('.brt-btn-consolidar').forEach((btn) => {
+      btn.addEventListener('click', () => {
+        const b = BR.obtenerPorNombre(btn.dataset.brtNombre || '');
+        if (b) BR.abrirModalConsolidar(b, { onDone: async () => { await cargarBodegas(); await cargarItems(origenSel); pintar(); } });
+      });
+    });
+    box.querySelectorAll('.brt-btn-usar-recep').forEach((btn) => {
+      btn.addEventListener('click', () => {
+        const destRec = btn.dataset.brtDest || '';
+        if (!destRec) return;
+        if (!bodegas.includes(destRec)) bodegas.push(destRec);
+        destinoSel = destRec;
+        const selH = document.getElementById('tb-hasta');
+        if (selH) {
+          if (![...selH.options].some(o => o.value === destRec)) {
+            const opN = document.createElement('option'); opN.value = destRec; opN.textContent = destRec; selH.appendChild(opN);
+          }
+          selH.value = destRec;
+        }
+        pintarAvisoRecepcionTraspaso();
+      });
+    });
+  }
   function pintar() {
     const el = root(); if (!el) return;
     const desdeEl = document.getElementById('tb-desde'), hastaEl = document.getElementById('tb-hasta'), busqEl = document.getElementById('tb-buscar');
@@ -544,24 +600,10 @@
       <label class="tb-nota">Nota (opcional)<input type="text" id="tb-nota" class="form-control" maxlength="120" placeholder="Ej: reposición de la bodega de turno"></label>
       <div class="tb-acc"><span id="tb-resumen" class="act-hint"></span><button type="button" class="btn btn-primary" id="tb-ir">Mover seleccionados</button></div><div id="tb-res"></div>`
       : '<p class="act-hint">Elige la bodega de origen o pistolea una etiqueta BUL-... para detectarla y cargar el producto automáticamente.</p>';
-    const BR = window.SAR_BodegaRecepcion;
-    const avisoRecHtml = BR
-      ? [
-        desde ? BR.bannerHtml(desde, { contexto: 'Origen del traspaso', compacto: true, conAccionConsolidar: true }) : '',
-        hasta && hasta !== desde ? BR.bannerHtml(hasta, { contexto: 'Destino del traspaso', compacto: true, conAccionConsolidar: false }) : ''
-      ].filter(Boolean).join('')
-      : '';
     el.innerHTML = `<div class="tb-fila"><label>Bodega de origen<select id="tb-desde" class="form-control">${op(desde) /* guardian-ok: op() usa esc() */}</select></label><span class="tb-flecha" aria-hidden="true"><i class="ph-bold ph-arrow-right"></i></span><label>Bodega de destino<select id="tb-hasta" class="form-control">${op(hasta) /* guardian-ok: op() usa esc() */}</select></label><button type="button" class="btn btn-outline btn-sm" id="tb-bultos-btn" title="Abrir Bultos y etiquetas"><i class="ph-bold ph-tag"></i> Bultos y etiquetas</button></div>
-      <div id="tb-recep-aviso">${avisoRecHtml /* guardian-ok: avisoRecHtml escapado en SAR_BodegaRecepcion */}</div>
+      <div id="tb-recep-aviso" hidden></div>
       <div id="tb-lector"></div>${chipsHtml /* guardian-ok: chipsHtml usa esc() y num() */}${tablaHtml /* guardian-ok: tablaHtml usa esc() y num() */}`;
-    if (BR && avisoRecHtml) {
-      el.querySelectorAll('#tb-recep-aviso .brt-btn-consolidar').forEach((btn) => {
-        btn.addEventListener('click', () => {
-          const b = BR.obtenerPorNombre(btn.dataset.brtNombre || '');
-          if (b) BR.abrirModalConsolidar(b, { onDone: async () => { await cargarBodegas(); await cargarItems(origenSel); pintar(); } });
-        });
-      });
-    }
+    pintarAvisoRecepcionTraspaso();
     const resumen = () => { const n = el.querySelectorAll('.tb-chk:checked').length; const r = document.getElementById('tb-resumen'); if (r) r.textContent = n ? `${n} producto(s) seleccionado(s)` : 'Ningún producto seleccionado'; };
     if (window.SAR_LectorCodigos) {
       lector = window.SAR_LectorCodigos.montar(document.getElementById('tb-lector'), {
@@ -690,6 +732,7 @@
         pintar();
       } else if (e.target.id === 'tb-hasta') {
         destinoSel = e.target.value;
+        pintarAvisoRecepcionTraspaso();
       }
     });
     el.addEventListener('input', (e) => { if (e.target.id === 'tb-buscar') { busqTexto = e.target.value; pintar(); const b = document.getElementById('tb-buscar'); if (b) { b.focus(); b.setSelectionRange(busqTexto.length, busqTexto.length); } } });
@@ -706,6 +749,6 @@
     document.querySelectorAll('.menu-item[data-target="view-transferencias"]').forEach(m => m.addEventListener('click', () => setTimeout(abrir, 50)));
   }
   if (document.readyState === 'loading') document.addEventListener('DOMContentLoaded', iniciar); else iniciar();
-  if (typeof module !== 'undefined' && module.exports) module.exports = { moverUno, moverVarios, salidaVarios, sacarFEFO, sacarLotes, juntarLotes, armarMetaDestino, buscarDestino, destinoEnLista, validarBodegaBultoTraspaso, prepararLineasBultosTraspaso };
-  window.SAR_Traspaso = { moverUno, moverVarios, salidaVarios, acreditarDestinoYaDescontado, salidaUno, abrir, sacarFEFO, sacarLotes, juntarLotes, armarMetaDestino, buscarDestino, destinoEnLista, validarBodegaBultoTraspaso, prepararLineasBultosTraspaso };
+  if (typeof module !== 'undefined' && module.exports) module.exports = { moverUno, moverVarios, salidaVarios, sacarFEFO, sacarLotes, juntarLotes, armarMetaDestino, buscarDestino, destinoEnLista, validarBodegaBultoTraspaso, prepararLineasBultosTraspaso, sugerirRecepcionDestino };
+  window.SAR_Traspaso = { moverUno, moverVarios, salidaVarios, acreditarDestinoYaDescontado, salidaUno, abrir, sacarFEFO, sacarLotes, juntarLotes, armarMetaDestino, buscarDestino, destinoEnLista, validarBodegaBultoTraspaso, prepararLineasBultosTraspaso, sugerirRecepcionDestino };
 })(typeof window !== 'undefined' ? window : {}, typeof document !== 'undefined' ? document : {});

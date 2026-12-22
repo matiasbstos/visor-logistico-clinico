@@ -2657,3 +2657,15 @@ Pedido del usuario (12-12): descargar el contable y el disponible en Excel, mand
 - **Resolución automática de `FALTANTE` (`seguimiento-oc.js`):**
   - `aplicarRecepcion()` y `recepcionConStock()` resuelven automáticamente en la misma transacción las incidencias `FALTANTE` abiertas cuyo producto llega a pendiente `0`, dejando evento `INCIDENCIA` en `Seguimiento_OC/{id}/Eventos` (`resueltaAutomaticamente: true`, `resueltaConRecId`). Al anular esa recepción (`anularRecepcion`), las incidencias cerradas automáticamente por ella vuelven a `ABIERTA`.
 - **Pruebas y verificación:** nueva suite `tests/oc-recepcion-parcial.js` (`5 ok`, incluyendo cuadre en `bitacora-oc.js` y reversa por anulación), regresión de `tests/oc-guia-adicional.js` y `tests/unidad.js`, verificación visual en Chromium (`tools/verificar.js`, `ok: true`, `0` errores, `scrollHorizontal: false`) y Guardián en `0 AVISO · 0 FALLA`. Sin cambios en `firestore.rules` ni índices.
+
+### 4.384 Sugerencia opcional de Bodega de Recepción Transitoria en flujos de entrada y traspasos
+
+- **Helper puro `SAR_BodegaRecepcion.recepcionDe(nombrePrincipal)` (`bodega-recepcion.js`):**
+  - Consulta en memoria (`catalogo` / `__sarBodegasCache`) la bodega `RECEPCION_TRANSITORIA` activa vinculada por `bodegaDestino` (o `bodegaDestinoId`) a una bodega principal. Devuelve `null` si no existe, si está archivada o si se consulta una bodega que ya es de recepción transitoria.
+- **Aviso contextual con botón opcional «Ingresar en Recepción · X» (sin forzar destino):**
+  - Cuando el usuario elige como destino una bodega principal que posee una bodega de recepción transitoria activa, se muestra un aviso `.brt-banner` con el botón **«Ingresar en Recepción · X»** que cambia el selector de destino (y refresca el aviso al banner activo de recepción transitoria) únicamente si la persona decide pulsarlo:
+    - `seguimiento-oc.js`: recepción de OC cuando está marcado «Ingresar lo recibido al stock» (`#r-stock` y `#r-dest`).
+    - `ingresos-sin-oc-ui.js`: cabecera de Ingresos sin OC (`#movimiento-destino`, omitido en devolución de préstamo).
+    - `regularizacion-ingresos.js`: selector `#reg-bodega`.
+    - `traspaso-bodegas.js`: destino `#tb-hasta` (actualizando `#tb-recep-aviso` al cambiar destino sin perder selección/cantidades y evitando sugerirla si el origen ya es esa misma bodega de recepción).
+- **Pruebas:** nueva suite `tests/recepcion-sugerida.js` sobre `tests/apoyo/fsmem.js` (lookup `recepcionDe`, `sugerirRecepcionDestino`, traspaso hacia recepción preservando 100 % disponibilidad ante sobregiro en la principal y verificación de escape/selector en los 4 flujos). Sin cambios en `firestore.rules`, índices ni versión (versión diferida a integración).

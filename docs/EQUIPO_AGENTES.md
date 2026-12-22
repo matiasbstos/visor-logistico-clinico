@@ -11,6 +11,7 @@ Cuando el usuario dice «llama a …», se lanza ese agente (definido en `.claud
 | **Decker** | Coronel Decker, el perseguidor | Seguridad: reglas, página pública, XSS, datos expuestos |
 | **Frankie** | Frankie Santana, efectos especiales | Sin internet: cola, caché, service worker, borradores |
 | **Amy** | Amy Allen, la periodista | Revisión independiente del cambio justo antes de publicar |
+| **Tawnia** | Tawnia Baker, la reportera | Referencias visuales: busca en Pinterest y la web, guarda en los tableros privados «VISOR · …» y trae 1 a 3 ideas aterrizadas a una pantalla |
 
 Todos son de **solo lectura**: revisan, prueban y proponen; los cambios los hace la sesión principal y los decide el usuario.
 

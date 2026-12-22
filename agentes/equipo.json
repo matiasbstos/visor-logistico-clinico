@@ -196,6 +196,24 @@
    }
   },
   {
+   "id": "tawnia",
+   "nombre": "Tawnia",
+   "personaje": "Tawnia Baker, la reportera",
+   "equipo": "Los Magníficos",
+   "rango": "especialista",
+   "rol": "referencias visuales. Busca en Pinterest y en la web cómo resuelven otros una pantalla (tablas, alertas, teléfono, escáner, identidad), guarda lo útil en los tableros privados «VISOR · …» y entrega 1 a 3 ideas aterrizadas al Visor que no se vean hechas con IA",
+   "pideleCuando": "antes de rediseñar una pantalla o cuando el usuario mande una referencia.",
+   "ejemplo": "Tawnia, busca cómo muestran otros las alertas de vencimiento y guárdalo en el tablero.",
+   "palabras": "pinterest referencia inspiración tablero visual identidad diseño estilo",
+   "modelo": "según la tarea",
+   "tareas": [],
+   "revisiones": {
+    "aprobado": 0,
+    "observado": 0,
+    "rechazado": 0
+   }
+  },
+  {
    "id": "leonard",
    "nombre": "Leonard",
    "personaje": "Leonard Hofstadter",

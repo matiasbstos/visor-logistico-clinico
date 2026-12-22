@@ -70,17 +70,17 @@
         // ---------------- INVENTARIO Y EXISTENCIAS ----------------
         {
             id: 'existencias-lote-oc',
-            titulo: 'Existencias: vista unificada, desglose y búsqueda',
-            resumen: 'Ver cada producto en una sola fila con Contable y Disponible consolidados, expandir el desglose FEFO/FIFO por bodega y buscar por nombre, lote u OC.',
+            titulo: 'Existencias: tabla, ficha del producto y búsqueda',
+            resumen: 'Ver cuánto queda, qué vence primero y para cuántos días alcanza; tocar un producto abre su ficha con dónde está y qué se puede hacer con él.',
             categoria: 'Inventario y Existencias',
             vistaPrincipal: 'view-inventario',
             vistas: ['view-inventario'],
-            version: '21.337',
+            version: '21.356',
             pasos: [
-                { t: 'Una fila por producto maestro', x: 'En Existencias ves cada producto en una sola fila con su código SAR, Contable consolidado, Disponible consolidado (suma del disponible de cada bodega, sin ocultar stock de una bodega por sobregiro de otra) y presencia en bodegas/lotes.', img: null },
-                { t: 'Expande el desglose por bodega y lote', x: 'Toca «Ver desglose» para ver cada bodega, ubicación física (estante/rack), lote, vencimiento (FEFO), fecha de ingreso (FIFO), proveedor, Contable y Disponible. Activa «Mostrar lotes/bodegas en 0» para consultar lotes agotados.', img: null },
-                { t: 'Busca por Nombre, Lote u Orden de compra', x: 'Usa los tres modos arriba del buscador. En Lote da lo mismo mayúsculas, guiones o puntos; en OC puedes escribir el número completo o parcial.', img: 'existencias-lote-oc-1.webp' },
-                { t: 'Detalle del producto y llegadas por lote', x: 'Abre «Detalle del producto» para revisar «Llegadas por lote» (fecha de ingreso, OC enlazada a Seguimiento de OC y proveedor).', img: 'existencias-lote-oc-4.webp' }
+                { t: 'Lee la tabla', x: 'Cada producto ocupa una fila: Disponible, Vence primero (rojo = vencido, amarillo = vence pronto) y Alcanza para (según lo que se usó en los últimos 60 días).', img: null },
+                { t: 'Toca un producto', x: 'Se abre su ficha con forma de etiqueta: disponible, lote que vence primero y en qué bodega y mueble está. En el teléfono sube desde abajo; se cierra con «Cerrar».', img: null },
+                { t: 'Haz algo con él', x: 'Desde la ficha: mover de bodega, editar o ajustar, ver sus movimientos, cuándo llegó y con qué OC, y ver todos sus lotes y bodegas.', img: null },
+                { t: 'Busca y ordena', x: 'Busca por Nombre, Lote u Orden de compra. En «Orden» elige Vence primero, Menos unidades o Nombre. «Columnas» vuelve a mostrar Código, Contable, Bodegas, Valor y Acciones.', img: null }
             ]
         },
         {

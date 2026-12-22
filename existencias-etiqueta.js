@@ -93,11 +93,11 @@
         <div class="exl-nom"><h2 title="${esc(m.name)}">${esc(I().nombre(m.name))}</h2>${sub ? `<p>${esc(sub)}</p>` : ''}</div>
         <div class="exl-r"><div class="exl-c"><span>Disponible</span><b class="exl-g">${fmt(m.disponibleTotal)}</b></div><div class="exl-c exl-foto">${img /* guardian-ok: SAR_Imagenes.thumb escapa nombre y código */}</div></div>
         <div class="exl-r"><div class="exl-c"><span>Vence primero</span><b>${esc(v.fecha || 'Sin fecha')}</b></div><div class="exl-c"><span>Lote</span><b>${esc(v.lote || 'S/L')}</b></div></div>
-        ${difer ? `<div class="exl-r"><div class="exl-c"><span>Contable</span><b>${fmt(m.contableTotal)}</b></div><div class="exl-c"><span>${num(m.sobregiroTotal) > 0 ? 'Adeudado' : 'Reservado'}</span><b>${fmt(num(m.sobregiroTotal) > 0 ? m.sobregiroTotal : m.reservadoTotal)}</b></div></div>` : ''}
+        ${difer ? `<div class="exl-r"><div class="exl-c"><span>Contable</span><b>${esc(fmt(m.contableTotal))}</b></div><div class="exl-c"><span>${num(m.sobregiroTotal) > 0 ? 'Adeudado' : 'Reservado'}</span><b>${fmt(num(m.sobregiroTotal) > 0 ? m.sobregiroTotal : m.reservadoTotal)}</b></div></div>` : ''}
       </div>
       ${v.aviso ? `<p class="exl-aviso exl-aviso--${esc(v.nivel)}">${esc(v.aviso.toLowerCase().replace(/ d$/, ' días'))}</p>` : ''}
       <h3>Dónde está</h3>${bod ? `<table class="exl-donde"><tbody>${bod /* guardian-ok: escapado arriba */}</tbody></table>` : '<p class="exl-nada">No queda en ninguna bodega.</p>'}
-      ${num(m.unitPrice) > 0 ? `<p class="exl-valor">Vale $${fmt(Math.round(m.valorDisponible))} en total, $${fmt(Math.round(m.unitPrice))} cada unidad.</p>` : ''}
+      ${num(m.unitPrice) > 0 ? `<p class="exl-valor">Vale $${esc(fmt(Math.round(m.valorDisponible)))} en total, $${esc(fmt(Math.round(m.unitPrice)))} cada unidad.</p>` : ''}
       <div class="exl-acc">${botones(tr) /* guardian-ok: escapado en botones() */}</div>`;
     p.hidden = !(ancha() || st.abierta); document.body.classList.toggle('exl-hoja', !ancha() && st.abierta);
     ubicaciones(st.key);

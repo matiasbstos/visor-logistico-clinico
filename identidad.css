@@ -22,8 +22,7 @@
 .sidebar-toggle-btn:hover { background: #E9EEF6; transform: none; }
 .sidebar-menu-wrapper { padding: 0; gap: 0; }
 .sidebar-box { border: 0; border-bottom: 1px solid var(--et-linea); border-radius: 0; background: none; padding: 6px 0; gap: 0; }
-.sidebar-group-title { color: var(--et-gris); font-size: 14px; font-weight: 600; letter-spacing: 0; text-transform: lowercase; padding: 8px 18px; }
-.sidebar-group-title .menu-label { display: inline-block; } .sidebar-group-title .menu-label::first-letter { text-transform: uppercase; }
+.sidebar-group-title { color: var(--et-gris); font-size: 14px; font-weight: 600; letter-spacing: 0; text-transform: none; padding: 8px 18px; }
 .sidebar-group-title.ml-tit { border-radius: 0; min-height: 40px; } .sidebar-group-title.ml-tit:hover { background: #E9EEF6; }
 .menu-item { color: var(--et-tinta); font-size: 15px; font-weight: 500; border-radius: 0; padding: 10px 18px; transition: none; }
 .menu-item:hover { color: var(--et-tinta); background: #E9EEF6; transform: none; }
@@ -41,7 +40,7 @@
 .sidebar-footer .danger i, .sidebar-footer .danger:hover { color: var(--et-rojo-t); }
 .sidebar .sidebar-node-status { background: none !important; border: 0 !important; border-bottom: 1px solid var(--et-linea) !important; border-radius: 0 !important; padding: 10px 18px !important; margin: 0 !important; }
 .sidebar .sidebar-node-status * { color: var(--et-gris) !important; text-transform: none !important; border-color: var(--et-linea) !important; font-size: 12.5px !important; font-weight: 500 !important; } .sidebar .sidebar-node-status span span { color: #3F6212 !important; }
-.sidebar .home-badge { background: var(--et-rojo); color: #fff; border-radius: 0; }
+.sidebar .home-badge { background: var(--et-rojo); color: #fff; border-radius: 0; padding: 1px 6px; margin-left: 4px; font-size: 13px; }
 .sidebar .menu-item:focus-visible, .sidebar .ml-tit:focus-visible, .sidebar .ml-subbtn:focus-visible, .sidebar .ml-mas-btn:focus-visible { outline: 3px solid var(--sar-green); outline-offset: -3px; }
 .sidebar.collapsed .sidebar-header { min-height: 0; } .sidebar.collapsed .sidebar-menu-wrapper { padding: 0; } .sidebar.collapsed .menu-item { padding: 12px 0; }
 .sidebar.collapsed .menu-item::after { background: var(--et-tinta); border: 0; border-radius: 0; box-shadow: none; font-size: 14px; font-weight: 600; }

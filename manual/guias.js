@@ -91,7 +91,7 @@
                 { t: 'Copia el código', x: 'En Compras → Bitácora de órdenes toca «Configurar» y después «Copiar el código del script». Ya trae las claves puestas: no lo compartas.' },
                 { t: 'Pégalo en la cuenta de compras', x: 'Con la cuenta compras.sar abre script.google.com, entra al proyecto y reemplaza todo el código por el nuevo.' },
                 { t: 'Ejecuta «instalar»', x: 'Google pide permisos la primera vez. Acéptalos con la cuenta de compras.' },
-                { t: 'Publica la versión', x: 'Implementar → Administrar implementaciones → Editar → Nueva versión → Implementar. La dirección no cambia.' },
+                { t: 'Publica la versión', x: 'Implementar → Administrar implementaciones → Editar → Nueva versión → Implementar. La dirección no cambia. Después vuelve a «Configurar» en el Visor y toca «Guardar y revisar».' },
                 { t: 'Comprueba', x: 'Vuelve a Correos por atender y toca «Buscar ahora». Arriba debe decir que se revisó recién.' }
             ]
         },

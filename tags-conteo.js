@@ -936,7 +936,7 @@
             <label class="form-label" for="tg-bod-res" style="flex:1;min-width:190px;margin:0;">Bodega asociada (opcional)
               <select id="tg-bod-res" class="form-control" style="width:100%;margin-top:4px;"><option value="">Cargando bodegas…</option></select>
             </label>
-            <button type="button" class="btn btn-secondary btn-sm" id="tg-bod-new" style="align-self:flex-end;height:38px;">+ Nueva bodega</button>
+            <button type="button" class="btn btn-secondary btn-sm" id="tg-bod-new" data-solo-admin style="align-self:flex-end;height:38px;">+ Nueva bodega</button>
           </div>
           <div class="tg-fila"><label class="form-label" for="tg-n">Cantidad de tags</label><input id="tg-n" class="form-control" type="number" min="1" max="200" value="20" inputmode="numeric"><button type="button" class="btn btn-primary" id="tg-go"><i class="ph-bold ph-printer" aria-hidden="true"></i> Reservar e imprimir</button></div>
           <p class="act-hint">PDF de 100 × 60 mm, un tag por página, para la Zebra ZD230 (imprimir a tamaño real).</p>

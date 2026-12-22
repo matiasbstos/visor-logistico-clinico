@@ -791,6 +791,11 @@ body[data-user-role="enfermero"] .menu-item[data-target="view-bodegas"],
 body[data-user-role="enfermero"] .menu-item[data-target="view-usuarios"],
 body[data-user-role="enfermero"] .menu-item[data-target="view-configuracion"],
 body[data-user-role="enfermero"] .menu-item[data-target="view-transferencias"],
+body[data-user-role="enfermero"] [data-oc-accion],
+body[data-user-role="enfermero"] .btn-mover-bodega,
+body[data-user-role="enfermero"] .btn-edit-insumo,
+body[data-user-role="enfermero"] .btn-ficha-producto,
+body[data-user-role="enfermero"] .btn-kardex,
 body[data-user-role="enfermero"] #cat-abastecimiento,
 body[data-user-role="enfermero"] #tab-crear-bandeja,
 body[data-user-role="enfermero"] #panel-crear-bandeja,
@@ -9240,3 +9245,8 @@ body:not([data-user-role="admin"]):not([data-user-role="superadmin"]):not([data-
 .filters-group { flex-wrap: wrap; } .filters-group > .search-input-wrapper:first-child { flex: 1 1 260px; }
 @media (max-width: 768px) { .tab-links-container { overflow-x: auto; gap: 20px; } .tab-link { flex: 0 0 auto; white-space: nowrap; } .topbar-global-search { display: none !important; } .inf-kpis { grid-template-columns: repeat(2, minmax(0, 1fr)); } label.soc-toggle { height: auto; align-items: flex-start; line-height: 1.35; padding: 6px 0; } }
 @media (max-width: 600px) { #inicio-accesos { grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 8px; } #inicio-accesos .qa-btn { padding: 10px 12px; min-height: 56px; } #inicio-accesos .qa-btn small { display: none; } #inicio-accesos .qa-btn b { font-size: 13.5px; } }
+/* v21.366 (revisión general): sin el formulario de bodegas, la tabla usa todo el ancho; las casillas van al lado de su texto también en las ventanas */
+body:not([data-user-role="admin"]):not([data-user-role="superadmin"]):not([data-user-role="administrador"]):not([data-user-role="global"]) .grid-2-col-users:has(> .user-left-col[data-solo-admin]) { grid-template-columns: minmax(0, 1fr); }
+.cierre-box label.soc-toggle { flex-direction: row; align-items: center; gap: 8px; text-align: left; } .cierre-box label.soc-toggle input { flex: none; width: 18px; height: 18px; min-width: 0; margin: 0; }
+/* Enfermería: un grupo del menú sin ninguna opción disponible no deja su título ni su línea */
+body[data-user-role="enfermero"] .sidebar-box:not(:has([data-target="view-panel"], [data-target="view-donde-esta"], [data-target="view-bandejas"], [data-target="view-manual"])) { display: none; }

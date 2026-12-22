@@ -1894,6 +1894,12 @@ t('v21.294: enviar() en solicitudes-insumos.js solo envía campos permitidos por
     assert.ok(permitidos.has(k), `clave "${k}" debe estar permitida en firestore.rules Solicitudes_Insumos create`);
   });
 });
+t('v21.366: lo que las reglas solo aceptan de un administrador no se ofrece a los demás (configurar la bitácora, crear bodegas)', () => {
+  const L = f => require('fs').readFileSync(require('path').join(__dirname, '..', f), 'utf8');
+  [['bitacora-oc.js', 'bit-cfg'], ['seguimiento-oc.js', 'r-nueva-b'], ['ingreso-rapido.js', 'irp-nb'], ['tags-conteo.js', 'tg-bod-new']].forEach(([f, id]) => assert.ok(new RegExp(`id="${id}"[^>]*data-solo-admin`).test(L(f)), f + ' #' + id));
+  assert.ok(/class="user-left-col" data-solo-admin>\s*<div class="card form-card mb-24">\s*<h3 class="form-title"><i[^>]*><\/i> Nueva Bodega/.test(L('index.html')), 'formulario Nueva Bodega');
+  assert.ok(L('script.js').includes("st.id = 'css-acceso-rol'"), 'el menú se arma con la misma lista que bloquea las vistas');
+});
 t('v21.366: index.html no repite ningún id (un id repetido deja un botón sin acción y al otro con dos)', () => {
   const ids = [...require('fs').readFileSync(require('path').join(__dirname, '../index.html'), 'utf8').matchAll(/\sid="([\w-]+)"/g)].map(m => m[1]);
   assert.deepStrictEqual([...new Set(ids.filter((x, i) => ids.indexOf(x) !== i))], []);

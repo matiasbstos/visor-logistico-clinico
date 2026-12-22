@@ -21,6 +21,7 @@ const urlsToCache = [
   './style.css?v=21.357',
   './identidad.css?v=21.357',
   './identidad.js?v=21.357',
+  './menu-pie.js?v=21.357',
   './existencias-etiqueta.js?v=21.357',
   './inicio-pendientes.js?v=21.357',
   './assets/fonts/barlow-latin-400-normal.woff2',

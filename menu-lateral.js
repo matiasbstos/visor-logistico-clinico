@@ -117,7 +117,7 @@
     }
 
     function pie(sb) {
-        const pie = sb.querySelector('.sidebar-footer'); if (!pie || pie.dataset.ml) return; pie.dataset.ml = '1';
+        const pie = sb.querySelector('.sidebar-footer'); if (!pie || pie.dataset.ml || document.getElementById('pie-mas')) return; pie.dataset.ml = '1';
         const ids = [document.getElementById('menu-acerca'), document.getElementById('menu-manual'), pie.querySelector('[data-target="view-errores"]'), document.getElementById('menu-config')].filter(Boolean);
         if (!ids.length) return;
         const abierto = !!estado.mas;

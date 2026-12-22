@@ -46,15 +46,10 @@
         }, 3000);
     }
     function armar() { const S = window.SAR_SeguimientoOC, entre = S && S.habilesEntre ? S.habilesEntre : null; casos = L().ordenar((hilos || []).filter(x => (x.mensajes || []).length).map(x => L().analizarHilo(x, new Date().toISOString(), marcas[x.hilo], { entre }))); avisar(); }
-    const porResponder = () => (hilos ? { n: casos.filter(c => c.estado === 'RESPONDER').length, urgentes: casos.filter(c => c.estado === 'RESPONDER' && c.urgente).length } : null);
+    const porResponder = () => (hilos ? { n: casos.filter(c => c.estado === 'RESPONDER').length, urgentes: casos.filter(c => c.estado === 'RESPONDER' && c.urgente).length, hoy: casos.filter(c => c.estado === 'RESPONDER' && (c.prioridad === 1 || c.paraHoy)).length } : null);
     function avisar() { const b = document.getElementById('cb-badge'), p = porResponder(); if (b) { b.textContent = p && p.n ? String(p.n) : ''; b.style.display = p && p.n ? '' : 'none'; } window.dispatchEvent(new CustomEvent('sar-avisos')); anunciar(); }
-    /** Una respuesta nueva se anuncia una sola vez por equipo; después queda en la campana hasta abrirla. */
-    function anunciar() {
-        let ya = []; try { ya = JSON.parse(localStorage.getItem('sar-correos-dichos') || '[]'); } catch (e) { /* sin memoria local */ }
-        const nuevos = casos.filter(c => c.respondieron && !ya.includes(c.ultimo.id)); if (!nuevos.length) return;
-        toast(nuevos.length === 1 ? `Te respondió ${nuevos[0].de}` : `Te respondieron ${nuevos.length} correos`, nuevos.length === 1 ? nuevos[0].asunto.slice(0, 90) : 'Están en Correos por atender, «Te respondieron».', 'info');
-        try { localStorage.setItem('sar-correos-dichos', JSON.stringify([...nuevos.map(c => c.ultimo.id), ...ya].slice(0, 200))); } catch (e) { /* sin memoria local */ }
-    }
+    /** Cada correo nuevo se anuncia una sola vez por equipo (avisos-pc.js); después queda en la campana, en el menú y en Inicio. */
+    function anunciar() { if (hilos && window.SAR_AvisosPC) window.SAR_AvisosPC.avisar(casos); }
     const avisos = () => (hilos ? L().avisosDe(casos) : { responder: [], respondieron: [], insistir: [], total: 0 });
 
     async function cargar(accion, callado) {
@@ -117,17 +112,23 @@
             <label class="cb-nota">Nota<input type="text" id="cb-nota" maxlength="200" value="${esc(c.nota)}" placeholder="Ej.: llamé al proveedor, entrega el viernes"></label>
             <h3>Conversación</h3><ol class="cb-conv">${[...c.mensajes].reverse().map((m, i) => `<li class="${m.dir === 'ENVIADO' ? 'cb-yo' : ''}"><details${i < 2 ? ' open' : ''}><summary><b>${esc(m.dir === 'ENVIADO' ? 'Compras SAR' : L().nombreDe(m.de))}</b><time>${esc(fecha(m.fecha))}</time></summary><p>${esc(String(m.texto || '').replace('[[REENVIADO]]', '\nCorreo reenviado:\n'))}</p>${(m.adjuntos || []).length ? `<small><i class="ph-bold ph-paperclip"></i> ${esc(m.adjuntos.join(', '))}</small>` : ''}</details></li>`).join('')}</ol></article>`;
     }
+    /** Botón para recibir el aviso en el computador (avisos-pc.js). */
+    function avisoPC() {
+        const A = window.SAR_AvisosPC, e = A ? A.estado() : 'no'; if (e === 'no') return '';
+        return `<button type="button" class="btn btn-outline" id="cb-pc" aria-pressed="${e === 'encendido' ? 'true' : 'false'}" title="${e === 'encendido' ? 'Tocar para apagarlos en este equipo' : 'Aviso con sonido aunque Chrome esté minimizado'}"><i class="ph-bold ${e === 'encendido' ? 'ph-bell-ringing' : 'ph-bell'}"></i> ${e === 'encendido' ? 'Avisos activados' : e === 'bloqueado' ? 'Avisos bloqueados' : 'Avisarme en este equipo'}</button>`;
+    }
     function pintar() {
         const r = root(); if (!r) return;
         if (document.activeElement && document.activeElement.id === 'cb-nota' && r.contains(document.activeElement)) { repintar = true; return; }   /* no se borra lo que se está escribiendo */
         repintar = false; const n = (t) => casos.filter(c => enTab(c, t)).length, v = visibles(), c = casos.find(x => x.hilo === sel) || null, a = AVISO[estado], foco = document.activeElement && document.activeElement.id === 'cb-q';
-        r.innerHTML = `<div class="cb-cab"><div><h1>Correos por atender</h1><p>${esc(cargando ? 'Revisando el correo…' : ultima ? 'Revisado ' + hace(ultima) + '. Se actualiza solo cada 15 minutos.' : 'Bandeja de ' + CUENTA)}</p></div><button type="button" class="btn btn-primary" id="cb-act"${cargando ? ' disabled' : ''}><i class="ph-bold ph-arrows-clockwise"></i> ${cargando ? 'Buscando…' : 'Buscar ahora'}</button></div>
+        r.innerHTML = `<div class="cb-cab"><div><h1>Correos por atender</h1><p>${esc(cargando ? 'Revisando el correo…' : ultima ? 'Revisado ' + hace(ultima) + '. Se actualiza solo cada 15 minutos.' : 'Bandeja de ' + CUENTA)}</p></div>${avisoPC()}<button type="button" class="btn btn-primary" id="cb-act"${cargando ? ' disabled' : ''}><i class="ph-bold ph-arrows-clockwise"></i> ${cargando ? 'Buscando…' : 'Buscar ahora'}</button></div>
             ${a ? `<div class="cb-aviso" role="status"><div><b>${esc(a[0])}</b><p>${esc(a[1])}</p></div>${a[2] ? '<button type="button" class="btn btn-outline" id="cb-conf">Configurar</button>' : ''}</div>` : ''}
             ${hilos ? `<div class="cb-barra"><div class="cb-tabs" role="group" aria-label="Estado">${TABS.map(([k, t]) => `<button type="button" data-t="${esc(k)}" aria-pressed="${!q.trim() && tab === k ? 'true' : 'false'}">${esc(t)} <b>${esc(n(k))}</b></button>`).join('')}</div>
                 <label class="cb-busca"><i class="ph-bold ph-magnifying-glass"></i><input type="search" id="cb-q" value="${esc(q)}" placeholder="Buscar por orden, proveedor, guía o palabra" aria-label="Buscar en los correos"></label></div>
             <div class="cb-dos${c ? ' cb-dos--abierta' : ''}">${v.length ? /* guardian-ok: listaHTML() escapa cada dato */ listaHTML(v) : `<div class="cb-lista cb-vacio"><b>${esc(q.trim() ? 'Ningún correo coincide' : VACIO[tab][0])}</b><p>${esc(q.trim() ? 'Se busca en los últimos 30 días.' : VACIO[tab][1])}</p></div>`}${/* guardian-ok: ficha() escapa cada dato */ ficha(c)}</div>` : cargando ? '<p class="cb-cargando">Leyendo los correos de los últimos 30 días…</p>' : ''}`;
+        if (window.SAR_Manual && window.SAR_Manual.botones && window.location.hash === '#view-correos') window.SAR_Manual.botones();   /* al redibujar se perdía «¿Cómo se usa?» */
         const id = (x) => document.getElementById(x), on = (e, ev, f) => { if (e) e.addEventListener(ev, f); };
-        on(id('cb-act'), 'click', () => cargar('bandeja')); on(id('cb-conf'), 'click', () => window.SAR_Bitacora && window.SAR_Bitacora.configurar()); on(id('cb-cerrar'), 'click', () => { sel = null; pintar(); });
+        on(id('cb-act'), 'click', () => cargar('bandeja')); on(id('cb-pc'), 'click', () => window.SAR_AvisosPC.alternar().then(pintar)); on(id('cb-conf'), 'click', () => window.SAR_Bitacora && window.SAR_Bitacora.configurar()); on(id('cb-cerrar'), 'click', () => { sel = null; pintar(); });
         const iq = id('cb-q'); if (iq) { if (foco) { iq.focus(); iq.setSelectionRange(q.length, q.length); } on(iq, 'input', () => { q = iq.value; sel = null; pintar(); }); }
         r.querySelectorAll('[data-t]').forEach(b => on(b, 'click', () => { tab = b.dataset.t; q = ''; sel = null; pintar(); }));
         r.querySelectorAll('[data-h]').forEach(b => on(b, 'click', () => { sel = b.dataset.h; const el = casos.find(x => x.hilo === sel); if (el && el.respondieron) ajustar(el, { visto: el.ultimo.id }); else pintar(); const f = r.querySelector('.cb-ficha'); if (f && window.innerWidth < 1100) { f.scrollIntoView({ block: 'start' }); } }));
@@ -147,9 +148,14 @@
         pintar(); cargar('bandeja-leer', !!hilos).then(() => { if (estado === 'ok' && (!ultima || Date.now() - new Date(ultima) > 20 * 60000)) cargar('bandeja', true); });
         reloj();
     }
-    /** Revisa cada 5 minutos aunque estés en otra pantalla: es lo que mantiene al día la campana. */
+    /** Revisa cada 5 minutos aunque estés en otra pantalla: es lo que mantiene al día la campana. Con Chrome minimizado solo revisa si pediste avisos en el computador. */
+    async function enFondo() {
+        if (cargando || !token || !dir) return;
+        try { const r = await pedir('bandeja-leer'); if (r.estado === 'ok' && r.ultima !== ultima) await cargar('bandeja-leer', true); } catch (e) { /* sin conexión: se reintenta en 5 minutos */ }   /* sin cambios no se lee Firestore */
+    }
     function reloj() {
-        if (!timer) timer = setInterval(() => { if (document.visibilityState === 'visible' && estado === 'ok' && !cargando && !(document.activeElement && /^cb-(q|nota)$/.test(document.activeElement.id))) cargar('bandeja-leer', true); }, CADA_MS);
+        if (!timer) timer = setInterval(() => { if (document.visibilityState !== 'visible') { if (window.SAR_AvisosPC && window.SAR_AvisosPC.encendido()) enFondo(); return; }
+            if ((estado === 'ok' || estado === 'error') && !cargando && !(document.activeElement && /^cb-(q|nota)$/.test(document.activeElement.id))) cargar('bandeja-leer', true); }, CADA_MS);
     }
     /* Conteo del menú y de Inicio: una lectura en segundo plano, solo para administradores y sin apurar la carga de la página. */
     let intentos = 0; const previa = () => { if (hilos || cargando) return; if (!esAdmin() || !fs() || !db() || !(window.firebaseAuth && window.firebaseAuth.currentUser)) { if (++intentos < 20) setTimeout(previa, 6000); return; } cargar('bandeja-leer', true); reloj(); }; setTimeout(previa, 12000);

@@ -207,6 +207,6 @@
     if (typeof module === 'undefined' && d && d.addEventListener) {
         if (d.readyState === 'loading') d.addEventListener('DOMContentLoaded', iniciar); else iniciar();
     }
-    w.SAR_Manual = { abrir, indice, guia, mostrar, resolverPorVista, filtrarGuias, avancePuesta };
+    w.SAR_Manual = { abrir, indice, guia, mostrar, resolverPorVista, filtrarGuias, avancePuesta, botones };
     if (typeof module !== 'undefined' && module.exports) module.exports = w.SAR_Manual;
 })(typeof window !== 'undefined' ? window : globalThis, typeof document !== 'undefined' ? document : null);

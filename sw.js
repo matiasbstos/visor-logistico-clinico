@@ -119,6 +119,7 @@ const urlsToCache = [
   './bitacora-oc.js?v=21.367',
   './mercado-publico.js?v=21.367',
   './correo-lectura.js?v=21.367',
+  './avisos-pc.js?v=21.367',
   './novedades-oc.js?v=21.367',
   './correos-bandeja.js?v=21.367',
   './proveedores.js?v=21.367',
@@ -183,6 +184,12 @@ self.addEventListener('install', event => {
 });
 
 // Activar el Service Worker y purgar todas las cachés anteriores (< v19.00)
+/* Aviso del sistema mostrado por el Visor (avisos-pc.js): al tocarlo vuelve a la pestaña abierta, o abre una */
+self.addEventListener('notificationclick', event => {
+  event.notification.close(); const ir = (event.notification.data && event.notification.data.ir) || '#view-correos';
+  event.waitUntil(self.clients.matchAll({ type: 'window', includeUncontrolled: true }).then(l => { const c = l.find(x => !x.url.includes('solicitar.html')); return c ? c.focus().then(w => (w && w.navigate ? w.navigate('./' + ir).catch(() => null) : null)) : self.clients.openWindow('./' + ir); }));
+});
+
 self.addEventListener('activate', event => {
   event.waitUntil(
     caches.keys().then(cacheNames => {

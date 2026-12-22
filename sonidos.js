@@ -41,7 +41,7 @@
     });
     return true;
   }
-  const tipo = (t) => tocar(DE_TIPO[t] || 'info');
+  const tipo = (t) => (t === 'correo' ? false : tocar(DE_TIPO[t] || 'info'));   /* los correos suenan con su campanilla (avisos-pc.js) */
   function alternar(on) {
     activo = typeof on === 'boolean' ? on : !activo;
     try { localStorage.setItem(CLAVE, activo ? 'on' : 'off'); } catch (e) { /* ok */ }

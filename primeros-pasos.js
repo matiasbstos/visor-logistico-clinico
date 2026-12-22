@@ -49,7 +49,7 @@
         const anchor = document.querySelector('.erp-dashboard-mid-grid'); if (!anchor) return; iniciado = true;
         const host = document.createElement('div'); host.className = 'erp-card home-only-staff'; host.id = 'home-primeros-pasos'; anchor.parentNode.insertBefore(host, anchor);
         host.innerHTML = '<div class="hc-cab"><h3>Primeros pasos</h3><span class="badge">…</span></div>';
-        detectar(fs, db).then(h => { const a = avance(h); if (a.pct === 100 && leer(FESTEJO)) { host.remove(); return; } pintar(host, h); }).catch(() => host.remove());
+        detectar(fs, db).then(h => { const a = avance(h); if (a.pct === 100) { host.remove(); return; } pintar(host, h); }).catch(() => host.remove());
     }
     if (typeof document !== 'undefined' && document.body) { const t = setInterval(() => { const r = String(document.body.dataset.userRole || '').toLowerCase(); if (STAFF.includes(r)) { clearInterval(t); iniciar(); } }, 1500); }
     window.SAR_PrimerosPasos = { avance, PASOS };

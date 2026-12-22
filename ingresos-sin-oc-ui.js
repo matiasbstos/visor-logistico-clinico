@@ -37,8 +37,12 @@
   function pintarAvisoRecepcion() {
     const box = $('ing-recep-aviso'), sel = $('movimiento-destino'), BR = window.SAR_BodegaRecepcion;
     if (!box || !BR) return;
-    if (rec.motivo === 'devolucion') { box.innerHTML = ''; box.hidden = true; return; }
+    if (rec.motivo === 'devolucion') { box.innerHTML = ''; box.hidden = true; box.dataset.clave = ''; return; }
     const destNom = (sel && sel.value) || (rec.destino && rec.destino.nombre) || '';
+    /* v21.354: si nada cambió no se repinta: al salir de otro campo se reemplazaba el botón y el primer clic se perdía */
+    const recPrev = BR.recepcionDe ? BR.recepcionDe(destNom) : null, clave = destNom + '|' + ((recPrev && recPrev.name) || '');
+    if (destNom && box.dataset.clave === clave && !box.hidden && box.innerHTML) return;
+    box.dataset.clave = clave;
     const esRec = BR.pintarAvisoEn(box, destNom, {
       contexto: 'Destino de ingreso', compacto: true, conAccionConsolidar: false
     });
@@ -779,5 +783,5 @@
   }
   if (document.readyState === 'loading') document.addEventListener('DOMContentLoaded', iniciar); else iniciar();
 
-  window.SAR_IngresosSinOCUI = { estado: () => JSON.parse(JSON.stringify(rec)), leerCodigo, agregar, confirmar, alAbrir, seleccionarEmpaque, abrirImpresionReciente };
+  window.SAR_IngresosSinOCUI = { estado: () => JSON.parse(JSON.stringify(rec)), leerCodigo, agregar, confirmar, alAbrir, pintarAvisoRecepcion, seleccionarEmpaque, abrirImpresionReciente };
 })(window, document);

@@ -1729,66 +1729,8 @@ document.addEventListener('DOMContentLoaded', () => {
     // ---- Inicio: bandejas activas, flujo semanal y acción inmediata (datos reales) ----
     window.globalDashboardBandejas = { CREADA: 0, EN_USO: 0, EN_RECEPCION: 0 };
 
-    window.renderDashboardAcciones = function () {
-        const list = document.getElementById('dash-acciones-list');
-        const badge = document.getElementById('dash-acciones-badge');
-        if (!list) return;
-        const esc = window.escapeHTML;
-        const acciones = [];
-
-        (window.globalDashboardUrgenciasItems || []).slice().sort((a, b) => a.diffDays - b.diffDays).slice(0, 3).forEach(u => {
-            const vencido = u.diffDays < 0;
-            acciones.push({
-                nivel: vencido ? 'red' : 'orange',
-                codigo: vencido ? 'VENCIDO' : 'POR VENCER',
-                tag: vencido ? `${Math.abs(u.diffDays)} d vencido` : `Vence en ${u.diffDays} d`,
-                titulo: u.name || 'Insumo',
-                sub: `Lote ${u.batch || 'S/L'} • ${u.location || 'Bodega Central'}`,
-                boton: 'Ver', scroll: 'card-dash-urgencias'
-            });
-        });
-        (window.globalDashboardCriticalItems || []).slice().sort((a, b) => (a.quantity / (a.criticalLimit || 1)) - (b.quantity / (b.criticalLimit || 1))).slice(0, 3).forEach(c => {
-            acciones.push({
-                nivel: 'orange', codigo: 'STOCK CRÍTICO', tag: `${c.quantity} / ${c.criticalLimit}`,
-                titulo: c.name || 'Insumo', sub: `Bajo su límite crítico • ${c.location || 'Bodega Central'}`,
-                boton: 'Reponer', go: 'view-inventario'
-            });
-        });
-        const b = window.globalDashboardBandejas || {};
-        if (b.EN_RECEPCION > 0) {
-            acciones.push({ nivel: 'orange', codigo: 'BANDEJAS', tag: `${b.EN_RECEPCION} por cerrar`,
-                titulo: 'Bandejas esperando cierre en bodega', sub: 'Retornaron del turno y falta cuadrarlas', boton: 'Cerrar', go: 'view-bandejas' });
-        }
-        const totalUrg = (window.globalDashboardUrgenciasItems || []).length;
-        const totalCrit = (window.globalDashboardCriticalItems || []).length;
-        const ocultos = Math.max(0, totalUrg - 3) + Math.max(0, totalCrit - 3);
-        const visibles = acciones.slice(0, 7);
-        if (badge) {
-            const totalPend = acciones.length + ocultos;
-            badge.textContent = `${totalPend} pendiente${totalPend === 1 ? '' : 's'}`;
-            badge.className = acciones.length > 0 ? 'badge badge-sar-red' : 'badge badge-sar-green';
-        }
-        if (visibles.length === 0) {
-            list.innerHTML = '<div class="home-empty"><i class="ph-fill ph-check-circle" style="color:var(--sar-green); font-size:24px;"></i><br>Sin acciones pendientes.</div>';
-            return;
-        }
-        list.innerHTML = visibles.map(a => {
-            const attr = a.go ? `data-go="${a.go}"` : `data-scroll="${a.scroll}"`;
-            const cls = a.nivel === 'red' ? 'erp-alert-item erp-alert-item--red' : 'erp-alert-item erp-alert-item--orange';
-            const btn = a.nivel === 'red' ? 'erp-btn--danger' : 'erp-btn--warning';
-            return `<div class="${cls}">
-                <div style="display:flex; justify-content:space-between; align-items:center; gap:8px;">
-                    <span style="font-size:11px; font-weight:800; color:${a.nivel === 'red' ? 'var(--sar-red)' : 'var(--sar-orange-strong)'};">${esc(a.codigo)}</span>
-                    <span class="badge ${a.nivel === 'red' ? 'badge-sar-red' : 'badge-sar-orange'}">${esc(a.tag)}</span>
-                </div>
-                <div style="font-size:13px; font-weight:800; color:#0F172A;">${esc(a.titulo)}</div>
-                <div style="display:flex; justify-content:space-between; align-items:center; gap:8px; margin-top:4px;">
-                    <span style="font-size:11.5px; color:#64748B;">${esc(a.sub)}</span>
-                    <button type="button" class="erp-btn ${btn}" style="padding:4px 10px; font-size:11px;" ${attr}>${esc(a.boton)}</button>
-                </div>
-            </div>`;
-        }).join('') + (ocultos > 0 ? `<div class="home-more"><button type="button" class="erp-btn erp-btn--outline" style="padding:6px 12px; font-size:12px;" data-scroll="card-dash-urgencias">+${ocultos} más: ver listado completo</button></div>` : '');
-    };
+    /* v21.354: las alertas de la portada viven en inicio-alertas.js */
+    window.renderDashboardAcciones = function () { if (window.SAR_InicioAlertas) window.SAR_InicioAlertas.pintar(); };
 
     // Fecha de un registro del Historial (dos formatos: date | fechaHora; Timestamp, ISO o Date)
     function fechaDeMovimiento(m) {
@@ -1922,62 +1864,6 @@ document.addEventListener('DOMContentLoaded', () => {
         const esAdminDash = ['admin', 'administrador', 'global', 'superadmin'].includes(rolDash);
         const esStaffDash = esAdminDash || rolDash === 'operador';
 
-        // Solicitudes de compra pendientes (solo administrador): borradores + solicitudes del módulo de compras
-        if (esAdminDash) {
-            const cuenta = { borr: 0, otras: 0, erp: 0 };
-            const pintarSdc = () => {
-                const pend = cuenta.borr + cuenta.erp;
-                const n = document.getElementById('dash-sdc-pend'); if (n) n.textContent = pend;
-                const m = document.getElementById('dash-sdc-meta');
-                if (m) m.innerHTML = `<i class="ph-bold ph-shopping-cart"></i> ${cuenta.borr} borrador${cuenta.borr === 1 ? '' : 'es'} • ${cuenta.erp} en curso`;
-            };
-            try {
-                activeListeners.dashboard_sdc = onSnapshot(collection(db, 'Solicitudes_Compra'), (snap) => {
-                    const cerrados = ['COMPLETADA', 'CERRADA', 'RECHAZADA', 'ANULADA', 'RECIBIDA'];
-                    cuenta.borr = 0;
-                    snap.forEach(d => { const e = String(d.data().estado || '').toUpperCase(); if (!cerrados.includes(e)) cuenta.borr++; });
-                    pintarSdc();
-                }, (err) => console.warn('[Dashboard] Solicitudes no disponibles:', err.message));
-                activeListeners.dashboard_erp_sdc = onSnapshot(collection(db, 'ERP_SDC'), (snap) => {
-                    cuenta.erp = 0;
-                    snap.forEach(d => { const e = String(d.data().estado || ''); if (e !== 'RECEPCIONADA' && e !== 'CANCELLED') cuenta.erp++; });
-                    pintarSdc();
-                }, (err) => console.warn('[Dashboard] ERP_SDC no disponible:', err.message));
-            } catch (e) { console.warn('[Dashboard] SDC:', e); }
-        }
-
-        // Despachos fuera de fecha y recepciones (administrador y administrador de bodega)
-        if (esStaffDash) {
-            try {
-                activeListeners.dashboard_oc = onSnapshot(collection(db, 'ERP_OC'), (snap) => {
-                    const ahora = Date.now();
-                    let tarde = 0, activas = 0;
-                    snap.forEach(d => {
-                        const o = d.data();
-                        const est = String(o.estado || o.estadoRecepcion || '');
-                        if (est === 'TOTAL' || est === 'CANCELLED') return;
-                        activas++;
-                        const lim = new Date(o.deadlineDespacho).getTime();
-                        if (!isNaN(lim) && lim < ahora) tarde++;
-                    });
-                    const n = document.getElementById('dash-desp-count'); if (n) n.textContent = tarde;
-                    const m = document.getElementById('dash-desp-meta'); if (m) m.innerHTML = `<i class="ph-bold ph-truck"></i> ${activas} órden${activas === 1 ? '' : 'es'} esperando entrega`;
-                    const card = n && n.closest('.erp-kpi-card'); if (card) card.classList.toggle('erp-kpi-card--red', tarde > 0);
-                }, (err) => console.warn('[Dashboard] ERP_OC no disponible:', err.message));
-                activeListeners.dashboard_rec = onSnapshot(collection(db, 'ERP_Recepciones'), (snap) => {
-                    const mes = new Date(); mes.setDate(1); mes.setHours(0, 0, 0, 0);
-                    let total = 0, conf = 0, obs = 0;
-                    snap.forEach(d => {
-                        const r = d.data(); const f = new Date(r.fecha);
-                        if (!isNaN(f.getTime()) && f < mes) return;
-                        total++;
-                        if (r.actaConforme === false) obs++; else conf++;
-                    });
-                    const n = document.getElementById('dash-recep-count'); if (n) n.textContent = total;
-                    const m = document.getElementById('dash-recep-meta'); if (m) m.innerHTML = `<i class="ph-bold ph-package"></i> Este mes • Conformes: ${conf} • Con observación: ${obs}`;
-                }, (err) => console.warn('[Dashboard] ERP_Recepciones no disponible:', err.message));
-            } catch (e) { console.warn('[Dashboard] Compras:', e); }
-        }
         if (rolDash === 'enfermero') return; // el enfermero no ve flujo ni movimientos
         try {
             const desde = new Date(); desde.setHours(0, 0, 0, 0); desde.setDate(desde.getDate() - 6);
@@ -2003,10 +1889,6 @@ document.addEventListener('DOMContentLoaded', () => {
         const criticalCountEl = document.getElementById('dash-critical-count');
         const expiringCountEl = document.getElementById('dash-expiring-count');
         const capitalValueEl = document.getElementById('dash-capital-value');
-        const urgenciasTbody = document.getElementById('dash-urgencias-tbody') || document.querySelector('#view-panel .data-table-header.danger')?.closest('.data-table-card')?.querySelector('tbody');
-        const urgenciasBadge = document.getElementById('dash-urgencias-badge') || document.querySelector('#view-panel .data-table-header.danger .header-badge');
-        const precaucionTbody = document.getElementById('dash-precaucion-tbody') || document.querySelector('#view-panel .data-table-header.warning')?.closest('.data-table-card')?.querySelector('tbody');
-        const precaucionBadge = document.getElementById('dash-precaucion-badge') || document.querySelector('#view-panel .data-table-header.warning .header-badge');
         const locationsGrid = document.getElementById('dashboard-locations-grid');
 
         const q = query(collection(db, 'Insumos'));
@@ -2113,101 +1995,9 @@ document.addEventListener('DOMContentLoaded', () => {
                     : `<i class="ph-bold ph-clock"></i> Sin lotes en precaución`;
             }
             window.globalDashboardLocations = locationMap;
-            if (typeof window.renderDashboardAcciones === 'function') window.renderDashboardAcciones();
+            if (window.SAR_InicioAlertas) window.SAR_InicioAlertas.actualizar(items);
             if (capitalValueEl) {
                 capitalValueEl.textContent = capitalTotal > 0 ? ('$' + Math.round(capitalTotal).toLocaleString('es-CL')) : '$0';
-            }
-
-            // Render Tabla Urgencias (< 30 días o Vencidos)
-            if (urgenciasBadge) {
-                urgenciasBadge.textContent = `${urgencias.length} REPORTADOS`;
-                urgenciasBadge.className = urgencias.length > 0 ? 'header-badge danger' : 'header-badge';
-            }
-            if (urgenciasTbody) {
-                if (urgencias.length === 0) {
-                    urgenciasTbody.innerHTML = `
-                        <tr>
-                            <td colspan="4" style="text-align:center; padding:24px; color:var(--text-muted); font-size:12.5px;">
-                                <i class="ph ph-check-circle" style="color:var(--success); font-size:22px; display:block; margin-bottom:4px;"></i>
-                                Sin urgencias reportadas (0 fármacos vencidos o &lt; 30 días).
-                            </td>
-                        </tr>
-                    `;
-                } else {
-                    urgenciasTbody.innerHTML = urgencias.map(u => {
-                        const isExpired = u.diffDays < 0;
-                        const badgeText = isExpired ? `VENCIDO (${Math.abs(u.diffDays)}d)` : `VENCE EN ${u.diffDays}d`;
-                        const badgeClass = isExpired ? 'action-badge danger' : 'action-badge warning';
-                        return `
-                            <tr class="${isExpired ? 'table-row-danger' : ''}">
-                                <td>
-                                    <div style="font-weight:700; font-size:13px; color:var(--text-main);">${window.escapeHTML(u.name)}</div>
-                                    <div style="font-size:11px; color:var(--text-muted);">${window.escapeHTML(u.category || 'General')} | Stock: <strong>${u.quantity || 0} un.</strong></div>
-                                </td>
-                                <td><code style="background:#f1f5f9; padding:2px 6px; border-radius:4px; font-weight:700; font-size:11px;">${window.escapeHTML(u.batch || 'N/A')}</code></td>
-                                <td><span class="${badgeClass}">${badgeText}</span></td>
-                                <td>
-                                    <button type="button" class="btn btn-outline btn-sm" onclick="window.location.hash='view-toma-inventario'" style="padding:4px 8px; font-size:11px;">
-                                        <i class="ph ph-eye"></i> Ver
-                                    </button>
-                                </td>
-                            </tr>
-                        `;
-                    }).join('');
-                }
-            }
-
-            // Render Tabla Precaución (1 a 6 meses)
-            if (precaucionBadge) {
-                precaucionBadge.textContent = `${precauciones.length} REPORTADOS`;
-                precaucionBadge.className = precauciones.length > 0 ? 'header-badge warning' : 'header-badge';
-            }
-            if (precaucionTbody) {
-                if (precauciones.length === 0) {
-                    precaucionTbody.innerHTML = `
-                        <tr>
-                            <td colspan="4" style="text-align:center; padding:24px; color:var(--text-muted); font-size:12.5px;">
-                                <i class="ph ph-check-circle" style="color:var(--success); font-size:22px; display:block; margin-bottom:4px;"></i>
-                                Sin precauciones reportadas (Todos los lotes con vigencia superior a 6 meses).
-                            </td>
-                        </tr>
-                    `;
-                } else {
-                    precaucionTbody.innerHTML = precauciones.map(p => {
-                        const meses = Math.round(p.diffDays / 30);
-                        return `
-                            <tr>
-                                <td>
-                                    <div style="font-weight:700; font-size:13px; color:var(--text-main);">${window.escapeHTML(p.name)}</div>
-                                    <div style="font-size:11px; color:var(--text-muted);">${window.escapeHTML(p.category || 'General')} | Stock: <strong>${p.quantity || 0} un.</strong></div>
-                                </td>
-                                <td><code style="background:#f1f5f9; padding:2px 6px; border-radius:4px; font-weight:700; font-size:11px;">${window.escapeHTML(p.batch || 'N/A')}</code></td>
-                                <td><span class="action-badge warning"><i class="ph ph-clock"></i> ~${meses} meses (${p.expirationDate || 'N/A'})</span></td>
-                                <td>
-                                    <button type="button" class="btn btn-outline btn-sm" onclick="window.location.hash='view-toma-inventario'" style="padding:4px 8px; font-size:11px;">
-                                        <i class="ph ph-arrows-left-right"></i> Rotar
-                                    </button>
-                                </td>
-                            </tr>
-                        `;
-                    }).join('');
-                }
-            }
-
-            // Botón Reporte de Descarte y Planificar Rotación
-            const btnDescarte = document.getElementById('btn-reporte-descarte');
-            if (btnDescarte) {
-                btnDescarte.onclick = (e) => {
-                    e.preventDefault();
-                    window.openReporteDescarteModal();
-                };
-            }
-            const btnRot = document.getElementById('btn-planificar-rotacion');
-            if (btnRot) {
-                btnRot.onclick = (e) => {
-                    e.preventDefault();
-                    window.handlePlanificarRotacion();
-                };
             }
 
             // Render Estado por Ubicación Grid
@@ -5453,6 +5243,8 @@ document.addEventListener('DOMContentLoaded', () => {
                     select.parentElement.appendChild(avisoIng);
                 }
                 const pintarAvisoIng = () => {
+                    /* v21.354: Ingresos sin OC pinta su propio aviso (incluye «Ingresar en Recepción · X»); este lo borraba */
+                    if (window.SAR_IngresosSinOCUI && window.SAR_IngresosSinOCUI.pintarAvisoRecepcion) { window.SAR_IngresosSinOCUI.pintarAvisoRecepcion(); return; }
                     if (avisoIng && window.SAR_BodegaRecepcion) {
                         window.SAR_BodegaRecepcion.pintarAvisoEn(avisoIng, select.value || '', { contexto: 'Destino de ingreso', compacto: true, conAccionConsolidar: false });
                     }

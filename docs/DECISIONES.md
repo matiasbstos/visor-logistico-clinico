@@ -2698,3 +2698,17 @@ Pedido del usuario (12-12): descargar el contable y el disponible en Excel, mand
 - **Tableros y propuesta:** en `docs/IDENTIDAD_VISUAL.md`. La propuesta «Etiqueta de bodega» no se aplica sin aprobación de Matías.
 - **Corrección:** las fichas de «Qué atender» (4.385) salieron con un borde de color a la izquierda, prohibido por la guía de identidad desde v21.70. Se quitó; el estado lo dan el número, el ícono y el texto.
 - Sin cambios en `firestore.rules` ni en datos.
+
+### 4.387 Identidad «Etiqueta de bodega» en Inicio y Existencias (v21.356)
+- **Pedido (Matías, 21 y 22-12-2026):** aplicar la propuesta partiendo por Inicio y Existencias; ocultar la mención al RUT que ya no se usa; mantener Bandejas de Turno. **El diseño de las etiquetas impresas no se cambia: están en uso.**
+- **Alcance:** `identidad.css` (después de style.css) cubre el menú, la barra superior, la barra inferior, `#view-panel` y `#view-inventario`. El resto de las pantallas sigue igual hasta que Matías lo pruebe. No toca bultos.js, zebra ni ninguna impresión.
+- **Forma:** celdas separadas por línea en vez de tarjetas; cifras grandes; rojo y amarillo sólidos solo donde hay un problema. Letra Barlow (OFL) guardada en `assets/fonts/` y en el precache: antes el CSS pedía «Inter» sin cargarla y cada equipo mostraba otra.
+- **Inicio:** «Qué atender» como etiqueta; bloques «Por recibir» y «Por entregar» (`inicio-pendientes.js`) con datos que ya leían la campana y las solicitudes; un número que aún no se conoce se muestra «…», nunca 0. Se quitó «Análisis IA»: no usaba IA, repetía las alertas y contaba contra el mínimo de 50 por defecto.
+- **Existencias:** 4 columnas visibles (Producto, Disponible, Vence primero, Alcanza para) y el producto elegido se abre al costado, o desde abajo en el teléfono, con forma de etiqueta (`existencias-etiqueta.js`). Sus botones aprietan los de la fila, así permisos y bloqueos por reserva son los mismos. Código, Contable, Bodegas, Valor y Acciones se pueden volver a mostrar con «Columnas». Orden nuevo: vence primero, menos unidades, nombre.
+- **«Alcanza para»** usa el mismo consumo diario de la portada (`SAR_InicioAlertas.consumoDiario`) y solo se calcula sin filtro de bodega.
+- **Se quitaron** el botón «ALTERNATIVA» (no hacía nada) y un bloque oculto con actividad inventada. «Stock crítico» ya no se marca contra el 50 por defecto (4.385).
+- **Nombres:** `SAR_Id.nombre` muestra «Jeringa 5 ml» en vez de «JERINGA 5 ML». Es solo visual: se guarda, se busca y se imprime igual que antes.
+- **RUT:** la tarjeta «Datos de pacientes antiguos» salió de Configuración; la herramienta queda en Configuración → «Secciones en pausa» (superadmin). El RUT del proveedor se mantiene: lo exigen la recepción conforme y las órdenes.
+- Sin cambios en `firestore.rules`.
+- **Revisión de Antigravity (rama `qa/identidad`, 4 roles × 3 anchos, 30 casos nuevos en `tests/identidad`, `existencias-etiqueta` e `inicio-pendientes`):** 8 hallazgos, todos corregidos antes de publicar. Los graves: la ficha decía «No queda en ninguna bodega» con todo el stock reservado (ahora muestra Reservado y En bodega), y el desglose ensanchaba la tabla (`max-width: 0` en su celda y desplazamiento propio). También: un conteo que no se pudo leer queda «…» y no 0; «Alcanza para» se puede activar en el teléfono; contraste AA.
+- «Estado por ubicación» pasó de tarjetas con «EN OPERACIÓN» escrito a mano a una tabla de bodegas, productos y unidades.

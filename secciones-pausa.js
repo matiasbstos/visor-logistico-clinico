@@ -11,10 +11,11 @@
   function panel() {
     const v = document.getElementById('view-configuracion'), l = lista(); if (!v || !l.length) return;
     let s = document.getElementById('pausa-panel'); if (!s) { s = document.createElement('div'); s.id = 'pausa-panel'; s.className = 'bk-panel'; (v.querySelector('.dashboard-container') || v).appendChild(s); }
-    s.innerHTML = `<h3>Secciones en pausa</h3><p class="act-hint">No tienen registros y se sacaron del menú para que sea más corto. No se borró nada: puedes abrirlas desde aquí.</p>${l.map((m, i) => `<div class="bk-fila"><div><b>${esc((m.querySelector('.menu-label') || m).textContent.trim())}</b><small>${esc(m.dataset.pausa)}</small></div><button type="button" class="btn btn-outline btn-sm" data-pausa-i="${Number(i)}">Abrir</button></div>`).join('')}`;
+    s.innerHTML = `<h3>Secciones en pausa</h3><p class="act-hint">No tienen registros y se sacaron del menú para que sea más corto. No se borró nada: puedes abrirlas desde aquí.</p>${l.map((m, i) => `<div class="bk-fila"><div><b>${esc((m.querySelector('.menu-label') || m).textContent.trim())}</b><small>${esc(m.dataset.pausa)}</small></div><button type="button" class="btn btn-outline btn-sm" data-pausa-i="${Number(i)}">Abrir</button></div>`).join('')}${window.SAR_Anonimizar && String(document.body.dataset.userRole || '').toLowerCase() === 'superadmin' ? '<div class="bk-fila"><div><b>Limpiar datos antiguos de pacientes</b><small>Quita del historial y de las bandejas lo que guardaban las primeras versiones. Pide un respaldo antes.</small></div><button type="button" class="btn btn-outline btn-sm" data-pausa-anon>Abrir</button></div>' : ''}`;
   }
   document.addEventListener('click', (e) => {
     const t = e.target && e.target.closest ? e.target : null; if (!t) return;
+    if (t.closest('[data-pausa-anon]')) { window.SAR_Anonimizar.abrir(); return; }
     const b = t.closest('[data-pausa-i]'); if (b) { const m = lista()[Number(b.dataset.pausaI)]; if (m) m.click(); return; }
     if (t.closest('.menu-item[data-target="view-configuracion"]')) setTimeout(panel, 350);
   });

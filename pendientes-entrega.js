@@ -105,7 +105,11 @@
         return grupos;
     }
 
-    let grupos = [], cargado = false, catalogoDocs = [], porRecibir = [];
+    let grupos = [], cargado = false, catalogoDocs = [], porRecibir = [], ocLeidas = false, sinConforme = null, sinConfirmar = 0;
+    /** Puro: órdenes abiertas (no históricas) con mercadería recibida y sin su recepción conforme. */
+    function contarSinConforme(ocs, pendientes) { return (ocs || []).filter(o => o && !o.cerrada && !o.historica && pendientes(o).length > 0).length; }
+    /** Lo que muestra la portada en «Por recibir» y «Por entregar» (null hasta la primera lectura). */
+    const resumenPortada = () => cargado ? { enCamino: ocLeidas ? porRecibir.length : null, sinConforme, centrosAdeudados: grupos.length, productosAdeudados: grupos.reduce((t, g) => t + g.items.length, 0), sinConfirmar } : null;
     async function traer() {
         const f = fs();
         const [sa, si, sc, sb, sg, so] = await Promise.all([
@@ -116,12 +120,13 @@
             f.getDocs(f.query(f.collection(db(), 'Asignaciones_Ubicacion'), f.limit(3000))).catch(() => null),
             f.getDocs(f.query(f.collection(db(), 'Seguimiento_OC'), f.limit(400))).catch(() => null)
         ]);
-        { const ocs = []; if (so) so.forEach(d => ocs.push({ id: d.id, ...d.data() })); porRecibir = calcularPorRecibir(ocs); }
+        { const ocs = []; if (so) so.forEach(d => ocs.push({ id: d.id, ...d.data() })); porRecibir = calcularPorRecibir(ocs); const S = window.SAR_SeguimientoOC; ocLeidas = !!so; sinConforme = so && S && S.recsPendientesDeConforme ? contarSinConforme(ocs, S.recsPendientesDeConforme) : null; }   /* si no se pudo leer: null («…»), nunca 0 */
         const actas = [], ins = [], cat = [], bod = [], asg = [];
         sa.forEach(d => actas.push({ id: d.id, ...d.data() })); si.forEach(d => ins.push(d.data())); if (sc) sc.forEach(d => cat.push({ id: d.id, ...d.data() }));
         if (sb) sb.forEach(d => bod.push({ id: d.id, ...d.data() })); if (sg) sg.forEach(d => asg.push(d.data()));
+        sinConfirmar = actas.filter(a => a.estado !== 'ANULADA' && a.confirmacion && a.confirmacion.estado === 'PENDIENTE').length;
         catalogoDocs = cat; grupos = cruzarStock(calcularPendientes(actas), ins, cat, asg, bod); cargado = true;
-        pintarCampana();
+        pintarCampana(); try { window.dispatchEvent(new Event('sar-pendientes')); } catch (e) { /* sin eventos */ }
         return grupos;
     }
 
@@ -320,6 +325,6 @@
     }
     if (typeof document !== 'undefined' && document.addEventListener) { if (document.readyState === 'loading') document.addEventListener('DOMContentLoaded', iniciar); else iniciar(); }
 
-    window.SAR_Pendientes = { pendientesActa, pickingActa, abrir, calcularPendientes, agruparPorOrigen, calcularPorRecibir, cruzarStock, datos: async () => { await traer(); return { grupos, porRecibir }; }, refrescar: () => traer().catch(() => {}) };
+    window.SAR_Pendientes = { contarSinConforme, resumen: resumenPortada, pendientesActa, pickingActa, abrir, calcularPendientes, agruparPorOrigen, calcularPorRecibir, cruzarStock, datos: async () => { await traer(); return { grupos, porRecibir }; }, refrescar: () => traer().catch(() => {}) };
     if (typeof module !== 'undefined') module.exports = window.SAR_Pendientes;
 })(typeof window !== 'undefined' ? window : globalThis, typeof document !== 'undefined' ? document : { body: { dataset: {} } });

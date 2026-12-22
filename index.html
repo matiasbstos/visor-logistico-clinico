@@ -5,8 +5,8 @@
     <script type="importmap">
         {
             "imports": {
-                "./script.js": "./script.js?v=21.355",
-                "./excelUtils.js": "./excelUtils.js?v=21.355"
+                "./script.js": "./script.js?v=21.356",
+                "./excelUtils.js": "./excelUtils.js?v=21.356"
             }
         }
     </script>
@@ -35,7 +35,7 @@
         })();
     </script>
     <script>
-        const APP_VERSION = '21.355';
+        const APP_VERSION = '21.356';
         if (localStorage.getItem('APP_VERSION') !== APP_VERSION) {
             localStorage.setItem('APP_VERSION', APP_VERSION);
             const cleanupPromises = [];
@@ -87,8 +87,9 @@
     <link rel="icon" type="image/png" sizes="32x32" href="assets/favicon-32.png">
     <link rel="apple-touch-icon" href="assets/apple-touch-icon.png">
     <meta name="theme-color" content="#1A3668">
-    <link rel="stylesheet" href="style.css?v=21.355">
-    <link rel="stylesheet" href="manual/manual.css?v=21.355">
+    <link rel="stylesheet" href="style.css?v=21.356">
+    <link rel="stylesheet" href="identidad.css?v=21.356">
+    <link rel="stylesheet" href="manual/manual.css?v=21.356">
     <link href="https://fonts.googleapis.com/css2?family=Outfit:wght@300;400;500;600;700&display=swap" rel="stylesheet">
     <link rel="manifest" href="manifest.json">
     <script>window.addEventListener('load', function () { setTimeout(function () { window.SAR_SplashFin && window.SAR_SplashFin(); }, 600); });</script>
@@ -218,8 +219,8 @@
                 <div class="sidebar-logo">
                     <div class="sidebar-logo-badge"><svg class="sb-marca" viewBox="0 0 200 200" aria-hidden="true"><polygon points="100,12 176.2,56 176.2,144 100,188 23.8,144 23.8,56" fill="#fff" stroke="#fff" stroke-width="10" stroke-linejoin="round"/><path fill="#1A3668" d="M88 62h24v26h26v24h-26v26H88v-26H62V88h26z"/><circle cx="146" cy="146" r="11" fill="#8CC63F"/></svg></div>
                     <div class="sidebar-logo-text-wrap">
-                        <div class="sidebar-logo-text">VISOR LOGÍSTICO</div>
-                        <div class="sidebar-subtitle">ERP MÉDICO • RED ASISTENCIAL</div>
+                        <div class="sidebar-logo-text">Visor logístico</div>
+                        <div class="sidebar-subtitle">SAR Elsa Romo Aravena</div>
                     </div>
                 </div>
                 <button type="button" id="sidebar-toggle-btn" class="sidebar-toggle-btn" title="Expandir / Contraer Barra Lateral">
@@ -238,7 +239,7 @@
                 <div class="sidebar-box">
                     <div class="sidebar-group-title">
                         <i class="ph-bold ph-archive-box"></i>
-                        <span class="menu-label">INVENTARIO</span>
+                        <span class="menu-label">Inventario</span>
                     </div>
                     <a href="#" class="menu-item normal" data-target="view-inventario" data-title="Existencias">
                         <i class="ph-bold ph-archive-box"></i><span class="menu-label">Existencias</span>
@@ -278,7 +279,7 @@
                 <div class="sidebar-box">
                     <div class="sidebar-group-title">
                         <i class="ph-bold ph-arrows-left-right"></i>
-                        <span class="menu-label">MOVIMIENTOS</span>
+                        <span class="menu-label">Movimientos</span>
                     </div>
                     <a href="#" class="menu-item normal" data-target="view-movimientos" data-title="Ingresos sin OC">
                         <i class="ph-bold ph-arrow-line-down"></i><span class="menu-label">Ingresos sin OC</span>
@@ -339,7 +340,7 @@
                 <div class="sidebar-box">
                     <div class="sidebar-group-title">
                         <i class="ph-bold ph-first-aid-kit"></i>
-                        <span class="menu-label">TURNO CLÍNICO</span>
+                        <span class="menu-label">Turno clínico</span>
                     </div>
                     <a href="#" class="menu-item normal" data-target="view-bandejas" data-title="Bandejas de Turno">
                         <i class="ph-bold ph-briefcase-medical"></i><span class="menu-label">Bandejas de Turno</span>
@@ -349,7 +350,7 @@
                 <div class="sidebar-box">
                     <div class="sidebar-group-title">
                         <i class="ph-bold ph-seal-check"></i>
-                        <span class="menu-label">COMPRAS · ADQUISICIONES SAR</span>
+                        <span class="menu-label">Compras · Adquisiciones SAR</span>
                     </div>
                     <a data-pausa="Solicitudes de compra internas: sin registros. Las compras se siguen en Seguimiento de OC." href="#" class="menu-item normal" data-target="view-compras" data-title="Solicitudes de Compra">
                         <i class="ph-bold ph-shopping-cart"></i><span class="menu-label">Solicitudes de Compra</span>
@@ -386,7 +387,7 @@
                 <div class="sidebar-box">
                     <div class="sidebar-group-title">
                         <i class="ph-bold ph-gear-six"></i>
-                        <span class="menu-label">ADMINISTRACIÓN</span>
+                        <span class="menu-label">Administración</span>
                     </div>
                     <a href="#" class="menu-item normal admin-only" data-target="view-informes" data-title="Informes">
                         <i class="ph-bold ph-chart-bar"></i><span class="menu-label">Informes</span>
@@ -527,16 +528,14 @@
                             <button type="button" class="btn btn-outline" id="btn-dash-refresh">
                                 <i class="ph-bold ph-arrows-clockwise"></i> Actualizar datos
                             </button>
-                            <button class="btn btn-primary" id="btn-ia-analisis">
-                                <i class="ph-fill ph-sparkle"></i>Análisis IA
-                            </button>
                         </div>
                     </div>
 
                     <div class="erp-card ia-panel">
-                        <div class="hc-cab"><h3><i class="ph-fill ph-bell-ringing" aria-hidden="true"></i> Qué atender</h3></div>
+                        <h2 class="sr-only-etq">Qué atender</h2>
                         <div id="inicio-alertas"><div class="home-empty">Cargando alertas…</div></div>
                     </div>
+                    <div class="ip-dos home-only-staff" id="inicio-pendientes"></div>
                     <div class="qa-grid" id="inicio-accesos" aria-label="Accesos rápidos">
                         <button type="button" class="qa-btn qa-btn--principal" data-oc-accion="pdf"><i class="ph-bold ph-file-pdf"></i><span><b>Ingresar orden de compra</b><small>Desde el PDF de Mercado Público</small></span></button>
                         <button type="button" class="qa-btn" data-go="view-seguimiento-oc"><i class="ph-bold ph-clipboard-text"></i><span><b>Seguimiento de órdenes</b><small>Recibir mercadería y recepción conforme</small></span></button>
@@ -688,7 +687,7 @@
                             <h1>Existencias</h1>
                             <p>Control de existencias y búsqueda de suministros.</p>
                         </div>
-                        <div style="display:flex; gap:12px; align-items:center;">
+                        <div class="exl-filtros">
                             <!-- Buscador Manual · 4.339: buscar por nombre, por lote o por orden de compra (existencias-busqueda.js) -->
                             <div class="exb-buscar">
                                 <div class="exb-seg" id="inv-modo-busqueda" role="tablist" aria-label="Buscar por">
@@ -699,30 +698,36 @@
                                 <div class="search-input-wrapper">
                                     <i class="ph ph-magnifying-glass"></i>
                                     <input type="text" id="inventory-search-input" class="form-control"
-                                        placeholder="Buscar medicamento por nombre o código..." aria-label="Buscar medicamento por nombre o código..." title="Buscar medicamento por nombre o código...">
+                                        placeholder="Nombre o código del producto" aria-label="Buscar por nombre o código">
                                 </div>
                             </div>
 
                             <!-- Filtros Avanzados -->
-                            <div style="display:flex; gap:12px; align-items:center; flex-wrap:wrap;">
-                                <select id="inv-filter-location" class="form-control" style="width:auto; font-weight:500;" aria-label="inv filter location" title="inv filter location">
-                                    <option value="all">Todas las Ubicaciones</option>
+                            <div class="exl-sel-grupo">
+                                <label class="exl-campo"><span>Bodega</span><select id="inv-filter-location" class="form-control">
+                                    <option value="all">Todas</option>
                                     <option value="Bodega Central">Bodega Central</option>
                                     <option value="Bodega Transitoria">Bodegas Transitorias</option>
                                     <option value="Bandeja">Bandejas en Turno</option>
-                                </select>
-                                <select id="inv-filter-category" class="form-control" style="width:auto; font-weight:500;" aria-label="inv filter category" title="inv filter category">
+                                </select></label>
+                                <label class="exl-campo"><span>Categoría</span><select id="inv-filter-category" class="form-control">
                                     <option value="all">Todas las Categorías</option>
                                     <option value="Insumo Médico">Insumo Médico</option>
                                     <option value="Medicamento">Medicamento</option>
-                                </select>
-                                <select id="inv-filter-status" class="form-control" style="width:auto; font-weight:500;" aria-label="inv filter status" title="inv filter status">
+                                </select></label>
+                                <label class="exl-campo"><span>Estado</span><select id="inv-filter-status" class="form-control">
                                     <option value="conStock" selected>Con stock</option>
                                     <option value="all">Todos (incluye agotados)</option>
                                     <option value="agotado">Agotados</option>
                                     <option value="critical">Stock Crítico</option>
                                     <option value="normal">Stock Normal</option>
-                                </select>
+                                </select></label>
+                                <label class="exl-campo"><span>Orden</span><select id="inv-filter-orden" class="form-control">
+                                    <option value="reciente" selected>Más reciente</option>
+                                    <option value="vence">Vence primero</option>
+                                    <option value="menos">Menos unidades</option>
+                                    <option value="nombre">Nombre</option>
+                                </select></label>
                             </div>
 
                             <!-- Botón Resguardo (Solo Admin) -->
@@ -739,71 +744,29 @@
                         </div>
                     </div>
                     <div id="inv-recepcion-banner" class="mb-16" hidden></div>
+                    <div class="exl-dos">
                     <div class="data-table-card mb-24">
                         <div class="table-wrapper">
                             <table>
                                 <thead>
                                     <tr>
-                                        <th>CÓDIGO</th>
-                                        <th>PRESENTACIÓN / INSUMO</th>
-                                        <th>CONTABLE</th>
-                                        <th>DISPONIBLE</th>
-                                        <th>PRÓX. VTO.</th>
-                                        <th>PRESENCIA</th>
-                                        <th>VALOR (DISP.)</th>
-                                        <th>ACCIONES</th>
+                                        <th>Código</th>
+                                        <th>Producto</th>
+                                        <th>Contable</th>
+                                        <th>Disponible</th>
+                                        <th>Vence primero</th>
+                                        <th>Alcanza para</th>
+                                        <th>Bodegas</th>
+                                        <th>Valor</th>
+                                        <th>Acciones</th>
                                     </tr>
                                 </thead>
                                 <tbody id="inventory-table-body">
                                     <!-- Skeletons Loader iniciales -->
-                                    <tr class="skeleton-row">
-                                        <td><div class="skeleton skeleton-sm"></div></td>
-                                        <td><div class="skeleton skeleton-box"></div><div class="skeleton skeleton-sm"></div></td>
-                                        <td><div class="skeleton skeleton-badge"></div></td>
-                                        <td><div class="skeleton skeleton-badge"></div></td>
-                                        <td><div class="skeleton skeleton-box"></div></td>
-                                        <td><div class="skeleton skeleton-sm"></div></td>
-                                        <td><div class="skeleton skeleton-sm"></div></td>
-                                        <td>
-                                            <div style="display:flex;gap:8px">
-                                                <div class="skeleton skeleton-badge"></div>
-                                                <div class="skeleton skeleton-badge" style="width:36px"></div>
-                                                <div class="skeleton skeleton-badge" style="width:36px"></div>
-                                            </div>
-                                        </td>
-                                    </tr>
-                                    <tr class="skeleton-row">
-                                        <td><div class="skeleton skeleton-sm"></div></td>
-                                        <td><div class="skeleton skeleton-box"></div><div class="skeleton skeleton-sm"></div></td>
-                                        <td><div class="skeleton skeleton-badge"></div></td>
-                                        <td><div class="skeleton skeleton-badge"></div></td>
-                                        <td><div class="skeleton skeleton-box"></div></td>
-                                        <td><div class="skeleton skeleton-sm"></div></td>
-                                        <td><div class="skeleton skeleton-sm"></div></td>
-                                        <td>
-                                            <div style="display:flex;gap:8px">
-                                                <div class="skeleton skeleton-badge"></div>
-                                                <div class="skeleton skeleton-badge" style="width:36px"></div>
-                                                <div class="skeleton skeleton-badge" style="width:36px"></div>
-                                            </div>
-                                        </td>
-                                    </tr>
-                                    <tr class="skeleton-row">
-                                        <td><div class="skeleton skeleton-sm"></div></td>
-                                        <td><div class="skeleton skeleton-box"></div><div class="skeleton skeleton-sm"></div></td>
-                                        <td><div class="skeleton skeleton-badge"></div></td>
-                                        <td><div class="skeleton skeleton-badge"></div></td>
-                                        <td><div class="skeleton skeleton-box"></div></td>
-                                        <td><div class="skeleton skeleton-sm"></div></td>
-                                        <td><div class="skeleton skeleton-sm"></div></td>
-                                        <td>
-                                            <div style="display:flex;gap:8px">
-                                                <div class="skeleton skeleton-badge"></div>
-                                                <div class="skeleton skeleton-badge" style="width:36px"></div>
-                                                <div class="skeleton skeleton-badge" style="width:36px"></div>
-                                            </div>
-                                        </td>
-                                    </tr>
+                                    <tr class="skeleton-row"><td><div class="skeleton skeleton-sm"></div></td><td><div class="skeleton skeleton-box"></div></td><td><div class="skeleton skeleton-badge"></div></td><td><div class="skeleton skeleton-badge"></div></td><td><div class="skeleton skeleton-box"></div></td><td><div class="skeleton skeleton-sm"></div></td><td><div class="skeleton skeleton-sm"></div></td><td><div class="skeleton skeleton-sm"></div></td><td><div class="skeleton skeleton-badge"></div></td></tr>
+                                    <tr class="skeleton-row"><td><div class="skeleton skeleton-sm"></div></td><td><div class="skeleton skeleton-box"></div></td><td><div class="skeleton skeleton-badge"></div></td><td><div class="skeleton skeleton-badge"></div></td><td><div class="skeleton skeleton-box"></div></td><td><div class="skeleton skeleton-sm"></div></td><td><div class="skeleton skeleton-sm"></div></td><td><div class="skeleton skeleton-sm"></div></td><td><div class="skeleton skeleton-badge"></div></td></tr>
+                                    <tr class="skeleton-row"><td><div class="skeleton skeleton-sm"></div></td><td><div class="skeleton skeleton-box"></div></td><td><div class="skeleton skeleton-badge"></div></td><td><div class="skeleton skeleton-badge"></div></td><td><div class="skeleton skeleton-box"></div></td><td><div class="skeleton skeleton-sm"></div></td><td><div class="skeleton skeleton-sm"></div></td><td><div class="skeleton skeleton-sm"></div></td><td><div class="skeleton skeleton-badge"></div></td></tr>
+                                    <tr class="skeleton-row"><td><div class="skeleton skeleton-sm"></div></td><td><div class="skeleton skeleton-box"></div></td><td><div class="skeleton skeleton-badge"></div></td><td><div class="skeleton skeleton-badge"></div></td><td><div class="skeleton skeleton-box"></div></td><td><div class="skeleton skeleton-sm"></div></td><td><div class="skeleton skeleton-sm"></div></td><td><div class="skeleton skeleton-sm"></div></td><td><div class="skeleton skeleton-badge"></div></td></tr>
                                 </tbody>
                             </table>
                         </div>
@@ -819,52 +782,8 @@
                             </div>
                         </div>
                     </div>
-                    <!-- Recomendación IA y actividad reciente: contenido de ejemplo, oculto hasta tener datos reales -->
-                    <div class="grid-2-col-even" hidden style="display:none; grid-template-columns: 2fr 1fr;">
-                        <div class="predictive-card" style="padding: 24px;">
-                            <div style="display:flex; align-items:center; gap:8px; margin-bottom:16px;">
-                                <i class="ph-fill ph-lightning" style="color: #60a5fa; font-size:24px;"></i>
-                                <h3 style="color:white; font-size:16px;">Optimización Inteligente</h3>
-                            </div>
-                            <p style="color:#cbd5e1; font-size:13px; line-height:1.5; margin-bottom:16px;">Basado en el
-                                historial de consumo de Urgencias, se recomienda aumentar el stock de <b
-                                    style="color:#60a5fa;">Suero Fisiológico</b> en un 15% para el próximo trimestre.
-                            </p>
-                            <button class="btn btn-primary" onclick="window.handleAnalisisIA(this)"
-                                style="background-color: white; color: var(--text-main);">Ver Análisis
-                                Predictivo</button>
-                        </div>
-                        <div class="card" style="background-color: #f8fafc;">
-                            <h4
-                                style="font-size:12px; color:var(--text-muted); font-weight:700; margin-bottom:16px; text-transform:uppercase;">
-                                Actividad Reciente</h4>
-                            <div class="activity-list" style="margin-top:0;">
-                                <div class="activity-item">
-                                    <div class="dot-indicator green-dot"></div>
-                                    <div>
-                                        <div class="item-name text-sm">Ingreso de Compra #OC-442</div>
-                                        <div class="item-category" style="font-size:10px;">Hace 12 min por J. Herrera
-                                        </div>
-                                    </div>
-                                </div>
-                                <div class="activity-item">
-                                    <div class="dot-indicator orange-dot"></div>
-                                    <div>
-                                        <div class="item-name text-sm">Ajuste de Stock: Amoxicilina</div>
-                                        <div class="item-category" style="font-size:10px;">Hace 1 hora por S. Méndez
-                                        </div>
-                                    </div>
-                                </div>
-                                <div class="activity-item">
-                                    <div class="dot-indicator blue-dot"></div>
-                                    <div>
-                                        <div class="item-name text-sm">Exportación de Inventario PDF</div>
-                                        <div class="item-category" style="font-size:10px;">Hace 3 horas por Admin</div>
-                                    </div>
-                                </div>
-                            </div>
-                        </div>
-                    </div>
+                    <aside id="exl-ficha" class="exl-ficha" aria-label="Ficha del producto elegido" hidden></aside><div id="exl-fondo" class="exl-fondo" aria-hidden="true"></div>
+                    </div><!-- /exl-dos -->
             </div>
             </section>
 
@@ -2881,11 +2800,6 @@
                         </div>
                     </div>
 
-                    <div class="card superadmin-only" style="padding:14px 18px; margin-bottom:16px;">
-                        <strong>Datos de pacientes antiguos</strong>
-                        <p style="margin:4px 0 10px; font-size:.88rem;">El sistema ya no guarda RUT, nombre ni cama. Esta herramienta limpia lo que quedó en el historial y en las bandejas antiguas (con respaldo previo).</p>
-                        <button type="button" class="btn btn-outline" onclick="window.SAR_Anonimizar && window.SAR_Anonimizar.abrir()">Anonimizar datos antiguos…</button>
-                    </div>
                     <div class="card" style="padding:0; overflow:hidden;">
                         <div class="config-tabs">
                             <button class="config-tab active" data-tab="general"
@@ -5854,117 +5768,120 @@
             to { transform: scale(1); opacity: 1; }
         }
     </style>
-    <script src="movimientos.js?v=21.355"></script>
-    <script src="reservas-inventario.js?v=21.355"></script>
-    <script src="kardex-producto.js?v=21.355"></script>
-    <script src="alias-insumos.js?v=21.355"></script>
-    <script type="module" src="script.js?v=21.355"></script>
-    <script type="module" src="patch-plantillas.js?v=21.355"></script>
-    <script src="bodega-explorador.js?v=21.355"></script>
-    <script src="precintos-inventario.js?v=21.355"></script>
-    <script src="prestamos-otros-centros.js?v=21.355"></script>
-    <script src="prestamos-otorgados.js?v=21.355"></script>
-    <script src="precinto-escaneo.js?v=21.355"></script>
-    <script src="sonidos.js?v=21.355"></script>
-    <script src="avisos-campana.js?v=21.355"></script>
-    <script src="bodegas-estantes.js?v=21.355"></script>
-    <script src="ubicaciones.js?v=21.355"></script>
-    <script src="bodegas-cierre.js?v=21.355"></script>
-    <script src="bodega-recepcion.js?v=21.355"></script>
-    <script src="progreso.js?v=21.355"></script>
-    <script src="cola-offline.js?v=21.355"></script>
-    <script src="oc-lector.js?v=21.355"></script>
-    <script src="acta-edicion.js?v=21.355"></script>
-    <script src="anonimizar-pacientes.js?v=21.355"></script>
-    <script src="cdp-presupuesto.js?v=21.355"></script>
-    <script src="imagenes-producto.js?v=21.355"></script>
-    <script src="catalogo-vivo.js?v=21.355"></script>
-    <script src="catalogo-vista.js?v=21.355"></script>
-    <script src="correo-html.js?v=21.355"></script>
-    <script src="avisos-correo.js?v=21.355"></script>
-    <script src="monitor-errores.js?v=21.355"></script>
-    <script src="lotes-alertas.js?v=21.355"></script>
-    <script src="correlativos.js?v=21.355"></script>
-    <script src="cuadre-ingreso.js?v=21.355"></script>
-    <script src="salud-inventario.js?v=21.355"></script>
-    <script src="codigo-sar.js?v=21.355"></script>
-    <script src="categorias.js?v=21.355"></script>
-    <script src="gobernanza.js?v=21.355"></script>
-    <script src="resumen-stock.js?v=21.355"></script>
-    <script src="vista-previa-agenda.js?v=21.355"></script>
-    <script src="menu-lateral.js?v=21.355"></script>
-    <script src="buscador-global.js?v=21.355"></script>
-    <script src="buscador-secciones.js?v=21.355"></script>
-    <script src="ajuste-ui.js?v=21.355"></script>
-    <script src="toma-conciliacion.js?v=21.355"></script>
-    <script src="toma-pantalla.js?v=21.355"></script>
-    <script src="fotos-telefono.js?v=21.355"></script>
-    <script src="cargando-global.js?v=21.355"></script>
-    <script src="respaldo-diario.js?v=21.355"></script>
-    <script src="cierre-mensual.js?v=21.355"></script>
-    <script src="tabla-columnas.js?v=21.355"></script>
-    <script src="acerca.js?v=21.355"></script>
-    <script src="memo-flujo.js?v=21.355"></script>
-    <script src="manual/guias.js?v=21.355"></script>
-    <script src="manual/manual.js?v=21.355"></script>
-    <script src="equipo-agentes.js?v=21.355"></script>
-    <script src="lector-codigos.js?v=21.355"></script>
-    <script src="traspaso-bodegas.js?v=21.355"></script>
-    <script src="ubicar.js?v=21.355"></script>
-    <script src="punto-de-uso.js?v=21.355"></script>
-    <script src="distribucion-centros.js?v=21.355"></script>
-    <script src="primeros-pasos.js?v=21.355"></script>
-    <script src="guia-lector.js?v=21.355"></script>
-    <script src="seguimiento-oc.js?v=21.355"></script>
-    <script src="respaldo-semanal.js?v=21.355"></script>
-    <script src="compras-agiles.js?v=21.355"></script>
-    <script src="ingreso-rapido.js?v=21.355"></script>
-    <script src="pendientes-entrega.js?v=21.355"></script>
-    <script src="sugerencias-producto.js?v=21.355"></script>
-    <script src="duplicados.js?v=21.355"></script>
-    <script src="recepciones-conformes.js?v=21.355"></script>
-    <script src="sustituciones.js?v=21.355"></script>
-    <script src="solicitudes-insumos.js?v=21.355"></script>
-    <script src="existencias-maestro.js?v=21.355"></script>
-    <script src="existencias-busqueda.js?v=21.355"></script>
-    <script src="ficha-producto.js?v=21.355"></script>
-    <script src="fotos-auto.js?v=21.355"></script>
-    <script src="sync-local.js?v=21.355"></script>
-    <script src="zebra-zpl.js?v=21.355"></script>
-    <script src="zebra-print.js?v=21.355"></script>
-    <script src="bultos.js?v=21.355"></script>
-    <script src="etiquetas-entrega.js?v=21.355"></script>
-    <script src="regularizacion-ingresos.js?v=21.355"></script>
-    <script src="buscar-ficha.js?v=21.355"></script>
-    <script src="ingresos-sin-oc.js?v=21.355"></script>
-    <script src="ingresos-sin-oc-ui.js?v=21.355"></script>
-    <script src="tags-conteo.js?v=21.355"></script>
-    <script src="bitacora-oc.js?v=21.355"></script>
-    <script src="id-producto.js?v=21.355"></script>
-    <script src="home-compras.js?v=21.355"></script>
-    <script src="inicio-alertas.js?v=21.355"></script>
-    <script src="secciones-pausa.js?v=21.355"></script>
-    <script src="home-ingresos.js?v=21.355"></script>
-    <script src="login-animado.js?v=21.355"></script>
-    <script src="nomenclaturas.js?v=21.355"></script>
-    <script src="errores.js?v=21.355"></script>
-    <script src="saldos-contables.js?v=21.355"></script>
-    <script src="informes-excel.js?v=21.355"></script>
-    <script src="tendencias-consumo.js?v=21.355"></script>
-    <script src="recepcion-conforme.js?v=21.355"></script>
-    <script src="acta-documentos.js?v=21.355"></script>
-    <script src="unificar-duplicados.js?v=21.355"></script>
-    <script src="fusion-segura.js?v=21.355"></script>
-    <script src="actas-entrega.js?v=21.355"></script>
-    <script src="actas-historico-centro.js?v=21.355"></script>
-    <script src="actas-merma.js?v=21.355"></script>
-    <script src="oxigeno.js?v=21.355"></script>
-    <script src="oxigeno-prestamos.js?v=21.355"></script>
-    <script src="oxigeno-ciclos.js?v=21.355"></script>
-    <script src="oxigeno-facturacion.js?v=21.355"></script>
-    <script src="vida-producto.js?v=21.355"></script>
-    <script src="editar-ingreso.js?v=21.355"></script>
-    <script src="bodega-transitoria.js?v=21.355"></script>
-    <script src="visor-adquisiciones.js?v=21.355"></script>
+    <script src="movimientos.js?v=21.356"></script>
+    <script src="reservas-inventario.js?v=21.356"></script>
+    <script src="kardex-producto.js?v=21.356"></script>
+    <script src="alias-insumos.js?v=21.356"></script>
+    <script type="module" src="script.js?v=21.356"></script>
+    <script type="module" src="patch-plantillas.js?v=21.356"></script>
+    <script src="bodega-explorador.js?v=21.356"></script>
+    <script src="precintos-inventario.js?v=21.356"></script>
+    <script src="prestamos-otros-centros.js?v=21.356"></script>
+    <script src="prestamos-otorgados.js?v=21.356"></script>
+    <script src="precinto-escaneo.js?v=21.356"></script>
+    <script src="sonidos.js?v=21.356"></script>
+    <script src="avisos-campana.js?v=21.356"></script>
+    <script src="bodegas-estantes.js?v=21.356"></script>
+    <script src="ubicaciones.js?v=21.356"></script>
+    <script src="bodegas-cierre.js?v=21.356"></script>
+    <script src="bodega-recepcion.js?v=21.356"></script>
+    <script src="progreso.js?v=21.356"></script>
+    <script src="cola-offline.js?v=21.356"></script>
+    <script src="oc-lector.js?v=21.356"></script>
+    <script src="acta-edicion.js?v=21.356"></script>
+    <script src="anonimizar-pacientes.js?v=21.356"></script>
+    <script src="cdp-presupuesto.js?v=21.356"></script>
+    <script src="imagenes-producto.js?v=21.356"></script>
+    <script src="catalogo-vivo.js?v=21.356"></script>
+    <script src="catalogo-vista.js?v=21.356"></script>
+    <script src="correo-html.js?v=21.356"></script>
+    <script src="avisos-correo.js?v=21.356"></script>
+    <script src="monitor-errores.js?v=21.356"></script>
+    <script src="lotes-alertas.js?v=21.356"></script>
+    <script src="correlativos.js?v=21.356"></script>
+    <script src="cuadre-ingreso.js?v=21.356"></script>
+    <script src="salud-inventario.js?v=21.356"></script>
+    <script src="codigo-sar.js?v=21.356"></script>
+    <script src="categorias.js?v=21.356"></script>
+    <script src="gobernanza.js?v=21.356"></script>
+    <script src="resumen-stock.js?v=21.356"></script>
+    <script src="vista-previa-agenda.js?v=21.356"></script>
+    <script src="menu-lateral.js?v=21.356"></script>
+    <script src="buscador-global.js?v=21.356"></script>
+    <script src="buscador-secciones.js?v=21.356"></script>
+    <script src="ajuste-ui.js?v=21.356"></script>
+    <script src="toma-conciliacion.js?v=21.356"></script>
+    <script src="toma-pantalla.js?v=21.356"></script>
+    <script src="fotos-telefono.js?v=21.356"></script>
+    <script src="cargando-global.js?v=21.356"></script>
+    <script src="respaldo-diario.js?v=21.356"></script>
+    <script src="cierre-mensual.js?v=21.356"></script>
+    <script src="tabla-columnas.js?v=21.356"></script>
+    <script src="acerca.js?v=21.356"></script>
+    <script src="memo-flujo.js?v=21.356"></script>
+    <script src="manual/guias.js?v=21.356"></script>
+    <script src="manual/manual.js?v=21.356"></script>
+    <script src="equipo-agentes.js?v=21.356"></script>
+    <script src="lector-codigos.js?v=21.356"></script>
+    <script src="traspaso-bodegas.js?v=21.356"></script>
+    <script src="ubicar.js?v=21.356"></script>
+    <script src="punto-de-uso.js?v=21.356"></script>
+    <script src="distribucion-centros.js?v=21.356"></script>
+    <script src="primeros-pasos.js?v=21.356"></script>
+    <script src="guia-lector.js?v=21.356"></script>
+    <script src="seguimiento-oc.js?v=21.356"></script>
+    <script src="respaldo-semanal.js?v=21.356"></script>
+    <script src="compras-agiles.js?v=21.356"></script>
+    <script src="ingreso-rapido.js?v=21.356"></script>
+    <script src="pendientes-entrega.js?v=21.356"></script>
+    <script src="sugerencias-producto.js?v=21.356"></script>
+    <script src="duplicados.js?v=21.356"></script>
+    <script src="recepciones-conformes.js?v=21.356"></script>
+    <script src="sustituciones.js?v=21.356"></script>
+    <script src="solicitudes-insumos.js?v=21.356"></script>
+    <script src="identidad.js?v=21.356"></script>
+    <script src="existencias-maestro.js?v=21.356"></script>
+    <script src="existencias-etiqueta.js?v=21.356"></script>
+    <script src="existencias-busqueda.js?v=21.356"></script>
+    <script src="ficha-producto.js?v=21.356"></script>
+    <script src="fotos-auto.js?v=21.356"></script>
+    <script src="sync-local.js?v=21.356"></script>
+    <script src="zebra-zpl.js?v=21.356"></script>
+    <script src="zebra-print.js?v=21.356"></script>
+    <script src="bultos.js?v=21.356"></script>
+    <script src="etiquetas-entrega.js?v=21.356"></script>
+    <script src="regularizacion-ingresos.js?v=21.356"></script>
+    <script src="buscar-ficha.js?v=21.356"></script>
+    <script src="ingresos-sin-oc.js?v=21.356"></script>
+    <script src="ingresos-sin-oc-ui.js?v=21.356"></script>
+    <script src="tags-conteo.js?v=21.356"></script>
+    <script src="bitacora-oc.js?v=21.356"></script>
+    <script src="id-producto.js?v=21.356"></script>
+    <script src="home-compras.js?v=21.356"></script>
+    <script src="inicio-alertas.js?v=21.356"></script>
+    <script src="inicio-pendientes.js?v=21.356"></script>
+    <script src="secciones-pausa.js?v=21.356"></script>
+    <script src="home-ingresos.js?v=21.356"></script>
+    <script src="login-animado.js?v=21.356"></script>
+    <script src="nomenclaturas.js?v=21.356"></script>
+    <script src="errores.js?v=21.356"></script>
+    <script src="saldos-contables.js?v=21.356"></script>
+    <script src="informes-excel.js?v=21.356"></script>
+    <script src="tendencias-consumo.js?v=21.356"></script>
+    <script src="recepcion-conforme.js?v=21.356"></script>
+    <script src="acta-documentos.js?v=21.356"></script>
+    <script src="unificar-duplicados.js?v=21.356"></script>
+    <script src="fusion-segura.js?v=21.356"></script>
+    <script src="actas-entrega.js?v=21.356"></script>
+    <script src="actas-historico-centro.js?v=21.356"></script>
+    <script src="actas-merma.js?v=21.356"></script>
+    <script src="oxigeno.js?v=21.356"></script>
+    <script src="oxigeno-prestamos.js?v=21.356"></script>
+    <script src="oxigeno-ciclos.js?v=21.356"></script>
+    <script src="oxigeno-facturacion.js?v=21.356"></script>
+    <script src="vida-producto.js?v=21.356"></script>
+    <script src="editar-ingreso.js?v=21.356"></script>
+    <script src="bodega-transitoria.js?v=21.356"></script>
+    <script src="visor-adquisiciones.js?v=21.356"></script>
 </body>
 </html>

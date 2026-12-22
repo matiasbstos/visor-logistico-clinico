@@ -9,7 +9,7 @@
     const LIBS = [
         ['Firebase JS SDK (Auth, Firestore)', 'Apache-2.0', 'Google'], ['Chart.js 4.4', 'MIT', 'Chart.js contributors'], ['jsPDF 2.5 y AutoTable 3.8', 'MIT', 'Parallax / S. Hakimi'],
         ['SheetJS (xlsx) 0.18', 'Apache-2.0', 'SheetJS LLC'], ['pdf-lib 1.17', 'MIT', 'Andrew Dillon'], ['Phosphor Icons 2.1', 'MIT', 'Phosphor Icons'],
-        ['html5-qrcode 2.3', 'Apache-2.0', 'Minhaz'], ['Fuente Outfit (Google Fonts)', 'SIL OFL 1.1', 'The Outfit Project Authors']
+        ['html5-qrcode 2.3', 'Apache-2.0', 'Minhaz'], ['Fuente Outfit (Google Fonts)', 'SIL OFL 1.1', 'The Outfit Project Authors'], ['Fuente Barlow', 'SIL OFL 1.1', 'The Barlow Project Authors']
     ];
     const esc = (s) => String(s == null ? '' : s).replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
     function abrir() {

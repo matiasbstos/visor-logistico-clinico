@@ -38,6 +38,7 @@ const urlsToCache = [
   './anonimizar-pacientes.js?v=21.353',
   './cdp-presupuesto.js?v=21.353',
   './imagenes-producto.js?v=21.353',
+  './catalogo-vivo.js?v=21.353',
   './catalogo-vista.js?v=21.353',
   './correo-html.js?v=21.353',
   './avisos-correo.js?v=21.353',

@@ -4421,6 +4421,9 @@ body:not([data-view="view-erp-adquisiciones"]):not([data-view="view-compras"]) #
 .btn-primary:hover { background-color: var(--sar-blue-dark); box-shadow: 0 4px 12px rgba(26, 54, 104, 0.22); transform: none; }
 .btn-outline { background-color: #ffffff; border-color: #CBD5E1; color: #334155; }
 .btn-outline:hover { border-color: var(--sar-blue); color: var(--sar-blue); background-color: #F8FAFC; }
+/* v21.354: .btn-secondary se usa en 20 módulos y no tenía estilo (se veía como texto suelto) */
+.btn-secondary { background-color: #ffffff; border: 1px solid #CBD5E1; color: #334155; }
+.btn-secondary:hover { border-color: var(--sar-blue); color: var(--sar-blue); background-color: #F8FAFC; }
 
 /* Tarjetas y contenedores de tabla */
 .card, .data-table-card, .dashboard-card {

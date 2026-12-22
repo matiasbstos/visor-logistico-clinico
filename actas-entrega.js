@@ -264,7 +264,7 @@
     const codDe = (nombre) => { const n = normN(nombre); const c = catalogo.find(x => x.codigoMP && (normN(x.insumoName) === n || normN(x.descripcion) === n)); return c ? String(c.codigoMP) : ''; };
     async function cargarCatalogo() {
         if (catCargado) return; catCargado = true;
-        try { const sn = await fs().getDocs(fs().query(fs().collection(db(), 'Catalogo_Productos'), fs().limit(5000))); catalogo = []; sn.forEach(d => catalogo.push({ id: d.id, ...d.data() })); } catch (e) { catCargado = false; return; }
+        try { const sn = await (window.SAR_CatalogoVivo ? window.SAR_CatalogoVivo.leer() : fs().getDocs(fs().query(fs().collection(db(), 'Catalogo_Productos'), fs().limit(5000)))); catalogo = []; sn.forEach(d => catalogo.push({ id: d.id, ...d.data() })); } catch (e) { catCargado = false; return; }
         // Otros lugares donde puede haber quedado registrado un producto (otras bodegas, órdenes de compra, actas anteriores): se suman a la búsqueda
         const f = fs(), vistoN = new Set(catalogo.map(c => normN(c.descripcion || c.insumoName))), vistoC = new Set(catalogo.map(c => String(c.codigoMP || '')).filter(Boolean));
         const sumar = (nombre, cod, origen, imagen) => {

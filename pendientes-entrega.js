@@ -111,7 +111,7 @@
         const [sa, si, sc, sb, sg, so] = await Promise.all([
             f.getDocs(f.query(f.collection(db(), 'Actas_Entrega'), f.orderBy('creadoEn', 'desc'), f.limit(600))),
             f.getDocs(f.query(f.collection(db(), 'Insumos'), f.limit(3000))),
-            f.getDocs(f.query(f.collection(db(), 'Catalogo_Productos'), f.limit(3000))).catch(() => null),
+            (window.SAR_CatalogoVivo ? window.SAR_CatalogoVivo.leer() : f.getDocs(f.query(f.collection(db(), 'Catalogo_Productos'), f.limit(3000)))).catch(() => null),
             f.getDocs(f.query(f.collection(db(), 'Bodegas'), f.limit(100))).catch(() => null),
             f.getDocs(f.query(f.collection(db(), 'Asignaciones_Ubicacion'), f.limit(3000))).catch(() => null),
             f.getDocs(f.query(f.collection(db(), 'Seguimiento_OC'), f.limit(400))).catch(() => null)

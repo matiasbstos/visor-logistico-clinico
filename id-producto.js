@@ -24,7 +24,7 @@
         cargando = (async () => {
             const [si, sc] = await Promise.all([
                 f.getDocs(f.query(f.collection(db, 'Insumos'), f.limit(3000))),
-                f.getDocs(f.query(f.collection(db, 'Catalogo_Productos'), f.limit(3000))).catch(() => null)
+                (window.SAR_CatalogoVivo ? window.SAR_CatalogoVivo.leer() : f.getDocs(f.query(f.collection(db, 'Catalogo_Productos'), f.limit(3000)))).catch(() => null)
             ]);
             const ins = [], cat = []; si.forEach(d => ins.push(d.data())); if (sc) sc.forEach(d => cat.push(d.data()));
             indexar(ins, cat);

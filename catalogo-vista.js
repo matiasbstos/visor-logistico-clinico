@@ -22,7 +22,7 @@
         if (cargando) return cargando;
         cargando = (async () => {
             const prods = [], stock = new Map(), rawInsumos = [];
-            try { const sn = await fs().getDocs(fs().query(fs().collection(db(), 'Catalogo_Productos'), fs().limit(3000))); sn.forEach(d => prods.push({ id: d.id, ...d.data() })); } catch (e) { /* sin catálogo */ }
+            try { const sn = await (window.SAR_CatalogoVivo ? window.SAR_CatalogoVivo.leer() : fs().getDocs(fs().query(fs().collection(db(), 'Catalogo_Productos'), fs().limit(3000)))); sn.forEach(d => prods.push({ id: d.id, ...d.data() })); } catch (e) { /* sin catálogo */ }
             try { const sn = await fs().getDocs(fs().query(fs().collection(db(), 'Insumos'), fs().limit(5000))); sn.forEach(d => { const x = d.data(); if (x.fusionadoEn) return; rawInsumos.push({ id: d.id, ...x }); if (!x.origenOC) return; const k = norm(x.name), b = x.location || 'Sin asignar'; const e = stock.get(k) || { total: 0, b: {}, cat: '', lim: 0 }; e.total += Number(x.quantity) || 0; e.lim += Number(x.criticalLimit) || 0; if (!e.cat || e.cat === 'General') e.cat = String(x.category || x.categoria || '').trim() || e.cat; e.b[b] = (e.b[b] || 0) + (Number(x.quantity) || 0); stock.set(k, e); }); } catch (e) { /* sin stock */ }
             if (window.SAR_AliasInsumos) { window.SAR_AliasInsumos.hidratarLista(rawInsumos); window.SAR_AliasInsumos.hidratarLista(prods); }
             // por recibir: lo pedido y aún no recibido en órdenes abiertas (columna SAR)

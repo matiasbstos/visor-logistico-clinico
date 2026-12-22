@@ -7130,6 +7130,10 @@ document.addEventListener('DOMContentLoaded', () => {
             }
         };
 
+        /* v21.354: movimientos antiguos (planilla de Sheets) usan fecha/insumo_nombre/tipo/cantidad/usuario: se leen igual que los nuevos */
+        const _fechaMov = (m) => { const r = m.date || m.timestamp || m.fecha; const d = r && r.toDate ? r.toDate() : (r ? new Date(r) : null); return d && !isNaN(d.getTime()) ? d : null; };
+        const _filaMov = (m) => { const d = _fechaMov(m); return { ms: d ? d.getTime() : 0, fechaHora: d ? d.toLocaleString('es-CL') : 'Sin fecha', fecha: d ? d.toLocaleDateString('es-CL') : 'Sin fecha', insumo: m.insumoName || m.item || m.insumo_nombre || 'S/N', tipo: String(m.type || m.tipo || 'mov'), cantidad: Number(m.quantity != null ? m.quantity : m.cantidad) || 0, usuario: m.user || m.usuario || 'Sistema', documento: m.document || m.origin || m.observaciones || 'S/N' }; };
+
         window.renderInformesTable = function () {
             const tbody = document.getElementById('report-table-body');
             const thead = document.getElementById('report-table-head');
@@ -7142,15 +7146,11 @@ document.addEventListener('DOMContentLoaded', () => {
                 thead.innerHTML = `<tr><th>FECHA</th><th>INSUMO</th><th>TIPO</th><th>CANTIDAD</th><th>OPERADOR</th><th>DOCUMENTO</th></tr>`;
                 
                 const logsSorted = [...globalReportData];
-                logsSorted.sort((a, b) => {
-                    const dateA = a.date?.toDate?.() || new Date(a.date || 0);
-                    const dateB = b.date?.toDate?.() || new Date(b.date || 0);
-                    return dateB - dateA;
-                });
+                logsSorted.sort((a, b) => _filaMov(b).ms - _filaMov(a).ms);
 
                 const filtered = logsSorted.filter(m => {
-                    const name = (m.insumoName || m.item || "").toLowerCase();
-                    const op = (m.user || "").toLowerCase();
+                    const fm = _filaMov(m), name = String(fm.insumo).toLowerCase();
+                    const op = String(fm.usuario).toLowerCase();
                     return name.includes(term) || op.includes(term);
                 });
 
@@ -7161,16 +7161,16 @@ document.addEventListener('DOMContentLoaded', () => {
 
                 filtered.forEach(m => {
                     const tr = document.createElement('tr');
-                    const dateStr = m.date?.toDate?.() ? m.date.toDate().toLocaleString('es-CL') : new Date(m.date).toLocaleString('es-CL');
-                    const badgeColor = m.type === 'entrada' || m.type === 'ingreso' || m.type === 'recepcion' ? 'green-badge' : 'orange-badge';
-                    const qn = Number(m.quantity) || 0, qtyFormatted = qn > 0 ? `+${qn}` : qn;
+                    const fm = _filaMov(m), dateStr = fm.fechaHora;
+                    const badgeColor = ['entrada', 'ingreso', 'recepcion'].includes(fm.tipo) ? 'green-badge' : 'orange-badge';
+                    const qn = fm.cantidad;
                     tr.innerHTML = `
                         <td class="text-xs">${window.escapeHTML(dateStr)}</td>
-                        <td class="font-bold">${window.escapeHTML(m.insumoName || m.item || 'S/N')}</td>
-                        <td><span class="action-badge ${badgeColor}">${window.escapeHTML(String(m.type || 'mov').toUpperCase())}</span></td>
-                        <td class="font-bold">${qtyFormatted}</td>
-                        <td>${window.escapeHTML(m.user || 'Sistema')}</td>
-                        <td class="text-muted">${window.escapeHTML(m.document || m.origin || 'S/N')}</td>
+                        <td class="font-bold">${window.escapeHTML(String(fm.insumo))}</td>
+                        <td><span class="action-badge ${badgeColor}">${window.escapeHTML(fm.tipo.toUpperCase())}</span></td>
+                        <td class="font-bold">${Number(qn) > 0 ? '+' : ''}${Number(qn)}</td>
+                        <td>${window.escapeHTML(String(fm.usuario))}</td>
+                        <td class="text-muted">${window.escapeHTML(String(fm.documento))}</td>
                     `;
                     tbody.appendChild(tr);
                 });
@@ -7478,14 +7478,14 @@ document.addEventListener('DOMContentLoaded', () => {
             let rows = [];
 
             if (currentReportType === 'movimientos') {
-                rows = globalReportData.map(m => ({
-                    "Fecha": m.date?.toDate?.() ? m.date.toDate().toLocaleString('es-CL') : new Date(m.date).toLocaleString('es-CL'),
-                    "Insumo": m.insumoName || m.item || 'S/N',
-                    "Tipo": (m.type || 'S/T').toUpperCase(),
-                    "Cantidad": m.quantity,
-                    "Operador": m.user || 'Sistema',
-                    "Documento": m.document || m.origin || 'S/N'
-                }));
+                rows = globalReportData.map(m => { const fm = _filaMov(m); return {
+                    "Fecha": fm.fechaHora,
+                    "Insumo": fm.insumo,
+                    "Tipo": fm.tipo.toUpperCase(),
+                    "Cantidad": fm.cantidad,
+                    "Operador": fm.usuario,
+                    "Documento": fm.documento
+                }; });
             } else if (currentReportType === 'valorizado') {
                 rows = globalReportData.map(i => ({
                     "Insumo": i.name,
@@ -7578,8 +7578,8 @@ document.addEventListener('DOMContentLoaded', () => {
             if (currentReportType === 'movimientos') {
                 head = [['Fecha', 'Insumo', 'Tipo', 'Cantidad', 'Operador', 'Documento']];
                 body = globalReportData.map(m => {
-                    const dateStr = m.date?.toDate?.() ? m.date.toDate().toLocaleDateString('es-CL') : new Date(m.date).toLocaleDateString('es-CL');
-                    return [dateStr, m.insumoName || m.item || 'S/N', (m.type || 'S/T').toUpperCase(), m.quantity, m.user || 'Sistema', m.document || m.origin || 'S/N'];
+                    const fm = _filaMov(m);
+                    return [fm.fecha, fm.insumo, fm.tipo.toUpperCase(), fm.cantidad, fm.usuario, fm.documento];
                 });
             } else if (currentReportType === 'valorizado') {
                 head = [['Insumo', 'Stock', 'P. Unit', 'Total', 'Ubicación']];
@@ -10436,25 +10436,30 @@ document.addEventListener('DOMContentLoaded', () => {
             unsubscribeUsuarios();
         }
 
-        const q = query(collection(db, 'Usuarios'), orderBy('fechaRegistro', 'desc'));
+        /* v21.354: sin orderBy en la consulta: Firestore dejaba FUERA las cuentas sin fechaRegistro (7 de 11). Se ordena aquí. */
+        const q = collection(db, 'Usuarios');
 
         unsubscribeUsuarios = onSnapshot(q, (snapshot) => {
             tbody.innerHTML = '';
+            const cuenta = document.getElementById('ui-users-count-display');
+            if (cuenta) cuenta.textContent = `${snapshot.size} usuario(s) registrado(s)`;
             if (snapshot.empty) {
                 tbody.innerHTML = '<tr><td colspan="4" class="text-center">No hay usuarios registrados.</td></tr>';
                 return;
             }
 
-            snapshot.forEach((docSnap) => {
-                const data = docSnap.data();
+            const fechaUsr = (u) => { const r = u.fechaRegistro || u.fechaCreacion || u.createdAt, d = r && r.toDate ? r.toDate() : (r ? new Date(r) : null); return d && !isNaN(d.getTime()) ? d : null; };
+            const docsUsr = []; snapshot.forEach(x => docsUsr.push(x));
+            docsUsr.sort((a, b) => (fechaUsr(b.data()) || 0) - (fechaUsr(a.data()) || 0));
+            docsUsr.forEach((docSnap) => {
+                const crudo = docSnap.data(), antiguo = !String(docSnap.id).includes('@');   /* perfiles antiguos: el id es el código de la cuenta y el rol está en «role» */
+                const data = { ...crudo, nombre: crudo.nombre || crudo.fullName, rol: crudo.rol || crudo.role || '' };
                 const tr = document.createElement('tr');
 
-                let fechaStr = 'N/A';
-                if (data.fechaRegistro && data.fechaRegistro.toDate) {
-                    fechaStr = data.fechaRegistro.toDate().toLocaleString();
-                }
+                const fUsr = fechaUsr(crudo), fechaStr = fUsr ? fUsr.toLocaleString() : 'fecha sin registrar';
 
                 let opcionesRol = '';
+                if (!ROLES_SISTEMA.some(r => r.id === data.rol)) opcionesRol += `<option value="" selected disabled>${window.escapeHTML(data.rol ? 'Rol antiguo: ' + data.rol : 'Sin rol')}</option>`;
                 ROLES_SISTEMA.forEach(r => {
                     const seleccionado = (r.id === data.rol) ? 'selected' : '';
                     opcionesRol += `<option value="${r.id}" ${seleccionado}>${r.label}</option>`;
@@ -10462,7 +10467,7 @@ document.addEventListener('DOMContentLoaded', () => {
                 const selectHtml = `<select class="form-control select-editar-rol" data-email="${window.escapeHTML(docSnap.id)}" style="padding: 4px; font-size: 13px;">${opcionesRol}</select>`;
 
                 tr.innerHTML = `
-                    <td><strong>${window.escapeHTML(data.nombre || 'No registrado')}</strong><br><small class="text-muted" style="font-size:11px;">Agregado el ${fechaStr}</small></td>
+                    <td><strong>${window.escapeHTML(data.nombre || 'No registrado')}</strong>${antiguo ? ' <span class="action-badge orange-badge">PERFIL ANTIGUO</span>' : ''}<br><small class="text-muted" style="font-size:11px;">Agregado el ${fechaStr}</small></td>
                     <td>${window.escapeHTML(data.email || docSnap.id)}</td>
                     <td>${selectHtml}</td>
                     <td>

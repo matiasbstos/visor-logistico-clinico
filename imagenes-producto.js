@@ -61,7 +61,7 @@
         cargando = (async () => {
             try { const r = await fetch('assets/imagenes-mp.json'); if (r.ok) semilla = await r.json(); } catch (e) { /* sin tabla */ }
             let lista = [];
-            try { if (fs() && db()) { const sn = await fs().getDocs(fs().query(fs().collection(db(), 'Catalogo_Productos'), fs().limit(3000))); sn.forEach(d => lista.push({ id: d.id, ...d.data() })); } } catch (e) { /* sin catálogo */ }
+            try { if (fs() && db()) { const sn = await (window.SAR_CatalogoVivo ? window.SAR_CatalogoVivo.leer() : fs().getDocs(fs().query(fs().collection(db(), 'Catalogo_Productos'), fs().limit(3000)))); sn.forEach(d => lista.push({ id: d.id, ...d.data() })); } } catch (e) { /* sin catálogo */ }
             indexar(lista); listo = true; rellenar(); return true;
         })().finally(() => { cargando = null; });
         return cargando;

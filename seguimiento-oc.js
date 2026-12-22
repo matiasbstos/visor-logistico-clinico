@@ -684,7 +684,7 @@
         }
     }
     async function cargarCatalogo() {
-        const m = new Map(); try { const sn = await fs().getDocs(fs().query(fs().collection(db(), 'Catalogo_Productos'), fs().limit(3000))); sn.forEach(d => m.set(d.id, { id: d.id, ...d.data() })); } catch (e) { /* sin catálogo */ }
+        const m = new Map(); try { const sn = await (window.SAR_CatalogoVivo ? window.SAR_CatalogoVivo.leer() : fs().getDocs(fs().query(fs().collection(db(), 'Catalogo_Productos'), fs().limit(3000)))); sn.forEach(d => m.set(d.id, { id: d.id, ...d.data() })); } catch (e) { /* sin catálogo */ }
         return m;
     }
     /** Reduce la foto a ~220 px (JPEG) para guardarla dentro del producto. */

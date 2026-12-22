@@ -20,7 +20,7 @@ const p = (nombre, fn) => {
 p('filas: con datos desconocidos (sin argumentos, null o vacío) todos los conteos son null y nunca 0', () => {
   for (const entrada of [undefined, null, {}, { resumen: null, enRecepcion: null, solicitudes: null }]) {
     const r = IP.filas(entrada);
-    assert.strictEqual(r.recibir.length, 3);
+    assert.strictEqual(r.recibir.length, 4);
     assert.strictEqual(r.entregar.length, 3);
     for (const item of [...r.recibir, ...r.entregar]) {
       assert.strictEqual(item.n, null, `esperaba null en "${item.t}", obtuve ${item.n}`);
@@ -34,17 +34,19 @@ p('filas: con datos parciales mantiene null en lo desconocido y preserva el 0 re
     enRecepcion: 0,
     solicitudes: null
   });
-  assert.deepStrictEqual(r.recibir.map(x => x.n), [0, 0, null]);
+  assert.deepStrictEqual(r.recibir.map(x => x.n), [null, 0, 0, null]);
   assert.deepStrictEqual(r.entregar.map(x => x.n), [null, 5, null]);
 });
 
-p('filas: con datos completos entrega los 6 conteos exactos y sus destinos', () => {
+p('filas: con datos completos entrega los 7 conteos exactos y sus destinos', () => {
   const r = IP.filas({
     resumen: { enCamino: 4, sinConforme: 2, productosAdeudados: 7, sinConfirmar: 3 },
     enRecepcion: 9,
-    solicitudes: 6
+    solicitudes: 6,
+    fueraPlazo: 1
   });
   assert.deepStrictEqual(r.recibir, [
+    { t: 'Órdenes fuera de plazo o con multa detenida', n: 1, ir: 'view-seguimiento-oc', alto: true },
     { t: 'Órdenes en camino', n: 4, ir: 'view-seguimiento-oc' },
     { t: 'Productos esperando en recepción', n: 9, ir: 'view-inventario' },
     { t: 'Órdenes sin recepción conforme', n: 2, ir: 'view-seguimiento-oc' }

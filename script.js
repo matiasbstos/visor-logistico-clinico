@@ -204,6 +204,19 @@ window.escapeHTML = function (str) {
     }[tag] || tag));
 };
 
+/* Control de acceso por rol: lo que un rol no puede abrir tampoco se le ofrece en el menú, en «Accesos» ni en el Inicio.
+   La barrera real son las reglas de Firestore. */
+const VISTAS_BLOQUEADAS = {
+    enfermero: ['view-tendencias', 'view-movimientos', 'view-regularizacion', 'view-historial', 'view-ajustes', 'view-compras', 'view-informes', 'view-bodegas',
+        'view-usuarios', 'view-configuracion', 'view-transferencias', 'view-ubicar', 'view-punto-uso', 'view-erp-adquisiciones', 'view-seguimiento-oc', 'view-proveedores', 'view-correos', 'view-compras-agiles', 'view-ingreso-rapido', 'view-pendientes-entrega', 'view-distribucion-centros', 'view-transitoria', 'view-sustituciones', 'view-solicitudes-insumos', 'view-bultos', 'view-etiquetas', 'view-tags-conteo', 'view-salud-inventario', 'view-bitacora-oc', 'view-duplicados', 'view-actas-entrega', 'view-auditoria', 'view-oxigeno', 'view-errores'],
+    operador: ['view-compras', 'view-usuarios', 'view-configuracion', 'view-errores', 'view-salud-inventario', 'view-tags-conteo']
+};
+(() => {
+    const st = document.createElement('style'); st.id = 'css-acceso-rol';
+    st.textContent = Object.entries(VISTAS_BLOQUEADAS).map(([rol, vistas]) => vistas.map(v => ['target', 'go', 'nav'].map(a => `body[data-user-role="${rol}"] [data-${a}="${v}"]`).join(',')).join(',') + '{display:none!important}').join('\n');
+    document.head.appendChild(st);
+})();
+
 const ROLES_SISTEMA = [
     { id: 'transitoria', label: 'Solo Bodega transitoria (conteo)' },
     { id: 'solicitante', label: 'Solicitante (solo pide insumos)' },
@@ -2150,6 +2163,8 @@ document.addEventListener('DOMContentLoaded', () => {
             'view-salud-inventario': 'Repetidos y salud del inventario',
             'view-solicitudes-insumos': 'Solicitudes recibidas',
             'view-bitacora-oc': 'Bitácora de órdenes',
+            'view-proveedores': 'Proveedores',
+            'view-correos': 'Correos por atender',
             'view-duplicados': 'Revisar productos parecidos',
             'view-errores': 'Directorio',
             'view-manual': 'Manual del Visor',
@@ -2194,12 +2209,6 @@ document.addEventListener('DOMContentLoaded', () => {
 
             let targetItem = document.querySelector(`.sidebar .menu-item[data-target="${hash}"]`);
 
-            // Control de acceso por rol (espejo de las reglas CSS del menú; la barrera real son las reglas de Firestore)
-            const VISTAS_BLOQUEADAS = {
-                enfermero: ['view-tendencias', 'view-movimientos', 'view-regularizacion', 'view-historial', 'view-ajustes', 'view-compras', 'view-informes', 'view-bodegas',
-                            'view-usuarios', 'view-configuracion', 'view-transferencias', 'view-ubicar', 'view-punto-uso', 'view-erp-adquisiciones', 'view-seguimiento-oc', 'view-compras-agiles', 'view-ingreso-rapido', 'view-pendientes-entrega', 'view-distribucion-centros', 'view-transitoria', 'view-sustituciones', 'view-solicitudes-insumos', 'view-bultos', 'view-etiquetas', 'view-tags-conteo', 'view-salud-inventario', 'view-bitacora-oc', 'view-duplicados', 'view-actas-entrega', 'view-auditoria', 'view-oxigeno', 'view-errores'],
-                operador: ['view-compras', 'view-usuarios', 'view-configuracion', 'view-errores', 'view-salud-inventario', 'view-tags-conteo']
-            };
             const rolActual = String(document.body.dataset.userRole || '').toLowerCase();
             // Rol «transitoria»: solo puede ver la Bodega transitoria (cualquier otra vista la devuelve ahí)
             if (rolActual === 'solicitante' && hash !== 'view-solicitud-insumos') {
@@ -2281,6 +2290,10 @@ document.addEventListener('DOMContentLoaded', () => {
                     if (window.SAR_Duplicados) window.SAR_Duplicados.abrir();
                 } else if (hash === 'view-bitacora-oc') {
                     if (window.SAR_Bitacora) window.SAR_Bitacora.abrir();
+                } else if (hash === 'view-correos') {
+                    if (window.SAR_CorreosBandeja) window.SAR_CorreosBandeja.abrir();
+                } else if (hash === 'view-proveedores') {
+                    if (window.SAR_Proveedores) window.SAR_Proveedores.abrir();
                 } else if (hash === 'view-fotos') {
                     if (window.SAR_FotosTel && window.SAR_FotosTel.abrirVista) window.SAR_FotosTel.abrirVista(document.getElementById('fv-root'));
                 } else if (hash === 'view-bultos') {
@@ -2427,6 +2440,7 @@ document.addEventListener('DOMContentLoaded', () => {
                             else { showToast('Cierre de Sesión', 'Enviando cambios pendientes…', 'info'); if (window.SAR_enviarPendientes && !(await window.SAR_enviarPendientes(15000)) && !confirm('Algunos cambios aún no se confirman con el servidor. ¿Salir igual?')) return; }
                             showToast('Cierre de Sesión', 'Cerrando sesión y liberando recursos...', 'warning');
                             clearAllListeners(); // Limpiar memoria antes de salir
+                            if (window.SAR_CorreosBandeja) window.SAR_CorreosBandeja.vaciar();
                             signOut(auth); // Cerramos sesión de Firebase
                         })();
                     } else {
@@ -2460,14 +2474,6 @@ document.addEventListener('DOMContentLoaded', () => {
             if (btn.type === 'submit' && btn.closest('form')) return;
             if (btn.id === 'btn-ia-analisis') return;
 
-            if (btn.classList.contains('page-btn')) {
-                e.preventDefault();
-                const paginationContainer = btn.parentElement;
-                paginationContainer.querySelectorAll('.page-btn').forEach(b => b.classList.remove('active'));
-                if (!btn.querySelector('i')) { btn.classList.add('active'); }
-                showToast('Paginación', 'Cambiando de página de resultados a la número ' + btn.textContent.trim(), 'info');
-                return;
-            }
         });
 
         /* ----------------------------------------------------
@@ -5932,6 +5938,7 @@ document.addEventListener('DOMContentLoaded', () => {
                     };
                 });
 
+                if (typeof XLSX === 'undefined') return showToast('Excel', 'El generador de Excel aún no carga. Revisa la conexión e intenta de nuevo.', 'warning');
                 const ws = XLSX.utils.json_to_sheet(rows);
                 const wb = XLSX.utils.book_new();
                 XLSX.utils.book_append_sheet(wb, ws, "Historial_Movimientos");
@@ -5944,6 +5951,7 @@ document.addEventListener('DOMContentLoaded', () => {
         if (btnExportPdfHistorial) {
             btnExportPdfHistorial.addEventListener('click', () => {
                 if (globalHistoryData.length === 0) return showToast('Error', 'No hay datos para exportar.', 'warning');
+                if (!window.jspdf || !window.jspdf.jsPDF) return showToast('PDF', 'El generador de PDF aún no carga. Revisa la conexión e intenta de nuevo.', 'warning');
                 showToast('Generando', 'El documento PDF se está procesando...', 'info');
 
                 const { jsPDF } = window.jspdf;
@@ -7285,6 +7293,7 @@ document.addEventListener('DOMContentLoaded', () => {
                 });
             }
 
+            if (typeof XLSX === 'undefined') return showToast('Excel', 'El generador de Excel aún no carga. Revisa la conexión e intenta de nuevo.', 'warning');
             const ws = XLSX.utils.json_to_sheet(rows);
             const wb = XLSX.utils.book_new();
             XLSX.utils.book_append_sheet(wb, ws, "Reporte");
@@ -7299,6 +7308,7 @@ document.addEventListener('DOMContentLoaded', () => {
             }
             if (!globalReportData || globalReportData.length === 0) return showToast('Error', 'No hay datos para exportar.', 'warning');
 
+            if (!window.jspdf || !window.jspdf.jsPDF) return showToast('PDF', 'El generador de PDF aún no carga. Revisa la conexión e intenta de nuevo.', 'warning');
             showToast('PDF', 'El resguardo en PDF se está procesando...', 'info');
 
             const { jsPDF } = window.jspdf;
@@ -15080,7 +15090,7 @@ function doGet(e) {
         }
 
         // 1. Transferencia Masiva al Nuevo Google Sheets
-        const btnPushAll = document.getElementById('btn-push-all-to-sheets');
+        const btnPushAll = document.getElementById('btn-push-all-to-sheets-config');
         if (btnPushAll) {
             btnPushAll.addEventListener('click', async () => {
                 const url = (inputSheetsUrl ? inputSheetsUrl.value.trim() : '') || getSheetsUrl();

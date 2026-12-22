@@ -1,10 +1,12 @@
 /* ==========================================================================
-   Bitácora de órdenes de compra (v21.44) — estilo "casos/tickets".
+   Bitácora de órdenes de compra (v21.360) — estilo "casos/tickets".
    Un script de Apps Script, instalado con la cuenta compras.sar@cormumel.cl, revisa el correo
-   (recibidos, enviados y reenviados) 3 veces al día (07:00, 12:00 y 17:00), agrupa los correos por
-   N° de orden (1298355-NNN-XX26) y los clasifica (OC, despacho, guía, factura, reclamo, recepción
-   conforme…). Esta vista los cruza con Seguimiento_OC (pedido / recibido) y arma un caso por orden:
-   estado, faltante, último movimiento y línea de tiempo.
+   automáticamente cada 15 minutos (solo lo nuevo desde la última revisión con margen de 1 día,
+   más una pasada completa de 10 días cada madrugada), agrupa los correos por N° de orden
+   (1298355-NNN-XX26), extrae contactos externos de proveedores (sin guardar cuerpos) y los
+   clasifica (OC, despacho, guía, factura, reclamo, recepción conforme…). Esta vista los cruza
+   con Seguimiento_OC (pedido / recibido) y arma un caso por orden: estado, faltante, último
+   movimiento y línea de tiempo.
    Configuración (URL + token del script) en Contadores/config-bitacora (sin reglas nuevas).
    ========================================================================== */
 (function (window, document) {
@@ -74,7 +76,9 @@
     // ---------------------------------------------------------------
     // Datos
     // ---------------------------------------------------------------
-    let verMas = false, cfg = { url: '', token: '' }, ordenes = [], correos = null, casos = [], filtro = 'TODOS', texto = '', abierto = null, cargando = false, error = '';
+    let verMas = false, cfg = { url: '', token: '' }, ordenes = [], correos = null, casos = [], filtro = 'TODOS', texto = '', abierto = null, cargando = false, error = '', scriptAntiguo = false;
+    const SCRIPT_VERSION_ACTUAL = 5;
+    const marcarVersionScript = (res) => { if (res && res.ok) scriptAntiguo = !(Number(res.scriptVersion) >= SCRIPT_VERSION_ACTUAL); return res; };
     const refCfg = () => fs().doc(fs().collection(db(), 'Contadores'), 'config-bitacora');
     async function cargarCfg() { try { const s = await fs().getDoc(refCfg()); cfg = s.exists() ? { url: s.data().url || '', token: s.data().token || '' } : { url: '', token: '' }; } catch (e) { /* sin config */ } }
     async function cargarOrdenes() { const sn = await fs().getDocs(fs().query(fs().collection(db(), 'Seguimiento_OC'), fs().limit(500))); ordenes = []; sn.forEach(d => ordenes.push({ id: d.id, ...d.data() })); }
@@ -118,21 +122,22 @@
         const chips = [['TODOS', 'Todas', casos.length], ['DISCREPANCIA', 'Discrepancia', conteo('DISCREPANCIA')], ['SIN_GESTION', 'Sin gestión', conteo('SIN_GESTION')], ['PARCIAL', 'Parciales', conteo('PARCIAL')], ['GESTION', 'En gestión', conteo('GESTION')], ['OTROS', 'Para otros centros', casos.filter(FILTROS.OTROS).length], ['COMPARTIDA', 'Compra compartida', casos.filter(FILTROS.COMPARTIDA).length], ['CONFORME', 'Con conforme', casos.filter(FILTROS.CONFORME).length], ['SINCONF', 'Falta conforme', casos.filter(FILTROS.SINCONF).length], ['COMPLETA', 'Completas', conteo('COMPLETA')], ['SOLO_CORREO', 'Solo en correo', conteo('SOLO_CORREO')]];
         r.innerHTML = `
         <div class="page-header mb-24"><div class="page-title"><h2>Bitácora de órdenes</h2>
-            <p>Cada orden como un caso: qué falta, qué se ha gestionado por correo y desde cuándo. ${correos && correos.ultima ? 'Última revisión del correo: <b>' + esc(fechaHora(correos.ultima)) + '</b> (07:00, 12:00 y 17:00).' : ''}</p></div>
-            <div class="page-actions"><button type="button" class="btn btn-outline" id="bit-cfg"><i class="ph-bold ph-gear"></i> Configurar</button><button type="button" class="btn btn-primary" id="bit-act"${cargando ? ' disabled' : ''}><i class="ph-bold ph-arrows-clockwise"></i> ${cargando ? 'Revisando…' : 'Revisar el correo ahora'}</button></div></div>
+            <p>Cada orden como un caso: qué falta, qué se ha gestionado por correo y desde cuándo. ${correos && correos.ultima ? 'Última revisión del correo: <b>' + esc(fechaHora(correos.ultima)) + '</b> (revisión automática cada 15 min).' : ''}</p></div>
+            <div class="page-actions"><button type="button" class="btn btn-outline" id="bit-cfg" data-solo-admin><i class="ph-bold ph-gear"></i> Configurar</button><button type="button" class="btn btn-primary" id="bit-act"${cargando ? ' disabled' : ''}><i class="ph-bold ph-arrows-clockwise"></i> ${cargando ? 'Revisando…' : 'Revisar el correo ahora'}</button></div></div>
         ${error ? `<div class="bit-aviso" role="alert">${esc(error)}</div>` : ''}
-        ${correos && correos.completo === false ? '<div class="bit-aviso">La primera revisión del correo todavía está en curso (es larga): se completa sola en las próximas revisiones de las 07:00, 12:00 y 17:00, o aprieta "Revisar el correo ahora" otra vez.</div>' : ''}
-        ${!correos && !error ? '<div class="bit-aviso">Aún no hay datos del correo. Configura el script (botón "Configurar") para empezar. Mientras tanto se muestran las órdenes del Visor.</div>' : ''}
+        ${scriptAntiguo ? '<div class="bit-aviso">El script de correo está en una versión anterior: un administrador debe abrir «Configurar» y copiar el código nuevo para activar la revisión automática cada 15 min y los contactos de proveedores.</div>' : ''}
+        ${correos && correos.completo === false ? '<div class="bit-aviso">La primera revisión del correo todavía está en curso (es larga): se completa sola en las próximas pasadas automáticas cada 15 min, o aprieta "Revisar el correo ahora" otra vez.</div>' : ''}
+        ${!correos && !error ? '<div class="bit-aviso">Aún no hay datos del correo. Un administrador lo conecta en «Configurar». Mientras tanto se muestran las órdenes del Visor.</div>' : ''}
         <div class="bit-barra bit-barra-q"><input type="search" id="bit-q" class="form-control" placeholder="Buscar por N° de orden o proveedor" value="${esc(texto)}" aria-label="Buscar orden"></div>
         <div class="bit-chips" role="group" aria-label="Filtrar por estado">${chips.map(c => `<button type="button" class="bit-chip${filtro === c[0] ? ' on' : ''}" data-f="${c[0]}">${c[1]} <em>${c[2]}</em></button>`).join('')}</div>
         <p class="bit-ley">Sin gestión = sin correos o más de ${DIAS_SIN_GESTION} días sin movimiento. Discrepancia = la recepción conforme enviada no coincide con lo que el Visor tiene recibido.</p>
-        <div class="bit-lista">${lista.length ? lista.map(c => { const e = ESTADOS[c.estado], pct = c.pedido ? Math.round(c.recibido * 100 / c.pedido) : 0; return `
+        <div class="bit-doble"><div class="bit-lista">${lista.length ? lista.map(c => { const e = ESTADOS[c.estado], pct = c.pedido ? Math.round(c.recibido * 100 / c.pedido) : 0; return `
           <button type="button" class="bit-fila" data-k="${esc(c.clave)}">
             <span class="bit-f1"><strong>${esc(c.clave)}</strong><small>${esc(tipoDe(c.clave))}${c.oc && c.oc.proveedor ? ' · ' + esc(c.oc.proveedor) : ''}</small></span>
             <span class="bit-f2"><span class="bit-est ${e.cls}" ${e.tip ? 'title="' + esc(e.tip) + '"' : ''}><i class="ph-bold ${e.ico}"></i> ${e.txt}</span></span>
             <span class="bit-f3">${c.pedido ? `<span class="bit-barra-av" aria-hidden="true"><i style="width:${pct}%"></i></span><small>${c.recibido}/${c.pedido} u. · ${c.falta ? 'faltan ' + c.falta : 'completo'}</small>` : `<small>Etapa: ${esc(c.etapaActual)}</small>${c.dividida ? '<small class="bit-avf">Posible compra compartida</small>' : ''}`}</span>
             <span class="bit-f4"><small>${c.ultimo ? esc(hace(c.diasSin)) + ' · ' + esc((CLASES[c.ultimo.clase] || CLASES.otro)[1]) : 'Sin correos todavía'}</small>${c.alertas.length ? `<small class="bit-avf"><i class="ph-bold ph-warning-circle"></i> ${c.alertas.length} alerta${c.alertas.length > 1 ? 's' : ''}</small>` : ''}</span></button>`; }).join('') : '<p class="act-hint" style="padding:16px;">No hay órdenes en este filtro.</p>'}</div>
-        <div id="bit-panel"></div>`;
+        <div id="bit-panel"></div></div>`;
         r.querySelectorAll('.bit-chip').forEach(b => b.addEventListener('click', () => { filtro = b.dataset.f; pintar(); }));
         const qi = r.querySelector('#bit-q'); if (qi) qi.addEventListener('input', () => { texto = qi.value; const pos = qi.selectionStart; pintar(); const n = root().querySelector('#bit-q'); if (n) { n.focus(); n.setSelectionRange(pos, pos); } });
         r.querySelectorAll('.bit-fila').forEach(b => b.addEventListener('click', () => { window.__bitOrigen = b; abierto = b.dataset.k; vistaCron = false; panel(); }));
@@ -241,15 +246,16 @@
           ${ev.hilo ? `<a class="bit-gm" target="_blank" rel="noopener" href="https://mail.google.com/mail/?authuser=${encodeURIComponent(CUENTA)}#all/${encodeURIComponent(ev.hilo)}">Abrir en Gmail</a>` : ''}</div></li>`;
     }
     const REDUCE = () => !!(window.matchMedia && window.matchMedia('(prefers-reduced-motion: reduce)').matches);
-    let vistaCron = false;
+    let vistaCron = false, soltarTeclas = null;
     function panel() {
         const c = casos.find(x => x.clave === abierto), p = document.getElementById('bit-panel'); if (!c || !p) return;
-        const e = ESTADOS[c.estado], ev = c.eventos;
+        const acoplada = !!(window.matchMedia && window.matchMedia('(min-width: 1200px)').matches);   /* en pantalla ancha la ficha va al lado de la lista, no encima (v21.363) */
+        const e = ESTADOS[c.estado], ev = c.eventos; if (soltarTeclas) soltarTeclas();
         const porEtapa = [...ETAPAS.map(x => ({ id: x.id, t: x.t, ico: x.ico })), { id: 'consultas', t: 'Consultas, reclamos y otros', ico: 'ph-chat-circle' }].map(x => ({ ...x, evs: ev.filter(y => etapaDeEv(y) === x.id) }));
         const EST = { hecho: ['ph-check-circle', 'Listo'], curso: ['ph-circle-half', 'En curso'], pend: ['ph-clock', 'Pendiente'], alerta: ['ph-warning-octagon', 'Revisar'], nd: ['ph-minus-circle', 'Sin datos'] };
         const hall = ['bad', 'warn', 'info', 'ok'].map(n => ({ n, items: c.hallazgos.filter(h => h.nivel === n) })).filter(g => g.items.length);
-        p.innerHTML = `<div class="bit-full" role="dialog" aria-modal="true" aria-labelledby="bit-h3" tabindex="-1">
-          <header class="bit-fh"><button type="button" class="btn btn-outline" id="bit-x"><i class="ph-bold ph-arrow-left"></i> Volver a la lista</button>
+        p.innerHTML = `<div class="bit-full" ${/* guardian-ok: constante */ acoplada ? 'role="region"' : 'role="dialog" aria-modal="true"'} aria-labelledby="bit-h3" tabindex="-1">
+          <header class="bit-fh"><button type="button" class="btn btn-outline" id="bit-x"><i class="ph-bold ph-${/* guardian-ok: constante */ acoplada ? 'x' : 'arrow-left'}"></i> ${/* guardian-ok: constante */ acoplada ? 'Cerrar ficha' : 'Volver a la lista'}</button>
             <div class="bit-ft"><h3 id="bit-h3">${esc(c.clave)}</h3><small>${esc(tipoDe(c.clave))}${c.oc && c.oc.proveedor ? ' · ' + esc(c.oc.proveedor) : ''}</small></div>
             <span class="bit-est ${e.cls}"><i class="ph-bold ${e.ico}"></i> ${e.txt}</span>${(() => { const g = c.hallazgos.filter(h => h.nivel === 'bad').length, w = c.hallazgos.filter(h => h.nivel === 'warn').length; return g || w ? `<span class="bit-etp">${g} discrepancia${g === 1 ? '' : 's'} · ${w} por revisar</span>` : ''; })()}
             ${c.oc ? '<button type="button" class="btn btn-outline" id="bit-ir"><i class="ph-bold ph-arrow-square-out"></i> Abrir en Seguimiento de OC</button>' : ''}</header>
@@ -266,48 +272,95 @@
               ${c.productos.length ? `<h5 class="bit-h5">Qué falta recibir al SAR (${c.productos.length})</h5><div class="bit-sc" tabindex="0" role="region" aria-label="Tabla de detalle"><table class="bit-tabla"><thead><tr><th scope="col">Producto</th><th scope="col">Pedido</th><th scope="col">Recibido</th><th scope="col">Falta</th></tr></thead><tbody>${c.productos.map(x => `<tr><td>${esc(x.producto)}</td><td>${x.pedido}</td><td>${x.recibido}</td><td><b>${x.pendiente}</b></td></tr>`).join('')}</tbody></table></div>` : ''}</section>
           </div></div>`;
         animarRuta(p);
-        const dr = p.querySelector('.bit-full'), origen = window.__bitOrigen || null; document.body.style.overflow = 'hidden';
-        const cerrar = () => { document.removeEventListener('keydown', teclas); document.body.style.overflow = ''; abierto = null; p.innerHTML = ''; if (origen && document.contains(origen)) origen.focus(); };
+        const dr = p.querySelector('.bit-full'), origen = window.__bitOrigen || null; document.body.style.overflow = acoplada ? '' : 'hidden'; const doble = p.closest('.bit-doble'); if (doble) { doble.classList.toggle('abierta', acoplada); doble.querySelectorAll('.bit-fila').forEach(b => { if (b.dataset.k === abierto) b.setAttribute('aria-current', 'true'); else b.removeAttribute('aria-current'); }); }
+        const cerrar = () => { document.removeEventListener('keydown', teclas); document.body.style.overflow = ''; abierto = null; p.innerHTML = ''; if (doble) { doble.classList.remove('abierta'); doble.querySelectorAll('[aria-current]').forEach(b => b.removeAttribute('aria-current')); } if (origen && document.contains(origen)) origen.focus(); };
         const teclas = (k) => {
-            if (k.key === 'Escape') { cerrar(); return; }
-            if (k.key !== 'Tab') return;
+            if (!document.contains(dr)) { document.removeEventListener('keydown', teclas); return; }
+            if (k.key === 'Escape') { if (dr.offsetParent === null || document.querySelector('.bit-modal')) return; cerrar(); return; }
+            if (k.key !== 'Tab' || acoplada) return;
             const fs2 = [...dr.querySelectorAll('button, a[href], summary, input')].filter(el => el.offsetParent !== null); if (!fs2.length) return;
             const a0 = fs2[0], z = fs2[fs2.length - 1];
             if (k.shiftKey && (document.activeElement === a0 || document.activeElement === dr)) { k.preventDefault(); z.focus(); } else if (!k.shiftKey && document.activeElement === z) { k.preventDefault(); a0.focus(); }
         };
-        document.addEventListener('keydown', teclas);
+        document.addEventListener('keydown', teclas); soltarTeclas = () => { document.removeEventListener('keydown', teclas); soltarTeclas = null; };
         p.querySelector('#bit-x').addEventListener('click', cerrar);
         p.querySelectorAll('.bit-seg button').forEach(b => b.addEventListener('click', () => { vistaCron = b.dataset.v === 'cron'; const y = dr.querySelector('.bit-fb').scrollTop; document.removeEventListener('keydown', teclas); panel(); const n = document.querySelector('.bit-fb'); if (n) n.scrollTop = y; const nb = document.querySelector('.bit-seg button.on'); if (nb) nb.focus(); }));
         p.querySelectorAll('.bit-fnav a').forEach(a => a.addEventListener('click', (k) => { k.preventDefault(); const t = p.querySelector(a.getAttribute('href')); if (t) t.scrollIntoView({ behavior: REDUCE() ? 'auto' : 'smooth', block: 'start' }); }));
         p.querySelectorAll('[data-ev]').forEach(a => a.addEventListener('click', (k) => { k.preventDefault(); const t = document.getElementById('ev-' + a.dataset.ev); if (t) { const g = t.closest('details'); if (g) g.open = true; t.tabIndex = -1; t.focus({ preventScroll: true }); t.scrollIntoView({ behavior: REDUCE() ? 'auto' : 'smooth', block: 'center' }); t.classList.add('bit-flash'); setTimeout(() => t.classList.remove('bit-flash'), 1800); } }));
         const ir = p.querySelector('#bit-ir'); if (ir) ir.addEventListener('click', () => { const so = window.SAR_SeguimientoOC; const m = document.querySelector('.menu-item[data-target="view-seguimiento-oc"]'); cerrar(); if (m) m.click(); if (so && so.abrirCuando) so.abrirCuando(c.oc.id); });
-        p.querySelector('#bit-x').focus();
+        if (!acoplada) p.querySelector('#bit-x').focus();
     }
 
     // ---------------------------------------------------------------
     // Configuración + código del script
     // ---------------------------------------------------------------
-    const SCRIPT_BITACORA = String.raw`// Bitácora de órdenes de compra · Visor Logístico SAR
-// 1) Entra a script.google.com CON LA CUENTA compras.sar@cormumel.cl y crea un proyecto nuevo.
-// 2) Pega este código, cambia el TOKEN por una clave larga (la misma que pondrás en el Visor).
-// 3) Ejecuta la función "instalar" (Google pedirá permisos de lectura del correo y de Drive: Aceptar).
-//    Eso programa la revisión a las 07:00, 12:00 y 17:00 y hace la primera revisión.
-// 4) Implementar > Nueva implementación > Aplicación web · Ejecutar como: Yo · Acceso: Cualquier persona.
-//    Copia la URL en el Visor (Bitácora > Configurar).
+    const SCRIPT_BITACORA = String.raw`// Bitácora de órdenes de compra, contactos, Mercado Público y avisos · Visor Logístico SAR (v5)
+// 1) Entra a script.google.com CON LA CUENTA compras.sar@cormumel.cl y abre (o crea) el proyecto.
+// 2) Pega este código, deja el mismo TOKEN largo que pusiste en el Visor.
+// 3) (Opcional Mercado Público) Configuración del proyecto > Propiedades de la secuencia de comandos > agrega MP_TICKET con tu ticket (NUNCA lo pegues en el código).
+// 4) Resumen diario de correos pendientes (08:30, días hábiles): sale desde compras.sar a las direcciones de CORREO_AVISOS. Para apagarlo, déjalo vacío: ''.
+// 5) Ejecuta la función "instalar" y acepta los permisos. Borra disparadores antiguos y programa: correo cada 15 min, pasada 10d a las 03:00, Mercado Público 07/12/17 h y avisos 08:30 días hábiles.
+// 6) Implementar > Administrar implementaciones > Editar > Nueva versión > Implementar (mantiene la misma URL).
 const TOKEN = 'CAMBIA-ESTE-TOKEN-POR-UNA-CLAVE-LARGA';
+const TOKEN_BANDEJA = 'SIN-ACTIVAR';     // clave aparte de «Correos por atender»: solo la conoce el administrador del Visor
+const CORREO_AVISOS = 'matias.bustos@cormumel.cl,compras.sar@cormumel.cl,mariel.quintanilla@cormumel.cl';   // vacío = apagado
+const CORREOS_AVISOS_PERMITIDOS = ['compras.sar@cormumel.cl', 'matias.bustos@cormumel.cl', 'mariel.quintanilla@cormumel.cl'];   // cualquier otra dirección detiene el envío
+const FERIADOS_CL = [];                  // el Visor los pone al copiar el código
+const URL_CORREOS_VISOR = 'https://sarinventario.web.app/#view-correos';
+const SCRIPT_VERSION = 5;
 const UNIDAD = '1298355';                 // unidad de compra: las órdenes son 1298355-NNN-XX26
 const DIAS_PRIMERA_VEZ = 150;             // cuánto hacia atrás mira la primera vez
-const ARCHIVO = 'visor_bitacora_oc_v2.json';   // v2: vuelve a revisar todo con la lectura por hilo y memo/SDC/CDP
+const DIAS_PASADA_DIARIA = 10;            // pasada completa de madrugada
+const ARCHIVO = 'visor_bitacora_oc_v2.json';   // conserva todos los datos ya guardados y suma contactos{}
+const ARCHIVO_MERCADO = 'visor_mercado_v1.json';
 const ZONA = 'America/Santiago';
+const MIN_ACTUALIZAR_MS = 60000;          // mínimo 60 s entre revisiones incrementales desde el Visor
+const CORTE_ACTUALIZAR_MS = 20000;        // corte seguro (20 s) para la acción "actualizar"
+const CORTE_FONDO_MS = 270000;            // corte de seguridad (4,5 min) para disparadores en segundo plano
+const CACHE_MP_MS = 6 * 60 * 60 * 1000;   // caché de 6 horas para Mercado Público
+const MIN_FORZAR_MP_MS = 60 * 1000;       // mínimo 60 s cuando llega forzar: true
+const MP_DIAS_VENTANA = 90;               // solo órdenes no cerradas de los últimos 90 días
+const MP_MAX_PASADA = 150;                // máximo 150 consultas por pasada programada
+const MP_PAUSA_MS = 300;                  // 300 ms entre consultas a Mercado Público
 const RE_OC = new RegExp(UNIDAD.slice(0, 4) + '-?' + UNIDAD.slice(4) + '-(\\d{1,5})-([A-Za-z]{1,3}\\d{2})', 'g');
+const RE_OC_MP = /^1298355-\d{1,5}-[A-Z]{2}\d{2}$/;
+const MP_ESTADOS = {
+  4: 'enviada',
+  5: 'en proceso',
+  6: 'aceptada',
+  9: 'cancelada',
+  12: 'recepción conforme',
+  13: 'pendiente de recepcionar',
+  14: 'recepcionada parcialmente',
+  15: 'recepción conforme incompleta'
+};
+const MP_CERRADAS = { 9: 1, 12: 1 };
+const DOMINIOS_EXCLUIDOS = ['cormumel.cl', 'vivirsalud.cl', 'mercadopublico.cl', 'chilecompra.cl'];
+const RE_NOREPLY = /^(?:no[-_.]?reply|no[-_.]?responder|do[-_.]?not[-_.]?reply|mailer[-_.]?daemon|postmaster|notificaci|notifications?|avisos?|sistema|bounce|auto)/i;
 
 function instalar() {
-  ScriptApp.getProjectTriggers().forEach(function (t) { if (t.getHandlerFunction() === 'revisar') ScriptApp.deleteTrigger(t); });
-  [7, 12, 17].forEach(function (h) { ScriptApp.newTrigger('revisar').timeBased().everyDays(1).atHour(h).inTimezone(ZONA).create(); });
+  ScriptApp.getProjectTriggers().forEach(function (t) {
+    const fn = t.getHandlerFunction();
+    if (fn === 'revisar' || fn === 'revisarDiario' || fn === 'revisarIncremental' || fn === 'revisarMercado' || fn === 'resumenPendientes' || fn === 'enviarResumenPendientes') ScriptApp.deleteTrigger(t);
+  });
+  ScriptApp.newTrigger('revisar').timeBased().everyMinutes(15).create();
+  ScriptApp.newTrigger('revisarDiario').timeBased().everyDays(1).atHour(3).inTimezone(ZONA).create();
+  [7, 12, 17].forEach(function (h) {
+    ScriptApp.newTrigger('revisarMercado').timeBased().everyDays(1).atHour(h).inTimezone(ZONA).create();
+  });
+  ScriptApp.newTrigger('enviarResumenPendientes').timeBased().everyDays(1).atHour(8).nearMinute(30).inTimezone(ZONA).create();
   revisar();
 }
-function archivo_() { const it = DriveApp.getFilesByName(ARCHIVO); return it.hasNext() ? it.next() : DriveApp.createFile(ARCHIVO, '{"ultima":"","ocs":{},"sueltos":[]}', 'application/json'); }
-function leer_() { try { const d = JSON.parse(archivo_().getBlob().getDataAsString()); d.ocs = d.ocs || {}; d.sueltos = d.sueltos || []; return d; } catch (e) { return { ultima: '', ocs: {}, sueltos: [] }; } }
+function revisar() { const d = revisar_({ completo10d: false, maxMs: CORTE_FONDO_MS }); if (bandejaActiva_()) { try { bandeja_(); } catch (e) { console.error(e); } } return d; }
+function revisarDiario() { return revisar_({ completo10d: true, maxMs: CORTE_FONDO_MS }); }
+function archivo_() { const it = DriveApp.getFilesByName(ARCHIVO); return it.hasNext() ? it.next() : DriveApp.createFile(ARCHIVO, '{"ultima":"","ocs":{},"sueltos":[],"contactos":{}}', 'application/json'); }
+function leer_() {
+  try {
+    const d = JSON.parse(archivo_().getBlob().getDataAsString());
+    d.ocs = d.ocs || {}; d.sueltos = d.sueltos || []; d.contactos = d.contactos || {};
+    return d;
+  } catch (e) { return { ultima: '', ocs: {}, sueltos: [], contactos: {} }; }
+}
 function guardar_(d) { archivo_().setContent(JSON.stringify(d)); }
 function sinAcentos_(t) { return String(t || '').normalize('NFD').replace(/[̀-ͯ]/g, '').toLowerCase(); }
 function clavesEn_(texto) {
@@ -335,65 +388,509 @@ function clasificar_(asunto, cuerpo) {
   if (/orden de compra|\boc\b|aceptacion de orden|orden aceptada/.test(t)) return 'oc_enviada';
   return 'otro';
 }
-function limpiar_(c) {
+function lineasSinCita_(c) {
   const lineas = String(c || '').split(/\r?\n/), out = [];
   for (let i = 0; i < lineas.length; i++) {
     const l = lineas[i].trim();
-    if (/^>/.test(l) || /^(el|on) .+(escribi|wrote)/i.test(l) || /^-{2,}\s*(mensaje|forwarded|original)/i.test(l) || /^de:\s/i.test(l) && out.length > 2) break;
+    if (/^>/.test(l) || /^(el|on) .+(escribi|wrote)/i.test(l) || /^-{2,}\s*(mensaje|forwarded|original)/i.test(l) || (/^de:\s/i.test(l) && out.length > 2)) break;
     if (l) out.push(l);
   }
-  return out.join(' ').replace(/\s+/g, ' ').slice(0, 450);
+  return out;
 }
-function revisar() {
-  const t0 = Date.now(), d = leer_(), dias = d.completo ? 10 : DIAS_PRIMERA_VEZ, corto = false, yo = Session.getEffectiveUser().getEmail().toLowerCase();
-  const vistos = {};
-  Object.keys(d.ocs).forEach(function (k) { d.ocs[k].eventos.forEach(function (e) { vistos[e.id] = 1; }); });
-  d.sueltos.forEach(function (e) { vistos[e.id] = 1; });
-  for (let ini = 0; ini < 2000; ini += 100) {
-    if (Date.now() - t0 > 270000) { corto = true; break; }
-    const hilos = GmailApp.search('newer_than:' + dias + 'd', ini, 100);
-    if (!hilos.length) break;
-    const grupos = GmailApp.getMessagesForThreads(hilos);
-    for (let i = 0; i < grupos.length; i++) {
-      const msgs = grupos[i]; if (msgs.every(function (m) { return vistos[m.getId()]; })) continue;
-      const asuntoHilo = hilos[i].getFirstMessageSubject() || '';
-      // 1) se lee TODO el hilo: si un mensaje nombra la orden (o el memo/SDC), los demás del hilo (respuestas sin citar) quedan asociados
-      const info = msgs.map(function (m) {
-        const asunto = m.getSubject() || '', cuerpo = (m.getPlainBody() || '').slice(0, 20000), adj = m.getAttachments({ includeInlineImages: false }).map(function (a) { return a.getName(); });
-        return { m: m, asunto: asunto, cuerpo: cuerpo, adj: adj, texto: asuntoHilo + '\n' + asunto + '\n' + cuerpo + '\n' + adj.join('\n') };
-      });
-      const claves = {}, refs = { memo: [], sdc: [], cdp: [] };
-      info.forEach(function (x) { clavesEn_(x.texto).forEach(function (k) { claves[k] = 1; }); refsEn_(x.texto, refs); });
-      const listaClaves = Object.keys(claves), hayRefs = refs.memo.length + refs.sdc.length + refs.cdp.length > 0;
-      if (!listaClaves.length && !hayRefs) continue;
-      info.forEach(function (x) {
-        const m = x.m, id = m.getId(); if (vistos[id]) return;
-        const de = m.getFrom() || '', clase = clasificar_(x.asunto, x.cuerpo), tx = sinAcentos_(x.asunto + ' ' + x.cuerpo.slice(0, 3000));
-        const ev = { id: id, fecha: m.getDate().toISOString(), dir: sinAcentos_(de).indexOf(yo) >= 0 ? 'ENVIADO' : 'RECIBIDO', reenviado: /^\s*(fwd?|rv|reenv)\s*:/i.test(x.asunto), de: de, para: m.getTo() || '', cc: m.getCc() || '', asunto: x.asunto.slice(0, 200), resumen: limpiar_(x.cuerpo), adjuntos: x.adj.slice(0, 8), hilo: hilos[i].getId(), clase: clase, refs: refs, porHilo: clavesEn_(x.texto).length === 0 && listaClaves.length > 0, declara: clase === 'recepcion_conforme' ? (/parcial/.test(tx) ? 'PARCIAL' : (/total|completa|integra/.test(tx) ? 'TOTAL' : '')) : '' };
-        if (listaClaves.length) listaClaves.forEach(function (k) { (d.ocs[k] = d.ocs[k] || { eventos: [] }).eventos.push(ev); });
-        else { d.sueltos.push(ev); if (d.sueltos.length > 4000) d.sueltos.shift(); }   // correos que solo traen memo/SDC/CDP: el Visor los asocia a la orden
-        vistos[id] = 1;
-      });
-    }
+function limpiar_(c) { return textoBandeja_(c).replace('[[REENVIADO]]', '\n').slice(0, 700); }   // conserva los párrafos y el correo reenviado; sin enlaces
+function correoExcluido_(email) {
+  const e = String(email || '').trim().toLowerCase();
+  const p = e.split('@'); if (p.length !== 2 || !p[0] || !p[1]) return true;
+  if (RE_NOREPLY.test(p[0])) return true;
+  for (let i = 0; i < DOMINIOS_EXCLUIDOS.length; i++) {
+    const dom = DOMINIOS_EXCLUIDOS[i];
+    if (p[1] === dom || p[1].slice(-(dom.length + 1)) === '.' + dom) return true;
   }
-  d.ultima = new Date().toISOString(); if (!corto) d.completo = true; guardar_(d); return d;   // si se acabó el tiempo, la próxima revisión sigue con lo que falta
+  return false;
 }
+function parseRemitente_(raw) {
+  const s = String(raw || '').trim();
+  const m = /([^<>\s,;"]+@[^<>\s,;"]+\.[a-z]{2,})/i.exec(s);
+  if (!m) return { correo: '', nombre: '' };
+  const correo = m[1].toLowerCase();
+  let nombre = s.replace(m[0], '').replace(/[<>"]/g, '').replace(/\s+/g, ' ').trim();
+  if (nombre.indexOf('@') >= 0 || nombre.length < 2) nombre = '';
+  return { correo: correo, nombre: nombre.slice(0, 90) };
+}
+function normalizarTelefonoCL_(raw) {
+  let d = String(raw || '').replace(/\D/g, '');
+  if (d.indexOf('0056') === 0) d = d.slice(2);
+  if (d.indexOf('56') === 0 && d.length === 11) d = d.slice(2);
+  if (d.length !== 9) return '';
+  if (d[0] === '9') return '+56 9 ' + d.slice(1, 5) + ' ' + d.slice(5);
+  if (d[0] === '2') return '+56 2 ' + d.slice(1, 5) + ' ' + d.slice(5);
+  if (/^[3-7]/.test(d[0])) return '+56 ' + d.slice(0, 2) + ' ' + d.slice(2, 5) + ' ' + d.slice(5);
+  return '';
+}
+function telefonosEn_(texto) {
+  const out = [], vistos = {};
+  const add = function (r) { const t = normalizarTelefonoCL_(r); if (t && !vistos[t] && out.length < 6) { vistos[t] = 1; out.push(t); } };
+  const re56 = /(?:\+?56[\s.\-()]*)?(?:\(?0?9\)?[\s.\-]*\d{4}[\s.\-]*\d{4}|\(?0?2\)?[\s.\-]*\d{4}[\s.\-]*\d{4})/g;
+  let m;
+  while ((m = re56.exec(texto)) !== null) {
+    const raw = m[0];
+    const tiene56 = /\+?56/.test(raw);
+    const ctx = texto.slice(Math.max(0, m.index - 22), m.index);
+    if (!tiene56 && !/(?:tel|fono|cel|m[oó]vil|whats|wsp|contacto|llamar|mesa|central|anexo|\(\d\)|\s\d{4}[\s.\-]\d{4})/i.test(ctx + raw)) continue;
+    add(raw);
+  }
+  const reReg = /\+56[\s.\-()]*([3-7]\d)[\s.\-)]*(\d{3,4})[\s.\-]*(\d{4})/g;
+  while ((m = reReg.exec(texto)) !== null) add('56' + m[1] + m[2] + m[3]);
+  return out;
+}
+function cargoEn_(lineas) {
+  const cola = lineas.slice(Math.max(0, lineas.length - 18));
+  const reTit = /\b(ejecutiv[oa]|jef[ea]|coordinador[a]?|asistente|gerente|vendedor[a]?|encargad[oa]|key\s+account|\bkam\b|analista|supervisor[a]?|representante|director[a]?|administrativ[oa])\b/i;
+  const reArea = /\b(despacho|facturaci[oó]n|cobranza|log[ií]stica|licitaciones|ventas|comercial|atenci[oó]n\s+a\s+clientes?)\b/i;
+  let area = '';
+  for (let i = 0; i < cola.length; i++) {
+    const l = cola[i].replace(/^[\s\-–•|·]+|[\s\-–•|·]+$/g, '');
+    if (!l || l.length < 4 || l.length > 80 || /@|https?:\/\/|www\.|\d{7,}/i.test(l)) continue;
+    if (/^(saludos|atentamente|atte|estimad|gracias|favor|adjunto|env[ií]o|re:|fwd?:)/i.test(l)) continue;
+    if (reTit.test(l)) return l;
+    if (!area && reArea.test(l)) area = l;
+  }
+  return area;
+}
+function registrarContacto_(d, m, cuerpo, ordenes) {
+  const rem = parseRemitente_(m.getFrom() || '');
+  if (!rem.correo || correoExcluido_(rem.correo)) return false;
+  const lineas = lineasSinCita_(cuerpo);
+  const textoCompleto = lineas.join('\n');
+  const tels = telefonosEn_(textoCompleto);
+  const cargo = cargoEn_(lineas);
+  const fecha = m.getDate().toISOString();
+  const prev = d.contactos[rem.correo];
+  let cambio = false;
+  if (!prev) {
+    d.contactos[rem.correo] = { correo: rem.correo, nombre: rem.nombre, cargo: cargo, telefonos: tels, ordenes: (ordenes || []).slice(0, 40), primeraFecha: fecha, ultimaFecha: fecha };
+    return true;
+  }
+  if (!prev.nombre && rem.nombre) { prev.nombre = rem.nombre; cambio = true; }
+  if (!prev.cargo && cargo) { prev.cargo = cargo; cambio = true; }
+  prev.telefonos = prev.telefonos || [];
+  tels.forEach(function (t) { if (prev.telefonos.indexOf(t) < 0 && prev.telefonos.length < 6) { prev.telefonos.push(t); cambio = true; } });
+  prev.ordenes = prev.ordenes || [];
+  (ordenes || []).forEach(function (oc) { if (prev.ordenes.indexOf(oc) < 0) { prev.ordenes.unshift(oc); if (prev.ordenes.length > 40) prev.ordenes.pop(); cambio = true; } });
+  if (!prev.ultimaFecha || fecha > prev.ultimaFecha) { prev.ultimaFecha = fecha; cambio = true; }
+  if (!prev.primeraFecha || fecha < prev.primeraFecha) { prev.primeraFecha = fecha; cambio = true; }
+  return cambio;
+}
+function consultaIncremental_(d, completo10d) {
+  if (!d.completo) return 'newer_than:' + DIAS_PRIMERA_VEZ + 'd';
+  if (completo10d) return 'newer_than:' + DIAS_PASADA_DIARIA + 'd';
+  const ms = Date.parse(d.ultima || '');
+  if (!isFinite(ms)) return 'newer_than:2d';
+  const desde = new Date(ms - 86400000);   // margen de 1 día para respuestas en hilos
+  return 'after:' + Utilities.formatDate(desde, ZONA, 'yyyy/MM/dd');
+}
+function revisar_(opts) {
+  opts = opts || {};
+  const lock = LockService.getScriptLock();
+  if (!lock.tryLock(5000)) return leer_();
+  try {
+    const t0 = Date.now(), maxMs = Number(opts.maxMs) || CORTE_FONDO_MS;
+    const d = leer_(), yo = Session.getEffectiveUser().getEmail().toLowerCase();
+    const consulta = consultaIncremental_(d, !!opts.completo10d);
+    let corto = false, huboCambios = false;
+    const vistos = {};
+    Object.keys(d.ocs).forEach(function (k) { d.ocs[k].eventos.forEach(function (e) { vistos[e.id] = 1; }); });
+    d.sueltos.forEach(function (e) { vistos[e.id] = 1; });
+    for (let ini = 0; ini < 2000; ini += 100) {
+      if (Date.now() - t0 > maxMs) { corto = true; break; }
+      const hilos = GmailApp.search(consulta, ini, 100);
+      if (!hilos.length) break;
+      const grupos = GmailApp.getMessagesForThreads(hilos);
+      for (let i = 0; i < grupos.length; i++) {
+        if (Date.now() - t0 > maxMs) { corto = true; break; }
+        const msgs = grupos[i]; if (msgs.every(function (m) { return vistos[m.getId()]; })) continue;
+        const asuntoHilo = hilos[i].getFirstMessageSubject() || '';
+        const info = msgs.map(function (m) {
+          const asunto = m.getSubject() || '', cuerpo = (m.getPlainBody() || '').slice(0, 20000), adj = m.getAttachments({ includeInlineImages: false }).map(function (a) { return a.getName(); });
+          return { m: m, asunto: asunto, cuerpo: cuerpo, adj: adj, texto: asuntoHilo + '\n' + asunto + '\n' + cuerpo + '\n' + adj.join('\n') };
+        });
+        const claves = {}, refs = { memo: [], sdc: [], cdp: [] };
+        info.forEach(function (x) { clavesEn_(x.texto).forEach(function (k) { claves[k] = 1; }); refsEn_(x.texto, refs); });
+        const listaClaves = Object.keys(claves), hayRefs = refs.memo.length + refs.sdc.length + refs.cdp.length > 0;
+        if (!listaClaves.length && !hayRefs) continue;
+        info.forEach(function (x) {
+          const m = x.m, id = m.getId();
+          if (registrarContacto_(d, m, x.cuerpo, listaClaves)) huboCambios = true;
+          if (vistos[id]) return;
+          const de = m.getFrom() || '', clase = clasificar_(x.asunto, x.cuerpo), tx = sinAcentos_(x.asunto + ' ' + x.cuerpo.slice(0, 3000));
+          const ev = { id: id, fecha: m.getDate().toISOString(), dir: sinAcentos_(de).indexOf(yo) >= 0 ? 'ENVIADO' : 'RECIBIDO', reenviado: /^\s*(fwd?|rv|reenv)\s*:/i.test(x.asunto), de: de, para: m.getTo() || '', cc: m.getCc() || '', asunto: x.asunto.slice(0, 200), resumen: limpiar_(x.cuerpo), adjuntos: x.adj.slice(0, 8), hilo: hilos[i].getId(), clase: clase, refs: refs, porHilo: clavesEn_(x.texto).length === 0 && listaClaves.length > 0, declara: clase === 'recepcion_conforme' ? (/parcial/.test(tx) ? 'PARCIAL' : (/total|completa|integra/.test(tx) ? 'TOTAL' : '')) : '' };
+          if (listaClaves.length) listaClaves.forEach(function (k) { (d.ocs[k] = d.ocs[k] || { eventos: [] }).eventos.push(ev); });
+          else { d.sueltos.push(ev); if (d.sueltos.length > 4000) d.sueltos.shift(); }
+          vistos[id] = 1; huboCambios = true;
+        });
+      }
+      if (corto) break;
+    }
+    const ahora = new Date().toISOString();
+    const props = PropertiesService.getScriptProperties();
+    props.setProperty('ULTIMA_REV_ISO', ahora);
+    props.setProperty('ULTIMA_ACT_MS', String(Date.now()));
+    if (!corto && !d.completo) { d.completo = true; huboCambios = true; }
+    if (huboCambios) { d.ultima = ahora; guardar_(d); }
+    return d;
+  } finally { lock.releaseLock(); }
+}
+// ---------- «Correos por atender»: hilos recientes de la bandeja y de los enviados (solo lectura) ----------
+const ARCHIVO_BANDEJA = 'visor_bandeja_v1.json', DIAS_BANDEJA = 30, MAX_HILOS_BANDEJA = 150, MAX_MSJ_BANDEJA = 6;
+const CONSULTA_BANDEJA = 'newer_than:' + DIAS_BANDEJA + 'd {in:inbox in:sent} -from:datosgestionsaraera@gmail.com -category:promotions -category:social -in:chats';
+function bandejaActiva_() { return TOKEN_BANDEJA.length >= 24; }
+function archivoBandeja_() { const it = DriveApp.getFilesByName(ARCHIVO_BANDEJA); return it.hasNext() ? it.next() : DriveApp.createFile(ARCHIVO_BANDEJA, '{"ms":0,"hilos":[]}', 'application/json'); }
+function leerBandeja_() { try { const d = JSON.parse(archivoBandeja_().getBlob().getDataAsString()); return { ms: Number(d.ms) || 0, hilos: d.hilos || [] }; } catch (e) { return { ms: 0, hilos: [] }; } }
+// Texto propio del correo (sin las citas) y, si es un reenvío, también el correo reenviado: ahí suele venir la pregunta. Sin enlaces: pueden traer claves de acceso.
+function textoBandeja_(cuerpo) {
+  const cita = function (l) { return /^>/.test(l) || /^(el|on) .+(escribi|wrote)/i.test(l) || /^(el|on) (lun|mar|mi[eé]|jue|vie|s[aá]b|dom|mon|tue|wed|thu|fri|sat|sun)[a-z.]*,? .*\d{4}/i.test(l); };
+  const corte = /^-{2,}\s*(mensaje|forwarded|original)/i, lineas = String(cuerpo || '').split(/\r?\n/), propio = [], reenv = [];
+  let i = 0;
+  for (; i < lineas.length; i++) { const l = lineas[i].trim(); if (corte.test(l) || cita(l)) break; propio.push(l); }
+  if (i < lineas.length && corte.test(lineas[i].trim())) {
+    for (i++; i < lineas.length && !lineas[i].trim(); i++) { /* líneas en blanco */ }
+    for (; i < lineas.length && lineas[i].trim(); i++) { /* encabezado del reenvío: De, Fecha, Asunto, Para */ }
+    for (; i < lineas.length; i++) { const l = lineas[i].trim(); if (corte.test(l) || cita(l)) break; reenv.push(l); }
+  }
+  const limpio = function (a) { return a.join('\n').replace(/<?https?:\/\/\S+/gi, '').replace(/\[(image|cid)[^\]]*\]/gi, '').replace(/[ \t]+/g, ' ').replace(/\n{3,}/g, '\n\n').trim(); };
+  const r = limpio(reenv);
+  return (limpio(propio).slice(0, 1500) + (r ? '\n[[REENVIADO]]\n' + r.slice(0, 1200) : '')).trim();
+}
+// Marcas de las personas (resuelto, en espera, prioridad): las manda el Visor de un administrador. Aquí solo sirven para no repetir en el resumen lo ya resuelto.
+const ARCHIVO_MARCAS = 'visor_marcas_v1.json';
+function archivoMarcas_() { const it = DriveApp.getFilesByName(ARCHIVO_MARCAS); return it.hasNext() ? it.next() : DriveApp.createFile(ARCHIVO_MARCAS, '{}', 'application/json'); }
+function leerMarcas_() { try { const m = JSON.parse(archivoMarcas_().getBlob().getDataAsString()); return m && typeof m === 'object' ? m : {}; } catch (e) { return {}; } }
+function guardarMarcas_(m) {
+  const out = {}, t = function (v, n) { return String(v == null ? '' : v).slice(0, n); };
+  Object.keys(m || {}).slice(0, 400).forEach(function (k) { const x = m[k]; if (/^[A-Za-z0-9_-]{6,40}$/.test(k) && x && typeof x === 'object') out[k] = { estado: t(x.estado, 12), hastaMsg: t(x.hastaMsg, 40), fecha: t(x.fecha, 10), prioridad: Number(x.prioridad) || 0, revisar: t(x.revisar, 10), desde: t(x.desde, 10), visto: t(x.visto, 40) }; });
+  archivoMarcas_().setContent(JSON.stringify(out)); return Object.keys(out).length;
+}
+function bandeja_() {
+  const prev = leerBandeja_(); if (Date.now() - prev.ms < MIN_ACTUALIZAR_MS) return prev;
+  const lock = LockService.getScriptLock(); if (!lock.tryLock(5000)) return prev;
+  try {
+    const t0 = Date.now(), yo = Session.getEffectiveUser().getEmail().toLowerCase(), antes = {}, out = [];
+    prev.hilos.forEach(function (h) { antes[h.hilo] = h; });
+    for (let ini = 0; ini < MAX_HILOS_BANDEJA; ini += 50) {
+      const lote = GmailApp.search(CONSULTA_BANDEJA, ini, 50); if (!lote.length) break;
+      for (let k = 0; k < lote.length; k++) {
+        const t = lote[k], id = t.getId(), n = t.getMessageCount(), f = t.getLastMessageDate().toISOString(), a = antes[id];
+        if (a && a.n === n && a.f === f) { out.push(a); continue; }
+        if (Date.now() - t0 > 120000) { if (a) out.push(a); continue; }   // lo que no alcanzó se lee en la próxima pasada
+        out.push({ hilo: id, n: n, f: f, asunto: (t.getFirstMessageSubject() || '').slice(0, 200), mensajes: t.getMessages().slice(-MAX_MSJ_BANDEJA).map(function (m) {
+          const de = m.getFrom() || '';
+          return { id: m.getId(), fecha: m.getDate().toISOString(), dir: sinAcentos_(de).indexOf(yo) >= 0 ? 'ENVIADO' : 'RECIBIDO', de: de.slice(0, 160), para: (m.getTo() || '').slice(0, 400), cc: (m.getCc() || '').slice(0, 400), texto: textoBandeja_((m.getPlainBody() || '').slice(0, 30000)), adjuntos: m.getAttachments({ includeInlineImages: false }).slice(0, 10).map(function (x) { return x.getName(); }) };
+        }) });
+      }
+      if (lote.length < 50) break;
+    }
+    const d = { ms: Date.now(), hilos: out }; archivoBandeja_().setContent(JSON.stringify(d)); return d;
+  } finally { lock.releaseLock(); }
+}
+// ---------- Mercado Público (v5): consulta oficial con ticket en PropertiesService y caché en Drive ----------
+function archivoMercado_() { const it = DriveApp.getFilesByName(ARCHIVO_MERCADO); return it.hasNext() ? it.next() : DriveApp.createFile(ARCHIVO_MERCADO, '{"ordenes":{}}', 'application/json'); }
+function leerMercado_() {
+  try { const d = JSON.parse(archivoMercado_().getBlob().getDataAsString()); return { ordenes: (d && d.ordenes) || {} }; }
+  catch (e) { return { ordenes: {} }; }
+}
+function guardarMercado_(m) { archivoMercado_().setContent(JSON.stringify(m)); }
+function ticketMP_() {
+  try { return String(PropertiesService.getScriptProperties().getProperty('MP_TICKET') || '').trim(); }
+  catch (e) { return ''; }
+}
+function limpiarErrorMP_(err) {
+  return String(err || 'error').replace(/ticket=[^&\s'"]+/gi, 'ticket=***').slice(0, 220);
+}
+function limpiarFechaMP_(v) {
+  const s = String(v || '').trim();
+  if (!s || /^0001-01-01/.test(s)) return '';
+  return s;
+}
+function proyectarMercado_(rec) {
+  if (!rec) return null;
+  return {
+    codigo: rec.codigo || '',
+    codigoEstado: Number(rec.codigoEstado) || 0,
+    estado: rec.estado || '',
+    estadoProveedor: rec.estadoProveedor || '',
+    fechas: {
+      creacion: (rec.fechas && rec.fechas.creacion) || '',
+      envio: (rec.fechas && rec.fechas.envio) || '',
+      aceptacion: (rec.fechas && rec.fechas.aceptacion) || '',
+      cancelacion: (rec.fechas && rec.fechas.cancelacion) || '',
+      ultimaModificacion: (rec.fechas && rec.fechas.ultimaModificacion) || ''
+    },
+    totalNeto: Number(rec.totalNeto) || 0,
+    proveedor: {
+      nombre: (rec.proveedor && rec.proveedor.nombre) || '',
+      rut: (rec.proveedor && rec.proveedor.rut) || '',
+      contacto: (rec.proveedor && rec.proveedor.contacto) || '',
+      cargo: (rec.proveedor && rec.proveedor.cargo) || ''
+    },
+    items: Array.isArray(rec.items) ? rec.items.map(function (it) {
+      return { cantidad: Number(it.cantidad) || 0, precioNeto: Number(it.precioNeto) || 0, especificacion: String(it.especificacion || '') };
+    }) : [],
+    historialEstados: Array.isArray(rec.historialEstados) ? rec.historialEstados.slice() : [],
+    consultadoEn: rec.consultadoEn || ''
+  };
+}
+function normalizarOCMercado_(oc, raw, prev, ahoraIso) {
+  const codEst = Number(raw.CodigoEstado) || 0;
+  const est = MP_ESTADOS[codEst] || String(raw.Estado || '').trim().toLowerCase();
+  const f = raw.Fechas || {};
+  const pr = raw.Proveedor || {};
+  const rawItems = raw.Items && Array.isArray(raw.Items.Listado) ? raw.Items.Listado : (Array.isArray(raw.Items) ? raw.Items : []);
+  const hist = (prev && Array.isArray(prev.historialEstados)) ? prev.historialEstados.slice() : [];
+  if (!hist.length || hist[hist.length - 1].codigoEstado !== codEst) {
+    hist.push({ codigoEstado: codEst, estado: est, detectadoEn: ahoraIso });
+  }
+  return {
+    codigo: String(raw.Codigo || oc).trim().toUpperCase(),
+    codigoEstado: codEst,
+    estado: est,
+    estadoProveedor: String(raw.EstadoProveedor || '').trim(),
+    fechas: {
+      creacion: limpiarFechaMP_(f.FechaCreacion),
+      envio: limpiarFechaMP_(f.FechaEnvio),
+      aceptacion: limpiarFechaMP_(f.FechaAceptacion),
+      cancelacion: limpiarFechaMP_(f.FechaCancelacion),
+      ultimaModificacion: limpiarFechaMP_(f.FechaUltimaModificacion)
+    },
+    totalNeto: Number(raw.TotalNeto) || 0,
+    proveedor: {
+      nombre: String(pr.Nombre || '').trim().slice(0, 180),
+      rut: String(pr.RutSucursal || pr.Rut || '').trim().slice(0, 24),
+      contacto: String(pr.NombreContacto || '').trim().slice(0, 120),
+      cargo: String(pr.CargoContacto || '').trim().slice(0, 100)
+    },
+    items: rawItems.slice(0, 200).map(function (it) {
+      return {
+        cantidad: Number(it.Cantidad) || 0,
+        precioNeto: Number(it.PrecioNeto) || 0,
+        especificacion: String(it.EspecificacionComprador || it.EspecificacionProveedor || it.Producto || '').trim().slice(0, 300)
+      };
+    }),
+    historialEstados: hist.slice(-40),
+    consultadoEn: ahoraIso,
+    consultadoMs: Date.now()
+  };
+}
+function fetchOCMercado_(oc, ticket) {
+  const url = 'https://api.mercadopublico.cl/servicios/v1/publico/ordenesdecompra.json?codigo=' + encodeURIComponent(oc) + '&ticket=' + encodeURIComponent(ticket);
+  let resp;
+  try { resp = UrlFetchApp.fetch(url, { muteHttpExceptions: true }); }
+  catch (e) { return { ok: false, error: 'mp_red' }; }
+  const code = resp.getResponseCode();
+  if (code !== 200) return { ok: false, error: 'mp_http_' + code };
+  let j;
+  try { j = JSON.parse(resp.getContentText() || '{}'); }
+  catch (e) { return { ok: false, error: 'mp_json_invalido' }; }
+  const lista = j && Array.isArray(j.Listado) ? j.Listado : [];
+  if (!lista.length) return { ok: false, error: 'oc_no_encontrada' };
+  return { ok: true, raw: lista[0] };
+}
+function consultarMercado_(ocRaw, forzar) {
+  const oc = String(ocRaw || '').trim().toUpperCase();
+  if (!RE_OC_MP.test(oc)) return { ok: false, error: 'oc_invalida' };
+  const mp0 = leerMercado_(), prev0 = mp0.ordenes[oc];
+  const ahoraMs = Date.now();
+  if (prev0 && Number(prev0.consultadoMs) > 0) {
+    const edad = ahoraMs - Number(prev0.consultadoMs);
+    if (!forzar && edad < CACHE_MP_MS) return { ok: true, scriptVersion: SCRIPT_VERSION, desdeCache: true, datos: proyectarMercado_(prev0) };
+    if (forzar && edad < MIN_FORZAR_MP_MS) return { ok: true, scriptVersion: SCRIPT_VERSION, desdeCache: true, minimoEspera: true, datos: proyectarMercado_(prev0) };
+  }
+  const ticket = ticketMP_();
+  if (!ticket) return { ok: false, error: 'sin_ticket_mp' };
+  const lock = LockService.getScriptLock();
+  if (!lock.tryLock(5000)) {
+    return prev0 ? { ok: true, scriptVersion: SCRIPT_VERSION, desdeCache: true, datos: proyectarMercado_(prev0) } : { ok: false, error: 'ocupado' };
+  }
+  try {
+    const mp = leerMercado_(), prev = mp.ordenes[oc], ahora2 = Date.now();
+    if (prev && Number(prev.consultadoMs) > 0) {
+      const edad2 = ahora2 - Number(prev.consultadoMs);
+      if (!forzar && edad2 < CACHE_MP_MS) return { ok: true, scriptVersion: SCRIPT_VERSION, desdeCache: true, datos: proyectarMercado_(prev) };
+      if (forzar && edad2 < MIN_FORZAR_MP_MS) return { ok: true, scriptVersion: SCRIPT_VERSION, desdeCache: true, minimoEspera: true, datos: proyectarMercado_(prev) };
+    }
+    const r = fetchOCMercado_(oc, ticket);
+    if (!r.ok) return { ok: false, error: r.error };
+    const nuevo = normalizarOCMercado_(oc, r.raw, prev, new Date().toISOString());
+    mp.ordenes[oc] = nuevo;
+    guardarMercado_(mp);
+    return { ok: true, scriptVersion: SCRIPT_VERSION, desdeCache: false, datos: proyectarMercado_(nuevo) };
+  } finally { lock.releaseLock(); }
+}
+function revisarMercado() {
+  const ticket = ticketMP_();
+  if (!ticket) return { ok: false, motivo: 'sin_ticket_mp', revisadas: 0 };
+  const lock = LockService.getScriptLock();
+  if (!lock.tryLock(5000)) return { ok: false, motivo: 'ocupado', revisadas: 0 };
+  try {
+    const t0 = Date.now(), limiteMs = t0 - MP_DIAS_VENTANA * 86400000;
+    const d = leer_(), mp = leerMercado_(), candidatas = [];
+    Object.keys(d.ocs || {}).forEach(function (k) {
+      if (!RE_OC_MP.test(k)) return;
+      const evs = (d.ocs[k] && d.ocs[k].eventos) || [];
+      let maxMs = 0;
+      for (let i = 0; i < evs.length; i++) { const ms = Date.parse(evs[i].fecha || ''); if (isFinite(ms) && ms > maxMs) maxMs = ms; }
+      if (!maxMs || maxMs < limiteMs) return;
+      const prev = mp.ordenes[k];
+      if (prev && MP_CERRADAS[Number(prev.codigoEstado)]) return;
+      if (prev && (t0 - Number(prev.consultadoMs || 0)) < MIN_FORZAR_MP_MS) return;
+      candidatas.push({ oc: k, prevMs: Number((prev && prev.consultadoMs) || 0) });
+    });
+    candidatas.sort(function (a, b) { return a.prevMs - b.prevMs; });
+    let revisadas = 0, huboCambios = false;
+    const tope = Math.min(candidatas.length, MP_MAX_PASADA);
+    for (let i = 0; i < tope; i++) {
+      if (Date.now() - t0 > CORTE_FONDO_MS) break;
+      const oc = candidatas[i].oc;
+      const r = fetchOCMercado_(oc, ticket);
+      if (r.ok) {
+        mp.ordenes[oc] = normalizarOCMercado_(oc, r.raw, mp.ordenes[oc], new Date().toISOString());
+        huboCambios = true;
+      }
+      revisadas++;
+      if (i + 1 < tope) Utilities.sleep(MP_PAUSA_MS);
+    }
+    if (huboCambios) guardarMercado_(mp);
+    return { ok: true, revisadas: revisadas, pendientes: Math.max(0, candidatas.length - revisadas) };
+  } finally { lock.releaseLock(); }
+}
+
+// ---------- Clasificación compartida con el Visor (incrustada desde correo-lectura.js) ----------
+// __CORREO_LECTURA_INCRUSTADO__
+
+// ---------- Avisos diarios de «Correos por atender» (08:30 días hábiles, solo a direcciones de la lista fija) ----------
+function destinoAvisosValido_(correo) {
+  const l = String(correo || '').toLowerCase().split(',').map(function (x) { return x.trim(); }).filter(function (x, i, a) { return x && a.indexOf(x) === i; });
+  return l.length && l.every(function (x) { return CORREOS_AVISOS_PERMITIDOS.indexOf(x) >= 0; }) ? l.join(',') : '';
+}
+function diaSemanaCL_(fecha) {
+  return new Intl.DateTimeFormat('en-US', { timeZone: ZONA, weekday: 'short' }).format(fecha);
+}
+function diaIsoCL_(fecha) {
+  return new Intl.DateTimeFormat('en-CA', { timeZone: ZONA, year: 'numeric', month: '2-digit', day: '2-digit' }).format(fecha);
+}
+function resumenPendientes_(ahoraOpt) {
+  const rawDest = String(CORREO_AVISOS || '').trim();
+  const destino = destinoAvisosValido_(rawDest);
+  if (!destino) return { enviado: false, motivo: rawDest ? 'destinatario_no_permitido' : 'apagado' };
+  const ahora = ahoraOpt ? new Date(ahoraOpt) : new Date();
+  const wd = diaSemanaCL_(ahora);
+  if (wd === 'Sat' || wd === 'Sun') return { enviado: false, motivo: 'fin_de_semana' };
+  const hoyCL = diaIsoCL_(ahora);
+  const props = PropertiesService.getScriptProperties();
+  if (FERIADOS_CL.indexOf(hoyCL) >= 0) return { enviado: false, motivo: 'feriado' };
+  if (props.getProperty('AVISO_ULTIMO_DIA') === hoyCL) return { enviado: false, motivo: 'ya_enviado_hoy' };
+  const L = (typeof SAR_CorreoLectura !== 'undefined' && SAR_CorreoLectura) || (typeof globalThis !== 'undefined' && globalThis.SAR_CorreoLectura) || null;
+  if (!L || !L.analizarHilo || !L.ordenar) return { enviado: false, motivo: 'sin_clasificador' };
+  const b = bandeja_();
+  const lock = LockService.getScriptLock();
+  if (!lock.tryLock(5000)) return { enviado: false, motivo: 'ocupado' };
+  try {
+    if (props.getProperty('AVISO_ULTIMO_DIA') === hoyCL) return { enviado: false, motivo: 'ya_enviado_hoy' };
+    const ahoraIso = ahora.toISOString();
+    const hilos = (b && Array.isArray(b.hilos)) ? b.hilos : [];
+    const marcas = leerMarcas_();   // lo que ya resolvieron o dejaron en espera en el Visor no se repite
+    const casos = L.ordenar(hilos.filter(function (h) { return h && Array.isArray(h.mensajes) && h.mensajes.length; }).map(function (h) { return L.analizarHilo(h, ahoraIso, marcas[h.hilo]); }));
+    const pend = casos.filter(function (c) { return c.estado === 'RESPONDER'; }), insistir = casos.filter(function (c) { return c.estado === 'ESPERANDO' && c.insistir; });
+    if (!pend.length && !insistir.length) return { enviado: false, motivo: 'sin_pendientes', total: 0 };
+    const urg = pend.filter(function (c) { return c.prioridad === 1; }).length;
+    const asunto = 'Visor SAR · ' + pend.length + ' correo' + (pend.length === 1 ? '' : 's') + ' por responder' + (urg ? ' (' + urg + ' para ahora)' : '');
+    const lineas = [
+      'Correos por atender (compras.sar) · ' + hoyCL,
+      'Por responder: ' + pend.length + (urg ? ' (' + urg + ' para ahora)' : ''),
+      ''
+    ];
+    pend.slice(0, 15).forEach(function (c, i) {
+      const pide = String(c.pide || c.porque || c.asunto || '').replace(/\s+/g, ' ').trim().slice(0, 180);
+      const de = String(c.de || 'Sin remitente').replace(/\s+/g, ' ').trim().slice(0, 80);
+      const plazo = c.plazo ? (c.vencido ? c.plazo + ' (vencido)' : c.plazo) : 'Sin plazo';
+      lineas.push((i + 1) + '. ' + (c.prioridad === 1 ? '[AHORA] ' : '') + 'De: ' + de + ' | Plazo: ' + plazo);
+      lineas.push('   Qué piden: ' + pide);
+    });
+    if (pend.length > 15) lineas.push('', '... y ' + (pend.length - 15) + ' correo(s) más en el Visor.');
+    if (insistir.length) { lineas.push('', 'No nos han respondido, conviene insistir: ' + insistir.length); insistir.slice(0, 5).forEach(function (c) { lineas.push('- ' + String(c.asunto).replace(/\s+/g, ' ').slice(0, 110) + ' (' + c.dias + ' días hábiles)'); }); }
+    lineas.push('', 'Abrir Correos por atender:', URL_CORREOS_VISOR);
+    MailApp.sendEmail(destino, asunto, lineas.join('\n'));
+    props.setProperty('AVISO_ULTIMO_DIA', hoyCL);
+    return { enviado: true, destino: destino, total: pend.length, urgentes: urg };
+  } finally { lock.releaseLock(); }
+}
+function enviarResumenPendientes() { return resumenPendientes_(); }
+
 function salida_(o) { return ContentService.createTextOutput(JSON.stringify(o)).setMimeType(ContentService.MimeType.JSON); }
-function doGet() { return salida_({ ok: true, servicio: 'bitacora' }); }
+function doGet() { return salida_({ ok: true, servicio: 'bitacora', scriptVersion: SCRIPT_VERSION }); }
 function doPost(e) {
   try {
     const p = JSON.parse(e.postData.contents);
+    if (p.accion === 'bandeja' || p.accion === 'bandeja-leer' || p.accion === 'bandeja-marcas') {
+      if (!bandejaActiva_() || p.token !== TOKEN_BANDEJA) return salida_({ ok: false, error: 'token' });
+      if (p.accion === 'bandeja-marcas') return salida_({ ok: true, guardadas: guardarMarcas_(p.marcas) });
+      const b = p.accion === 'bandeja' ? bandeja_() : leerBandeja_();
+      return salida_({ ok: true, scriptVersion: SCRIPT_VERSION, ultima: b.ms ? new Date(b.ms).toISOString() : '', hilos: b.hilos });
+    }
     if (p.token !== TOKEN) return salida_({ ok: false, error: 'token' });
-    const d = p.accion === 'revisar' ? revisar() : leer_(), ocs = {};
+    if (p.accion === 'mercado') {
+      return salida_(consultarMercado_(p.oc, !!p.forzar));
+    }
+    const props = PropertiesService.getScriptProperties();
+    let d;
+    if (p.accion === 'revisar') {
+      d = revisar_({ completo10d: true, maxMs: CORTE_FONDO_MS });
+    } else if (p.accion === 'actualizar') {
+      const ultMs = Number(props.getProperty('ULTIMA_ACT_MS') || 0);
+      d = (Date.now() - ultMs >= MIN_ACTUALIZAR_MS) ? revisar_({ completo10d: false, maxMs: CORTE_ACTUALIZAR_MS }) : leer_();
+    } else {
+      d = leer_();
+    }
+    const ocs = {};
     Object.keys(d.ocs).forEach(function (k) { ocs[k] = { eventos: d.ocs[k].eventos.sort(function (a, b) { return a.fecha < b.fecha ? 1 : -1; }).slice(0, 120) }; });
-    return salida_({ ok: true, ultima: d.ultima, completo: !!d.completo, ocs: ocs, sueltos: d.sueltos.slice(-800) });
-  } catch (err) { return salida_({ ok: false, error: String(err) }); }
+    const ultRev = props.getProperty('ULTIMA_REV_ISO') || d.ultima || '';
+    return salida_({ ok: true, scriptVersion: SCRIPT_VERSION, ultima: ultRev, completo: !!d.completo, ocs: ocs, sueltos: d.sueltos.slice(-800), contactos: d.contactos || {} });
+  } catch (err) { return salida_({ ok: false, error: limpiarErrorMP_(err) }); }
 }
 `;
+    let srcCorreoLectura = '';
+    /** Lee correo-lectura.js desde el propio sitio para incrustar las mismas reglas de clasificación en el Apps Script sin duplicarlas. */
+    async function cargarCorreoLectura(fetchFn) {
+        if (srcCorreoLectura) return srcCorreoLectura;
+        const fn = typeof fetchFn === 'function' ? fetchFn : (typeof fetch === 'function' ? fetch : null);
+        if (!fn) return '';
+        let url = './correo-lectura.js';
+        try {
+            const sc = document && document.querySelector && document.querySelector('script[src*="correo-lectura.js"]');
+            if (sc && sc.getAttribute('src')) url = sc.getAttribute('src');
+        } catch (e) { /* sin DOM */ }
+        try {
+            const r = await fn(url, { cache: 'no-store' });
+            if (!r || !r.ok) return '';
+            const txt = await r.text();
+            if (txt && txt.includes('SAR_CorreoLectura')) { srcCorreoLectura = txt.trim(); return srcCorreoLectura; }
+        } catch (e) { /* sin red o entorno de prueba */ }
+        return '';
+    }
+    /** El código que se copia ya trae las claves y las reglas de correo-lectura.js: así no hay que buscarlas ni duplicar código. Solo letras, números y guiones en las claves. */
+    function codigoConClaves(tok, tokBandeja, srcLectura) {
+        const sano = (x) => /^[A-Za-z0-9_-]{8,200}$/.test(String(x || '')); let c = SCRIPT_BITACORA;
+        if (sano(tok)) c = c.replace("'CAMBIA-ESTE-TOKEN-POR-UNA-CLAVE-LARGA'", () => `'${tok}'`);
+        if (sano(tokBandeja)) c = c.replace("'SIN-ACTIVAR'", () => `'${tokBandeja}'`);
+        const fer = ((window.SAR_SeguimientoOC && window.SAR_SeguimientoOC.FERIADOS_BASE) || []).filter(x => /^\d{4}-\d{2}-\d{2}$/.test(x)); if (fer.length) c = c.replace('const FERIADOS_CL = [];', () => `const FERIADOS_CL = ${JSON.stringify(fer)};`);
+        const inc = (typeof srcLectura === 'string' && srcLectura.trim()) ? srcLectura.trim() : srcCorreoLectura;
+        if (inc && inc.includes('SAR_CorreoLectura')) c = c.replace('// __CORREO_LECTURA_INCRUSTADO__', () => inc);
+        return c;
+    }
     function configurar() {
         const o = document.createElement('div'); o.className = 'bit-modal'; o.setAttribute('role', 'dialog'); o.setAttribute('aria-modal', 'true');
         o.innerHTML = `<div class="bit-mc"><h3>Configurar la bitácora</h3>
-          <ol class="bit-pasos"><li>Entra a <b>script.google.com</b> con la cuenta <b>${CUENTA}</b> y crea un proyecto nuevo.</li><li>Pega el código (botón de abajo) y cambia el <b>TOKEN</b> por una clave larga.</li><li>Ejecuta la función <b>instalar</b> y acepta los permisos (lectura del correo y de Drive). Programa la revisión a las 07:00, 12:00 y 17:00.</li><li>Implementar › Nueva implementación › Aplicación web · Ejecutar como: <b>Yo</b> · Acceso: <b>Cualquier persona</b>. Copia la URL acá.</li></ol>
+          ${scriptAntiguo ? '<div class="bit-aviso">Tu script en Google está en una versión anterior: copia este código nuevo, pégalo en script.google.com, ejecuta <b>instalar</b> y publica una <b>Nueva versión</b> para activar la revisión cada 15 min y los contactos de proveedores.</div>' : ''}
+          <ol class="bit-pasos"><li>Entra a <b>script.google.com</b> con la cuenta <b>${esc(CUENTA)}</b> y abre (o crea) tu proyecto.</li><li>Pega el código (botón de abajo) y deja el mismo <b>TOKEN</b> largo.</li><li>Ejecuta la función <b>instalar</b> y acepta los permisos (lectura del correo y de Drive). Borra los disparadores antiguos, revisa cada 15 minutos y hace una pasada completa de 10 días cada madrugada.</li><li>Implementar › Administrar implementaciones › Editar › <b>Nueva versión</b> › Implementar (o Nueva implementación · Ejecutar como: <b>Yo</b> · Acceso: <b>Cualquier persona</b>). Copia la URL acá.</li></ol>
           <button type="button" class="btn btn-outline" id="bit-copy">Copiar el código del script</button>
           <label class="bit-lbl">URL de la aplicación web<input id="bit-url" class="form-control" value="${esc(cfg.url)}" placeholder="https://script.google.com/macros/s/…/exec"></label>
           <label class="bit-lbl">Token (el mismo del script)<input id="bit-tok" type="password" class="form-control" value="${esc(cfg.token)}" autocomplete="off"></label>
@@ -402,14 +899,242 @@ function doPost(e) {
         const cerrar = () => o.remove();
         o.querySelector('#bit-no').addEventListener('click', cerrar);
         o.addEventListener('keydown', (e) => { if (e.key === 'Escape') cerrar(); });
-        o.querySelector('#bit-copy').addEventListener('click', async () => { try { await navigator.clipboard.writeText(SCRIPT_BITACORA); toast('Código copiado', 'Pégalo en el proyecto de Apps Script.', 'success'); } catch (e) { toast('No se pudo copiar', 'Copia el código manualmente desde el repositorio (bitacora-oc.js).', 'warning'); } });
+        cargarCorreoLectura();
+        o.querySelector('#bit-copy').addEventListener('click', async () => { try { const [tb, srcL] = await Promise.all([window.SAR_CorreosBandeja ? window.SAR_CorreosBandeja.claveParaScript() : Promise.resolve(''), cargarCorreoLectura()]); await navigator.clipboard.writeText(codigoConClaves(o.querySelector('#bit-tok').value.trim(), tb, srcL)); toast('Código copiado', 'Pégalo en el proyecto de Apps Script.', 'success'); } catch (e) { toast('No se pudo copiar', 'Copia el código manualmente desde el repositorio (bitacora-oc.js).', 'warning'); } });
         o.querySelector('#bit-ok').addEventListener('click', async () => {
             const url = o.querySelector('#bit-url').value.trim(), token = o.querySelector('#bit-tok').value.trim();
             if (!/^https:\/\/script\.google\.com\//.test(url) || token.length < 12) { toast('Revisa los datos', 'La URL debe ser de script.google.com y el token de al menos 12 caracteres.', 'warning'); return; }
             try { await fs().setDoc(refCfg(), { url, token, actualizado: fs().serverTimestamp(), por: (window.firebaseAuth && window.firebaseAuth.currentUser && window.firebaseAuth.currentUser.email) || '' }, { merge: true }); } catch (e) { toast('No se guardó', e.message || String(e), 'error'); return; }
+            if (window.SAR_CorreosBandeja && window.SAR_CorreosBandeja.guardarUrl) await window.SAR_CorreosBandeja.guardarUrl(url);
             cfg = { url, token }; cerrar(); actualizar(false);
         });
         o.querySelector('#bit-url').focus();
+    }
+
+    let lecturaPromesa = null, lecturaEn = 0, actPromesa = null;
+    const VIGENCIA_LECTURA = 10 * 60 * 1000;   // la bitácora puede cambiar con la pestaña abierta: se vuelve a leer pasado este tiempo
+    const diaChile = (iso) => { const d = new Date(iso); return isNaN(d) ? '' : new Intl.DateTimeFormat('en-CA', { timeZone: 'America/Santiago', year: 'numeric', month: '2-digit', day: '2-digit' }).format(d); };
+    /** Lee una sola vez la acción "leer" de la bitácora y la reutiliza en el ingreso de OC sin bloquear si falla o falta config. */
+    async function leerDatosCache(opts) {
+        const forzar = !!(opts && opts.forzar);
+        if (!forzar && correos && Date.now() - lecturaEn < VIGENCIA_LECTURA) return { ok: true, estado: 'ok', scriptAntiguo, datos: correos };
+        if (!forzar && lecturaPromesa) return lecturaPromesa;
+        lecturaPromesa = (async () => {
+            try {
+                if (!cfg.url || !cfg.token) await cargarCfg();
+                if (!cfg.url || !cfg.token) return { ok: false, estado: 'sin_configurar', datos: null };
+                const res = marcarVersionScript(await Promise.race([
+                    llamar('leer'),
+                    new Promise((_, rej) => setTimeout(() => rej(new Error('Tiempo de espera agotado al consultar la bitácora.')), 12000))
+                ]));
+                correos = res; lecturaEn = Date.now();
+                return { ok: true, estado: 'ok', scriptAntiguo, datos: res };
+            } catch (e) {
+                return { ok: false, estado: 'error', error: String((e && e.message) || e), datos: null };
+            } finally {
+                lecturaPromesa = null;
+            }
+        })();
+        return lecturaPromesa;
+    }
+    /** Refresca en segundo plano con la acción incremental "actualizar" (compatible con el script antiguo: cae a leer sin fallar). */
+    async function actualizarDatosCache() {
+        if (actPromesa) return actPromesa;
+        actPromesa = (async () => {
+            try {
+                if (!cfg.url || !cfg.token) await cargarCfg();
+                if (!cfg.url || !cfg.token) return { ok: false, estado: 'sin_configurar', datos: null };
+                if (scriptAntiguo) return leerDatosCache({ forzar: false });
+                const res = marcarVersionScript(await Promise.race([
+                    llamar('actualizar'),
+                    new Promise((_, rej) => setTimeout(() => rej(new Error('Tiempo de espera agotado al actualizar la bitácora.')), 25000))
+                ]));
+                correos = res; lecturaEn = Date.now();
+                return { ok: true, estado: 'ok', scriptAntiguo, datos: res };
+            } catch (e) {
+                return { ok: false, estado: 'error', error: String((e && e.message) || e), datos: correos };
+            } finally {
+                actPromesa = null;
+            }
+        })();
+        return actPromesa;
+    }
+
+    /** Puro (espejo de SCRIPT_BITACORA): extrae contacto externo desde un correo completo (sin guardar el cuerpo). */
+    const DOMINIOS_EXCL = ['cormumel.cl', 'vivirsalud.cl', 'mercadopublico.cl', 'chilecompra.cl'];
+    const RE_NO_REP = /^(?:no[-_.]?reply|no[-_.]?responder|do[-_.]?not[-_.]?reply|mailer[-_.]?daemon|postmaster|notificaci|notifications?|avisos?|sistema|bounce|auto)/i;
+    function correoExcluido(email) {
+        const e = String(email || '').trim().toLowerCase(), p = e.split('@');
+        if (p.length !== 2 || !p[0] || !p[1]) return true;
+        if (RE_NO_REP.test(p[0])) return true;
+        return DOMINIOS_EXCL.some(dom => p[1] === dom || p[1].endsWith('.' + dom));
+    }
+    function normalizarTelefonoCL(raw) {
+        let d = String(raw || '').replace(/\D/g, '');
+        if (d.startsWith('0056')) d = d.slice(2);
+        if (d.startsWith('56') && d.length === 11) d = d.slice(2);
+        if (d.length !== 9) return '';
+        if (d[0] === '9') return `+56 9 ${d.slice(1, 5)} ${d.slice(5)}`;
+        if (d[0] === '2') return `+56 2 ${d.slice(1, 5)} ${d.slice(5)}`;
+        if (/^[3-7]/.test(d[0])) return `+56 ${d.slice(0, 2)} ${d.slice(2, 5)} ${d.slice(5)}`;
+        return '';
+    }
+    function extraerContactoCorreo(msg) {
+        if (!msg) return null;
+        const s = String(msg.de || msg.from || '').trim();
+        const m = /([^<>\s,;"]+@[^<>\s,;"]+\.[a-z]{2,})/i.exec(s);
+        if (!m) return null;
+        const correo = m[1].toLowerCase();
+        if (correoExcluido(correo)) return null;
+        let nombre = s.replace(m[0], '').replace(/[<>"]/g, '').replace(/\s+/g, ' ').trim();
+        if (nombre.includes('@') || nombre.length < 2) nombre = '';
+        const lineas = [];
+        for (const rawL of String(msg.cuerpo || msg.body || '').split(/\r?\n/)) {
+            const l = rawL.trim();
+            if (/^>/.test(l) || /^(el|on) .+(escribi|wrote)/i.test(l) || /^-{2,}\s*(mensaje|forwarded|original)/i.test(l) || (/^de:\s/i.test(l) && lineas.length > 2)) break;
+            if (l) lineas.push(l);
+        }
+        const texto = lineas.join('\n'), telefonos = [], vistos = new Set();
+        const addTel = (r) => { const t = normalizarTelefonoCL(r); if (t && !vistos.has(t) && telefonos.length < 6) { vistos.add(t); telefonos.push(t); } };
+        const re56 = /(?:\+?56[\s.\-()]*)?(?:\(?0?9\)?[\s.\-]*\d{4}[\s.\-]*\d{4}|\(?0?2\)?[\s.\-]*\d{4}[\s.\-]*\d{4})/g;
+        let mt;
+        while ((mt = re56.exec(texto)) !== null) {
+            const raw = mt[0], tiene56 = /\+?56/.test(raw), ctx = texto.slice(Math.max(0, mt.index - 22), mt.index);
+            if (!tiene56 && !/(?:tel|fono|cel|m[oó]vil|whats|wsp|contacto|llamar|mesa|central|anexo|\(\d\)|\s\d{4}[\s.\-]\d{4})/i.test(ctx + raw)) continue;
+            addTel(raw);
+        }
+        const reReg = /\+56[\s.\-()]*([3-7]\d)[\s.\-)]*(\d{3,4})[\s.\-]*(\d{4})/g;
+        while ((mt = reReg.exec(texto)) !== null) addTel('56' + mt[1] + mt[2] + mt[3]);
+        const cola = lineas.slice(Math.max(0, lineas.length - 18));
+        const reTit = /\b(ejecutiv[oa]|jef[ea]|coordinador[a]?|asistente|gerente|vendedor[a]?|encargad[oa]|key\s+account|\bkam\b|analista|supervisor[a]?|representante|director[a]?|administrativ[oa])\b/i;
+        const reArea = /\b(despacho|facturaci[oó]n|cobranza|log[ií]stica|licitaciones|ventas|comercial|atenci[oó]n\s+a\s+clientes?)\b/i;
+        let cargo = '', area = '';
+        for (const rawL of cola) {
+            const l = rawL.replace(/^[\s\-–•|·]+|[\s\-–•|·]+$/g, '');
+            if (!l || l.length < 4 || l.length > 80 || /@|https?:\/\/|www\.|\d{7,}/i.test(l)) continue;
+            if (/^(saludos|atentamente|atte|estimad|gracias|favor|adjunto|env[ií]o|re:|fwd?:)/i.test(l)) continue;
+            if (reTit.test(l)) { cargo = l; break; }
+            if (!area && reArea.test(l)) area = l;
+        }
+        if (!cargo) cargo = area;
+        return { correo, nombre: nombre.slice(0, 90), cargo, telefonos, fecha: msg.fecha || '', ordenes: Array.isArray(msg.ordenes) ? msg.ordenes.slice() : [] };
+    }
+
+    /** Puro: busca coincidencias exactas por OC, memo, SDC y CDP dentro del JSON ya devuelto por accion:"leer" (ocs + sueltos). */
+    function buscarCorreosPrevios(datosBitacora, criterios) {
+        const d = datosBitacora || {}, ocs = d.ocs || {}, sueltos = Array.isArray(d.sueltos) ? d.sueltos : [];
+        const c = criterios || {};
+        const kOC = claveOC(c.numeroOC || '');
+        const aSetNum = (v) => {
+            const arr = Array.isArray(v) ? v : (v == null ? [] : [v]);
+            const s = new Set();
+            arr.forEach(x => digs(x).forEach(n => { if (n && n !== '0') s.add(n); }));
+            return s;
+        };
+        const memos = aSetNum(c.memos), sdcs = aSetNum(c.sdcs), cdps = aSetNum(c.cdps);
+        const hayRef = memos.size + sdcs.size + cdps.size > 0;
+        if (!kOC && !hayRef) return { total: 0, eventos: [], ultima: d.ultima || '', completo: !!d.completo, clavesUsadas: { oc: '', memos: [], sdcs: [], cdps: [] } };
+
+        const vistos = new Map();
+        const urlGmail = (hilo) => hilo ? `https://mail.google.com/mail/?authuser=${encodeURIComponent(CUENTA)}#all/${encodeURIComponent(hilo)}` : '';
+        const pushEv = (ev, motivo, prioridad) => {
+            if (!ev || !ev.id) return;
+            const prev = vistos.get(ev.id);
+            if (prev && prev._prio <= prioridad) return;
+            const cl = CLASES[ev.clase] || CLASES.otro;
+            vistos.set(ev.id, {
+                id: ev.id,
+                fecha: ev.fecha || '',
+                dir: ev.dir || 'RECIBIDO',
+                reenviado: !!ev.reenviado,
+                de: ev.de || '',
+                para: ev.para || '',
+                cc: ev.cc || '',
+                asunto: ev.asunto || '',
+                resumen: ev.resumen || '',
+                adjuntos: Array.isArray(ev.adjuntos) ? ev.adjuntos.slice() : [],
+                hilo: ev.hilo || '',
+                gmailUrl: urlGmail(ev.hilo),
+                clase: ev.clase || 'otro',
+                claseTxt: cl[1],
+                claseIco: cl[0],
+                declara: ev.declara || '',
+                refs: ev.refs || {},
+                porHilo: !!ev.porHilo,
+                motivo,
+                _prio: prioridad
+            });
+        };
+
+        if (kOC && ocs[kOC] && Array.isArray(ocs[kOC].eventos)) {
+            ocs[kOC].eventos.forEach(ev => pushEv(ev, ev.porHilo ? `OC ${kOC} (mismo hilo)` : `OC ${kOC}`, 1));
+        }
+        if (hayRef) {
+            const matchRef = (ev) => {
+                const r = (ev && ev.refs) || {};
+                const m = (r.memo || []).find(x => memos.has(String(parseInt(x, 10))));
+                if (m) return 'memo ' + String(parseInt(m, 10));
+                const s = (r.sdc || []).find(x => sdcs.has(String(parseInt(x, 10))));
+                if (s) return 'SDC ' + String(parseInt(s, 10));
+                const p = (r.cdp || []).find(x => cdps.has(String(parseInt(x, 10))));
+                if (p) return 'CDP ' + String(parseInt(p, 10));
+                return '';
+            };
+            sueltos.forEach(ev => {
+                const mot = matchRef(ev);
+                if (mot) pushEv(ev, mot, 2);
+            });
+            if (!kOC) {
+                Object.keys(ocs).forEach(k => {
+                    const evs = (ocs[k] && ocs[k].eventos) || [];
+                    evs.forEach(ev => {
+                        const mot = matchRef(ev);
+                        if (mot) pushEv(ev, `${mot} (${k})`, 3);
+                    });
+                });
+            }
+        }
+        const eventos = [...vistos.values()]
+            .sort((a, b) => String(b.fecha).localeCompare(String(a.fecha)))
+            .map(({ _prio, ...rest }) => rest);
+        return {
+            total: eventos.length,
+            eventos,
+            ultima: d.ultima || '',
+            completo: !!d.completo,
+            clavesUsadas: { oc: kOC, memos: [...memos], sdcs: [...sdcs], cdps: [...cdps] }
+        };
+    }
+
+    /** Puro: extrae propuestas (plazos, aceptación, multas) desde correos previos ya filtrados, siempre con texto de origen. */
+    function extraerPropuestasDeCorreos(eventos, extraerFn) {
+        const fn = typeof extraerFn === 'function' ? extraerFn : (window.SAR_Lector && window.SAR_Lector.extraerCorreo);
+        if (!fn || !Array.isArray(eventos) || !eventos.length) return [];
+        const out = [], vistos = new Set();
+        const add = (campo, valor, origen, ev, nota) => {
+            const k = `${campo}|${String(valor)}`;
+            if (vistos.has(k)) return;
+            vistos.add(k);
+            out.push({ campo, valor, origen: origen || ev.resumen || ev.asunto || '', fuente: 'Correo previo', fecha: ev.fecha || '', asunto: ev.asunto || '', gmailUrl: ev.gmailUrl || '', nota: nota || '' });
+        };
+        /* Solo frases afirmativas: «solicito aceptación», «no ha sido aceptada» o «¿fue aceptada?» no confirman nada. */
+        const reConfirmaAcep = /\b(?:orden(?:\s+de\s+compra)?\s+aceptada|aceptada\s+por\s+el\s+proveedor|oc\s+aceptada|(?:ha\s+sido|fue)\s+aceptada|(?:hemos|he)\s+aceptado\s+(?:la\s+)?(?:orden|oc))\b/i;
+        const reNoConfirma = /\b(?:para\s+aceptar|por\s+aceptar|pendiente\s+de\s+aceptaci[oó]n|debe\s+aceptar|plazo\s+(?:de|para)\s+aceptar|rechazad[ao])\b|\b(?:no|sin|a[uú]n|todav[ií]a|tampoco|si|cuando|una\s+vez)\b[^.\n]{0,60}acept|acept[^.\n]{0,60}\?/i;
+        eventos.forEach(ev => {
+            const txt = [ev.asunto || '', ev.resumen || ''].filter(Boolean).join('\n');
+            const ex = fn(txt) || {}, org = ex.origenes || {};
+            if (ex.aceptarHoras) add('aceptarHoras', ex.aceptarHoras, org.aceptarHoras, ev);
+            if (ex.entregaDias) add('entregaDias', ex.entregaDias, org.entregaDias, ev);
+            if (ex.aceptada) add('aceptada', ex.aceptada, org.aceptada, ev);
+            else if (ev.fecha && reConfirmaAcep.test(txt) && !reNoConfirma.test(txt)) {
+                const iso = diaChile(ev.fecha);
+                if (/^\d{4}-\d{2}-\d{2}$/.test(iso)) add('aceptada', iso, `${ev.asunto || ''}${ev.resumen ? ' — ' + ev.resumen : ''}`.slice(0, 240), ev, 'Fecha del correo que confirma la aceptación');
+            }
+            if (ex.multas) add('multas', ex.multas, org.multas, ev);
+            if (ex.contraparte) add('contraparte', ex.contraparte, org.contraparte, ev);
+            if (ex.horario) add('horario', ex.horario, org.horario, ev);
+        });
+        return out;
     }
 
     async function actualizar(forzar) {
@@ -417,7 +1142,10 @@ function doPost(e) {
         cargando = true; error = ''; pintar();
         try {
             await cargarOrdenes();
-            if (cfg.url && cfg.token) correos = await llamar(forzar ? 'revisar' : 'leer');
+            if (cfg.url && cfg.token) {
+                correos = marcarVersionScript(await llamar(forzar ? 'revisar' : 'leer'));
+                lecturaEn = Date.now();
+            }
         } catch (e) { error = 'No se pudo leer el correo: ' + (e.message || e); }
         cargando = false; armarCasos(); pintar();
     }
@@ -425,9 +1153,15 @@ function doPost(e) {
         const r = root(); if (!r) return;
         r.innerHTML = window.SAR_Progreso ? window.SAR_Progreso.cargando('Cargando la bitácora…') : 'Cargando…';
         await cargarCfg(); cargando = false; error = '';
-        try { await cargarOrdenes(); if (cfg.url && cfg.token) correos = await llamar('leer'); } catch (e) { error = 'No se pudo leer el correo: ' + (e.message || e); }
+        try {
+            await cargarOrdenes();
+            if (cfg.url && cfg.token) {
+                correos = marcarVersionScript(await llamar('leer'));
+                lecturaEn = Date.now();
+            }
+        } catch (e) { error = 'No se pudo leer el correo: ' + (e.message || e); }
         armarCasos(); pintar();
     }
-    window.SAR_Bitacora = { abrir, calcularCaso, analizar, claveOC, SCRIPT_BITACORA };
+    window.SAR_Bitacora = { abrir, codigoConClaves, cargarCorreoLectura, configurar, urlScript: async () => { if (!cfg.url) await cargarCfg(); return cfg.url; }, calcularCaso, analizar, claveOC, buscarCorreosPrevios, extraerPropuestasDeCorreos, leerDatosCache, actualizarDatosCache, extraerContactoCorreo, correoExcluido, normalizarTelefonoCL, esScriptAntiguo: () => scriptAntiguo, SCRIPT_VERSION: SCRIPT_VERSION_ACTUAL, SCRIPT_BITACORA };
     if (typeof module !== 'undefined') module.exports = window.SAR_Bitacora;
 })(typeof window !== 'undefined' ? window : globalThis, typeof document !== 'undefined' ? document : {});

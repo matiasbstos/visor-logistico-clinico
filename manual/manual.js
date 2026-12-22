@@ -1,15 +1,15 @@
 /* ==========================================================================
-   MANUAL DEL VISOR (v21.344, 4.350 / 4.374): índice agrupado por categorías con buscador,
-   etiquetas de rol, botón «Ir a esta pantalla», guías paso a paso y resolución sin colisiones
-   de «¿Cómo se usa?» (prioriza vistaPrincipal y enlaza guías relacionadas). Solo lectura.
+   MANUAL DEL VISOR (v21.366, 4.350 / 4.374 / 4.397): parte por lo que la persona necesita hacer (6 áreas),
+   sigue con las guías del área y termina en una guía que dice qué ofrece y abre los pasos de a uno.
+   «Puesta en marcha» acompaña el estreno de una función. «¿Cómo se usa?» prioriza vistaPrincipal. Solo lectura.
    ========================================================================== */
 (function (w, d) {
     'use strict';
     const esc = (s) => String(s == null ? '' : s).replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
     const norm = (s) => String(s == null ? '' : s).normalize('NFD').replace(/[\u0300-\u036f]/g, '').toLowerCase().trim();
-    const CATEGORIAS_DEF = ['Ingresos', 'Inventario y Existencias', 'Bultos y Etiquetas', 'Despacho y Préstamos', 'Auditoría y Administración'];
     const guias = () => w.SAR_ManualGuias || [];
-    const categorias = () => w.SAR_ManualCategorias || CATEGORIAS_DEF;
+    const areas = () => w.SAR_ManualAreas || [];
+    const puesta = () => w.SAR_ManualPuesta || null;
     const porId = (id, lista) => (lista || guias()).find(g => g.id === id);
 
     /** Puro (v21.344): resuelve qué guía abrir para una vista sin quedar atrapado por la primera coincidencia antigua.
@@ -27,7 +27,7 @@
         return { principal: null, relacionadas: todas };
     }
 
-    /** Puro (v21.344): filtra guías por título, resumen, categoría o texto de sus pasos (sin tildes). */
+    /** Puro (v21.344): filtra guías por título, resumen, área, lo que ofrece, claves técnicas o texto de sus pasos (sin tildes). */
     function filtrarGuias(lista, q) {
         const L = Array.isArray(lista) ? lista : guias();
         const t = norm(q);
@@ -35,7 +35,7 @@
         const palabras = t.split(/\s+/).filter(Boolean);
         return L.filter(g => {
             const bolsa = norm([
-                g.titulo, g.resumen, g.categoria, g.version,
+                g.titulo, g.resumen, g.categoria, g.claves, ...(Array.isArray(g.ofrece) ? g.ofrece : []),
                 ...(Array.isArray(g.pasos) ? g.pasos.map(p => (p.t || '') + ' ' + (p.x || '')) : [])
             ].join(' '));
             return palabras.every(p => bolsa.includes(p));
@@ -48,90 +48,111 @@
     const NOTA = 'Imagen con datos de ejemplo';
     const img = (src, cls, alt) => src ? `<img src="manual/img/${esc(src)}" loading="lazy" decoding="async" alt="${esc(alt)}"${cls ? ` class="${cls}"` : ''} onerror="this.parentNode.style.display='none'">` : '';
 
-    let qActual = '';
-    let catActual = '';
+    /* Quien no administra no ve las guías que no puede usar. Sin rol conocido se muestran con su aviso. */
+    const esAdmin = () => { const r = String((d && d.body && d.body.getAttribute('data-user-role')) || '').toLowerCase(); return !r || /admin|global/.test(r); };
+    const visibles = () => guias().filter(g => esAdmin() || !esSoloAdmin(g));
 
-    function cardHtml(g) {
-        const pills = [];
-        if (esSoloAdmin(g)) pills.push('<small class="man-pill man-pill--adm">Solo Admin</small>');
-        if (g.movil) pills.push('<small class="man-pill">Móvil</small>');
-        if (g.version) pills.push(`<small class="man-pill man-pill--ver">v${esc(g.version)}</small>`);
-        return `<button type="button" class="man-card" data-g="${esc(g.id)}"><b>${esc(g.titulo)}</b><span>${esc(g.resumen)}</span>${pills.length ? `<div class="man-pills">${pills.join('')}</div>` : ''}</button>`;
+    let qActual = '';
+    let areaActual = '';
+
+    // ---- Puesta en marcha: lo hecho queda en este equipo (localStorage); sin él, funciona igual pero no recuerda.
+    const CLAVE = 'sar_manual_puesta_';
+    const leerHechos = (id) => { try { const v = JSON.parse(localStorage.getItem(CLAVE + id) || '[]'); return Array.isArray(v) ? v : []; } catch (e) { return []; } };
+    const guardarHechos = (id, l) => { try { localStorage.setItem(CLAVE + id, JSON.stringify(l)); } catch (e) { /* sin almacenamiento */ } };
+    /** Puro: avance de la puesta en marcha y la primera tarea que falta. */
+    function avancePuesta(p, hechos) {
+        const T = ((p && p.etapas) || []).reduce((a, e) => a.concat(e.t || []), []), h = Array.isArray(hechos) ? hechos : [];
+        return { total: T.length, hechas: T.filter(x => h.indexOf(x.id) >= 0).length, siguiente: T.find(x => h.indexOf(x.id) < 0) || null };
     }
 
+    const filaHtml = (g) => `<button type="button" class="man-fila" data-g="${esc(g.id)}"><span><b>${esc(g.titulo)}</b><small>${esc(g.resumen)}</small></span>${esSoloAdmin(g) ? '<em class="man-pill">Administrador</em>' : ''}<i class="ph-bold ph-caret-right" aria-hidden="true"></i></button>`;
+    const enlazarGuias = (r, opc) => r.querySelectorAll('[data-g]').forEach(b => b.addEventListener('click', () => guia(b.dataset.g, opc)));
+    const arriba = (r) => { if (r.scrollIntoView) r.scrollIntoView({ block: 'start' }); };
+
+    function cuerpoIndice() {
+        const V = visibles();
+        if (qActual.trim()) {
+            const f = filtrarGuias(V, qActual);
+            return f.length ? `<div class="man-panel">${/* guardian-ok: filaHtml escapa todo con esc() */ f.map(filaHtml).join('')}</div>`
+                : '<p class="man-vacio">No hay una guía con esas palabras. Prueba con el nombre de la pantalla o con lo que quieres hacer.</p>';
+        }
+        const p = puesta(), av = p && (esAdmin() || !esSoloAdmin(p)) ? avancePuesta(p, leerHechos(p.id)) : null;
+        const lista = areas().map(a => ({ a, n: V.filter(g => g.categoria === a.n).length })).filter(x => x.n);
+        return `${av && av.siguiente ? `<button type="button" class="man-puesta" data-puesta="1"><i class="ph-bold ph-list-checks" aria-hidden="true"></i><span><b>${esc(p.titulo)}</b><small>${av.hechas ? 'Sigue: ' + esc(av.siguiente.t) : esc(p.resumen)}</small></span><em>${Number(av.hechas)} de ${Number(av.total)}</em><i class="ph-bold ph-caret-right" aria-hidden="true"></i></button>` : ''}
+          <div class="man-areas">${lista.map(({ a, n }) => `<button type="button" class="man-area" data-area="${esc(a.n)}"><i class="ph-bold ${esc(a.i)}" aria-hidden="true"></i><span><b>${esc(a.n)}</b><small>${esc(a.x)}</small></span><em aria-label="${Number(n)} guías">${Number(n)}</em></button>`).join('')}</div>
+          ${av && !av.siguiente ? '<button type="button" class="man-volver" data-puesta="1">Ver la puesta en marcha de compras (terminada)</button>' : ''}`;
+    }
     function indice(opc) {
         const r = raiz(); if (!r) return;
-        const o = opc || {};
-        const filtroVista = o.vistaFiltro || '';
-        const base = filtroVista ? resolverPorVista(filtroVista).relacionadas : guias();
-        const filtradas = filtrarGuias(base, qActual).filter(g => !catActual || (g.categoria || 'Otras') === catActual);
-        const cats = categorias();
-        const otras = [...new Set(base.map(g => g.categoria).filter(c => c && cats.indexOf(c) < 0))];
-        const ordenCats = [...cats, ...otras];
-        const gruposHtml = ordenCats.map(cat => {
-            const items = filtradas.filter(g => (g.categoria || 'Otras') === cat);
-            if (!items.length) return '';
-            return `<section class="man-sec"><h3 class="man-cat">${esc(cat)} <span>${Number(items.length)}</span></h3><div class="man-grid">${/* guardian-ok: cardHtml escapa todo con esc() */ items.map(cardHtml).join('')}</div></section>`;
-        }).filter(Boolean).join('');
-
+        const filtroVista = (opc && opc.vistaFiltro) || '';
+        if (filtroVista) return listado('Guías de esta pantalla', '', resolverPorVista(filtroVista, visibles()).relacionadas, { desdeVista: filtroVista });
+        areaActual = '';
         r.innerHTML = `<div class="man-wrap">
-          <div class="man-head">
-            <div>
-              <h2>Manual del Visor</h2>
-              <p class="man-sub">${filtroVista ? 'Guías relacionadas con la pantalla actual. Elige una para ver el paso a paso.' : 'Elige una función y sigue los pasos. Las imágenes usan datos de ejemplo.'}</p>
-            </div>
-            ${filtroVista ? '<button type="button" class="man-volver" id="man-ver-todas">Ver todas las guías</button>' : ''}
-          </div>
-          <div class="man-bar">
-            <input type="search" id="man-q" class="si-in man-q" placeholder="Buscar por función, tema o paso (ej. S/L, sobregiro, anular, recepción)…" value="${esc(qActual)}" autocomplete="off">
-            <div class="man-cats" role="tablist" aria-label="Categorías del manual">
-              <button type="button" class="man-chip${!catActual ? ' on' : ''}" data-cat="">Todas <b>${Number(base.length)}</b></button>
-              ${ordenCats.map(c => {
-                const n = base.filter(g => (g.categoria || 'Otras') === c).length;
-                if (!n) return '';
-                return `<button type="button" class="man-chip${catActual === c ? ' on' : ''}" data-cat="${esc(c)}">${esc(c)} <b>${Number(n)}</b></button>`;
-              }).join('')}
-            </div>
-          </div>
-          ${gruposHtml || '<p class="man-sub">No hay guías que coincidan con la búsqueda.</p>'}<!-- guardian-ok: gruposHtml escapa todo con esc() y Number() -->
+          <h2>¿Qué necesitas hacer?</h2>
+          <label class="man-buscar"><i class="ph-bold ph-magnifying-glass" aria-hidden="true"></i><input type="search" id="man-q" placeholder="Buscar, por ejemplo: anular etiqueta" aria-label="Buscar en el manual" value="${esc(qActual)}" autocomplete="off"></label>
+          <div id="man-cuerpo"></div>
         </div>`;
-
-        const inp = r.querySelector('#man-q');
-        if (inp) inp.oninput = () => { qActual = inp.value; const p0 = inp.selectionStart; indice(o); const j = r.querySelector('#man-q'); if (j) { j.focus(); j.setSelectionRange(p0, p0); } };
-        r.querySelectorAll('[data-cat]').forEach(b => b.addEventListener('click', () => { catActual = b.dataset.cat; indice(o); }));
-        const vt = r.querySelector('#man-ver-todas');
-        if (vt) vt.addEventListener('click', () => { qActual = ''; catActual = ''; indice(); });
-        r.querySelectorAll('[data-g]').forEach(b => b.addEventListener('click', () => guia(b.dataset.g, { desdeVista: filtroVista })));
+        const pintar = () => {
+            const c = r.querySelector('#man-cuerpo'); c.innerHTML = cuerpoIndice(); /* guardian-ok: cuerpoIndice escapa todo con esc() y Number() */
+            enlazarGuias(c, {});
+            c.querySelectorAll('[data-area]').forEach(b => b.addEventListener('click', () => area(b.dataset.area)));
+            c.querySelectorAll('[data-puesta]').forEach(b => b.addEventListener('click', verPuesta));
+        };
+        r.querySelector('#man-q').addEventListener('input', (e) => { qActual = e.target.value; pintar(); });
+        pintar();
+    }
+    function listado(titulo, texto, lista, opc) {
+        const r = raiz(); if (!r) return;
+        r.innerHTML = `<div class="man-wrap"><button type="button" class="man-volver" data-x="v"><i class="ph-bold ph-arrow-left" aria-hidden="true"></i>Todo el manual</button>
+          <h2>${esc(titulo)}</h2>${texto ? `<p class="man-sub">${esc(texto)}</p>` : ''}
+          <div class="man-panel">${/* guardian-ok: filaHtml escapa todo con esc() */ lista.map(filaHtml).join('')}</div></div>`;
+        r.querySelector('[data-x="v"]').addEventListener('click', () => { qActual = ''; indice(); });
+        enlazarGuias(r, opc || {}); arriba(r);
+    }
+    function area(n) {
+        const a = areas().find(x => x.n === n); if (!a) return indice();
+        areaActual = n; listado(a.n, a.x, visibles().filter(g => g.categoria === n));
+    }
+    function verPuesta() {
+        const p = puesta(), r = raiz(); if (!p || !r) return indice();
+        const h = leerHechos(p.id), av = avancePuesta(p, h);
+        r.innerHTML = `<div class="man-wrap"><button type="button" class="man-volver" data-x="v"><i class="ph-bold ph-arrow-left" aria-hidden="true"></i>Todo el manual</button>
+          <h2>${esc(p.titulo)}</h2>
+          <p class="man-sub">${av.siguiente ? `${Number(av.hechas)} de ${Number(av.total)} listas. Marca cada una cuando la termines; queda guardado en este equipo.` : 'Todo listo. Desde ahora basta con la rutina de cada mañana.'}</p>
+          <div class="man-panel">${p.etapas.map(e => `<h3 class="man-etapa">${esc(e.n)}</h3>${e.t.map(t => { const ok = h.indexOf(t.id) >= 0; return `<div class="man-tarea${ok ? ' ok' : ''}"><label><input type="checkbox" data-t="${esc(t.id)}"${ok ? ' checked' : ''}><span><b>${esc(t.t)}</b><small>${esc(t.x)}</small></span></label><div class="man-acc"><button type="button" class="btn btn-outline btn-sm" data-g="${esc(t.guia)}" aria-label="Ver cómo: ${esc(t.t)}">Ver cómo</button><button type="button" class="btn ${av.siguiente && av.siguiente.id === t.id ? 'btn-primary' : 'btn-outline'} btn-sm" data-v="${esc(t.vista)}" aria-label="Ir a la pantalla: ${esc(t.t)}">Ir</button></div></div>`; }).join('')}`).join('')}</div>
+        </div>`;
+        r.querySelector('[data-x="v"]').addEventListener('click', () => { qActual = ''; indice(); });
+        r.querySelectorAll('[data-t]').forEach(c => c.addEventListener('change', () => {
+            const l = leerHechos(p.id).filter(x => x !== c.dataset.t); if (c.checked) l.push(c.dataset.t);
+            guardarHechos(p.id, l); const id = c.dataset.t; verPuesta(); const j = [...r.querySelectorAll('[data-t]')].find(x => x.dataset.t === id); if (j) j.focus();
+        }));
+        r.querySelectorAll('[data-v]').forEach(b => b.addEventListener('click', () => { w.location.hash = '#' + b.dataset.v; }));
+        enlazarGuias(r, { desdePuesta: true });
     }
 
     function guia(id, opc) {
         const g = porId(id), r = raiz(); if (!g || !r) return indice();
-        const dest = destinoVista(g);
-        const relVista = (opc && opc.desdeVista) || g.vistaPrincipal || '';
-        const rel = relVista ? resolverPorVista(relVista).relacionadas.filter(x => x.id !== g.id) : [];
-        const pills = [];
-        if (g.categoria) pills.push(`<small class="man-pill">${esc(g.categoria)}</small>`);
-        if (esSoloAdmin(g)) pills.push('<small class="man-pill man-pill--adm">Solo Admin</small>');
-        if (g.movil) pills.push('<small class="man-pill">Sirve en el teléfono</small>');
-        if (g.version) pills.push(`<small class="man-pill man-pill--ver">v${esc(g.version)}</small>`);
-
+        const o = opc || {}, dest = destinoVista(g), relVista = o.desdeVista || g.vistaPrincipal || '';
+        const rel = (relVista ? resolverPorVista(relVista, visibles()) : { principal: null, relacionadas: [] });
+        const otras = [rel.principal, ...rel.relacionadas].filter(x => x && x.id !== g.id).slice(0, 4);
+        const vuelve = o.desdePuesta ? 'Puesta en marcha' : (areaActual || 'Todo el manual');
         r.innerHTML = `<div class="man-wrap">
-          <div class="man-top">
-            <button type="button" class="man-volver" data-x="v">← Todas las guías</button>
-            ${dest ? `<button type="button" class="btn btn-secondary btn-sm" id="man-ir-vista" data-v="${esc(dest)}">Ir a esta pantalla</button>` : ''}
-          </div>
-          <h2>${esc(g.titulo)}</h2>
-          ${pills.length ? `<div class="man-pills" style="margin:6px 0 8px;">${pills.join('')}</div>` : ''}<!-- guardian-ok: pills solo interpola esc() -->
-          <p class="man-sub">${esc(g.resumen)}</p>
-          <ol class="man-pasos">${g.pasos.map((p, i) => `<li class="man-paso"><span class="man-num" aria-hidden="true">${esc(i + 1)}</span><div class="man-cu"><h3>${esc(p.t)}</h3><p>${esc(p.x)}</p>${(p.img || p.img390) ? `<div class="man-imgs">${/* guardian-ok: img() escapa todo con esc() */ img(p.img, '', 'Paso ' + (i + 1) + ': ' + p.t)}${/* guardian-ok: img() escapa todo con esc() */ img(p.img390, 'man-m', 'Paso ' + (i + 1) + ' en el teléfono')}</div><p class="man-nota">${esc(NOTA)}</p>` : ''}</div></li>`).join('')}</ol>
-          ${rel.length ? `<section class="man-rel"><h3>Guías relacionadas</h3><div class="man-grid">${rel.map(cardHtml).join('')}</div></section>` : ''}<!-- guardian-ok: cardHtml escapa todo con esc() -->
+          <button type="button" class="man-volver" data-x="v"><i class="ph-bold ph-arrow-left" aria-hidden="true"></i>${esc(vuelve)}</button>
+          <div class="man-top"><div><h2>${esc(g.titulo)}</h2><p class="man-sub">${esc(g.resumen)}${esSoloAdmin(g) ? ' Solo para administradores.' : ''}</p></div>
+            ${dest ? `<button type="button" class="btn btn-primary" id="man-ir-vista" data-v="${esc(dest)}">Ir a esta pantalla</button>` : ''}</div>
+          ${Array.isArray(g.ofrece) && g.ofrece.length ? `<ul class="man-ofrece" aria-label="Qué te ofrece">${g.ofrece.map(x => `<li><i class="ph-bold ph-check" aria-hidden="true"></i>${esc(x)}</li>`).join('')}</ul>` : ''}
+          <div class="man-panel man-pasos">${g.pasos.map((p, i) => `<details class="man-paso" name="man-paso"${i ? '' : ' open'}><summary><span class="man-num" aria-hidden="true">${esc(i + 1)}</span><b>${esc(p.t)}</b><i class="ph-bold ph-caret-down" aria-hidden="true"></i></summary><div class="man-cu"><p>${esc(p.x)}</p>${(p.img || p.img390) ? `<div class="man-imgs">${/* guardian-ok: img() escapa todo con esc() */ img(p.img, '', 'Paso ' + (i + 1) + ': ' + p.t)}${/* guardian-ok: img() escapa todo con esc() */ img(p.img390, 'man-m', 'Paso ' + (i + 1) + ' en el teléfono')}</div><p class="man-nota">${esc(NOTA)}</p>` : ''}${i < g.pasos.length - 1 ? `<button type="button" class="btn btn-outline btn-sm" data-sig="${Number(i + 1)}">Siguiente: ${esc(g.pasos[i + 1].t)}</button>` : ''}</div></details>`).join('')}</div>
+          ${otras.length ? `<h3 class="man-rel">También en esta pantalla</h3><div class="man-panel">${/* guardian-ok: filaHtml escapa todo con esc() */ otras.map(filaHtml).join('')}</div>` : ''}
         </div>`;
-
-        r.querySelector('[data-x="v"]').addEventListener('click', () => indice());
+        r.querySelector('[data-x="v"]').addEventListener('click', () => (o.desdePuesta ? verPuesta() : areaActual ? area(areaActual) : indice()));
         const bIr = r.querySelector('#man-ir-vista');
         if (bIr) bIr.addEventListener('click', () => { const v = bIr.dataset.v; if (v) location.hash = '#' + v; });
-        r.querySelectorAll('[data-g]').forEach(b => b.addEventListener('click', () => guia(b.dataset.g, { desdeVista: relVista })));
-        if (r.scrollIntoView) r.scrollIntoView({ block: 'start' });
+        /* un paso abierto a la vez (el atributo «name» lo hace en navegadores nuevos; esto cubre los demás) */
+        const P = [...r.querySelectorAll('.man-paso')];
+        P.forEach(x => x.addEventListener('toggle', () => { if (x.open) P.forEach(y => { if (y !== x) y.open = false; }); }));
+        r.querySelectorAll('[data-sig]').forEach(b => b.addEventListener('click', () => { const s = P[Number(b.dataset.sig)]; P.forEach(y => { y.open = y === s; }); const t = s.querySelector('summary'); t.focus({ preventScroll: true }); if (s.scrollIntoView) s.scrollIntoView({ block: 'nearest' }); }));
+        enlazarGuias(r, { desdeVista: relVista });
+        arriba(r);
     }
 
     function vistaActual() {
@@ -147,7 +168,7 @@
     }
     function mostrar() {
         const id = w.__manualGuia, vf = w.__manualVista;
-        w.__manualGuia = ''; w.__manualVista = '';
+        w.__manualGuia = ''; w.__manualVista = ''; areaActual = '';
         if (id && porId(id)) guia(id, { desdeVista: vf });
         else if (vf) indice({ vistaFiltro: vf });
         else indice();
@@ -173,7 +194,8 @@
         });
         const f = d.createElement('div'); f.className = 'man-btnfila'; f.appendChild(b);
         const t = s.querySelector('h1,h2,.page-title,.view-title');
-        if (t && t.parentNode) t.parentNode.insertBefore(f, t); else s.insertBefore(f, s.firstChild);
+        const cab = s.classList.contains('idv') && t && t.closest ? t.closest('.page-header') : s.id === 'view-correos' && t && t.closest ? t.closest('.cb-cab') : null;   /* en el encabezado va al final: dentro del título lo empujaba al centro */
+        if (cab) cab.appendChild(f); else if (t && t.parentNode) t.parentNode.insertBefore(f, t); else s.insertBefore(f, s.firstChild);
     }
     function iniciar() {
         const q = d && d.getElementById ? d.getElementById('btn-ayuda') : null;
@@ -185,6 +207,6 @@
     if (typeof module === 'undefined' && d && d.addEventListener) {
         if (d.readyState === 'loading') d.addEventListener('DOMContentLoaded', iniciar); else iniciar();
     }
-    w.SAR_Manual = { abrir, indice, guia, mostrar, resolverPorVista, filtrarGuias };
+    w.SAR_Manual = { abrir, indice, guia, mostrar, resolverPorVista, filtrarGuias, avancePuesta };
     if (typeof module !== 'undefined' && module.exports) module.exports = w.SAR_Manual;
 })(typeof window !== 'undefined' ? window : globalThis, typeof document !== 'undefined' ? document : null);

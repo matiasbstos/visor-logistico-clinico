@@ -110,7 +110,7 @@
         <div class="erp-card"><h2>Ingreso rápido de inventario</h2>
             <p class="act-hint">Para inventariar una bodega de una sola vez (por ejemplo el camión). Elige la bodega, pega la lista o escríbela, revisa y confirma. Cada producto queda con ID, lote y vencimiento, y se ve en todo el sistema.</p>
             <div class="act-fila"><select id="irp-b" aria-label="Bodega de destino"><option value="">— Elige la bodega de destino —</option>${bodegas.map(b => `<option value="${esc(b.name)}" ${b.name === bodegaSel ? 'selected' : ''}>${esc(b.name)}</option>`).join('')}</select>
-                <button type="button" class="btn btn-outline" id="irp-nb">+ Nueva bodega</button></div>
+                <button type="button" class="btn btn-outline" id="irp-nb" data-solo-admin>+ Nueva bodega</button></div>
             <div class="act-fila"><input id="irp-oc" value="${esc(ocRef)}" placeholder="N° de orden de compra de origen (opcional, p. ej. 1298355-641-AG26)" autocomplete="off"></div>
             <p class="act-hint">Si estos productos ya llegaron con una orden, anota aquí su número: queda en el historial. Ojo: en esa orden registra la recepción <b>sin marcar "Ingresar al stock"</b>, para que el stock no se cuente dos veces (aquí es donde entra al stock del centro).</p></div>
         <div class="erp-card"><h3>Lista de productos <span class="soc-n">${filas.length}</span></h3>

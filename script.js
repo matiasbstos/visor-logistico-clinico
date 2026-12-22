@@ -5506,9 +5506,12 @@ document.addEventListener('DOMContentLoaded', () => {
         const codigoLote = window.SAR_CodigoSAR ? await window.SAR_CodigoSAR.asignarLote(nombreInput.trim(), cleanBatch, formattedDate === 'N/A' ? '' : formattedDate) : '';
         /* el código ING se toma una sola vez por operación (alCodigo lo guarda en la cola): un reintento no gasta otro número */
         let codigoIngreso = p.codigoIngreso || ''; if (!codigoIngreso) { codigoIngreso = window.SAR_Gobernanza ? await window.SAR_Gobernanza.codigo('ING').catch(() => '') : ''; if (codigoIngreso && alCodigo) alCodigo(codigoIngreso); }
+        /* no entra stock a una bodega archivada (bodega-recepcion.js): se ubica aquí y se lee dentro de la transacción */
+        const BRec = window.SAR_BodegaRecepcion, guardiaBod = BRec && BRec.exigirBodegaActiva ? await BRec.localizarBodega({ nombre: destinoNombre || 'Bodega Central', id: destinoId }) : null;
         await runTransaction(db, async (transaction) => {
             const insumoRef = doc(db, 'Insumos', insumoId);
             const yaHecho = await transaction.get(auditRef); if (yaHecho.exists()) { repetido = true; return; }
+            if (guardiaBod) await BRec.exigirBodegaActiva(guardiaBod, { tx: transaction });
             let cuadradoIng = 0;   /* 4.325: lo adeudado que se cuadró con este ingreso (baja el saldo después) */
             const insumoSnap = await transaction.get(insumoRef);
 

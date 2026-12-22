@@ -786,6 +786,10 @@
     async function anular(numero, motivo, usuario) {
         const f = fs();
         const actaRef = f.doc(f.collection(db(), 'Actas_Entrega'), numero);
+        /* lo que salió de una recepción ya archivada vuelve a la ficha equivalente de su bodega principal (bodega-recepcion.js) */
+        const BR = window.SAR_BodegaRecepcion, cBR = { f, db: db() }, conBR = !!(BR && BR.redirigirFichasArchivadas);
+        const a0 = conBR ? await f.getDoc(actaRef) : null;
+        const redir = a0 && a0.exists() ? await BR.redirigirFichasArchivadas((a0.data().items || []).map(i => i.id), cBR) : new Map();
         const resTx = await f.runTransaction(db(), async (tx) => {
             const as = await tx.get(actaRef);
             if (!as.exists()) throw new Error('El acta no existe.');
@@ -839,8 +843,12 @@
                 tx.update(actaRef, { estado: 'ANULADA', reservaLiberada: true, stockDescontado: false, confirmacion: { ...(a.confirmacion || {}), estado: 'ANULADA' }, anuladaEn: f.serverTimestamp(), anuladaPor: usuario, anulacionMotivo: motivo });
                 return { liberada: true, conReserva: conR.length > 0 };
             }
-            const refs = a.items.map(i => ({ i, ref: f.doc(f.collection(db(), 'Insumos'), i.id), hist: f.doc(f.collection(db(), 'Historial_Movimientos')) }));
+            const refs = a.items.map(i0 => { const rd = redir.get(i0.id); if (rd && rd.error) throw rd.error; return rd && rd.redirigida ? { ...i0, id: rd.id, redirigida: rd } : i0; }).map(i => ({ i, ref: f.doc(f.collection(db(), 'Insumos'), i.id), hist: f.doc(f.collection(db(), 'Historial_Movimientos')) }));
             const snaps = []; for (const r of refs) snaps.push(await tx.get(r.ref));
+            if (conBR) for (const [k, r] of refs.entries()) if (snaps[k].exists()) {
+                const dx = snaps[k].data(); await BR.exigirBodegaActiva(dx.location || dx.bodegaNombre, { ...cBR, tx, soloRecepcion: true });
+                if (r.i.redirigida && (dx.fusionadoEn || dx.status === 'CUARENTENA')) throw new Error(`${r.i.nombre}: su ficha en ${r.i.redirigida.hacia} cambió mientras se anulaba. Vuelve a intentarlo.`);
+            }
             let ocRef = null, ocLineas = null;
             if (a.oc && a.oc.id) {                  // devuelve lo entregado a la orden
                 ocRef = f.doc(f.collection(db(), 'Seguimiento_OC'), a.oc.id); const os = await tx.get(ocRef);
@@ -861,7 +869,7 @@
                     ref: r.hist, efecto: 'STOCK', insumoId: r.i.id, bodegaOrigen: window.SAR_Mov.centro(a.centro), bodegaDestino: String(d.location || r.i.bodega || a.bodegaOrigen || '').trim() || 'Bodega Central', documento: numero, motivo,
                     insumoName: d.name || r.i.nombre || 'S/N', quantity: num(r.i.cantidad), type: prest ? 'ANULACION_PRESTAMO' : 'ANULACION_ACTA', ...(prest ? { prestamoId: estP[k] ? estP[k].id : '', centro: a.centro || '', motivoActa: 'PRESTAMO' } : {}), devueltoStock: res.quantity - num(d.quantity), delta: res.quantity - num(d.quantity), user: usuario, document: numero,
                     batch: 'MULTI-LOTE', lotes: r.i.lotes || [], idInsumoDestino: r.i.id, saldoAntes: num(d.quantity), saldoDespues: res.quantity,
-                    observacion: `Anulación de acta ${numero}: ${motivo}`, actaId: numero
+                    observacion: `Anulación de acta ${numero}: ${motivo}${r.i.redirigida ? ` (salió de ${r.i.redirigida.desde}, archivada: vuelve a ${r.i.redirigida.hacia})` : ''}`, actaId: numero
                 });
             });
             if (ocLineas) {

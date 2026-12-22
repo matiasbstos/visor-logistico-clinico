@@ -1852,6 +1852,8 @@
         paso(`Guardando la recepción ${recId} y subiendo ${det.reduce((t, d) => t + d.cantidad, 0)} unidades al stock…`);
         let yaRegistrada = false, intentoPropio = false;
         const colsList = Array.isArray(columnas) && columnas.length > 1 ? columnas : null;
+        /* no entra stock a una bodega archivada: se ubica aquí y se lee dentro de la transacción */
+        const BR = window.SAR_BodegaRecepcion, guardia = ingresaStock && BR && BR.exigirBodegaActiva ? await BR.localizarBodega(central, { f, db: db() }) : null;
         await f.runTransaction(db(), async (tx) => {
             /* 4.359: la orden y todas las fichas se leen a la vez */
             const [os, lecturas] = await Promise.all([tx.get(ocRef), Promise.all([...grupos.values()].map(async g => [g, await tx.get(g.ref)]))]);
@@ -1859,6 +1861,7 @@
             const fresca = os.data();
             /* v21.230: si esta recepción (mismo N° REC) ya quedó guardada —reintento tras un corte—, no se vuelve a ingresar */
             if ((fresca.recepciones || []).some(r => r && r.recId === recId)) { yaRegistrada = true; return; }
+            if (guardia) await BR.exigirBodegaActiva(guardia, { f, db: db(), tx });
             intentoPropio = true;   // si Firestore reintenta tras confirmar, la vuelta siguiente la ve registrada pero el correo igual debe salir
             if (extras && extras.length) {   // productos agregados en la recepción: se suman a las líneas de la orden
                 if ((fresca.lineas || []).length !== baseN) throw new Error('La orden cambió mientras recibías. Cierra la ventana y vuelve a abrir la recepción.');

@@ -109,14 +109,21 @@
   }
   const sarDe = (d) => { const s = String((d && d.codigoSAR) || '').trim().toUpperCase(); if (s && !['#N/A', 'N/A', 'S/I', 'SIN CODIGO'].includes(s)) return s; const c = String((d && (d.code || d.codigo)) || '').trim().toUpperCase(); return /^SAR-\d+/.test(c) ? c : ''; };
   const fichaLibre = (dx) => !!(dx && dx.status !== 'CUARENTENA' && dx.status !== 'FUSIONADO' && dx.estado !== 'FUSIONADO' && !dx.fusionadoEn);
+  /** De una lista de fichas {id, ref, data} (o el índice de SAR_BodegaRecepcion), la que ES el mismo producto que d0, o null. El ID MP es
+   *  compartido: solo vale si además el nombre coincide o se parece (criterio común en bodega-recepcion.js). Sin ese módulo: SAR o nombre. */
+  const recep = () => window.SAR_BodegaRecepcion;
+  const comoFichas = (docs) => (docs || []).map(x => ({ id: x.id, ref: x.ref, data: x.data() }));
+  function mismaFicha(d0, fichas) {
+    const BR = recep(); if (BR && BR.elegirFichaDestino) return BR.elegirFichaDestino(d0, fichas);
+    const libres = fichas.filter(x => fichaLibre(x.data)), sar = sarDe(d0);
+    return (sar && libres.find(x => sarDe(x.data) === sar)) || libres.find(x => norm(x.data.name) === norm(d0.name)) || null;
+  }
   /** Destino: mismo producto en la bodega de llegada, nunca un registro en CUARENTENA ni FUSIONADO.
-   *  Prioriza coincidencia por codigoSAR + bodega (Bloque 2 WMS), luego nombre, luego codigoMP, y finalmente slug. */
+   *  Candidatas por codigoSAR (Bloque 2 WMS), nombre e ID MP; decide mismaFicha. Sin coincidencia, id fijo por slug. */
   async function buscarDestino(F, D, d0, hasta, info) {
-    const libre = (q) => (q.docs || []).find(x => fichaLibre(x.data()));
-    const sar = sarDe(d0);
-    let x = sar ? libre(await F.getDocs(F.query(F.collection(D, 'Insumos'), F.where('codigoSAR', '==', sar), F.where('location', '==', hasta), F.limit(10)))) : null;
-    if (!x) x = libre(await F.getDocs(F.query(F.collection(D, 'Insumos'), F.where('name', '==', d0.name), F.where('location', '==', hasta), F.limit(10))));
-    if (!x && d0.codigoMP) x = libre(await F.getDocs(F.query(F.collection(D, 'Insumos'), F.where('codigoMP', '==', d0.codigoMP), F.where('location', '==', hasta), F.limit(10))));
+    const sar = sarDe(d0), por = async (campo, v) => (v ? comoFichas((await F.getDocs(F.query(F.collection(D, 'Insumos'), F.where(campo, '==', v), F.where('location', '==', hasta), F.limit(10)))).docs) : []);
+    const halladas = (await Promise.all([por('codigoSAR', sar), por('name', d0.name), por('codigoMP', d0.codigoMP)])).flat();
+    const x = mismaFicha(d0, [...new Map(halladas.map(y => [y.id, y])).values()]);
     if (x) return x.ref || F.doc(D, 'Insumos', x.id);
     const base = `tras_${slug(d0.name)}__${slug(hasta)}`; let ref = F.doc(D, 'Insumos', base);
     for (let n = 2; n < 6; n++) { const sn = await F.getDoc(ref); if (sn.exists() && sn.data().fusionadoEn) { ref = F.doc(D, 'Insumos', sn.data().fusionadoEn); if (info) info.nuevo = false; break; }   /* respaldo unido → la ficha que quedó (misma bodega) */
@@ -138,13 +145,9 @@
   const esRed = (e) => /unavailable|deadline|network|offline|timeout/i.test(String((e && (e.code || '')) + ' ' + (e && e.message)));
   const yaHecho = () => Object.assign(new Error('Ya estaba hecho.'), { ya: true });
   const quien = () => ((window.firebaseAuth || window.auth || {}).currentUser || {}).email || 'Usuario';
-  /** Destino dentro de la lista de una bodega (ya leída): mismo criterio y orden que buscarDestino. */
-  async function destinoEnLista(F, D, d0, hasta, docs, info) {
-    const libre = (f) => docs.find(x => { const dx = x.data(); return f(dx) && fichaLibre(dx); });
-    const sar = sarDe(d0);
-    let x = sar ? libre(dx => sarDe(dx) === sar) : null;
-    if (!x) x = libre(dx => dx.name === d0.name);
-    if (!x && d0.codigoMP) x = libre(dx => dx.codigoMP === d0.codigoMP);
+  /** Destino dentro de la lista de una bodega (ya leída): mismo criterio que buscarDestino. lista = documentos, o {docs, fichas} ya indexadas. */
+  async function destinoEnLista(F, D, d0, hasta, lista, info) {
+    const docs = Array.isArray(lista) ? lista : lista.docs, x = mismaFicha(d0, Array.isArray(lista) ? comoFichas(lista) : lista.fichas);
     if (x) return x.ref || F.doc(D, 'Insumos', x.id);
     const base = `tras_${slug(d0.name)}__${slug(hasta)}`; let ref = F.doc(D, 'Insumos', base);
     for (let n = 2; n < 6; n++) { const en = docs.find(y => y.id === ref.id), dx = en ? en.data() : (await F.getDoc(ref)).data(); if (dx && dx.fusionadoEn) { ref = F.doc(D, 'Insumos', dx.fusionadoEn); if (info) info.nuevo = false; break; }
@@ -155,7 +158,7 @@
   async function buscarDestinos(F, D, ls) {
     const cuenta = new Map(); ls.forEach(l => cuenta.set(l.hasta, (cuenta.get(l.hasta) || 0) + 1));
     const listas = new Map();
-    await Promise.all([...cuenta].filter(([, n]) => n >= UMBRAL_BODEGA).map(async ([h]) => { try { const q = await F.getDocs(F.query(F.collection(D, 'Insumos'), F.where('location', '==', h))); listas.set(h, q.docs || []); } catch (e) { /* cada línea busca por su cuenta */ } }));
+    await Promise.all([...cuenta].filter(([, n]) => n >= UMBRAL_BODEGA).map(async ([h]) => { try { const q = await F.getDocs(F.query(F.collection(D, 'Insumos'), F.where('location', '==', h))); const fichas = comoFichas(q.docs), BR = recep(); listas.set(h, { docs: q.docs || [], fichas: BR && BR.indexarFichas ? BR.indexarFichas(fichas) : fichas }); } catch (e) { /* cada línea busca por su cuenta */ } }));
     return Promise.all(ls.map(l => { const info = {}; return (listas.has(l.hasta) ? destinoEnLista(F, D, l.d0, l.hasta, listas.get(l.hasta), info) : buscarDestino(F, D, l.d0, l.hasta, info)).then(ref => ({ ref, nuevo: !!info.nuevo }), err => ({ err })); }));
   }
   const leerCajasLinea = (tx, F, D, l) => {
@@ -205,9 +208,15 @@
     const rest = vivas.filter(x => !x.misma), movs = rest.filter(l => l.mover);
     const [idsA, dests] = await Promise.all([UA && UA.idsAsignaciones && rest.length ? UA.idsAsignaciones(rest.map(l => l.id)) : {}, buscarDestinos(F, D, movs)]);
     movs.forEach((l, j) => { if (dests[j].err) l.errD = dests[j].err; else { l.refD = dests[j].ref; l.dNuevo = dests[j].nuevo; } });
-    /* B.A.: sin ficha en el destino, una línea con el mismo ID Mercado Público que otra anterior se suma a la ficha que creó esa
-       (como en serie: buscarDestino la encontraba por codigoMP). creadas = fichas nuevas ya confirmadas en lotes anteriores. */
+    /* No entra stock a una bodega archivada: la bodega de llegada se ubica aquí y se lee dentro de cada transacción (exigirBodegaActiva) */
+    const BR = recep(), guardias = new Map();
+    if (BR && BR.exigirBodegaActiva) await Promise.all([...new Set(movs.map(l => l.hasta))].filter(h => h !== 'En tránsito').map(async h => {
+      try { const g = await BR.localizarBodega(h, { f: F, db: D }); if (g) guardias.set(h, g); } catch (e) { movs.forEach(l => { if (l.hasta === h) l.errD = e; }); }
+    }));
+    /* B.A.: sin ficha en el destino, una línea del mismo producto (mismo ID Mercado Público y nombre igual o parecido) que otra anterior
+       se suma a la ficha que creó esa. creadas = fichas nuevas ya confirmadas en lotes anteriores: clave → [{id, ref, data}]. */
     const claveMP = (l) => (l.d0 && l.d0.codigoMP ? l.d0.codigoMP + '|' + l.hasta : ''), creadas = new Map();
+    const yaCreada = (mapa, k, l) => { const x = k && mapa.has(k) ? mismaFicha(l.d0, mapa.get(k)) : null; return x ? x.ref : null; };
     const lotes = []; let act = [], cajasAct = new Set(), conCajas = new Set();
     for (const l of rest) {
       if (l.errD) { out[l.k] = { ok: false, error: l.errD }; hechas++; continue; }
@@ -223,7 +232,7 @@
     if (act.length) lotes.push(act);
     for (const ch of lotes) {
       nLote++; avisa();
-      ch.forEach(l => { const k = claveMP(l); if (l.mover && l.dNuevo && k && creadas.has(k)) { l.refD = creadas.get(k); l.dNuevo = false; } });
+      ch.forEach(l => { const k = claveMP(l); const rf = l.mover && l.dNuevo ? yaCreada(creadas, k, l) : null; if (rf) { l.refD = rf; l.dNuevo = false; } });
       await correrLote(ch, nLote); hechas += ch.length;
     }
     hechas = N; avisa();
@@ -243,13 +252,15 @@
           // Folio TRA-AAAA-NNNNN: uno por operación si viene dado; si no, se toma aquí, en la misma transacción (uno solo para todo el lote)
           const pideFolio = !folioOp && window.SAR_Folio && ch.some(l => l.mover && !(l.marca && l.marca.folio));
           // LECTURAS: todas antes de escribir, en paralelo
+          const archivadas = new Map();   /* bodega de llegada archivada → su error (solo caen esas líneas) */
           const [, , hs, ctr, cajas] = await Promise.all([
             Promise.all([...est.values()].map(async s => { const sn = await tx.get(s.ref); s.ex = sn.exists(); s.data = s.ex ? sn.data() : null; })),
             Promise.all([...sols.values()].map(async s => { const sn = await tx.get(s.ref); s.ex = sn.exists(); s.data = s.ex ? sn.data() : null; s.lin = s.ex ? (s.data.lineas || []).map(x => ({ ...x })) : []; })),
             Promise.all(ch.map(l => (l.mover ? tx.get(l.refH) : null))),   /* v21.230: siempre (un reintento del SDK tras confirmar no vuelve a mover) */
             pideFolio ? window.SAR_Folio.leer(tx, 'TRA') : null,
             Promise.all(ch.map(l => leerCajasLinea(tx, F, D, l).then(w => ({ w }), e => ({ e })))),
-            Promise.all([...asg].map(async ([id, ids]) => { asg.set(id, await UA.leerAsignacionesTx(tx, ids)); }))
+            Promise.all([...asg].map(async ([id, ids]) => { asg.set(id, await UA.leerAsignacionesTx(tx, ids)); })),
+            Promise.all([...new Set(ch.filter(l => l.mover && guardias.has(l.hasta)).map(l => l.hasta))].map(h => BR.exigirBodegaActiva(guardias.get(h), { f: F, db: D, tx }).catch(e => { if (e.code !== 'sar/bodega-archivada') throw e; archivadas.set(h, e); })))
           ]);
           const st = (rf) => est.get(kRef(rf));
           const poner = (rf, campos, nuevo) => { const s = st(rf); if (nuevo) { s.data = { ...campos }; s.ex = true; s.nuevo = true; } else { s.data = { ...s.data, ...campos }; if (!s.nuevo) s.upd = { ...(s.upd || {}), ...campos }; } s.sucio = true; };
@@ -274,6 +285,7 @@
               const so = st(l.refO); if (!so.ex) throw new Error('El producto ya no existe.');
               const marca = l.marca, m = marcaL(marca);
               if (hs[j] && hs[j].exists()) throw yaHecho();
+              if (l.mover && archivadas.has(l.hasta)) throw archivadas.get(l.hasta);
               if (cajas[j].e) throw cajas[j].e;
               const d = so.data, asgA = asg.get(l.id) || [], qty = l.qty;
               if (d.status === 'CUARENTENA') throw new Error(l.mover ? 'En CUARENTENA: no se puede mover.' : 'En CUARENTENA: no se puede entregar.');
@@ -291,7 +303,7 @@
                 let cajasExtra = null;
                 if (l.mover) {
                 const { desde, hasta } = l, k = claveMP(l);
-                if (!st(l.refD).ex && k && creadasLote.has(k)) l.refD = creadasLote.get(k);
+                const rfLote = st(l.refD).ex ? null : yaCreada(creadasLote, k, l); if (rfLote) l.refD = rfLote;
                 const refD = l.refD, sd = st(refD);
                 const bodIdExtra = marca && marca.destinoBodegaId && hasta !== 'En tránsito' ? { bodegaId: String(marca.destinoBodegaId) } : {};
                 if (sd.ex) {
@@ -300,7 +312,7 @@
                 } else {
                   const lim = num(d.criticalLimit || d.stock_minimo || 50), nuevos = juntarLotes([], movidos), prox = [...nuevos].sort(window.fefoCompare || (() => 0))[0];
                   const base = { ...d }; delete base.sobregiro; delete base.sobregiroDetalle; delete base.provisional; delete base.bodegaId; delete base.ubicacionEstante; delete base.status; delete base.reservado; delete base.reservas;   /* v21.235: lo reservado por actas se queda en el origen */
-                  if (k) creadasLote.set(k, refD);
+                  if (k) creadasLote.set(k, (creadasLote.get(k) || []).concat([{ id: refD.id, ref: refD, data: l.d0 }]));
                   poner(refD, { ...base, location: hasta, bodegaNombre: hasta, ...bodIdExtra, quantity: qty, isCritical: qty <= lim, criticalLimit: lim, batches: nuevos, batch: prox ? prox.batch : (d.batch || ''), expirationDate: prox && prox.expirationDate ? prox.expirationDate : (d.expirationDate || ''), updatedAt: F.serverTimestamp() }, true);
                 }
                 /* 4.325 + v21.280: registro único con metadatos de destino / reasignación de bodega de solicitud. */
@@ -333,7 +345,7 @@
           sols.forEach(s => { if (s.sucio) tx.update(s.ref, { lineas: s.lin, actualizadoEn: ahora }); });
         });
         if (folioTx) folioOp = folioTx;
-        creadasLote.forEach((v, k) => { if (!creadas.has(k)) creadas.set(k, v); });
+        creadasLote.forEach((v, k) => creadas.set(k, (creadas.get(k) || []).concat(v)));
         ch.forEach(l => {
           const r = res.get(l.k);
           /* reintento automático tras confirmar (sin solicitud ni idMov): ya se hizo */
@@ -391,6 +403,7 @@
         origenOC: true
       };
     }
+    const BR = recep(), guardia = BR && BR.exigirBodegaActiva ? await BR.localizarBodega({ nombre: hasta, id: marca && marca.destinoBodegaId }, { f: F, db: D }) : null;
     const refD = await buscarDestino(F, D, d0, hasta);
     const refH = F.doc(F.collection(D, 'Historial_Movimientos'));
     const desdeOrig = String((loteInfo && loteInfo.bodega) || 'Bodega de origen').trim();
@@ -400,6 +413,7 @@
       const m = await leerMarca(tx, F, D, { ...marca, campo: 'recibidos' });
       const ctr = !(marca && marca.folio) && window.SAR_Folio ? await window.SAR_Folio.leer(tx, 'TRA') : null;
       const h = await tx.get(refH); if (h.exists()) throw Object.assign(new Error('Ya estaba hecho.'), { ya: true });
+      if (guardia) await BR.exigirBodegaActiva(guardia, { f: F, db: D, tx });
       const bodIdExtra = marca && marca.destinoBodegaId ? { bodegaId: String(marca.destinoBodegaId) } : {};
       if (sd.exists()) {
         const dd = sd.data(), fin = num(dd.quantity) + qty, lim = num(dd.criticalLimit || dd.stock_minimo || 20);

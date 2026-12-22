@@ -1333,6 +1333,9 @@
       await recargarDatos();
       let ctxFresco = evaluarContextoActual();
 
+      /* No entra stock a una bodega archivada: se revisa aquí (antes de gastar folios) y otra vez dentro de la transacción */
+      const BR = window.SAR_BodegaRecepcion, guardia = BR && BR.exigirBodegaActiva ? await BR.exigirBodegaActiva({ nombre: ctxFresco.bodega, id: ctxFresco.bodegaId }, { f: F, db: D }) : null;
+
       // 2. Fichas de Insumos (destino y, si hay reubicación, origen)
       /* una sola ficha con ese nombre en la bodega: esa; si hay varias (duplicados), se pregunta */
       const exactas = insumosCache.filter(i => norm(i.name) === norm(ctxFresco.nom) && normBod(i.location) === normBod(ctxFresco.bodega));
@@ -1431,6 +1434,7 @@
         // 4.358 (B.A.): reintento de la misma operación (respuesta cortada, doble envío): devuelve lo ya guardado sin escribir
         const snapOp = await tx.get(opRef);
         if (snapOp.exists()) return { ya: true, ...snapOp.data() };
+        if (guardia) await BR.exigirBodegaActiva(guardia, { f: F, db: D, tx });
         const snapDestino = await tx.get(insumoDestinoRef);
         /* guardia en la transacción: una ficha nueva nunca se suma a otra que ya ocupa ese id con otro nombre */
         if (!fichaDestino && snapDestino.exists() && (!!motivoNueva || snapDestino.data().status === 'CUARENTENA' || !!snapDestino.data().fusionadoEn || norm(snapDestino.data().name) !== norm(ctxFresco.nom)))
@@ -1728,6 +1732,7 @@
       const snapDest = await tx.get(insDestRef);
       const insOrigRef = rev.reubicado && reg.insumoOrigenReubicacionId ? F.doc(D, 'Insumos', reg.insumoOrigenReubicacionId) : null;
       const snapOrig = insOrigRef ? await tx.get(insOrigRef) : null;
+      if (rev.reubicado && window.SAR_BodegaRecepcion && window.SAR_BodegaRecepcion.exigirBodegaActiva) await window.SAR_BodegaRecepcion.exigirBodegaActiva(reg.bodegaOrigenReubicacion, { f: F, db: D, tx, soloRecepcion: true });
       const asigs = deUbicar ? (await U.leerAsignacionesTx(tx, idsAsig)).filter(a => String(a.codigo || '').toUpperCase() === String(reg.ubicacion).toUpperCase()
         && canonLote(a.lote) === canonLote(reg.lote) && (!reg.bodegaId || a.bodegaId === reg.bodegaId)) : [];
 

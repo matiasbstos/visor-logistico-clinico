@@ -8045,7 +8045,7 @@ document.addEventListener('DOMContentLoaded', () => {
     /* ----------------------------------------------------
        10. SEGURIDAD FRONTEND: Role-Based Access Control (RBAC)
        ---------------------------------------------------- */
-    window.enforceRBACLogic = async function (userAuth) {
+    window.enforceRBACLogic = async function (userAuth, perfil) {
         if (!userAuth) {
             document.body.setAttribute('data-user-role', 'operador');
             return;
@@ -8053,7 +8053,23 @@ document.addEventListener('DOMContentLoaded', () => {
 
         try {
             const userDocRef = doc(db, 'Usuarios', userAuth.email);
-            const userSnap = await getDoc(userDocRef);
+            const rotuloRol = document.getElementById('ui-user-role-display');
+            let userSnap = perfil || null;
+            if (!userSnap) {
+                /* v21.358: perfil-rol.js. El perfil se escucha; «no existe» solo se acepta si lo dice el servidor. */
+                if (window.__sarPerfil) window.__sarPerfil.soltar();
+                if (rotuloRol) rotuloRol.textContent = 'Verificando permisos…';
+                window.__sarPerfil = window.SAR_PerfilRol.vigilar(
+                    (ok, mal) => _onSnapshot(userDocRef, { includeMetadataChanges: true }, ok, mal), navigator.onLine === false ? 4000 : 20000,
+                    (s) => { if (auth.currentUser && auth.currentUser.email === userAuth.email) window.enforceRBACLogic(userAuth, s); });
+                userSnap = await window.__sarPerfil.primero;
+                if (!userSnap) {
+                    console.warn('RBAC: el perfil aún no llega. Se muestra como operador hasta confirmarlo.');
+                    document.body.setAttribute('data-user-role', 'operador');
+                    if (rotuloRol) rotuloRol.textContent = 'Permisos sin confirmar';
+                    return;
+                }
+            }
 
             if (userSnap.exists()) {
                 const userData = userSnap.data();
@@ -8124,22 +8140,8 @@ document.addEventListener('DOMContentLoaded', () => {
                     }
                 }
             } else {
-                if (userAuth.email && (userAuth.email.startsWith('somesar.aera') || userAuth.email.includes('comunel.cl') || userAuth.email.includes('cormunel.cl'))) {
-                    console.info(`Asignando auto-rol SuperAdmin al propietario: ${userAuth.email}`);
-                    try {
-                        await setDoc(userDocRef, {
-                            nombre: userAuth.displayName || userAuth.email.split('@')[0],
-                            email: userAuth.email,
-                            rol: 'superadmin',
-                            fechaCreacion: serverTimestamp(),
-                            estado: 'activo'
-                        });
-                        window.location.reload();
-                        return;
-                    } catch (e) {
-                        console.error("No se pudo auto-asignar superadmin. Revisa reglas de firestore.", e);
-                    }
-                }
+                /* v21.358: aquí se intentaba crear un perfil superadmin desde el navegador; las reglas lo rechazan desde v21.249. */
+                if (rotuloRol) rotuloRol.textContent = 'Rol No Definido';
                 console.warn(`RBAC Warning: No existe documento para el usuario UID ${userAuth.uid}. Aplicando fallback de operador.`);
                 document.body.setAttribute('data-user-role', 'operador');
             }

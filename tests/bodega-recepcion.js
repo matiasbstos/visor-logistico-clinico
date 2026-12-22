@@ -379,6 +379,41 @@ async function test(nombre, fn) {
     assert.strictEqual(F.todos('Historial_Movimientos').length, movsTodos.length);
   });
 
+  await test('7. Creación en lote (v21.353): una recepción por bodega, idempotente, sin duplicar ni tocar las existentes', async () => {
+    const { db, F } = (() => { const x = crear(); return { db: x.db, F: x }; })();
+    const bods = [
+      { id: 'b1', name: 'Bodega Central', type: 'principal', managerName: 'Ana' },
+      { id: 'b2', name: 'Bodega CAM', type: 'satelite' },
+      { id: 'b3', name: 'Carro de paro 1', type: 'carro_paro' },
+      { id: 'b4', name: 'Bodega Vieja', type: 'principal', isActive: false },
+      { id: 'b5', name: 'Recepción · Bodega CAM', type: 'recepcion_transitoria', tipo: 'RECEPCION_TRANSITORIA', bodegaDestino: 'Bodega CAM' }
+    ];
+    for (const b of bods) { const { id, ...d } = b; await F.setDoc(F.doc(db, 'Bodegas', id), d); }
+    const plan = BR.planificarRecepcionesEnLote(bods);
+    const por = Object.fromEntries(plan.map((p) => [p.destino, p]));
+    assert.ok(!por['Bodega Vieja'], 'archivada fuera');
+    assert.ok(!por['Recepción · Bodega CAM'], 'una recepción no lleva recepción');
+    assert.strictEqual(por['Bodega CAM'].existe, true);
+    assert.strictEqual(por['Bodega Central'].sugerida, true);
+    assert.strictEqual(por['Carro de paro 1'].sugerida, false);
+    const sel = plan.filter((p) => !p.existe);
+    await assert.rejects(BR.crearRecepcionesEnLote(sel, { f: F, db, rol: 'operador' }), /administradores/);
+    const r1 = await BR.crearRecepcionesEnLote(sel, { f: F, db, rol: 'admin', usuario: 'admin@sar.cl' });
+    assert.deepStrictEqual(r1.creadas.sort(), ['Recepción · Bodega Central', 'Recepción · Carro de paro 1']);
+    const doc = (await F.getDoc(F.doc(db, 'Bodegas', 'rec-bodega-central'))).data();
+    assert.strictEqual(doc.tipo, 'RECEPCION_TRANSITORIA');
+    assert.strictEqual(doc.bodegaDestino, 'Bodega Central');
+    assert.strictEqual(doc.bodegaDestinoId, 'b1');
+    assert.strictEqual(doc.managerName, 'Ana');
+    assert.strictEqual(doc.creadoEnLote, true);
+    assert.strictEqual((await F.getDoc(F.doc(db, 'Bodegas', 'b1'))).data().name, 'Bodega Central', 'la principal no cambia');
+    const r2 = await BR.crearRecepcionesEnLote(sel, { f: F, db, rol: 'admin' });
+    assert.strictEqual(r2.creadas.length, 0); assert.strictEqual(r2.omitidas.length, 2);
+    assert.strictEqual(F.todos('Bodegas').length, 7);
+    const plan2 = BR.planificarRecepcionesEnLote(F.todos('Bodegas').map((x) => ({ id: x.id, ...(x.data || x) })));
+    assert.ok(plan2.every((p) => p.existe || p.destino === 'Bodega Vieja'));
+  });
+
   console.log(`\n${ok} pruebas OK (0 fallas).`);
 })().catch((e) => {
   console.error('FALLO:', e && e.stack ? e.stack : e);

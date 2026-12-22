@@ -412,6 +412,147 @@ function doPost(e) {
         o.querySelector('#bit-url').focus();
     }
 
+    let lecturaPromesa = null;
+    /** Lee una sola vez la acción "leer" de la bitácora y la reutiliza en el ingreso de OC sin bloquear si falla o falta config. */
+    async function leerDatosCache(opts) {
+        const forzar = !!(opts && opts.forzar);
+        if (!forzar && correos) return { ok: true, estado: 'ok', datos: correos };
+        if (!forzar && lecturaPromesa) return lecturaPromesa;
+        lecturaPromesa = (async () => {
+            try {
+                if (!cfg.url || !cfg.token) await cargarCfg();
+                if (!cfg.url || !cfg.token) return { ok: false, estado: 'sin_configurar', datos: null };
+                const res = await Promise.race([
+                    llamar('leer'),
+                    new Promise((_, rej) => setTimeout(() => rej(new Error('Tiempo de espera agotado al consultar la bitácora.')), 12000))
+                ]);
+                correos = res;
+                return { ok: true, estado: 'ok', datos: res };
+            } catch (e) {
+                return { ok: false, estado: 'error', error: String((e && e.message) || e), datos: null };
+            } finally {
+                lecturaPromesa = null;
+            }
+        })();
+        return lecturaPromesa;
+    }
+
+    /** Puro: busca coincidencias exactas por OC, memo, SDC y CDP dentro del JSON ya devuelto por accion:"leer" (ocs + sueltos). */
+    function buscarCorreosPrevios(datosBitacora, criterios) {
+        const d = datosBitacora || {}, ocs = d.ocs || {}, sueltos = Array.isArray(d.sueltos) ? d.sueltos : [];
+        const c = criterios || {};
+        const kOC = claveOC(c.numeroOC || '');
+        const aSetNum = (v) => {
+            const arr = Array.isArray(v) ? v : (v == null ? [] : [v]);
+            const s = new Set();
+            arr.forEach(x => digs(x).forEach(n => { if (n && n !== '0') s.add(n); }));
+            return s;
+        };
+        const memos = aSetNum(c.memos), sdcs = aSetNum(c.sdcs), cdps = aSetNum(c.cdps);
+        const hayRef = memos.size + sdcs.size + cdps.size > 0;
+        if (!kOC && !hayRef) return { total: 0, eventos: [], ultima: d.ultima || '', completo: !!d.completo, clavesUsadas: { oc: '', memos: [], sdcs: [], cdps: [] } };
+
+        const vistos = new Map();
+        const urlGmail = (hilo) => hilo ? `https://mail.google.com/mail/?authuser=${encodeURIComponent(CUENTA)}#all/${encodeURIComponent(hilo)}` : '';
+        const pushEv = (ev, motivo, prioridad) => {
+            if (!ev || !ev.id) return;
+            const prev = vistos.get(ev.id);
+            if (prev && prev._prio <= prioridad) return;
+            const cl = CLASES[ev.clase] || CLASES.otro;
+            vistos.set(ev.id, {
+                id: ev.id,
+                fecha: ev.fecha || '',
+                dir: ev.dir || 'RECIBIDO',
+                reenviado: !!ev.reenviado,
+                de: ev.de || '',
+                para: ev.para || '',
+                cc: ev.cc || '',
+                asunto: ev.asunto || '',
+                resumen: ev.resumen || '',
+                adjuntos: Array.isArray(ev.adjuntos) ? ev.adjuntos.slice() : [],
+                hilo: ev.hilo || '',
+                gmailUrl: urlGmail(ev.hilo),
+                clase: ev.clase || 'otro',
+                claseTxt: cl[1],
+                claseIco: cl[0],
+                declara: ev.declara || '',
+                refs: ev.refs || {},
+                porHilo: !!ev.porHilo,
+                motivo,
+                _prio: prioridad
+            });
+        };
+
+        if (kOC && ocs[kOC] && Array.isArray(ocs[kOC].eventos)) {
+            ocs[kOC].eventos.forEach(ev => pushEv(ev, ev.porHilo ? `OC ${kOC} (mismo hilo)` : `OC ${kOC}`, 1));
+        }
+        if (hayRef) {
+            const matchRef = (ev) => {
+                const r = (ev && ev.refs) || {};
+                const m = (r.memo || []).find(x => memos.has(String(parseInt(x, 10))));
+                if (m) return 'memo ' + String(parseInt(m, 10));
+                const s = (r.sdc || []).find(x => sdcs.has(String(parseInt(x, 10))));
+                if (s) return 'SDC ' + String(parseInt(s, 10));
+                const p = (r.cdp || []).find(x => cdps.has(String(parseInt(x, 10))));
+                if (p) return 'CDP ' + String(parseInt(p, 10));
+                return '';
+            };
+            sueltos.forEach(ev => {
+                const mot = matchRef(ev);
+                if (mot) pushEv(ev, mot, 2);
+            });
+            if (!kOC) {
+                Object.keys(ocs).forEach(k => {
+                    const evs = (ocs[k] && ocs[k].eventos) || [];
+                    evs.forEach(ev => {
+                        const mot = matchRef(ev);
+                        if (mot) pushEv(ev, `${mot} (${k})`, 3);
+                    });
+                });
+            }
+        }
+        const eventos = [...vistos.values()]
+            .sort((a, b) => String(b.fecha).localeCompare(String(a.fecha)))
+            .map(({ _prio, ...rest }) => rest);
+        return {
+            total: eventos.length,
+            eventos,
+            ultima: d.ultima || '',
+            completo: !!d.completo,
+            clavesUsadas: { oc: kOC, memos: [...memos], sdcs: [...sdcs], cdps: [...cdps] }
+        };
+    }
+
+    /** Puro: extrae propuestas (plazos, aceptación, multas) desde correos previos ya filtrados, siempre con texto de origen. */
+    function extraerPropuestasDeCorreos(eventos, extraerFn) {
+        const fn = typeof extraerFn === 'function' ? extraerFn : (window.SAR_Lector && window.SAR_Lector.extraerCorreo);
+        if (!fn || !Array.isArray(eventos) || !eventos.length) return [];
+        const out = [], vistos = new Set();
+        const add = (campo, valor, origen, ev, nota) => {
+            const k = `${campo}|${String(valor)}`;
+            if (vistos.has(k)) return;
+            vistos.add(k);
+            out.push({ campo, valor, origen: origen || ev.resumen || ev.asunto || '', fuente: 'Correo previo', fecha: ev.fecha || '', asunto: ev.asunto || '', gmailUrl: ev.gmailUrl || '', nota: nota || '' });
+        };
+        const reConfirmaAcep = /\b(?:orden(?:\s+de\s+compra)?\s+aceptada|aceptaci[oó]n\s+de\s+(?:la\s+)?orden|aceptada\s+por\s+el\s+proveedor|oc\s+aceptada)\b/i;
+        const reNoConfirma = /\b(?:para\s+aceptar|por\s+aceptar|pendiente\s+de\s+aceptaci[oó]n|debe\s+aceptar|plazo\s+(?:de|para)\s+aceptar)\b/i;
+        eventos.forEach(ev => {
+            const txt = [ev.asunto || '', ev.resumen || ''].filter(Boolean).join('\n');
+            const ex = fn(txt) || {}, org = ex.origenes || {};
+            if (ex.aceptarHoras) add('aceptarHoras', ex.aceptarHoras, org.aceptarHoras, ev);
+            if (ex.entregaDias) add('entregaDias', ex.entregaDias, org.entregaDias, ev);
+            if (ex.aceptada) add('aceptada', ex.aceptada, org.aceptada, ev);
+            else if (ev.fecha && reConfirmaAcep.test(txt) && !reNoConfirma.test(txt)) {
+                const iso = String(ev.fecha).slice(0, 10);
+                if (/^\d{4}-\d{2}-\d{2}$/.test(iso)) add('aceptada', iso, `${ev.asunto || ''}${ev.resumen ? ' — ' + ev.resumen : ''}`.slice(0, 240), ev, 'Fecha del correo que confirma la aceptación');
+            }
+            if (ex.multas) add('multas', ex.multas, org.multas, ev);
+            if (ex.contraparte) add('contraparte', ex.contraparte, org.contraparte, ev);
+            if (ex.horario) add('horario', ex.horario, org.horario, ev);
+        });
+        return out;
+    }
+
     async function actualizar(forzar) {
         if (cargando) return;
         cargando = true; error = ''; pintar();
@@ -428,6 +569,6 @@ function doPost(e) {
         try { await cargarOrdenes(); if (cfg.url && cfg.token) correos = await llamar('leer'); } catch (e) { error = 'No se pudo leer el correo: ' + (e.message || e); }
         armarCasos(); pintar();
     }
-    window.SAR_Bitacora = { abrir, calcularCaso, analizar, claveOC, SCRIPT_BITACORA };
+    window.SAR_Bitacora = { abrir, calcularCaso, analizar, claveOC, buscarCorreosPrevios, extraerPropuestasDeCorreos, leerDatosCache, SCRIPT_BITACORA };
     if (typeof module !== 'undefined') module.exports = window.SAR_Bitacora;
 })(typeof window !== 'undefined' ? window : globalThis, typeof document !== 'undefined' ? document : {});

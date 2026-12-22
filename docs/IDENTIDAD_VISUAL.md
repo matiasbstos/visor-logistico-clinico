@@ -56,3 +56,9 @@ Matías encontró la primera versión de «Etiqueta de bodega» (v21.356) muy b�
 - **Color:** rojo sólido = vencido o sin stock; amarillo = vence pronto; tono claro del mismo color para avisos menores; celeste = lo elegido; azul = acción principal; verde = foco y avance.
 - **Ícono** en cuadro `.et-ico` solo en alertas, títulos de panel y accesos: ayuda a encontrar, no decora. Comprobar que exista en Phosphor 2.1.1.
 - **Texto:** el nombre se muestra con `SAR_Id.nombre`, la fecha con `SAR_Id.fechaCorta`. Un dato desconocido es «…» o «—», nunca 0.
+
+## Lista y ficha (v21.363)
+- Abrir un detalle **nunca tapa** la lista: en pantalla ancha va al lado; en el teléfono ocupa su lugar y al volver se recupera el punto.
+- Un proceso se muestra como **una línea de pasos con su fecha**: verde hecho, azul donde va, rojo atrasado, gris lo que falta.
+- Lo secundario parte plegado, con un título que ya dice lo importante.
+- Pantallas nuevas: sección con la clase `idv` (`identidad-vistas.css`).

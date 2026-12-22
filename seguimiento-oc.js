@@ -456,12 +456,12 @@
         d.querySelectorAll('.soc-izq [data-oc]').forEach(b => { if (on && ocActual && b.dataset.oc === ocActual.id) b.setAttribute('aria-current', 'true'); else b.removeAttribute('aria-current'); });
         if (!on && antes) sc.scrollTop = scrollLista;
     }
-    function cerrarFicha() { const id = ocActual && ocActual.id; ocActual = null; if (unsubEventos) { try { unsubEventos(); } catch (e) { /* noop */ } unsubEventos = null; } pintarLista(); mostrarFicha(false); const b = id && root().querySelector(`.soc-izq [data-oc="${CSS.escape(id)}"]`); if (b) b.focus({ preventScroll: true }); }
+    function cerrarFicha() { guardarBorrador(); const id = ocActual && ocActual.id; ocActual = null; if (unsubEventos) { try { unsubEventos(); } catch (e) { /* noop */ } unsubEventos = null; } pintarLista(); mostrarFicha(false); const b = id && root().querySelector(`.soc-izq [data-oc="${CSS.escape(id)}"]`); if (b) b.focus({ preventScroll: true }); }
     const usuario = () => (window.firebaseAuth && window.firebaseAuth.currentUser && window.firebaseAuth.currentUser.email) || 'Usuario';
     const ETIQ = { EN_PLAZO: 'En plazo', ATRASADA: 'Atrasada', COMPLETA: 'Completa', CERRADA: 'Cerrada' };
 
     async function abrir() {
-        if (!root()) return;
+        if (!root()) return; guardarBorrador();
         root().innerHTML = (window.SAR_Progreso ? window.SAR_Progreso.cargando('Cargando las órdenes…') : 'Cargando las órdenes…');   // primero la carga visible, luego los datos (v21.75)
         await cargarConfig();
         if (window.SAR_CDP) await window.SAR_CDP.cargar();
@@ -470,7 +470,12 @@
             lista = []; snap.forEach(d => lista.push({ id: d.id, ...d.data() }));
             lista.sort((a, b) => String(b.aceptada || '').localeCompare(String(a.aceptada || '')));
             if (!ocActual) { pintarLista(); mostrarFicha(false); }
-            else { pintarCuerpo(); const nueva = lista.find(x => x.id === ocActual.id); if (nueva) { ocActual = nueva; pintarDetalle(); } }
+            else {
+                if (!root().querySelector('#soc-cuerpo')) pintarLista(); else pintarCuerpo();   /* al volver a la vista, «Cargando…» reemplazó la lista */
+                const nueva = lista.find(x => x.id === ocActual.id), pintada = root().querySelector('.soc-der #soc-volver');
+                if (!nueva) { toast('La orden ya no está', `OC ${ocActual.numeroOC || ''} fue eliminada.`, 'info'); cerrarFicha(); return; }
+                const igual = pintada && JSON.stringify(nueva) === JSON.stringify(ocActual); ocActual = nueva; mostrarFicha(true); if (!igual) pintarDetalle();   /* un cambio en otra orden no toca lo que se está escribiendo aquí */
+            }
         }, (e) => { root().innerHTML = `<div class="home-empty">No se pudo leer el seguimiento: ${esc(e.code || e.message)}</div>`; });
     }
 
@@ -917,7 +922,25 @@
     }
     let verTodos = false, verPedido = false, soloNotas = false;
     const ETAPAS = ['En proceso', 'Aceptada', 'Despachada', 'En tránsito', 'Recibida parcial', 'Recibida', 'Con inconveniente', 'Reclamo al proveedor'];
+    /* Lo escrito y no guardado en la ficha (comentario, etapa, montos de la multa) sobrevive a un cambio en tiempo real y a mirar otra orden. */
+    const borradores = new Map();
+    function guardarBorrador() {
+        const d = root() && root().querySelector('.soc-der'), id = d && d.dataset.oc; if (!id || !d.querySelector('#soc-volver')) return null; const m = {};
+        d.querySelectorAll('textarea[id], input[id]:not([type=file]):not([type=checkbox]), select[id]').forEach(e => { const base = e.tagName === 'SELECT' ? ((([...e.options].find(o => o.defaultSelected)) || e.options[0] || {}).value) : e.defaultValue; if (e.value !== base) m[e.id] = e.value; });
+        d.querySelectorAll('[data-neto]').forEach(e => { if (e.value !== e.defaultValue) m['neto:' + e.dataset.neto] = e.value; });
+        if (Object.keys(m).length) borradores.set(id, m); else borradores.delete(id);
+        const f = d.querySelector('#soc-nota-file'), a = document.activeElement; return { id, archivos: f && f.files && f.files.length ? f.files : null, foco: a && d.contains(a) && a.id ? [a.id, a.selectionStart, a.selectionEnd] : null };
+    }
+    function reponerBorrador(id, prev) {
+        const d = root().querySelector('.soc-der'), m = borradores.get(id) || {};
+        Object.entries(m).forEach(([k, v]) => { const e = k.startsWith('neto:') ? [...d.querySelectorAll('[data-neto]')].find(x => x.dataset.neto === k.slice(5)) : d.querySelector('#' + CSS.escape(k)); if (e && !e.disabled) e.value = v; });
+        if (!prev || prev.id !== id) return; const f = d.querySelector('#soc-nota-file'); if (f && prev.archivos) { try { f.files = prev.archivos; } catch (e) { /* el navegador no lo permite */ } }
+        if (prev.foco) { const e = d.querySelector('#' + CSS.escape(prev.foco[0])); if (e) { e.focus({ preventScroll: true }); try { e.setSelectionRange(prev.foco[1], prev.foco[2]); } catch (x) { /* no es de texto */ } } }
+    }
     function pintarDetalle() {
+        const previo = guardarBorrador(); pintarFicha(); if (ocActual && root().querySelector('.soc-der')) { root().querySelector('.soc-der').dataset.oc = ocActual.id; reponerBorrador(ocActual.id, previo); }
+    }
+    function pintarFicha() {
         const oc = ocActual; if (!oc) return;
         const pl = estadoPlazo(oc), tot = totalesPorCentro(oc), disc = discrepancias(oc);
         const cols = verTodos ? (oc.columnas || []) : columnasPropias(oc);
@@ -1240,14 +1263,15 @@
     }
 
     async function guardarNota() {
+        const oc = ocActual; if (!oc) return;   /* la orden queda fija al empezar: si abren otra mientras suben los adjuntos, el comentario va a la correcta */
         const t = root().querySelector('#soc-texto').value.trim(), notificar = root().querySelector('#soc-correo').checked;
         if (!t) { toast('Falta el texto', 'Escribe la nota o el aviso.', 'warning'); return; }
         const btn = root().querySelector('#soc-guardar-nota'); btn.disabled = true;
         try {
             const etapa = root().querySelector('#soc-etapa').value, fl = Array.from(root().querySelector('#soc-nota-file').files || []), ids = [];
-            for (const file of fl) { const id = await guardarFile(ocActual.id, file, 'Adjunto a comentario', t.slice(0, 120)); if (id) ids.push(id); }
-            const c = await registrarEvento(ocActual, { tipo: 'NOTA', texto: t, titulo: 'Aviso de seguimiento', notificar, extra: { ...(etapa ? { etapa } : {}), ...(ids.length ? { archivoIds: ids } : {}) } });
-            root().querySelector('#soc-texto').value = ''; root().querySelector('#soc-nota-file').value = '';
+            for (const file of fl) { const id = await guardarFile(oc.id, file, 'Adjunto a comentario', t.slice(0, 120)); if (id) ids.push(id); }
+            const c = await registrarEvento(oc, { tipo: 'NOTA', texto: t, titulo: 'Aviso de seguimiento', notificar, extra: { ...(etapa ? { etapa } : {}), ...(ids.length ? { archivoIds: ids } : {}) } });
+            borradores.delete(oc.id); if (ocActual && ocActual.id === oc.id) { const tx = root().querySelector('#soc-texto'), fi = root().querySelector('#soc-nota-file'), et = root().querySelector('#soc-etapa'); if (tx) tx.value = ''; if (fi) fi.value = ''; if (et) et.value = ''; }
             toast('Registrado', c ? ({ enviado: 'Nota guardada y correo enviado.', borrador: 'Nota guardada; se abrió un borrador de correo.', error: 'Nota guardada, pero el correo no se pudo enviar.', sin_destinatarios: 'Nota guardada. No hay destinatarios para el correo.' })[c.estado] : 'Nota guardada.', c && c.estado === 'error' ? 'warning' : 'success');
         } catch (e) { toast('No se guardó', (e.code || '') + ' ' + e.message, 'error'); }
         btn.disabled = false;

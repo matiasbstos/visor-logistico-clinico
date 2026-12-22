@@ -173,7 +173,7 @@
         });
         const f = d.createElement('div'); f.className = 'man-btnfila'; f.appendChild(b);
         const t = s.querySelector('h1,h2,.page-title,.view-title');
-        const cab = s.classList.contains('idv') && t && t.closest ? t.closest('.page-header') : null;   /* en el encabezado va al final: dentro del título lo empujaba al centro */
+        const cab = s.classList.contains('idv') && t && t.closest ? t.closest('.page-header') : s.id === 'view-correos' && t && t.closest ? t.closest('.cb-cab') : null;   /* en el encabezado va al final: dentro del título lo empujaba al centro */
         if (cab) cab.appendChild(f); else if (t && t.parentNode) t.parentNode.insertBefore(f, t); else s.insertBefore(f, s.firstChild);
     }
     function iniciar() {

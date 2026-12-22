@@ -83,11 +83,15 @@ body[data-view]:not([data-view="view-acceso-bodega"]) .main-content { background
 .bit-lista { border: var(--et-borde); border-radius: var(--et-forma); box-shadow: var(--et-sombra); } .bit-fila { min-height: 64px; border-color: var(--et-linea); } .bit-f1 strong { font-size: 16.5px; color: var(--et-tinta); } .bit-fila small { font-size: 14.5px; color: var(--et-gris); } .bit-ft h3 { font-family: var(--et-cifra); font-size: 28px; }
 .bit-est, .bit-dir, .bit-tag, .bit-etp, .prv-pill, .act-chip, .sal-e, .err-niv, .badge-gray, .si-tag, .si-reit, .shi-n, .cag-pill, .tm-est, .tg-est, .tg-etq-badge { border-radius: 5px !important; } .bit-chip, .prv-chip, .err-chip, .iv-chip, .bu-chip, .fv-chips .ft-chip, .tm-chip { border-radius: var(--et-forma-s) !important; }
 .idv.idv table.table thead th, .idv.idv .erp-kpi-card__label, .idv.idv .bu-tag { text-transform: none; letter-spacing: 0; } .idv.idv table.table thead th { font-size: 14px; font-weight: 600 !important; color: var(--et-gris) !important; } .idv .erp-kpi-card__label { font-size: 14.5px; }
-#view-transitoria .erp-card, #view-tags-conteo .erp-card { padding: 16px 20px; margin-bottom: 14px; } #soc-plazos-host > .erp-card, #soc-prov-contacto > .erp-card { margin: 0 0 14px; } #soc-prov-contacto > .erp-card { padding: 14px 20px; } #soc-root .soc-det > summary h3 { flex: 1 1 0; min-width: 0; margin-right: auto; } #soc-root .plz > summary h3 { flex: 0 1 auto; }
+#view-transitoria .data-table-card, #view-tags-conteo .erp-card { padding: 16px 20px; margin-bottom: 14px; } #soc-plazos-host > .erp-card, #soc-prov-contacto > .erp-card { margin: 0 0 14px; } #soc-prov-contacto > .erp-card { padding: 14px 20px; } #soc-root .soc-det > summary h3 { flex: 1 1 0; min-width: 0; margin-right: auto; } #soc-root .plz > summary h3 { flex: 0 1 auto; }
 .idv { scroll-margin-top: 140px; }
 
 @media (max-width: 768px) {
-  .idv .dashboard-container { padding: 12px 14px 28px; } .idv .page-title { flex-basis: 100%; } .idv .man-btnfila { flex: 1 1 auto; } .idv .man-btn { width: 100%; justify-content: center; }
+  /* La campana también en el teléfono (estaba oculta): el logo ya está en el menú y le deja el lugar */
+  .topbar-right #btn-notificaciones.btn.btn-icon { display: inline-flex !important; min-width: 44px; height: 44px; justify-content: center; } .topbar .topbar-brand-logos { display: none !important; } .topbar-right { gap: 6px; }
+  .noti-panel { left: 12px; right: 12px; width: auto !important; } .noti-ver { min-height: 44px; }
+  .idv .page-title, .cb-cab > div { flex: none !important; width: 100%; } .idv .man-btnfila { flex: none; align-self: flex-start; } .idv .man-btn { width: auto; min-height: 40px; }
+  .idv .dashboard-container { padding: 12px 14px 28px; } 
   .soc-kpis { gap: 8px; } .soc-kpi { flex-direction: column; align-items: flex-start; justify-content: space-between; gap: 4px; min-height: 0; padding: 10px 12px; } .soc-kpi b { font-size: 38px; } .soc-kpi span { font-size: 14px; }
   .soc-fija { background: var(--et-fondo); } .soc-grupo > summary, .soc-ocard { padding-left: 16px; padding-right: 16px; } #soc-root .soc-der > .erp-card, #soc-root .soc-lat > .erp-card { padding: 14px 16px; } #soc-root .soc-det > summary { padding: 8px 16px; } #soc-root .soc-det > :not(summary) { margin: 0 16px 14px; } .soc-arch-fila { padding: 10px 16px; }
   .soc-resumen-orden .soc-fechas { grid-template-columns: 1fr 1fr; gap: 12px 16px; } .soc-siguiente { padding: 14px 16px; } .soc-siguiente__btns, .soc-siguiente__btns .btn { width: 100%; justify-content: center; }

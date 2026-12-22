@@ -39,6 +39,28 @@ p('plazo: fecha con palabra de plazo sí; fecha suelta no; cambio de año', () =
     assert.strictEqual(L.plazoDe('segundo llamado el cual finaliza el 23-12-2026 a las 12:14', H), '2026-12-23'); assert.strictEqual(L.plazoDe('la guía es del 01-10-2026', H), ''); assert.strictEqual(L.plazoDe('a más tardar el 5 de enero', H), '2027-01-05'); assert.strictEqual(L.plazoDe('plazo hasta el 45/18', H), '');
 });
 p('orden: urgente, plazo más cercano, más antiguo', () => { const c = (id, u, pl, f) => ({ hilo: id, urgente: u, plazo: pl, estado: 'RESPONDER', ultimo: { fecha: f } }); assert.deepStrictEqual(L.ordenar([c('a', false, '', '2026-12-20'), c('b', false, '', '2026-12-10'), c('c', true, '2026-12-23', '2'), c('d', true, '2026-12-22', '2')]).map(x => x.hilo), ['d', 'c', 'b', 'a']); });
+p('prioridad: importante y urgente = Ahora; importante = Con fecha; urgente simple = Rápida; lo demás espera', () => {
+    const a = (as, t) => { const c = L.analizarHilo(hilo(as, msg('1', '2026-12-22T12:00:00Z', t)), H); return [c.prioridad, c.revisar]; };
+    assert.deepStrictEqual(a('Multa', 'Favor responder a la brevedad los descargos.'), [1, '2026-12-22']); assert.deepStrictEqual(a('Recepción conforme', '¿Puede enviar la recepción conforme?'), [2, '2026-12-24']);
+    assert.deepStrictEqual(a('Consulta', '¿Me confirma a la brevedad su teléfono?'), [3, '2026-12-23']); assert.deepStrictEqual(a('Consulta', '¿Me confirma su teléfono?'), [4, '2026-12-29']);
+});
+p('tiempos: el plazo del correo manda si es antes; pasado el día queda atrasado; prioridad y fecha manuales se respetan', () => {
+    const h = hilo('Consulta', msg('1', '2026-12-14T12:00:00Z', '¿Me confirma su teléfono?')), c = L.analizarHilo(h, H); assert.deepStrictEqual([c.revisar, c.atrasado], ['2026-12-21', true]);
+    const m = L.analizarHilo(h, H, { prioridad: 2, revisar: '2026-12-28' }); assert.deepStrictEqual([m.prioridad, m.manual, m.revisar, m.atrasado], [2, true, '2026-12-28', false]);
+    const s = L.analizarHilo(h, H, { prioridad: 1, desde: '2026-12-22' }); assert.deepStrictEqual([s.revisar, s.atrasado], ['2026-12-22', false]);   /* subir la prioridad hoy no lo deja atrasado desde antes */
+    assert.strictEqual(L.analizarHilo(hilo('Consulta', msg('1', '2026-12-22T12:00:00Z', '¿Me confirma a más tardar el 24 de diciembre?')), H).revisar, '2026-12-24');
+});
+p('te respondieron: suena hasta abrirlo, también si la respuesta es un simple acuse', () => {
+    const e = msg('1', '2026-12-21T12:00:00Z', '¿Nos confirman la entrega?', { dir: 'ENVIADO', de: yo }), r = msg('2', '2026-12-22T12:00:00Z', 'Acuso recibo, muchas gracias.'), h = hilo('Consulta', e, r);
+    const c = L.analizarHilo(h, H); assert.deepStrictEqual([c.estado, c.respondieron], ['INFORMATIVO', true]); assert.strictEqual(L.analizarHilo(h, H, { visto: '2' }).respondieron, false); assert.strictEqual(L.analizarHilo(hilo('Consulta', e), H).respondieron, false);
+    const w = hilo('Otro', msg('1', '2026-12-20T12:00:00Z', 'Hola'), msg('2', '2026-12-22T12:00:00Z', 'Listo, enviado.')); assert.strictEqual(L.analizarHilo(w, H, { estado: 'ESPERANDO', hastaMsg: '1' }).respondieron, true); assert.strictEqual(L.analizarHilo(w, H).respondieron, false);
+    assert.strictEqual(L.analizarHilo(hilo('C', msg('1', '2026-11-20T12:00:00Z', '¿Confirman?', { dir: 'ENVIADO' }), msg('2', '2026-11-21T12:00:00Z', 'Sí.')), H).respondieron, false);
+});
+p('campana: ahora, vencidos de revisión, respuestas e insistir, sin repetir hilos', () => {
+    const k = (id, t, f, x) => L.analizarHilo({ hilo: id, asunto: 'Consulta', mensajes: [msg('1', f, t, x)] }, H);
+    const a = L.avisosDe([k('a', '¿Me confirma su teléfono?', '2026-12-22T12:00:00Z'), k('b', '¿Me confirma su teléfono?', '2026-12-10T12:00:00Z'), k('c', 'Favor responder a la brevedad la multa.', '2026-12-22T12:00:00Z'), k('d', '¿Nos confirman?', '2026-12-15T12:00:00Z', { dir: 'ENVIADO' })]);
+    assert.deepStrictEqual([a.responder.map(x => x.hilo), a.insistir.map(x => x.hilo), a.total], [['c', 'b'], ['d'], 3]);
+});
 p('búsqueda sin acentos y con varias palabras', () => { const a = L.analizarHilo(hilo('Recepción', msg('1', H, 'Envío la guía 5981 de sueros')), H); assert.ok(L.coincide(a, 'recepcion 5981')); assert.ok(!L.coincide(a, 'recepcion 777')); });
 p('novedades de la orden: despachada supera al atraso anterior; una pregunta propia no es aviso', () => {
     const ev = (id, f, t, x) => ({ id, fecha: f, dir: 'RECIBIDO', de: 'V <v@p.cl>', asunto: 'Re: OC', resumen: t, hilo: 't', ...x });

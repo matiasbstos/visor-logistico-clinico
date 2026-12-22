@@ -89,9 +89,10 @@
             categoria: 'Ingresos',
             vistaPrincipal: 'view-correos',
             vistas: ['view-correos', 'view-seguimiento-oc'],
-            version: '21.362',
+            version: '21.364',
             pasos: [
-                { t: 'Empieza por «Por responder»', x: 'Primero sale lo urgente y lo que vence. Cada línea muestra la frase del correo donde te piden algo.', img: null },
+                { t: 'Empieza por «Ahora»', x: '«Por responder» viene en cuatro grupos: Ahora (hoy), Con fecha (2 días hábiles), Respuesta rápida (1 día) y Puede esperar (5 días). Puedes cambiar la prioridad o la fecha en cada correo.', img: null },
+                { t: 'Revisa «Te respondieron»', x: 'Cuando contestan algo que preguntaste, suena la campana y queda ahí hasta que lo abras.', img: null },
                 { t: 'Abre el correo y responde en Gmail', x: 'El Visor no envía correos. Con «Responder en Gmail» se abre esa misma conversación.', img: null },
                 { t: 'Marca cómo quedó', x: '«Resuelto» lo saca de la lista, «Espero a otro» lo deja en seguimiento y «Recordar mañana» lo trae de vuelta. Si llega un correo nuevo en la conversación, vuelve solo.', img: null },
                 { t: 'Busca cuando lo necesites', x: 'Escribe la orden, el proveedor, la guía o una palabra. «Buscar ahora» revisa el correo en el momento.', img: null },

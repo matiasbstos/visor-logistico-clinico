@@ -58,7 +58,8 @@
 
     /** Estado de un hilo. h = { hilo, asunto, mensajes:[{ id, fecha, dir, de, para, cc, texto, adjuntos }] }; marca = lo que decidió la persona.
         Una marca vale solo hasta que llega un correo nuevo en el hilo: así nada queda enterrado por haberlo resuelto antes. */
-    function analizarHilo(h, ahora, marca, op) {
+    function analizarHilo(h, ahora, marca, op) { return conPrioridad(clasificar(h, ahora, marca, op), ahora, marca, op); }
+    function clasificar(h, ahora, marca, op) {
         const hoy = dia(ahora || new Date().toISOString()), ms = (h.mensajes || []).slice().sort((a, b) => String(a.fecha).localeCompare(String(b.fecha))), ult = ms[ms.length - 1] || {}, rec = [...ms].reverse().find(m => m.dir !== 'ENVIADO') || ult;
         const todo = [h.asunto, ...ms.map(m => m.texto)].join('\n'), propio = String(rec.texto || ''), nProp = norm(propio), pide = pedidoDe(propio), plazo = plazoDe(propio, rec.fecha), tema = temaDe([h.asunto, propio].join('\n'));
         const dias = op && op.entre ? op.entre(dia(ult.fecha), hoy) : habilesDesde(dia(ult.fecha), hoy), publi = /oferta(s)? (navidena|imperdible|cm)|ver ofertas|catalogo (convenio|flexing|\d{4})|disponible en convenio marco|unsubscribe|darse de baja/.test(norm(h.asunto + ' ' + propio));
@@ -77,8 +78,31 @@
         return { ...base, estado: 'RESPONDER', urgente: !!(urge || vencePronto), porque: vencido ? 'El plazo ya pasó' : vencePronto ? (plazo === hoy ? 'Vence hoy' : 'Vence mañana') : urge ? 'Urgente' : paraMi ? 'Te lo piden a ti' : 'Estás en copia' };
     }
     function sumaDia(iso, n) { const d = new Date(iso + 'T12:00:00Z'); d.setUTCDate(d.getUTCDate() + n); return d.toISOString().slice(0, 10); }
+    /* Matriz de Eisenhower llevada a una lista: importante × urgente = 4 grupos, cada uno con su tiempo de revisión en días hábiles desde el último correo.
+       Importante es lo que cuesta plata, plazo legal o deja al centro sin insumos; urgente es lo que vence hoy o mañana o lo dice el correo. */
+    const PRIORIDADES = [
+        { n: 1, id: 'ahora', t: 'Ahora', x: 'Urgente e importante: hoy mismo', dias: 0 }, { n: 2, id: 'fecha', t: 'Con fecha', x: 'Importante: dale un día, máximo 2 hábiles', dias: 2 },
+        { n: 3, id: 'rapido', t: 'Respuesta rápida', x: 'Urgente pero simple: contesta o deriva en 1 día hábil', dias: 1 }, { n: 4, id: 'espera', t: 'Puede esperar', x: 'Sin apuro: hasta 5 días hábiles', dias: 5 }
+    ];
+    const IMPORTA = new Set(['multa', 'atraso', 'conforme', 'oferta']);
+    const masHabiles = (iso, n) => { let d = iso; for (let k = 0; n > 0 && k < 60; k++) { d = sumaDia(d, 1); if (habilesDesde(sumaDia(d, -1), d)) n--; } return d; };
+    /** Agrega: prioridad (1 a 4), manual, revisar (AAAA-MM-DD), atrasado, y respondieron (llegó respuesta a algo que esperabas y aún no la abres). */
+    function conPrioridad(c, ahora, marca, op) {
+        const hoy = dia(ahora || new Date().toISOString()), m = marca || {}, manual = Number(m.prioridad) >= 1 && Number(m.prioridad) <= 4 ? Number(m.prioridad) : 0;
+        const urge = c.urgente || c.vencido, imp = IMPORTA.has(c.tema.id), n = manual || (imp && urge ? 1 : imp ? 2 : urge ? 3 : 4), sumar = (op && op.sumar) || masHabiles;
+        let revisar = ''; if (c.estado === 'RESPONDER') { const base = manual && /^\d{4}-\d{2}-\d{2}$/.test(m.desde || '') && m.desde > dia(c.ultimo.fecha) ? m.desde : dia(c.ultimo.fecha) || hoy; revisar = sumar(base, PRIORIDADES[n - 1].dias); if (c.plazo && c.plazo < revisar) revisar = c.plazo; if (m.revisar && /^\d{4}-\d{2}-\d{2}$/.test(m.revisar)) revisar = m.revisar; }
+        const ms = c.mensajes, i = ms.length - 1, ult = ms[i], previo = ult && ult.dir !== 'ENVIADO' ? [...ms.slice(0, i)].reverse().find(x => x.dir === 'ENVIADO') : null, entre = previo ? ms.slice(ms.indexOf(previo) + 1) : [];
+        const esperaba = !!(previo && pedidoDe(previo.texto)) || (m.estado === 'ESPERANDO' && !!m.hastaMsg && ult && ult.id !== m.hastaMsg), reciente = ult && dia(ult.fecha) >= sumaDia(hoy, -7);
+        const respondieron = !!(ult && ult.dir !== 'ENVIADO' && esperaba && reciente && m.visto !== ult.id && !(m.hastaMsg === ult.id && m.estado === 'RESUELTO') && (entre.length || m.estado === 'ESPERANDO'));
+        return { ...c, prioridad: n, manual: !!manual, revisar, atrasado: !!(revisar && revisar < hoy), paraHoy: !!(revisar && revisar <= hoy), respondieron };
+    }
+    /** Lo que debe sonar en la campana, sin repetir un hilo en dos grupos. */
+    function avisosDe(casos) {
+        const respondieron = casos.filter(c => c.respondieron), ya = new Set(respondieron.map(c => c.hilo)), responder = casos.filter(c => c.estado === 'RESPONDER' && !ya.has(c.hilo) && (c.prioridad === 1 || c.paraHoy)), insistir = casos.filter(c => c.estado === 'ESPERANDO' && c.insistir);
+        return { responder: ordenar(responder), respondieron, insistir, total: responder.length + respondieron.length + insistir.length };
+    }
     /** Primero lo urgente, luego por plazo y luego lo que lleva más tiempo esperando. */
-    const ordenar = (l) => l.slice().sort((a, b) => (b.urgente - a.urgente) || (!!b.insistir - !!a.insistir) || String(a.plazo || '9999').localeCompare(String(b.plazo || '9999')) || (a.estado === 'RESPONDER' ? String(a.ultimo.fecha).localeCompare(String(b.ultimo.fecha)) : String(b.ultimo.fecha).localeCompare(String(a.ultimo.fecha))));
+    const ordenar = (l) => l.slice().sort((a, b) => ((a.prioridad || 9) - (b.prioridad || 9)) || (b.urgente - a.urgente) || (!!b.insistir - !!a.insistir) || String(a.revisar || a.plazo || '9999').localeCompare(String(b.revisar || b.plazo || '9999')) || (a.estado === 'RESPONDER' ? String(a.ultimo.fecha).localeCompare(String(b.ultimo.fecha)) : String(b.ultimo.fecha).localeCompare(String(a.ultimo.fecha))));
     /** Búsqueda sin acentos: todas las palabras deben aparecer en el asunto, las personas, el texto, los adjuntos o las órdenes. */
     function coincide(c, q) { const p = norm(q).split(' ').filter(Boolean); if (!p.length) return true; const t = norm([c.asunto, c.tema.txt, c.ocs.join(' '), ...c.mensajes.flatMap(m => [m.de, m.para, m.cc, m.texto, (m.adjuntos || []).join(' ')])].join(' ')); return p.every(x => t.includes(x)); }
 
@@ -106,6 +130,6 @@
         const l = [...out.values()], des = out.get('DESPACHADA');
         return l.map(x => ({ ...x, superada: !!(des && x.fecha < des.fecha && ['ATRASO', 'SIN_STOCK', 'EN_GESTION'].includes(x.tipo)) })).filter(x => !x.superada || x.tipo !== 'EN_GESTION').sort((a, b) => String(b.fecha).localeCompare(String(a.fecha)));
     }
-    const api = { pedidoDe, plazoDe, temaDe, analizarHilo, ordenar, novedades, claves, coincide, frases, dia, sumaDia, nombreDe };
+    const api = { PRIORIDADES, avisosDe, pedidoDe, plazoDe, temaDe, analizarHilo, ordenar, novedades, claves, coincide, frases, dia, sumaDia, nombreDe };
     window.SAR_CorreoLectura = api; if (typeof module !== 'undefined' && module.exports) module.exports = api;
 })(typeof window !== 'undefined' ? window : globalThis);

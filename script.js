@@ -2433,6 +2433,7 @@ document.addEventListener('DOMContentLoaded', () => {
                             else { showToast('Cierre de Sesión', 'Enviando cambios pendientes…', 'info'); if (window.SAR_enviarPendientes && !(await window.SAR_enviarPendientes(15000)) && !confirm('Algunos cambios aún no se confirman con el servidor. ¿Salir igual?')) return; }
                             showToast('Cierre de Sesión', 'Cerrando sesión y liberando recursos...', 'warning');
                             clearAllListeners(); // Limpiar memoria antes de salir
+                            if (window.SAR_CorreosBandeja) window.SAR_CorreosBandeja.vaciar();
                             signOut(auth); // Cerramos sesión de Firebase
                         })();
                     } else {

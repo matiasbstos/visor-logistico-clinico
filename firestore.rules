@@ -396,7 +396,8 @@ service cloud.firestore {
       // v21.249: el contador valida el tag que escanea (¿es un tag «CONTADO» o la etiqueta de una caja?) y guarda la lista de tags para usarla sin internet
       allow get: if isContador() && id.matches('bulto-BUL-[0-9]{4}-[0-9]{6}');
       allow list: if isContador() && resource.data.tipo == 'tag-conteo';
-      allow create, update: if isStaff();
+      // v21.364: la dirección y la clave del script de correo solo las cambia un administrador (si no, otra persona podría desviar la clave de la bandeja)
+      allow create, update: if isStaff() && (id != 'config-bitacora' || isAdmin());
       // N° SOL al enviar desde «Pedir insumos» (v21.219): el contador sube de a 1 y solo junto con la solicitud que lleva ese número
       allow create: if request.auth != null && id.matches('correlativo-solicitudes-[0-9]{4}')
         && request.resource.data.keys().hasOnly(['valor', 'actualizado', 'ultima']) && request.resource.data.valor == 1

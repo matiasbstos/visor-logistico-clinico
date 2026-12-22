@@ -46,11 +46,15 @@
   function accionExtra() {
     const sols = window.SAR_SolicitudesNuevas || [], cola = window.SAR_Cola ? window.SAR_Cola.pendientes().filter(x => x.estado === 'error') : [], fp = Number(window.SAR_FotosPorConfirmar || 0), sf = Number(window.SAR_SinFoto || 0);
     const pz = window.SAR_PlazosOC && window.SAR_PlazosOC.avisos && window.SAR_SeguimientoOC && window.SAR_OrdenesVivas ? window.SAR_PlazosOC.avisos(window.SAR_OrdenesVivas) : [];   // v21.361: plazos de entrega y multas
-    return { sols, cola, fp, sf, pz, total: pz.length + sols.length + cola.length + (fp ? 1 : 0) + (sf ? 1 : 0) };
+    const co = window.SAR_CorreosBandeja && window.SAR_CorreosBandeja.avisos ? window.SAR_CorreosBandeja.avisos() : { responder: [], respondieron: [], insistir: [], total: 0 };   // v21.364: correos de compras
+    return { sols, cola, fp, sf, pz, co, total: co.total + pz.length + sols.length + cola.length + (fp ? 1 : 0) + (sf ? 1 : 0) };
   }
   function htmlAccionExtra(x) {
     const oc = (n) => (x.pz || []).filter(a => a.n === n).map(a => '<b>OC ' + esc(a.numeroOC) + '</b> · ' + esc(a.proveedor) + ' <small>' + esc(a.texto) + '</small>');
-    return seccion('var(--sar-red)', 'Órdenes fuera de plazo y multas', oc(1), 'Ver órdenes', 'view-seguimiento-oc') + seccion('var(--sar-yellow)', 'Órdenes que vencen hoy o mañana', oc(2), 'Ver órdenes', 'view-seguimiento-oc') +
+    const co = x.co || { responder: [], respondieron: [], insistir: [] }, correo = (c, t) => '<b>' + esc(c.de) + '</b> <small>' + esc(String(t || c.asunto).slice(0, 130)) + '</small>';
+    return seccion('var(--sar-green)', 'Te respondieron', co.respondieron.map(c => correo(c, c.asunto)), 'Ver respuestas', 'view-correos:RESPONDIERON') + seccion('var(--sar-red)', 'Correos sin responder para hoy', co.responder.map(c => correo(c, c.pide)), 'Responder', 'view-correos:RESPONDER') +
+      seccion('var(--sar-yellow)', 'No te han respondido: insiste', co.insistir.map(c => '<b>' + esc(c.asunto.slice(0, 70)) + '</b> <small>' + esc(c.porque) + '</small>'), 'Ver', 'view-correos:ESPERANDO') +
+      seccion('var(--sar-red)', 'Órdenes fuera de plazo y multas', oc(1), 'Ver órdenes', 'view-seguimiento-oc') + seccion('var(--sar-yellow)', 'Órdenes que vencen hoy o mañana', oc(2), 'Ver órdenes', 'view-seguimiento-oc') +
       seccion('var(--sar-red)', 'Solicitudes de insumos nuevas', x.sols.map(s => '<b>' + esc(s.correlativo || s.numero) + '</b> <small>' + esc(s.solicitante || '') + (s.servicio ? ' · ' + esc(s.servicio) : '') + ' · ' + (s.lineas || []).length + ' producto(s) · ' + esc(haceTxt(s.creadoEn)) + '</small>'), 'Ver solicitudes', 'view-solicitudes-insumos') +
       seccion('var(--sar-orange)', 'Hecho sin conexión: para revisar', x.cola.map(o => '<b>' + esc(o.titulo) + '</b> <small>' + esc(o.error || '') + '</small>'), 'Ver detalle', '#cola') +
       (x.fp ? seccion('var(--sar-yellow)', 'Fotos por confirmar', ['<b>' + x.fp + ' foto(s)</b> <small>halladas automáticamente: confírmalas o descártalas en la ficha de cada producto</small>'], 'Ir al catálogo', '#catalogo') : '') +

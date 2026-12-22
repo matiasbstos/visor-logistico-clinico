@@ -2771,3 +2771,19 @@ Pedido del usuario (12-12): descargar el contable y el disponible en Excel, mand
 - **Datos:** colección `Bandeja_Correo` (`config` y un documento por hilo) con regla solo para administradores, **pendiente de publicación manual por Matías**. Sin la regla o sin el script nuevo, la vista lo explica y el resto del Visor funciona igual.
 - **Avisos al instante (webhook):** Mercado Público no describe ninguno en su página de la API y Gmail exigiría Pub/Sub en Google Cloud. Se usa revisión cada 15 minutos más el botón.
 - **Sin cambios** en etiquetas impresas, stock ni recepción. Pruebas en `tests/correo-lectura.js`.
+
+### 4.394 Identidad en todas las pantallas y ficha al lado de la lista (v21.363)
+- **Pedido (Matías, 22-12-2026):** llevar el estilo nuevo a lo que faltaba, sobre todo Seguimiento; que se entienda la seguidilla de estados sin agobiar; y que abrir un detalle **no tape** lo que está debajo.
+- **`identidad-vistas.css`** (clase `idv` en 39 secciones): letra Barlow, un solo nivel de paneles, estados rectos, texto en minúscula normal. Solo presentación. Las etiquetas impresas y sus vistas previas quedan excluidas.
+- **Regla nueva, lista y ficha:** en pantalla ancha (1200 px o más) la ficha se abre al lado y la lista sigue a la vista, con la elegida marcada. En pantalla angosta ocupa su lugar y al volver se recupera el punto. Aplica a Seguimiento y a Bitácora de órdenes, que antes abría una ventana completa encima.
+- **Recorrido de la orden:** una línea con 5 pasos y su fecha (Enviada, Aceptada, Recibida, Recepción conforme, Cerrada). Reemplaza la tarjeta «Plazo de la orden». «Atraso y multa» parte plegado, porque su título ya dice el atraso.
+- **Lo escrito no se pierde:** comentario, etapa y montos sin guardar sobreviven a un cambio en tiempo real y a mirar otra orden. El comentario se guarda en la orden donde se empezó.
+- **Referencias (Pinterest):** línea de etapas de Maersk Go, tablero con lista a la izquierda y detalle al lado, y línea de actividad de Attio. Solo el principio.
+
+### 4.395 Prioridad, tiempos de revisión y avisos de respuesta en los correos (v21.364)
+- **Pedido (Matías, 22-12-2026):** ordenar los correos pendientes por prioridad (Eisenhower), con tiempos de revisión, y que avise cuando llega la respuesta para cerrar el ciclo.
+- **Prioridad:** importante (multa, atraso, recepción conforme, oferta) por urgente (vence hoy o mañana, o el correo lo dice). Ahora: el mismo día. Con fecha: 2 días hábiles. Respuesta rápida: 1. Puede esperar: 5. El plazo escrito en el correo manda si es antes. La persona puede cambiar la prioridad y la fecha.
+- **Te respondieron:** si llega respuesta a algo que se preguntó o que se dejó «Espero a otro», avisa una vez en pantalla y queda en la campana hasta abrirlo, aunque sea un acuse.
+- **Campana:** suma respuestas, correos para hoy o atrasados, y preguntas sin respuesta hace 2 días hábiles. Se revisa cada 5 minutos en cualquier pantalla. Ahora también se ve en el teléfono, donde estaba oculta.
+- **Seguridad (revisión de Amy):** la dirección del script se guarda junto a la clave de la bandeja y solo la cambia un administrador; `Contadores/config-bitacora` también exige administrador en `firestore.rules` (**pendiente de publicar**). Al cerrar sesión se borran los correos de la memoria y de la página.
+- **En manos de Antigravity:** 4.396 (v21.365), Mercado Público y resumen diario por correo, apagado por defecto y con solo dos destinatarios posibles.

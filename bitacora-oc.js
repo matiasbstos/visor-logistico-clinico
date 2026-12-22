@@ -275,7 +275,8 @@
         const dr = p.querySelector('.bit-full'), origen = window.__bitOrigen || null; document.body.style.overflow = acoplada ? '' : 'hidden'; const doble = p.closest('.bit-doble'); if (doble) { doble.classList.toggle('abierta', acoplada); doble.querySelectorAll('.bit-fila').forEach(b => { if (b.dataset.k === abierto) b.setAttribute('aria-current', 'true'); else b.removeAttribute('aria-current'); }); }
         const cerrar = () => { document.removeEventListener('keydown', teclas); document.body.style.overflow = ''; abierto = null; p.innerHTML = ''; if (doble) { doble.classList.remove('abierta'); doble.querySelectorAll('[aria-current]').forEach(b => b.removeAttribute('aria-current')); } if (origen && document.contains(origen)) origen.focus(); };
         const teclas = (k) => {
-            if (k.key === 'Escape') { cerrar(); return; }
+            if (!document.contains(dr)) { document.removeEventListener('keydown', teclas); return; }
+            if (k.key === 'Escape') { if (dr.offsetParent === null || document.querySelector('.bit-modal')) return; cerrar(); return; }
             if (k.key !== 'Tab' || acoplada) return;
             const fs2 = [...dr.querySelectorAll('button, a[href], summary, input')].filter(el => el.offsetParent !== null); if (!fs2.length) return;
             const a0 = fs2[0], z = fs2[fs2.length - 1];
@@ -608,6 +609,7 @@ function doPost(e) {
             const url = o.querySelector('#bit-url').value.trim(), token = o.querySelector('#bit-tok').value.trim();
             if (!/^https:\/\/script\.google\.com\//.test(url) || token.length < 12) { toast('Revisa los datos', 'La URL debe ser de script.google.com y el token de al menos 12 caracteres.', 'warning'); return; }
             try { await fs().setDoc(refCfg(), { url, token, actualizado: fs().serverTimestamp(), por: (window.firebaseAuth && window.firebaseAuth.currentUser && window.firebaseAuth.currentUser.email) || '' }, { merge: true }); } catch (e) { toast('No se guardó', e.message || String(e), 'error'); return; }
+            if (window.SAR_CorreosBandeja && window.SAR_CorreosBandeja.guardarUrl) await window.SAR_CorreosBandeja.guardarUrl(url);
             cfg = { url, token }; cerrar(); actualizar(false);
         });
         o.querySelector('#bit-url').focus();

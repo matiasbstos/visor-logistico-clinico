@@ -64,6 +64,11 @@ body[data-view]:not([data-view="view-acceso-bodega"]) .main-content { background
 #soc-root .soc-arch { gap: 0; } #soc-root .soc-arch li { padding: 11px 0; border: 0; border-top: 1px solid var(--et-linea); border-radius: 0; } #soc-root .soc-arch li:first-child { border-top: 0; } #soc-root .soc-arch li > i { color: var(--sar-blue); } #soc-root .soc-arch strong { font-size: 16px; } #soc-root .soc-arch small { font-size: 14.5px; color: var(--et-gris); }
 .soc-bit { gap: 0; } .soc-bit li { padding: 10px 0; border-left: 0; border-top: 1px solid var(--et-linea); font-size: 15.5px; } #soc-root .soc-pie { margin: 0 0 14px; } #soc-plazos-host > .plz.erp-card { padding: 0; }
 
+/* ---------- Uso con guantes y poca luz (revisión de Penny): campos de 40 px o más, letra desde 13,5 px y contraste suficiente ---------- */
+.idv { --text-muted: #45536D; } .idv .act-hint, .idv .si-s, .idv .act-tabs span { color: var(--et-gris); }
+#irp-b, #irp-oc, #tra-bod, #tra-ped, #soc-etapa { min-height: 42px; padding: 6px 12px; font-size: 15.5px; border: 1px solid #B9C6DB; } #irp-b, #irp-oc { width: min(340px, 100%); } #soc-nota-file { min-height: 40px; font-size: 15px; } .nov-ver, .cb-ocs button { display: inline-flex; align-items: center; min-height: 40px; }
+.idv .si-est, .idv .act-chip, .idv .bu-imp, .idv .act-lote-chip, #toma2-root small { font-size: 13.5px; }
+
 /* ---------- Lista y ficha lado a lado: abrir un detalle nunca tapa la lista ---------- */
 .soc-lat { container: lat / inline-size; } .soc-der { container: ficha / inline-size; min-width: 0; } .soc-v-ancho { display: none; }
 .soc-ocard[aria-current="true"], .soc-arch-fila[aria-current="true"], .bit-fila[aria-current="true"] { background: var(--et-celeste); box-shadow: inset 4px 0 0 var(--sar-blue); }
@@ -87,6 +92,9 @@ body[data-view]:not([data-view="view-acceso-bodega"]) .main-content { background
 .idv { scroll-margin-top: 140px; }
 
 @media (max-width: 768px) {
+  .idv .si-q-in { min-height: 42px; width: 62px; } .idv .si-tb th, .idv .si-tb td { padding: 8px 6px !important; } .idv .bu-chip { min-height: 40px; } .idv .bu-lnk { display: inline-flex; align-items: center; min-height: 40px; } .idv .si-tb { display: block; overflow-x: auto; }
+  .act-stock .act-fila { flex-wrap: wrap; } .act-stock .act-fn { flex: 1 1 100%; }
+  .cierre-box .cierre-acciones { position: sticky; bottom: -16px; z-index: 2; margin: 0 -4px -4px; padding: 10px 4px; background: #fff; border-top: 1px solid var(--et-linea); }
   /* La campana también en el teléfono (estaba oculta): el logo ya está en el menú y le deja el lugar */
   .topbar-right #btn-notificaciones.btn.btn-icon { display: inline-flex !important; min-width: 44px; height: 44px; justify-content: center; } .topbar .topbar-brand-logos { display: none !important; } .topbar-right { gap: 6px; }
   .noti-panel { left: 12px; right: 12px; width: auto !important; } .noti-ver { min-height: 44px; }

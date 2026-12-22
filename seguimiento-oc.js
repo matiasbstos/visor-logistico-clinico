@@ -469,9 +469,9 @@
         unsubLista = fs().onSnapshot(fs().collection(db(), 'Seguimiento_OC'), (snap) => {
             lista = []; snap.forEach(d => lista.push({ id: d.id, ...d.data() }));
             lista.sort((a, b) => String(b.aceptada || '').localeCompare(String(a.aceptada || '')));
-            if (!ocActual) { pintarLista(); mostrarFicha(false); }
+            if (!ocActual) { const sc = desplazable(), y = root().querySelector('#soc-cuerpo') ? sc.scrollTop : null; pintarLista(); mostrarFicha(false); if (y != null) sc.scrollTop = y; }   /* un cambio en tiempo real no lleva la lista al inicio */
             else {
-                if (!root().querySelector('#soc-cuerpo')) pintarLista(); else pintarCuerpo();   /* al volver a la vista, «Cargando…» reemplazó la lista */
+                if (!root().querySelector('#soc-cuerpo')) pintarLista(); else { pintarCuerpo(); refrescarPendiente(); }   /* al volver a la vista, «Cargando…» reemplazó la lista */
                 const nueva = lista.find(x => x.id === ocActual.id), pintada = root().querySelector('.soc-der #soc-volver');
                 if (!nueva) { toast('La orden ya no está', `OC ${ocActual.numeroOC || ''} fue eliminada.`, 'info'); cerrarFicha(); return; }
                 const igual = pintada && JSON.stringify(nueva) === JSON.stringify(ocActual); ocActual = nueva; mostrarFicha(true); if (!igual) pintarDetalle();   /* un cambio en otra orden no toca lo que se está escribiendo aquí */
@@ -503,6 +503,12 @@
                 return `<tr data-oc="${esc(x.ocId)}" class="soc-pend__fila"><td><strong>${esc(x.numeroOC)}</strong><br><small>${esc(x.proveedor || '')}</small></td><td>${x.productos}</td><td><strong>${x.pendiente}</strong></td><td>${chip(pl)}</td></tr>`; }).join('')}</tbody></table></div></details>`;
     }
 
+    const enlazarPendiente = (r) => r.querySelectorAll('.soc-pend [data-oc]').forEach(b => b.addEventListener('click', () => abrirDetalle(b.dataset.oc)));
+    /** Con una ficha abierta la lista no se rehace entera: este bloque se actualiza aparte y conserva si estaba desplegado. */
+    function refrescarPendiente() {
+        const v = root().querySelector('.soc-lat > .soc-pend'), c = root().querySelector('#soc-cuerpo'), t = document.createElement('template'); t.innerHTML = /* guardian-ok: pendienteHTML() escapa cada dato */ pendienteHTML(); const n = t.content.firstElementChild;
+        if (n && v) n.open = v.open; if (v) v.remove(); if (n && c) { c.after(n); enlazarPendiente(root().querySelector('.soc-lat')); }
+    }
     /* Estado de la lista (se conserva al volver de una orden y cuando llegan cambios en tiempo real) */
     const vista = { tab: 'curso', q: '', disc: false, semana: false, topeArch: 60, cerrados: new Set() };   /* cerrados: grupos que el usuario plegó */
     let menuOtrasListo = false;
@@ -581,7 +587,7 @@
             </div>
             <div id="soc-cuerpo" role="tabpanel" aria-live="polite"></div>
             ${pendienteHTML()}
-            ${window.SAR_CDP ? `<details class="soc-det soc-det--cdp"><summary>Presupuesto por CDP (opcional)</summary>${window.SAR_CDP.cardHTML(lista)}</details>` : ''}</div>`;
+            ${window.SAR_CDP ? `<details class="soc-det soc-det--cdp"><summary>Presupuesto por CDP (opcional)</summary>${/* guardian-ok: cardHTML escapa sus datos (sin cambios en esta versión) */ window.SAR_CDP.cardHTML(lista)}</details>` : ''}</div>`;
         if (window.SAR_CDP) window.SAR_CDP.enlazar(root(), lista, modal, toast, pintarLista);
         const r = izq, bus = r.querySelector('#soc-buscar'), fDisc = r.querySelector('#soc-f-disc'), fSem = r.querySelector('#soc-f-sem');
         const menu = r.querySelector('#soc-otras-menu'), btnOtras = r.querySelector('#soc-otras');
@@ -595,7 +601,7 @@
         r.querySelector('#soc-catalogo').addEventListener('click', () => { cerrarMenu(); formCatalogo().catch(e => toast('No se pudo abrir el catálogo', e.message || String(e), 'error')); });
         r.querySelector('#soc-nueva').addEventListener('click', () => { cerrarMenu(); formNueva(); });
         r.querySelector('#soc-pdf').addEventListener('click', formDesdePDF);
-        r.querySelectorAll('.soc-pend [data-oc]').forEach(b => b.addEventListener('click', () => abrirDetalle(b.dataset.oc)));
+        enlazarPendiente(r);
         bus.value = vista.q; fDisc.checked = vista.disc; fSem.checked = vista.semana;
         bus.addEventListener('input', () => { vista.q = bus.value; vista.topeArch = 60; pintarCuerpo(); });
         fDisc.addEventListener('change', () => { vista.disc = fDisc.checked; pintarCuerpo(); });
@@ -948,9 +954,9 @@
         panel('der').innerHTML = `
             <div class="page-header mb-24"><div class="page-title"><button type="button" class="btn btn-outline btn-sm" id="soc-volver"><span class="soc-v-angosto">← Órdenes</span><span class="soc-v-ancho"><i class="ph-bold ph-x" aria-hidden="true"></i> Cerrar ficha</span></button>
                 <h1>OC ${esc(oc.numeroOC)}</h1><p>${esc(oc.proveedor || '')}${oc.descripcion ? ', ' + esc(oc.descripcion) : ''}</p></div></div>
-            <div class="erp-card soc-ruta"><div class="soc-ruta__top"><h2>Recorrido de la orden</h2>${chip(pl)}</div>
+            <div class="erp-card soc-ruta"><div class="soc-ruta__top"><h2>Recorrido de la orden</h2>${/* guardian-ok: chip escapa el texto */ chip(pl)}</div>
                 <ol>${etapasOC(oc, pl).map(e => `<li class="soc-ruta--${esc(e.estado)}"${e.estado === 'ahora' || e.estado === 'alerta' ? ' aria-current="step"' : ''}><b>${esc(e.t)}</b><span>${esc(e.d)}</span></li>`).join('')}</ol>
-                <p>Plazo de entrega: <b>${num(oc.plazoDiasHabiles) || 5} días hábiles</b>. Multa: <b>${esc(({ por_evaluar: 'por evaluar', no_se_cursa: 'no se cursa', cursada: 'cursada' })[(oc.multa && oc.multa.estado) || 'por_evaluar'])}${oc.multa && oc.multa.monto ? ', ' + peso(oc.multa.monto) : ''}</b>.</p></div>
+                <p>Plazo de entrega: <b>${num(oc.plazoDiasHabiles) || 5} días hábiles</b>. Multa: <b>${esc(({ por_evaluar: 'por evaluar', no_se_cursa: 'no se cursa', cursada: 'cursada' })[(oc.multa && oc.multa.estado) || 'por_evaluar'])}${esc(oc.multa && oc.multa.monto ? ', ' + peso(oc.multa.monto) : '')}</b>.</p></div>
             <div id="soc-nov-host"></div>
             ${bannerSiguiente(oc, pl)}
             <div id="soc-plazos-host"></div>

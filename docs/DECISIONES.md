@@ -2771,3 +2771,18 @@ Pedido del usuario (12-12): descargar el contable y el disponible en Excel, mand
 - **Datos:** colección `Bandeja_Correo` (`config` y un documento por hilo) con regla solo para administradores, **pendiente de publicación manual por Matías**. Sin la regla o sin el script nuevo, la vista lo explica y el resto del Visor funciona igual.
 - **Avisos al instante (webhook):** Mercado Público no describe ninguno en su página de la API y Gmail exigiría Pub/Sub en Google Cloud. Se usa revisión cada 15 minutos más el botón.
 - **Sin cambios** en etiquetas impresas, stock ni recepción. Pruebas en `tests/correo-lectura.js`.
+
+### 4.396 Consulta oficial de Mercado Público y avisos diarios de correos pendientes (v21.365)
+- **Pedido (Matías, 22-12-2026, coordinado con Claude):** sumar al Apps Script (`SCRIPT_BITACORA` v5) la consulta a la API pública de Mercado Público con caché en Drive y un resumen diario opcional de «Correos por atender» usando las mismas reglas del Visor, sin tocar la interfaz ni las pantallas en desarrollo paralelo.
+- **Parte 1 — Mercado Público (`bitacora-oc.js` v5 + `mercado-publico.js`):**
+  - Nueva acción `mercado` con el `TOKEN` habitual y parámetro único `oc` validado con `^1298355-\d{1,5}-[A-Z]{2}\d{2}$` (opcionalmente `forzar: true`).
+  - El ticket se lee únicamente desde `PropertiesService.getScriptProperties().getProperty('MP_TICKET')` (cargado por Matías en Google Apps Script; nunca aparece en código, repo, Firestore, respuestas ni mensajes de error).
+  - Caché en Drive (`visor_mercado_v1.json`) de **6 horas** (mínimo **60 s** con `forzar: true`); devuelve solo `codigo`, `codigoEstado`, `estado`, `estadoProveedor`, `fechas` (`creacion`, `envio`, `aceptacion`, `cancelacion`, `ultimaModificacion`), `totalNeto`, `proveedor` (`nombre`, `rut`, `contacto`, `cargo`), `items` (`cantidad`, `precioNeto`, `especificacion`) e `historialEstados` con fecha de detección de cada cambio. Mapea códigos `4, 5, 6, 9, 12, 13, 14, 15`.
+  - Disparadores a las **07, 12 y 17 h** (`revisarMercado`) solo para órdenes no cerradas (`!= 9` y `!= 12`) de los últimos **90 días** presentes en `d.ocs`, tope **150** por pasada y pausa de **300 ms** entre consultas.
+  - `mercado-publico.js` expone `window.SAR_MercadoPublico = { consultar(oc, forzar), diferencias(ocVisor, datosMP) }` sin pintar interfaz ni escribir en Firestore (`diferencias` es pura sobre aceptación, emisión, total neto, RUT y estado).
+- **Parte 2 — Avisos diarios desde `compras.sar` (`resumenPendientes_` en `bitacora-oc.js`):**
+  - **Apagada por defecto** (`const CORREO_AVISOS = ''`). Si Matías la activa, solo admite una única dirección y únicamente dentro de la lista fija `compras.sar@cormumel.cl` o `matias.bustos@cormumel.cl` (cualquier otra se rechaza).
+  - Disparador a las **08:30** (`enviarResumenPendientes`), solo días hábiles, máximo un correo al día (`AVISO_ULTIMO_DIA`) y ninguno si no hay pendientes.
+  - `codigoConClaves` incrusta el texto de `correo-lectura.js` leído mediante `fetch` del propio sitio (`cargarCorreoLectura`), evitando duplicar reglas de clasificación.
+  - Envía un correo de texto simple y corto (qué piden, de quién, plazo y enlace a `https://sarinventario.web.app/#view-correos`), nunca cuerpos completos.
+- **Sin cambios** en `correo-lectura.js`, `correos-bandeja.js`, `novedades-oc.js`, `avisos-campana.js`, `seguimiento-oc.js`, `identidad-vistas.css`, `firestore.rules`, `bultos.js` ni etiquetas impresas. Pruebas en `tests/mercado-publico.js` (sin red ni datos reales).

@@ -77,7 +77,7 @@
     // Datos
     // ---------------------------------------------------------------
     let verMas = false, cfg = { url: '', token: '' }, ordenes = [], correos = null, casos = [], filtro = 'TODOS', texto = '', abierto = null, cargando = false, error = '', scriptAntiguo = false;
-    const SCRIPT_VERSION_ACTUAL = 4;
+    const SCRIPT_VERSION_ACTUAL = 5;
     const marcarVersionScript = (res) => { if (res && res.ok) scriptAntiguo = !(Number(res.scriptVersion) >= SCRIPT_VERSION_ACTUAL); return res; };
     const refCfg = () => fs().doc(fs().collection(db(), 'Contadores'), 'config-bitacora');
     async function cargarCfg() { try { const s = await fs().getDoc(refCfg()); cfg = s.exists() ? { url: s.data().url || '', token: s.data().token || '' } : { url: '', token: '' }; } catch (e) { /* sin config */ } }
@@ -293,34 +293,60 @@
     // ---------------------------------------------------------------
     // Configuración + código del script
     // ---------------------------------------------------------------
-    const SCRIPT_BITACORA = String.raw`// Bitácora de órdenes de compra y contactos de proveedores · Visor Logístico SAR (v4)
+    const SCRIPT_BITACORA = String.raw`// Bitácora de órdenes de compra, contactos, Mercado Público y avisos · Visor Logístico SAR (v5)
 // 1) Entra a script.google.com CON LA CUENTA compras.sar@cormumel.cl y abre (o crea) el proyecto.
 // 2) Pega este código, deja el mismo TOKEN largo que pusiste en el Visor.
-// 3) Ejecuta la función "instalar" (Google pedirá permisos de lectura del correo y de Drive: Aceptar).
-//    Borra los disparadores antiguos, programa revisión incremental cada 15 minutos y una pasada completa de 10 días cada madrugada (03:00).
-// 4) Implementar > Administrar implementaciones > Editar > Nueva versión > Implementar (mantiene la misma URL).
+// 3) (Opcional Mercado Público) Configuración del proyecto > Propiedades de la secuencia de comandos > agrega MP_TICKET con tu ticket (NUNCA lo pegues en el código).
+// 4) (Opcional avisos diarios 08:30) Cambia CORREO_AVISOS a 'compras.sar@cormumel.cl' o 'matias.bustos@cormumel.cl'. Viene apagado ('').
+// 5) Ejecuta la función "instalar" y acepta los permisos. Borra disparadores antiguos y programa: correo cada 15 min, pasada 10d a las 03:00, Mercado Público 07/12/17 h y avisos 08:30 días hábiles.
+// 6) Implementar > Administrar implementaciones > Editar > Nueva versión > Implementar (mantiene la misma URL).
 const TOKEN = 'CAMBIA-ESTE-TOKEN-POR-UNA-CLAVE-LARGA';
 const TOKEN_BANDEJA = 'SIN-ACTIVAR';     // clave aparte de «Correos por atender»: solo la conoce el administrador del Visor
-const SCRIPT_VERSION = 4;
+const CORREO_AVISOS = '';                // APAGADO por defecto; solo se permite compras.sar@cormumel.cl o matias.bustos@cormumel.cl
+const CORREOS_AVISOS_PERMITIDOS = ['compras.sar@cormumel.cl', 'matias.bustos@cormumel.cl'];
+const URL_CORREOS_VISOR = 'https://sarinventario.web.app/#view-correos';
+const SCRIPT_VERSION = 5;
 const UNIDAD = '1298355';                 // unidad de compra: las órdenes son 1298355-NNN-XX26
 const DIAS_PRIMERA_VEZ = 150;             // cuánto hacia atrás mira la primera vez
 const DIAS_PASADA_DIARIA = 10;            // pasada completa de madrugada
 const ARCHIVO = 'visor_bitacora_oc_v2.json';   // conserva todos los datos ya guardados y suma contactos{}
+const ARCHIVO_MERCADO = 'visor_mercado_v1.json';
 const ZONA = 'America/Santiago';
 const MIN_ACTUALIZAR_MS = 60000;          // mínimo 60 s entre revisiones incrementales desde el Visor
 const CORTE_ACTUALIZAR_MS = 20000;        // corte seguro (20 s) para la acción "actualizar"
 const CORTE_FONDO_MS = 270000;            // corte de seguridad (4,5 min) para disparadores en segundo plano
+const CACHE_MP_MS = 6 * 60 * 60 * 1000;   // caché de 6 horas para Mercado Público
+const MIN_FORZAR_MP_MS = 60 * 1000;       // mínimo 60 s cuando llega forzar: true
+const MP_DIAS_VENTANA = 90;               // solo órdenes no cerradas de los últimos 90 días
+const MP_MAX_PASADA = 150;                // máximo 150 consultas por pasada programada
+const MP_PAUSA_MS = 300;                  // 300 ms entre consultas a Mercado Público
 const RE_OC = new RegExp(UNIDAD.slice(0, 4) + '-?' + UNIDAD.slice(4) + '-(\\d{1,5})-([A-Za-z]{1,3}\\d{2})', 'g');
+const RE_OC_MP = /^1298355-\d{1,5}-[A-Z]{2}\d{2}$/;
+const MP_ESTADOS = {
+  4: 'enviada',
+  5: 'en proceso',
+  6: 'aceptada',
+  9: 'cancelada',
+  12: 'recepción conforme',
+  13: 'pendiente de recepcionar',
+  14: 'recepcionada parcialmente',
+  15: 'recepción conforme incompleta'
+};
+const MP_CERRADAS = { 9: 1, 12: 1 };
 const DOMINIOS_EXCLUIDOS = ['cormumel.cl', 'vivirsalud.cl', 'mercadopublico.cl', 'chilecompra.cl'];
 const RE_NOREPLY = /^(?:no[-_.]?reply|no[-_.]?responder|do[-_.]?not[-_.]?reply|mailer[-_.]?daemon|postmaster|notificaci|notifications?|avisos?|sistema|bounce|auto)/i;
 
 function instalar() {
   ScriptApp.getProjectTriggers().forEach(function (t) {
     const fn = t.getHandlerFunction();
-    if (fn === 'revisar' || fn === 'revisarDiario' || fn === 'revisarIncremental') ScriptApp.deleteTrigger(t);
+    if (fn === 'revisar' || fn === 'revisarDiario' || fn === 'revisarIncremental' || fn === 'revisarMercado' || fn === 'resumenPendientes' || fn === 'enviarResumenPendientes') ScriptApp.deleteTrigger(t);
   });
   ScriptApp.newTrigger('revisar').timeBased().everyMinutes(15).create();
   ScriptApp.newTrigger('revisarDiario').timeBased().everyDays(1).atHour(3).inTimezone(ZONA).create();
+  [7, 12, 17].forEach(function (h) {
+    ScriptApp.newTrigger('revisarMercado').timeBased().everyDays(1).atHour(h).inTimezone(ZONA).create();
+  });
+  ScriptApp.newTrigger('enviarResumenPendientes').timeBased().everyDays(1).atHour(8).nearMinute(30).inTimezone(ZONA).create();
   revisar();
 }
 function revisar() { const d = revisar_({ completo10d: false, maxMs: CORTE_FONDO_MS }); if (bandejaActiva_()) { try { bandeja_(); } catch (e) { console.error(e); } } return d; }
@@ -555,6 +581,237 @@ function bandeja_() {
     const d = { ms: Date.now(), hilos: out }; archivoBandeja_().setContent(JSON.stringify(d)); return d;
   } finally { lock.releaseLock(); }
 }
+// ---------- Mercado Público (v5): consulta oficial con ticket en PropertiesService y caché en Drive ----------
+function archivoMercado_() { const it = DriveApp.getFilesByName(ARCHIVO_MERCADO); return it.hasNext() ? it.next() : DriveApp.createFile(ARCHIVO_MERCADO, '{"ordenes":{}}', 'application/json'); }
+function leerMercado_() {
+  try { const d = JSON.parse(archivoMercado_().getBlob().getDataAsString()); return { ordenes: (d && d.ordenes) || {} }; }
+  catch (e) { return { ordenes: {} }; }
+}
+function guardarMercado_(m) { archivoMercado_().setContent(JSON.stringify(m)); }
+function ticketMP_() {
+  try { return String(PropertiesService.getScriptProperties().getProperty('MP_TICKET') || '').trim(); }
+  catch (e) { return ''; }
+}
+function limpiarErrorMP_(err) {
+  return String(err || 'error').replace(/ticket=[^&\s'"]+/gi, 'ticket=***').slice(0, 220);
+}
+function limpiarFechaMP_(v) {
+  const s = String(v || '').trim();
+  if (!s || /^0001-01-01/.test(s)) return '';
+  return s;
+}
+function proyectarMercado_(rec) {
+  if (!rec) return null;
+  return {
+    codigo: rec.codigo || '',
+    codigoEstado: Number(rec.codigoEstado) || 0,
+    estado: rec.estado || '',
+    estadoProveedor: rec.estadoProveedor || '',
+    fechas: {
+      creacion: (rec.fechas && rec.fechas.creacion) || '',
+      envio: (rec.fechas && rec.fechas.envio) || '',
+      aceptacion: (rec.fechas && rec.fechas.aceptacion) || '',
+      cancelacion: (rec.fechas && rec.fechas.cancelacion) || '',
+      ultimaModificacion: (rec.fechas && rec.fechas.ultimaModificacion) || ''
+    },
+    totalNeto: Number(rec.totalNeto) || 0,
+    proveedor: {
+      nombre: (rec.proveedor && rec.proveedor.nombre) || '',
+      rut: (rec.proveedor && rec.proveedor.rut) || '',
+      contacto: (rec.proveedor && rec.proveedor.contacto) || '',
+      cargo: (rec.proveedor && rec.proveedor.cargo) || ''
+    },
+    items: Array.isArray(rec.items) ? rec.items.map(function (it) {
+      return { cantidad: Number(it.cantidad) || 0, precioNeto: Number(it.precioNeto) || 0, especificacion: String(it.especificacion || '') };
+    }) : [],
+    historialEstados: Array.isArray(rec.historialEstados) ? rec.historialEstados.slice() : [],
+    consultadoEn: rec.consultadoEn || ''
+  };
+}
+function normalizarOCMercado_(oc, raw, prev, ahoraIso) {
+  const codEst = Number(raw.CodigoEstado) || 0;
+  const est = MP_ESTADOS[codEst] || String(raw.Estado || '').trim().toLowerCase();
+  const f = raw.Fechas || {};
+  const pr = raw.Proveedor || {};
+  const rawItems = raw.Items && Array.isArray(raw.Items.Listado) ? raw.Items.Listado : (Array.isArray(raw.Items) ? raw.Items : []);
+  const hist = (prev && Array.isArray(prev.historialEstados)) ? prev.historialEstados.slice() : [];
+  if (!hist.length || hist[hist.length - 1].codigoEstado !== codEst) {
+    hist.push({ codigoEstado: codEst, estado: est, detectadoEn: ahoraIso });
+  }
+  return {
+    codigo: String(raw.Codigo || oc).trim().toUpperCase(),
+    codigoEstado: codEst,
+    estado: est,
+    estadoProveedor: String(raw.EstadoProveedor || '').trim(),
+    fechas: {
+      creacion: limpiarFechaMP_(f.FechaCreacion),
+      envio: limpiarFechaMP_(f.FechaEnvio),
+      aceptacion: limpiarFechaMP_(f.FechaAceptacion),
+      cancelacion: limpiarFechaMP_(f.FechaCancelacion),
+      ultimaModificacion: limpiarFechaMP_(f.FechaUltimaModificacion)
+    },
+    totalNeto: Number(raw.TotalNeto) || 0,
+    proveedor: {
+      nombre: String(pr.Nombre || '').trim().slice(0, 180),
+      rut: String(pr.RutSucursal || pr.Rut || '').trim().slice(0, 24),
+      contacto: String(pr.NombreContacto || '').trim().slice(0, 120),
+      cargo: String(pr.CargoContacto || '').trim().slice(0, 100)
+    },
+    items: rawItems.slice(0, 200).map(function (it) {
+      return {
+        cantidad: Number(it.Cantidad) || 0,
+        precioNeto: Number(it.PrecioNeto) || 0,
+        especificacion: String(it.EspecificacionComprador || it.EspecificacionProveedor || it.Producto || '').trim().slice(0, 300)
+      };
+    }),
+    historialEstados: hist.slice(-40),
+    consultadoEn: ahoraIso,
+    consultadoMs: Date.now()
+  };
+}
+function fetchOCMercado_(oc, ticket) {
+  const url = 'https://api.mercadopublico.cl/servicios/v1/publico/ordenesdecompra.json?codigo=' + encodeURIComponent(oc) + '&ticket=' + encodeURIComponent(ticket);
+  let resp;
+  try { resp = UrlFetchApp.fetch(url, { muteHttpExceptions: true }); }
+  catch (e) { return { ok: false, error: 'mp_red' }; }
+  const code = resp.getResponseCode();
+  if (code !== 200) return { ok: false, error: 'mp_http_' + code };
+  let j;
+  try { j = JSON.parse(resp.getContentText() || '{}'); }
+  catch (e) { return { ok: false, error: 'mp_json_invalido' }; }
+  const lista = j && Array.isArray(j.Listado) ? j.Listado : [];
+  if (!lista.length) return { ok: false, error: 'oc_no_encontrada' };
+  return { ok: true, raw: lista[0] };
+}
+function consultarMercado_(ocRaw, forzar) {
+  const oc = String(ocRaw || '').trim().toUpperCase();
+  if (!RE_OC_MP.test(oc)) return { ok: false, error: 'oc_invalida' };
+  const mp0 = leerMercado_(), prev0 = mp0.ordenes[oc];
+  const ahoraMs = Date.now();
+  if (prev0 && Number(prev0.consultadoMs) > 0) {
+    const edad = ahoraMs - Number(prev0.consultadoMs);
+    if (!forzar && edad < CACHE_MP_MS) return { ok: true, scriptVersion: SCRIPT_VERSION, desdeCache: true, datos: proyectarMercado_(prev0) };
+    if (forzar && edad < MIN_FORZAR_MP_MS) return { ok: true, scriptVersion: SCRIPT_VERSION, desdeCache: true, minimoEspera: true, datos: proyectarMercado_(prev0) };
+  }
+  const ticket = ticketMP_();
+  if (!ticket) return { ok: false, error: 'sin_ticket_mp' };
+  const lock = LockService.getScriptLock();
+  if (!lock.tryLock(5000)) {
+    return prev0 ? { ok: true, scriptVersion: SCRIPT_VERSION, desdeCache: true, datos: proyectarMercado_(prev0) } : { ok: false, error: 'ocupado' };
+  }
+  try {
+    const mp = leerMercado_(), prev = mp.ordenes[oc], ahora2 = Date.now();
+    if (prev && Number(prev.consultadoMs) > 0) {
+      const edad2 = ahora2 - Number(prev.consultadoMs);
+      if (!forzar && edad2 < CACHE_MP_MS) return { ok: true, scriptVersion: SCRIPT_VERSION, desdeCache: true, datos: proyectarMercado_(prev) };
+      if (forzar && edad2 < MIN_FORZAR_MP_MS) return { ok: true, scriptVersion: SCRIPT_VERSION, desdeCache: true, minimoEspera: true, datos: proyectarMercado_(prev) };
+    }
+    const r = fetchOCMercado_(oc, ticket);
+    if (!r.ok) return { ok: false, error: r.error };
+    const nuevo = normalizarOCMercado_(oc, r.raw, prev, new Date().toISOString());
+    mp.ordenes[oc] = nuevo;
+    guardarMercado_(mp);
+    return { ok: true, scriptVersion: SCRIPT_VERSION, desdeCache: false, datos: proyectarMercado_(nuevo) };
+  } finally { lock.releaseLock(); }
+}
+function revisarMercado() {
+  const ticket = ticketMP_();
+  if (!ticket) return { ok: false, motivo: 'sin_ticket_mp', revisadas: 0 };
+  const lock = LockService.getScriptLock();
+  if (!lock.tryLock(5000)) return { ok: false, motivo: 'ocupado', revisadas: 0 };
+  try {
+    const t0 = Date.now(), limiteMs = t0 - MP_DIAS_VENTANA * 86400000;
+    const d = leer_(), mp = leerMercado_(), candidatas = [];
+    Object.keys(d.ocs || {}).forEach(function (k) {
+      if (!RE_OC_MP.test(k)) return;
+      const evs = (d.ocs[k] && d.ocs[k].eventos) || [];
+      let maxMs = 0;
+      for (let i = 0; i < evs.length; i++) { const ms = Date.parse(evs[i].fecha || ''); if (isFinite(ms) && ms > maxMs) maxMs = ms; }
+      if (!maxMs || maxMs < limiteMs) return;
+      const prev = mp.ordenes[k];
+      if (prev && MP_CERRADAS[Number(prev.codigoEstado)]) return;
+      if (prev && (t0 - Number(prev.consultadoMs || 0)) < MIN_FORZAR_MP_MS) return;
+      candidatas.push({ oc: k, prevMs: Number((prev && prev.consultadoMs) || 0) });
+    });
+    candidatas.sort(function (a, b) { return a.prevMs - b.prevMs; });
+    let revisadas = 0, huboCambios = false;
+    const tope = Math.min(candidatas.length, MP_MAX_PASADA);
+    for (let i = 0; i < tope; i++) {
+      if (Date.now() - t0 > CORTE_FONDO_MS) break;
+      const oc = candidatas[i].oc;
+      const r = fetchOCMercado_(oc, ticket);
+      if (r.ok) {
+        mp.ordenes[oc] = normalizarOCMercado_(oc, r.raw, mp.ordenes[oc], new Date().toISOString());
+        huboCambios = true;
+      }
+      revisadas++;
+      if (i + 1 < tope) Utilities.sleep(MP_PAUSA_MS);
+    }
+    if (huboCambios) guardarMercado_(mp);
+    return { ok: true, revisadas: revisadas, pendientes: Math.max(0, candidatas.length - revisadas) };
+  } finally { lock.releaseLock(); }
+}
+
+// ---------- Clasificación compartida con el Visor (incrustada desde correo-lectura.js) ----------
+// __CORREO_LECTURA_INCRUSTADO__
+
+// ---------- Avisos diarios de «Correos por atender» (08:30 días hábiles, APAGADO por defecto) ----------
+function destinoAvisosValido_(correo) {
+  const c = String(correo || '').trim().toLowerCase();
+  if (!c) return '';
+  return CORREOS_AVISOS_PERMITIDOS.indexOf(c) >= 0 ? c : '';
+}
+function diaSemanaCL_(fecha) {
+  return new Intl.DateTimeFormat('en-US', { timeZone: ZONA, weekday: 'short' }).format(fecha);
+}
+function diaIsoCL_(fecha) {
+  return new Intl.DateTimeFormat('en-CA', { timeZone: ZONA, year: 'numeric', month: '2-digit', day: '2-digit' }).format(fecha);
+}
+function resumenPendientes_(ahoraOpt) {
+  const rawDest = String(CORREO_AVISOS || '').trim();
+  const destino = destinoAvisosValido_(rawDest);
+  if (!destino) return { enviado: false, motivo: rawDest ? 'destinatario_no_permitido' : 'apagado' };
+  const ahora = ahoraOpt ? new Date(ahoraOpt) : new Date();
+  const wd = diaSemanaCL_(ahora);
+  if (wd === 'Sat' || wd === 'Sun') return { enviado: false, motivo: 'fin_de_semana' };
+  const hoyCL = diaIsoCL_(ahora);
+  const props = PropertiesService.getScriptProperties();
+  if (props.getProperty('AVISO_ULTIMO_DIA') === hoyCL) return { enviado: false, motivo: 'ya_enviado_hoy' };
+  const L = (typeof SAR_CorreoLectura !== 'undefined' && SAR_CorreoLectura) || (typeof globalThis !== 'undefined' && globalThis.SAR_CorreoLectura) || null;
+  if (!L || !L.analizarHilo || !L.ordenar) return { enviado: false, motivo: 'sin_clasificador' };
+  const b = bandeja_();
+  const lock = LockService.getScriptLock();
+  if (!lock.tryLock(5000)) return { enviado: false, motivo: 'ocupado' };
+  try {
+    if (props.getProperty('AVISO_ULTIMO_DIA') === hoyCL) return { enviado: false, motivo: 'ya_enviado_hoy' };
+    const ahoraIso = ahora.toISOString();
+    const hilos = (b && Array.isArray(b.hilos)) ? b.hilos : [];
+    const casos = L.ordenar(hilos.filter(function (h) { return h && Array.isArray(h.mensajes) && h.mensajes.length; }).map(function (h) { return L.analizarHilo(h, ahoraIso); }));
+    const pend = casos.filter(function (c) { return c.estado === 'RESPONDER'; });
+    if (!pend.length) return { enviado: false, motivo: 'sin_pendientes', total: 0 };
+    const urg = pend.filter(function (c) { return c.urgente; }).length;
+    const asunto = 'Visor SAR · ' + pend.length + ' correo' + (pend.length === 1 ? '' : 's') + ' por responder' + (urg ? ' (' + urg + ' urgente' + (urg === 1 ? '' : 's') + ')' : '');
+    const lineas = [
+      'Correos por atender (compras.sar) · ' + hoyCL,
+      'Total por responder: ' + pend.length + (urg ? ' (' + urg + ' urgente' + (urg === 1 ? '' : 's') + ')' : ''),
+      ''
+    ];
+    pend.slice(0, 15).forEach(function (c, i) {
+      const pide = String(c.pide || c.porque || c.asunto || '').replace(/\s+/g, ' ').trim().slice(0, 180);
+      const de = String(c.de || 'Sin remitente').replace(/\s+/g, ' ').trim().slice(0, 80);
+      const plazo = c.plazo ? (c.vencido ? c.plazo + ' (vencido)' : c.plazo) : 'Sin plazo';
+      lineas.push((i + 1) + '. ' + (c.urgente ? '[URGENTE] ' : '') + 'De: ' + de + ' | Plazo: ' + plazo);
+      lineas.push('   Qué piden: ' + pide);
+    });
+    if (pend.length > 15) lineas.push('', '... y ' + (pend.length - 15) + ' correo(s) más en el Visor.');
+    lineas.push('', 'Abrir Correos por atender:', URL_CORREOS_VISOR);
+    MailApp.sendEmail(destino, asunto, lineas.join('\n'));
+    props.setProperty('AVISO_ULTIMO_DIA', hoyCL);
+    return { enviado: true, destino: destino, total: pend.length, urgentes: urg };
+  } finally { lock.releaseLock(); }
+}
+function enviarResumenPendientes() { return resumenPendientes_(); }
+
 function salida_(o) { return ContentService.createTextOutput(JSON.stringify(o)).setMimeType(ContentService.MimeType.JSON); }
 function doGet() { return salida_({ ok: true, servicio: 'bitacora', scriptVersion: SCRIPT_VERSION }); }
 function doPost(e) {
@@ -566,6 +823,9 @@ function doPost(e) {
       return salida_({ ok: true, scriptVersion: SCRIPT_VERSION, ultima: b.ms ? new Date(b.ms).toISOString() : '', hilos: b.hilos });
     }
     if (p.token !== TOKEN) return salida_({ ok: false, error: 'token' });
+    if (p.accion === 'mercado') {
+      return salida_(consultarMercado_(p.oc, !!p.forzar));
+    }
     const props = PropertiesService.getScriptProperties();
     let d;
     if (p.accion === 'revisar') {
@@ -580,14 +840,35 @@ function doPost(e) {
     Object.keys(d.ocs).forEach(function (k) { ocs[k] = { eventos: d.ocs[k].eventos.sort(function (a, b) { return a.fecha < b.fecha ? 1 : -1; }).slice(0, 120) }; });
     const ultRev = props.getProperty('ULTIMA_REV_ISO') || d.ultima || '';
     return salida_({ ok: true, scriptVersion: SCRIPT_VERSION, ultima: ultRev, completo: !!d.completo, ocs: ocs, sueltos: d.sueltos.slice(-800), contactos: d.contactos || {} });
-  } catch (err) { return salida_({ ok: false, error: String(err) }); }
+  } catch (err) { return salida_({ ok: false, error: limpiarErrorMP_(err) }); }
 }
 `;
-    /** El código que se copia ya trae las claves: así no hay que buscarlas ni escribirlas a mano. Solo letras, números y guiones (el resto rompería el código). */
-    function codigoConClaves(tok, tokBandeja) {
+    let srcCorreoLectura = '';
+    /** Lee correo-lectura.js desde el propio sitio para incrustar las mismas reglas de clasificación en el Apps Script sin duplicarlas. */
+    async function cargarCorreoLectura(fetchFn) {
+        if (srcCorreoLectura) return srcCorreoLectura;
+        const fn = typeof fetchFn === 'function' ? fetchFn : (typeof fetch === 'function' ? fetch : null);
+        if (!fn) return '';
+        let url = './correo-lectura.js';
+        try {
+            const sc = document && document.querySelector && document.querySelector('script[src*="correo-lectura.js"]');
+            if (sc && sc.getAttribute('src')) url = sc.getAttribute('src');
+        } catch (e) { /* sin DOM */ }
+        try {
+            const r = await fn(url, { cache: 'no-store' });
+            if (!r || !r.ok) return '';
+            const txt = await r.text();
+            if (txt && txt.includes('SAR_CorreoLectura')) { srcCorreoLectura = txt.trim(); return srcCorreoLectura; }
+        } catch (e) { /* sin red o entorno de prueba */ }
+        return '';
+    }
+    /** El código que se copia ya trae las claves y las reglas de correo-lectura.js: así no hay que buscarlas ni duplicar código. Solo letras, números y guiones en las claves. */
+    function codigoConClaves(tok, tokBandeja, srcLectura) {
         const sano = (x) => /^[A-Za-z0-9_-]{8,200}$/.test(String(x || '')); let c = SCRIPT_BITACORA;
         if (sano(tok)) c = c.replace("'CAMBIA-ESTE-TOKEN-POR-UNA-CLAVE-LARGA'", () => `'${tok}'`);
         if (sano(tokBandeja)) c = c.replace("'SIN-ACTIVAR'", () => `'${tokBandeja}'`);
+        const inc = (typeof srcLectura === 'string' && srcLectura.trim()) ? srcLectura.trim() : srcCorreoLectura;
+        if (inc && inc.includes('SAR_CorreoLectura')) c = c.replace('// __CORREO_LECTURA_INCRUSTADO__', () => inc);
         return c;
     }
     function configurar() {
@@ -603,7 +884,8 @@ function doPost(e) {
         const cerrar = () => o.remove();
         o.querySelector('#bit-no').addEventListener('click', cerrar);
         o.addEventListener('keydown', (e) => { if (e.key === 'Escape') cerrar(); });
-        o.querySelector('#bit-copy').addEventListener('click', async () => { try { const tb = window.SAR_CorreosBandeja ? await window.SAR_CorreosBandeja.claveParaScript() : ''; await navigator.clipboard.writeText(codigoConClaves(o.querySelector('#bit-tok').value.trim(), tb)); toast('Código copiado', 'Pégalo en el proyecto de Apps Script.', 'success'); } catch (e) { toast('No se pudo copiar', 'Copia el código manualmente desde el repositorio (bitacora-oc.js).', 'warning'); } });
+        cargarCorreoLectura();
+        o.querySelector('#bit-copy').addEventListener('click', async () => { try { const [tb, srcL] = await Promise.all([window.SAR_CorreosBandeja ? window.SAR_CorreosBandeja.claveParaScript() : Promise.resolve(''), cargarCorreoLectura()]); await navigator.clipboard.writeText(codigoConClaves(o.querySelector('#bit-tok').value.trim(), tb, srcL)); toast('Código copiado', 'Pégalo en el proyecto de Apps Script.', 'success'); } catch (e) { toast('No se pudo copiar', 'Copia el código manualmente desde el repositorio (bitacora-oc.js).', 'warning'); } });
         o.querySelector('#bit-ok').addEventListener('click', async () => {
             const url = o.querySelector('#bit-url').value.trim(), token = o.querySelector('#bit-tok').value.trim();
             if (!/^https:\/\/script\.google\.com\//.test(url) || token.length < 12) { toast('Revisa los datos', 'La URL debe ser de script.google.com y el token de al menos 12 caracteres.', 'warning'); return; }
@@ -864,6 +1146,6 @@ function doPost(e) {
         } catch (e) { error = 'No se pudo leer el correo: ' + (e.message || e); }
         armarCasos(); pintar();
     }
-    window.SAR_Bitacora = { abrir, codigoConClaves, configurar, urlScript: async () => { if (!cfg.url) await cargarCfg(); return cfg.url; }, calcularCaso, analizar, claveOC, buscarCorreosPrevios, extraerPropuestasDeCorreos, leerDatosCache, actualizarDatosCache, extraerContactoCorreo, correoExcluido, normalizarTelefonoCL, esScriptAntiguo: () => scriptAntiguo, SCRIPT_VERSION: SCRIPT_VERSION_ACTUAL, SCRIPT_BITACORA };
+    window.SAR_Bitacora = { abrir, codigoConClaves, cargarCorreoLectura, configurar, urlScript: async () => { if (!cfg.url) await cargarCfg(); return cfg.url; }, calcularCaso, analizar, claveOC, buscarCorreosPrevios, extraerPropuestasDeCorreos, leerDatosCache, actualizarDatosCache, extraerContactoCorreo, correoExcluido, normalizarTelefonoCL, esScriptAntiguo: () => scriptAntiguo, SCRIPT_VERSION: SCRIPT_VERSION_ACTUAL, SCRIPT_BITACORA };
     if (typeof module !== 'undefined') module.exports = window.SAR_Bitacora;
 })(typeof window !== 'undefined' ? window : globalThis, typeof document !== 'undefined' ? document : {});

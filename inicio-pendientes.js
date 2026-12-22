@@ -30,11 +30,11 @@
     const memo = new Map(), es = (n) => { if (!memo.has(n)) memo.set(n, !!B.avisoDe(n)); return memo.get(n); };
     return items.filter(i => Number(i.quantity) > 0 && !i.fusionadoEn && String(i.estado || i.status || '').toUpperCase() !== 'FUSIONADO' && es(i.location || i.bodegaNombre || '')).length;
   }
-  const col = (t, l) => `<section class="ip-col"><h3>${esc(t)}</h3>${l.map(x => `<button type="button" class="ip-fila" data-go="${esc(x.ir)}"><span>${esc(x.t)}</span><b${x.n == null ? ' class="ip-esp"' : ''}>${x.n == null ? '…' : Number(x.n).toLocaleString('es-CL')}</b></button>`).join('')}</section>`;
+  const col = (t, ico, l) => `<section class="ip-col"><h3><span class="et-ico" aria-hidden="true"><i class="ph-bold ${esc(ico)}"></i></span>${esc(t)}</h3>${l.map(x => `<button type="button" class="ip-fila" data-go="${esc(x.ir)}"><span>${esc(x.t)}</span><b${x.n == null ? ' class="ip-esp"' : (x.n ? '' : ' class="ip-cero"')}>${x.n == null ? '…' : Number(x.n).toLocaleString('es-CL')}</b><i class="ph-bold ph-caret-right" aria-hidden="true"></i></button>`).join('')}</section>`;
   function pintar() {
     const h = document.getElementById('inicio-pendientes'); if (!h) return; const P = window.SAR_Pendientes;
     const f = filas({ resumen: P && P.resumen ? P.resumen() : null, enRecepcion: enRecepcion(), solicitudes: Array.isArray(window.SAR_SolicitudesNuevas) ? window.SAR_SolicitudesNuevas.length : null });
-    h.innerHTML = col('Por recibir', f.recibir) + col('Por entregar', f.entregar);   /* guardian-ok: col() escapa con esc() */
+    h.innerHTML = col('Por recibir', 'ph-arrow-line-down', f.recibir) + col('Por entregar', 'ph-truck', f.entregar);   /* guardian-ok: col() escapa con esc() */
   }
   ['sar-pendientes', 'sar-avisos', 'sar-portada'].forEach(ev => window.addEventListener(ev, pintar));
   if (document.readyState === 'loading') document.addEventListener('DOMContentLoaded', pintar); else pintar();

@@ -2712,3 +2712,9 @@ Pedido del usuario (12-12): descargar el contable y el disponible en Excel, mand
 - Sin cambios en `firestore.rules`.
 - **Revisión de Antigravity (rama `qa/identidad`, 4 roles × 3 anchos, 30 casos nuevos en `tests/identidad`, `existencias-etiqueta` e `inicio-pendientes`):** 8 hallazgos, todos corregidos antes de publicar. Los graves: la ficha decía «No queda en ninguna bodega» con todo el stock reservado (ahora muestra Reservado y En bodega), y el desglose ensanchaba la tabla (`max-width: 0` en su celda y desplazamiento propio). También: un conteo que no se pudo leer queda «…» y no 0; «Alcanza para» se puede activar en el teléfono; contraste AA.
 - «Estado por ubicación» pasó de tarjetas con «EN OPERACIÓN» escrito a mano a una tabla de bodegas, productos y unidades.
+
+### 4.388 Identidad: punto medio entre la anterior y «Etiqueta de bodega» (v21.357)
+- **Pedido (Matías, 22-12-2026):** la de v21.356 responde, pero quedó muy básica y pierde lo avanzado; la anterior era demasiado. Buscar un punto medio.
+- **Solución:** `identidad.css` rehecho con las reglas de `docs/IDENTIDAD_VISUAL.md` (vuelven menú azul, íconos, fotos, paneles con sombra suave y esquina recta; se quedan cifras grandes, 4 columnas y ficha del producto). La ficha lleva banda azul. Sin cambios de flujo ni de datos.
+- **Íconos que no existían en Phosphor** y salían vacíos: Bandejas, crear recordatorio, merma. El botón del menú en el teléfono era blanco sobre blanco.
+- Etiquetas impresas sin cambios.

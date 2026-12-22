@@ -47,12 +47,12 @@ Los usa «Tawnia» (`.claude/agents/tawnia.md`). La cuenta es compartida: los ta
 | VISOR · Alertas y portada | Paneles de «qué hacer primero», prioridades |
 | VISOR · Teléfono y escáner | Pistoleo, conteo y acciones grandes en el teléfono |
 
-## «Etiqueta de bodega» (aprobada por Matías el 21-12-2026, v21.356)
-Alcance de hoy: menú, barras, **Inicio** y **Existencias** (`identidad.css`). En esas pantallas manda esta sección; en el resto, lo de arriba, hasta que Matías la pruebe y pida seguir.
-- **Las etiquetas impresas NO cambian** (100×60 de la Zebra: están en uso). La pantalla se parece a ellas, no al revés.
-- **Celdas, no tarjetas:** zonas pegadas, separadas por línea `--et-borde` (2 px azul tinta); dentro de una zona, líneas `--et-linea` (1 px). Sin sombras, sin esquinas redondeadas, sin tarjetas dentro de tarjetas.
-- **Letra:** Barlow; cifras protagonistas en Barlow Condensed 700. Etiquetas de campo en minúscula normal, sin mayúsculas espaciadas.
-- **Color sólido solo donde hay un problema:** rojo = vencido o sin stock; amarillo = vence pronto. Azul = lo elegido y la acción principal. Verde = foco. Lo normal no lleva color.
-- **Borde negro de 3 px:** solo la ficha del producto (`.exl-etq`), porque representa la etiqueta.
+## Identidad vigente: punto medio (v21.357)
+Matías encontró la primera versión de «Etiqueta de bodega» (v21.356) muy básica y pidió un punto medio con la anterior. Alcance: menú, barras, **Inicio** y **Existencias** (`identidad.css`).
+- **Las etiquetas impresas NO cambian** (100×60 de la Zebra: están en uso).
+- **De la anterior vuelve:** menú azul de la marca, íconos, fotos de producto, paneles blancos sobre fondo gris azulado, sombra suave y la esquina inferior izquierda recta (`--et-forma`, `--et-forma-s`).
+- **De la nueva se queda:** letra Barlow, cifras grandes en Barlow Condensed, 4 columnas con ficha al costado, texto en minúscula normal, «Por recibir» y «Por entregar».
+- **Un solo nivel de paneles:** nunca una tarjeta dentro de otra; dentro de un panel se separa con línea.
+- **Color:** rojo sólido = vencido o sin stock; amarillo = vence pronto; tono claro del mismo color para avisos menores; celeste = lo elegido; azul = acción principal; verde = foco y avance.
+- **Ícono** en cuadro `.et-ico` solo en alertas, títulos de panel y accesos: ayuda a encontrar, no decora. Comprobar que exista en Phosphor 2.1.1.
 - **Texto:** el nombre se muestra con `SAR_Id.nombre`, la fecha con `SAR_Id.fechaCorta`. Un dato desconocido es «…» o «—», nunca 0.
-- **Cómo sumar una pantalla:** agregar su `#view-…` a las reglas base de `identidad.css`, quitar tarjetas anidadas y botones repetidos, y dejar en la tabla solo las columnas con que se decide; el resto va a la ficha.

@@ -703,7 +703,7 @@
         const ov = abrirModal(`Baja registrada · ${acta.folio}`, `
           <div class="am-cierre">
             <div class="am-cierre-top">
-              <div class="am-cierre-ico"><i class="ph-bold ph-file-check"></i></div>
+              <div class="am-cierre-ico"><i class="ph-bold ph-check-square"></i></div>
               <div>
                 <div class="am-badges">
                   <span class="am-badge am-badge--folio">${esc(acta.folio)}</span>

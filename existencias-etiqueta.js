@@ -72,12 +72,12 @@
   }
 
   /** Botón de la ficha que aprieta el de la fila. Si en la fila no se ve (sin permiso) no aparece; si está bloqueado, se ve bloqueado. */
-  const ACC = [['btn-mover-bodega', 'Mover de bodega', 'pri'], ['btn-desglose', 'Ver lotes y bodegas', ''], ['btn-ficha-producto', 'Cuándo llegó y con qué OC', ''], ['btn-kardex', 'Movimientos', ''], ['btn-edit-insumo', 'Editar o ajustar', ''], ['btn-ver-reservas', 'Ver reservas', ''], ['btn-delete-insumo', 'Eliminar', 'rojo']];
+  const ACC = [['btn-mover-bodega', 'Mover de bodega', 'pri', 'ph-arrows-left-right'], ['btn-desglose', 'Ver lotes y bodegas', '', 'ph-stack'], ['btn-ficha-producto', 'Cuándo llegó y con qué OC', '', 'ph-clipboard-text'], ['btn-kardex', 'Movimientos', '', 'ph-chart-line-up'], ['btn-edit-insumo', 'Editar o ajustar', '', 'ph-pencil-simple'], ['btn-ver-reservas', 'Ver reservas', '', 'ph-lock-key'], ['btn-delete-insumo', 'Eliminar', 'rojo', 'ph-trash']];
   function botones(tr) {
-    return ACC.map(([c, t, tono]) => {
+    return ACC.map(([c, t, tono, ico]) => {
       const b = [...tr.querySelectorAll('button.' + c)].pop(); if (!b || (c !== 'btn-desglose' && !visible(b))) return '';
       const abierto = c === 'btn-desglose' && b.getAttribute('aria-expanded') === 'true';
-      return `<button type="button" class="exl-b${tono ? ' exl-b--' + tono : ''}" data-exl="${esc(c)}"${b.disabled ? ` disabled title="${esc(b.title)}"` : ''}>${esc(abierto ? 'Ocultar lotes y bodegas' : t)}</button>`;
+      return `<button type="button" class="exl-b${tono ? ' exl-b--' + tono : ''}" data-exl="${esc(c)}"${b.disabled ? ` disabled title="${esc(b.title)}"` : ''}><i class="ph-bold ${esc(ico)}" aria-hidden="true"></i>${esc(abierto ? 'Ocultar lotes y bodegas' : t)}</button>`;
     }).join('');
   }
   function pintarFicha() {

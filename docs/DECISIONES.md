@@ -2719,3 +2719,9 @@ Pedido del usuario (12-12): descargar el contable y el disponible en Excel, mand
 - **Íconos que no existían en Phosphor** y salían vacíos: Bandejas, crear recordatorio, merma. El botón del menú en el teléfono era blanco sobre blanco.
 - Etiquetas impresas sin cambios.
 - **Pie del menú plegable (Matías, 22-12-2026):** desde «Estado de red» hacia abajo le quitaba espacio al resto. `menu-pie.js`: cerrado por defecto, una línea «Más opciones» con conexión y versión, y «Salir» siempre a la vista. Recuerda la elección por equipo (`sar_menu_pie`). Si la pantalla activa está dentro y el pie está cerrado, el botón se marca. «En línea» ahora es el estado real del equipo (antes decía «Online» siempre). No reactiva `menu-lateral.js`, que sigue apagado (v21.73).
+
+### 4.389 Un superadmin aparecía como operador con la conexión lenta (v21.358)
+- **Caso (Matías, 22-12-2026):** al abrir otra pestaña, el Visor mostró «Rol No Definido» y ocultó los menús de administrador; al recargar apareció bien. Firestore respondió «no existe» desde la copia local, sin haber hablado con el servidor, y el Visor lo dio por cierto.
+- **Solución:** `perfil-rol.js` escucha el perfil. «No existe» solo vale si lo dice el servidor. Si el perfil está en el equipo se usa de inmediato; si no, espera hasta 20 s (4 s sin internet) con «Verificando permisos…» y luego sigue como operador con «Permisos sin confirmar». Cuando llega el perfil, o si el rol cambia, los menús se corrigen solos, sin recargar.
+- Se quitó el intento de crear un perfil superadmin desde el navegador (las reglas ya lo rechazaban desde v21.249).
+- Solo cambia lo que se muestra: los permisos los siguen decidiendo las reglas de Firestore.

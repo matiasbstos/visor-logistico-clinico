@@ -1018,7 +1018,7 @@
       ov.innerHTML = `<div class="sar-conf__c" style="text-align:left;align-items:stretch;width:min(560px,94vw)">
           <h3 class="sar-conf__t">Crear bodegas de recepción transitoria</h3>
           <p class="sar-conf__x">Se crea una por bodega, vinculada a ella. Las bodegas existentes no se renombran ni cambian. Lo que ingrese a la recepción queda disponible y no lo absorbe lo adeudado de la bodega principal.</p>
-          <div style="max-height:46vh;overflow:auto">${faltan.map(fila).join('')}</div>
+          <div style="max-height:46vh;overflow:auto">${faltan.map(fila).join('') /* guardian-ok: fila() escapa con esc() */}</div>
           ${tienen.length ? `<p class="sar-conf__x" style="font-size:.85rem">Ya tienen la suya: ${tienen.map((p) => esc(p.destino)).join(', ')}.</p>` : ''}
           <div class="sar-conf__b"><button type="button" class="btn btn-secondary" data-a="no">Cancelar</button><button type="button" class="btn btn-primary" data-a="si">Crear seleccionadas</button></div></div>`;
       const cerrar = (v) => { document.removeEventListener('keydown', tecla); ov.remove(); resolve(v); };

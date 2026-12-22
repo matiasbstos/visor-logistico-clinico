@@ -2664,7 +2664,7 @@ Pedido del usuario (12-12): descargar el contable y el disponible en Excel, mand
 - **Pantalla:** botón «Crear recepción transitoria para cada bodega» en Gestión de Bodegas → modal con casillas, Esc para cerrar, botones de 44 px, todo escapado.
 - Sin cambios en `firestore.rules` (Bodegas: escritura de admin). Prueba 7 nueva en `tests/bodega-recepcion.js`. Guía del manual actualizada.
 
-### 4.384 Sugerencia opcional de Bodega de Recepción Transitoria en flujos de entrada y traspasos
+### 4.384 Sugerencia opcional de Bodega de Recepción Transitoria en flujos de entrada y traspasos (v21.353, Antigravity)
 
 - **Helper puro `SAR_BodegaRecepcion.recepcionDe(nombrePrincipal)` (`bodega-recepcion.js`):**
   - Consulta en memoria (`catalogo` / `__sarBodegasCache`) la bodega `RECEPCION_TRANSITORIA` activa vinculada por `bodegaDestino` (o `bodegaDestinoId`) a una bodega principal. Devuelve `null` si no existe, si está archivada o si se consulta una bodega que ya es de recepción transitoria.

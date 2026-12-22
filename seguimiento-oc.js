@@ -904,6 +904,7 @@
             </div>
             ${bannerSiguiente(oc, pl)}
             <div id="soc-plazos-host"></div>
+            <div id="soc-prov-contacto"></div>
             ${(oc.otrosCentros || []).length && !verTodos ? `<p class="soc-card__sub">La orden también incluye productos de ${esc(oc.otrosCentros.map(c => c.centro + ' (memo ' + c.memo + ')').join(', '))}: no se muestran aquí.</p>` : ''}
             <details class="erp-card soc-det soc-ped" id="soc-ped"${verPedido ? ' open' : ''}><summary><h3>Pedido y recibido</h3><span class="soc-n">${(tot.find(t => t.centro === CENTRO_PROPIO) || tot[0] || { recibido: 0, pedido: 0 }).recibido} de ${(tot.find(t => t.centro === CENTRO_PROPIO) || tot[0] || { pedido: 0 }).pedido} un. recibidas</span></summary><div class="soc-sub">
                 ${(oc.columnas || []).length > 1 ? `<label class="soc-toggle"><input type="checkbox" id="soc-todos" ${verTodos ? 'checked' : ''}> Ver otros centros</label>` : ''}
@@ -956,6 +957,7 @@
                 <div id="soc-bitacora"></div></div>
             <div class="soc-pie">${esAdmin() ? '<button type="button" class="btn btn-outline btn-sm" id="soc-multa">Registrar decisión de multa</button> <button type="button" class="btn btn-outline btn-sm" id="soc-cerrar">' + (oc.cerrada ? 'Reabrir seguimiento' : 'Cerrar seguimiento') + '</button> <button type="button" class="btn btn-outline btn-sm" id="soc-config">Configurar correo</button> <button type="button" class="btn btn-outline btn-sm soc-elim" id="soc-elim"><i class="ph-bold ph-trash"></i> Eliminar orden</button>' : ''}</div>`;
         const q = (s) => root().querySelector(s);
+        if (window.SAR_Proveedores && window.SAR_Proveedores.pintarBloqueOC) window.SAR_Proveedores.pintarBloqueOC(q('#soc-prov-contacto'), oc);
         q('#soc-volver').addEventListener('click', () => { ocActual = null; pintarLista(); });
         if (window.SAR_PlazosOC && window.SAR_PlazosOC.montar) window.SAR_PlazosOC.montar(q('#soc-plazos-host'), oc, { admin: esAdmin(), toast, registrar: async (cambios, texto) => { await registrarEvento(oc, { tipo: 'MULTA', texto, cambiosOC: cambios }); toast('Registrado', texto, 'success'); } });
         marcarMigas(true);
@@ -1401,7 +1403,7 @@
     }
     function formDesdePDF() {
         let rev = { lineas: [], guiasDetalle: [], aceptarHoras: 48, entregaDias: 2, aceptada: '', clausulaMultas: '', tdrFile: null, origen: 'MANUAL' };
-        let bitacoraRes = null, bitacoraCargando = false, bitacoraVerTodos = false, bitacoraTimer = null;
+        let bitacoraRes = null, bitacoraCargando = false, bitacoraActualizando = false, bitacoraRefrescada = false, bitacoraVerTodos = false, bitacoraTimer = null;
         let propsTDR = [], propsCorreoPegado = [], propsCorreosPrevios = [];
         const propsAplicadas = new Map(); let avisosRev = [];
         const campo = (id, et, v, tipo) => `<label>${et}<input type="${tipo || 'text'}" id="${id}" value="${esc(v == null ? '' : v)}"></label>`;
@@ -1635,7 +1637,7 @@
                     <span class="soc-dot soc-dot--ok" aria-hidden="true"></span>
                     <i class="ph-bold ph-envelope-simple" aria-hidden="true"></i>
                     <h4>Correos previos encontrados (${num(res.total)})</h4>
-                    ${res.ultima ? `<small>Revisión del correo: ${esc(fHora(res.ultima))}</small>` : ''}
+                    ${bitacoraActualizando ? '<small><span class="r-prog__spin r-prog__spin--s"></span> Buscando correos nuevos…</small>' : (res.ultima ? `<small>Revisión del correo: ${esc(fHora(res.ultima))}</small>` : '')}
                 </div>
                 <ul class="soc-prev__lista">${visibles.map(ev => `<li class="soc-prev__item">
                     <div class="soc-prev__meta">
@@ -1669,6 +1671,18 @@
             catch (e) { bitacoraRes = { ok: false, estado: 'error', error: String((e && e.message) || e), datos: null }; }
             bitacoraCargando = false;
             pintarCorreosPrevios();
+            // Muestra al tiro lo guardado y refresca en segundo plano con la acción incremental "actualizar"
+            if (bitacoraRes && bitacoraRes.ok && !bitacoraRes.scriptAntiguo && (!bitacoraRefrescada || forzar) && B.actualizarDatosCache) {
+                bitacoraRefrescada = true;
+                bitacoraActualizando = true;
+                pintarCorreosPrevios();
+                try {
+                    const rAct = await B.actualizarDatosCache();
+                    if (rAct && rAct.ok && rAct.datos) bitacoraRes = rAct;
+                } catch (e) { /* mantiene lo guardado */ }
+                bitacoraActualizando = false;
+                if (ov.isConnected) pintarCorreosPrevios();
+            }
         }
         const programarCorreosPrevios = () => { clearTimeout(bitacoraTimer); bitacoraTimer = setTimeout(() => { leerRev(ov); consultarCorreosPrevios(false); }, 300); };
 

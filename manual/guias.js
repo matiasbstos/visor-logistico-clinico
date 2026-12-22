@@ -66,6 +66,21 @@
                 { t: 'Lee la guía y recibe', x: 'El N° de guía es obligatorio. Si esa guía ya se recibió en esta orden, el sistema impide duplicarla. Si llega de más, queda anotado.', img: 'otra-guia-3.webp' }
             ]
         },
+        {
+            id: 'proveedores-correo',
+            titulo: 'Directorio de proveedores y lectura automática de correos',
+            resumen: 'Consultar correos, teléfonos y ejecutivos de cada proveedor armados desde las órdenes de compra y los correos revisados cada 15 minutos, confirmando o descartando cada dato nuevo.',
+            categoria: 'Ingresos',
+            vistaPrincipal: 'view-proveedores',
+            vistas: ['view-proveedores', 'view-seguimiento-oc', 'view-bitacora-oc'],
+            version: '21.360',
+            pasos: [
+                { t: 'Abre Proveedores en el menú Compras', x: 'Usa el buscador por razón social, RUT, correo, teléfono, contacto o N° de OC, o filtra los proveedores con datos nuevos por confirmar.', img: null },
+                { t: 'Confirma, corrige o descarta los datos del correo', x: 'Todo correo o teléfono detectado desde Gmail entra como «Nuevo, sin confirmar» junto con su origen y fecha. Nunca pisa datos ya confirmados ni escritos a mano; si descartas un dato erróneo, no vuelve a reaparecer.', img: null },
+                { t: 'Consulta el contacto directo desde la ficha de cada OC', x: 'Al abrir una orden en Seguimiento de OC verás el bloque «Contacto del proveedor» con sus correos/teléfonos y el enlace «Ver ficha del proveedor».', img: null },
+                { t: 'Mantén el correo al día cada 15 minutos', x: 'En Bitácora de órdenes → Configurar puedes copiar el script actualizado (v3): revisa solo lo nuevo cada 15 minutos con margen de 1 día, hace una pasada completa de 10 días cada madrugada y refresca automáticamente al ingresar una OC.', img: null }
+            ]
+        },
 
         {
             id: 'atraso-multa',

@@ -876,11 +876,11 @@ function doPost(e) {
         } catch (e) { /* sin red o entorno de prueba */ }
         return '';
     }
-    /** El código que se copia ya trae las claves y las reglas de correo-lectura.js: así no hay que buscarlas ni duplicar código. Solo letras, números y guiones en las claves. */
+    /** El código que se copia ya trae las claves y las reglas de correo-lectura.js: así no hay que buscarlas ni duplicar código. JSON.stringify la escribe como texto: una clave con espacios, tildes, comillas o símbolos también queda bien y no puede salirse de las comillas. */
     function codigoConClaves(tok, tokBandeja, srcLectura) {
-        const sano = (x) => /^[A-Za-z0-9_-]{8,200}$/.test(String(x || '')); let c = SCRIPT_BITACORA;
-        if (sano(tok)) c = c.replace("'CAMBIA-ESTE-TOKEN-POR-UNA-CLAVE-LARGA'", () => `'${tok}'`);
-        if (sano(tokBandeja)) c = c.replace("'SIN-ACTIVAR'", () => `'${tokBandeja}'`);
+        const sano = (x) => { const s = String(x || ''); return s.length >= 8 && s.length <= 300 && !/[\u0000-\u001f\u2028\u2029]/.test(s); }; let c = SCRIPT_BITACORA;
+        if (sano(tok)) c = c.replace("'CAMBIA-ESTE-TOKEN-POR-UNA-CLAVE-LARGA'", () => JSON.stringify(String(tok)));
+        if (sano(tokBandeja)) c = c.replace("'SIN-ACTIVAR'", () => JSON.stringify(String(tokBandeja)));
         const fer = ((window.SAR_SeguimientoOC && window.SAR_SeguimientoOC.FERIADOS_BASE) || []).filter(x => /^\d{4}-\d{2}-\d{2}$/.test(x)); if (fer.length) c = c.replace('const FERIADOS_CL = [];', () => `const FERIADOS_CL = ${JSON.stringify(fer)};`);
         const inc = (typeof srcLectura === 'string' && srcLectura.trim()) ? srcLectura.trim() : srcCorreoLectura;
         if (inc && inc.includes('SAR_CorreoLectura')) c = c.replace('// __CORREO_LECTURA_INCRUSTADO__', () => inc);
@@ -890,7 +890,7 @@ function doPost(e) {
         const o = document.createElement('div'); o.className = 'bit-modal'; o.setAttribute('role', 'dialog'); o.setAttribute('aria-modal', 'true');
         o.innerHTML = `<div class="bit-mc"><h3>Configurar la bitácora</h3>
           ${scriptAntiguo ? '<div class="bit-aviso">Tu script en Google está en una versión anterior: copia este código nuevo, pégalo en script.google.com, ejecuta <b>instalar</b> y publica una <b>Nueva versión</b> para activar la revisión cada 15 min y los contactos de proveedores.</div>' : ''}
-          <ol class="bit-pasos"><li>Entra a <b>script.google.com</b> con la cuenta <b>${esc(CUENTA)}</b> y abre (o crea) tu proyecto.</li><li>Pega el código (botón de abajo) y deja el mismo <b>TOKEN</b> largo.</li><li>Ejecuta la función <b>instalar</b> y acepta los permisos (lectura del correo y de Drive). Borra los disparadores antiguos, revisa cada 15 minutos y hace una pasada completa de 10 días cada madrugada.</li><li>Implementar › Administrar implementaciones › Editar › <b>Nueva versión</b> › Implementar (o Nueva implementación · Ejecutar como: <b>Yo</b> · Acceso: <b>Cualquier persona</b>). Copia la URL acá.</li></ol>
+          <ol class="bit-pasos"><li>Entra a <b>script.google.com</b> con la cuenta <b>${esc(CUENTA)}</b> y abre (o crea) tu proyecto.</li><li>Reemplaza todo el código por el que copia el botón de abajo. Ya trae el token y las claves: no las cambies.</li><li>Ejecuta la función <b>instalar</b> y acepta los permisos (lectura del correo y de Drive). Borra los disparadores antiguos, revisa cada 15 minutos y hace una pasada completa de 10 días cada madrugada.</li><li>Implementar › Administrar implementaciones › Editar › <b>Nueva versión</b> › Implementar (o Nueva implementación · Ejecutar como: <b>Yo</b> · Acceso: <b>Cualquier persona</b>). Copia la URL acá.</li></ol>
           <button type="button" class="btn btn-outline" id="bit-copy">Copiar el código del script</button>
           <label class="bit-lbl">URL de la aplicación web<input id="bit-url" class="form-control" value="${esc(cfg.url)}" placeholder="https://script.google.com/macros/s/…/exec"></label>
           <label class="bit-lbl">Token (el mismo del script)<input id="bit-tok" type="password" class="form-control" value="${esc(cfg.token)}" autocomplete="off"></label>
@@ -900,7 +900,7 @@ function doPost(e) {
         o.querySelector('#bit-no').addEventListener('click', cerrar);
         o.addEventListener('keydown', (e) => { if (e.key === 'Escape') cerrar(); });
         cargarCorreoLectura();
-        o.querySelector('#bit-copy').addEventListener('click', async () => { try { const [tb, srcL] = await Promise.all([window.SAR_CorreosBandeja ? window.SAR_CorreosBandeja.claveParaScript() : Promise.resolve(''), cargarCorreoLectura()]); await navigator.clipboard.writeText(codigoConClaves(o.querySelector('#bit-tok').value.trim(), tb, srcL)); toast('Código copiado', 'Pégalo en el proyecto de Apps Script.', 'success'); } catch (e) { toast('No se pudo copiar', 'Copia el código manualmente desde el repositorio (bitacora-oc.js).', 'warning'); } });
+        o.querySelector('#bit-copy').addEventListener('click', async () => { const tk = o.querySelector('#bit-tok').value.trim(); if (tk.length < 12) { toast('Falta el token', 'Escríbelo antes de copiar (al menos 12 caracteres): el código lo lleva adentro.', 'warning'); return; } try { const [tb, srcL] = await Promise.all([window.SAR_CorreosBandeja ? window.SAR_CorreosBandeja.claveParaScript() : Promise.resolve(''), cargarCorreoLectura()]); await navigator.clipboard.writeText(codigoConClaves(tk, tb, srcL)); toast('Código copiado', 'Pégalo en el proyecto de Apps Script.', 'success'); } catch (e) { toast('No se pudo copiar', 'Copia el código manualmente desde el repositorio (bitacora-oc.js).', 'warning'); } });
         o.querySelector('#bit-ok').addEventListener('click', async () => {
             const url = o.querySelector('#bit-url').value.trim(), token = o.querySelector('#bit-tok').value.trim();
             if (!/^https:\/\/script\.google\.com\//.test(url) || token.length < 12) { toast('Revisa los datos', 'La URL debe ser de script.google.com y el token de al menos 12 caracteres.', 'warning'); return; }

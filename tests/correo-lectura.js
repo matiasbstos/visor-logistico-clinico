@@ -75,8 +75,10 @@ p('script: el reenvío conserva la pregunta original, corta las citas y borra lo
 });
 p('script: la bandeja nace apagada y las claves solo se ponen si son seguras', () => {
     assert.strictEqual(S.bandejaActiva_(), false); assert.ok(/newer_than:30d/.test(S.CONSULTA_BANDEJA));
-    const c = B.codigoConClaves('clave_principal_123', 'a'.repeat(48)); assert.ok(c.includes("const TOKEN = 'clave_principal_123'") && c.includes(`const TOKEN_BANDEJA = '${'a'.repeat(48)}'`)); assert.doesNotThrow(() => new Function(c));
-    assert.ok(B.codigoConClaves("x';borrar();//", '').includes('CAMBIA-ESTE-TOKEN'));
+    const c = B.codigoConClaves('clave_principal_123', 'a'.repeat(48)); assert.ok(c.includes('const TOKEN = "clave_principal_123"') && c.includes(`const TOKEN_BANDEJA = "${'a'.repeat(48)}"`)); assert.doesNotThrow(() => new Function(c));
+    /* v21.367: una clave con símbolos antes se omitía sin avisar y el script quedaba con la de fábrica */
+    ["mi clave ñ 2026!", "x';borrar();//", 'a"b\\c$&${x}`d'].forEach(k => { const z = B.codigoConClaves(k, ''); assert.strictEqual(new Function(z + ';return TOKEN;')(), k); });
+    assert.ok(B.codigoConClaves('corta', '').includes('CAMBIA-ESTE-TOKEN')); assert.ok(B.codigoConClaves('con\nsalto de linea', '').includes('CAMBIA-ESTE-TOKEN'));
     assert.ok(/p\.accion === 'bandeja'[^\n]*\n\s*if \(!bandejaActiva_\(\) \|\| p\.token !== TOKEN_BANDEJA\)/.test(B.SCRIPT_BITACORA)); assert.ok(!/\.reply\(|moveToTrash|markRead|createDraft|addLabel/.test(B.SCRIPT_BITACORA)); assert.strictEqual((B.SCRIPT_BITACORA.match(/sendEmail/g) || []).length, 1); assert.deepStrictEqual(/const CORREO_AVISOS = '([^']*)'/.exec(B.SCRIPT_BITACORA)[1].split(',').filter(x => !/^(matias\.bustos|compras\.sar|mariel\.quintanilla)@cormumel\.cl$/.test(x)), []);
 });
 const N = require('../novedades-oc.js');

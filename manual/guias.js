@@ -88,7 +88,7 @@
             claves: 'script Apps Script bitácora clave token instalar implementar configurar',
             vistaPrincipal: 'view-bitacora-oc', vistas: ['view-bitacora-oc'],
             pasos: [
-                { t: 'Copia el código', x: 'En Compras → Bitácora de órdenes toca «Configurar» y después «Copiar el código del script». Ya trae las claves puestas: no lo compartas.' },
+                { t: 'Copia el código', x: 'En Movimientos → Bitácora de órdenes toca «Configurar» y después «Copiar el código del script». Ya trae las claves puestas: no lo compartas.' },
                 { t: 'Pégalo en la cuenta de compras', x: 'Con la cuenta compras.sar abre script.google.com, entra al proyecto y reemplaza todo el código por el nuevo.' },
                 { t: 'Ejecuta «instalar»', x: 'Google pide permisos la primera vez. Acéptalos con la cuenta de compras.' },
                 { t: 'Publica la versión', x: 'Implementar → Administrar implementaciones → Editar → Nueva versión → Implementar. La dirección no cambia. Después vuelve a «Configurar» en el Visor y toca «Guardar y revisar».' },

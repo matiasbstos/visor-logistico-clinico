@@ -2817,3 +2817,9 @@ Pedido del usuario (12-12): descargar el contable y el disponible en Excel, mand
   - **Enfermería:** el menú, «Accesos» y el Inicio ofrecían secciones que después se bloqueaban. `VISTAS_BLOQUEADAS` es ahora la única lista: bloquea la vista y también oculta sus accesos. En Existencias ve el stock, pero no mover ni editar.
   - **Ventanas:** las casillas quedaban apiladas sobre su texto.
   - Queda anotado: tras publicar, un administrador debe abrir «Configurar» en la Bitácora y guardar una vez, para que Correos por atender conozca la dirección del script. El caso de prueba `ingresos-sin-oc.json` tiene dos selectores antiguos.
+
+## 4.398 La clave de la Bitácora se copia siempre, aunque tenga símbolos (v21.367)
+
+- **Qué pasó (22-12-2026):** al instalar el script v5, la Bitácora respondió «El token no coincide». La clave guardada tenía símbolos y `codigoConClaves` solo aceptaba letras, números y guiones: la omitía sin avisar y el script quedaba con la clave de fábrica. Correos por atender usa otra clave y funcionó desde el primer momento.
+- **Ahora:** la clave se escribe con `JSON.stringify`, sirve cualquiera de 8 a 300 caracteres sin saltos de línea y no puede salirse de las comillas. Sin token, el botón avisa y no copia.
+- El manual decía que la Bitácora está en Compras; está en Movimientos.

@@ -30,7 +30,7 @@ p('SCRIPT_BITACORA: sintaxis válida, cada 15 min, pasada diaria 10d, LockServic
   assert.ok(/p\.accion\s*===\s*'actualizar'/.test(src), 'falta acción actualizar');
   assert.ok(/MIN_ACTUALIZAR_MS\s*=\s*60000/.test(src) && /CORTE_ACTUALIZAR_MS\s*=\s*20000/.test(src), 'faltan topes 60s / 20s');
   assert.ok(/ARCHIVO\s*=\s*'visor_bitacora_oc_v2\.json'/.test(src), 'debe conservar visor_bitacora_oc_v2.json');
-  assert.ok(/SCRIPT_VERSION\s*=\s*3/.test(src), 'falta marca scriptVersion 3');
+  assert.ok(/SCRIPT_VERSION\s*=\s*4/.test(src), 'falta marca scriptVersion 4');
   assert.ok(!/p\.query|p\.q\b|p\.consulta/.test(src), 'no debe aceptar consulta libre del cliente');
   const fullBit = fs.readFileSync(path.join(__dirname, '..', 'bitacora-oc.js'), 'utf8');
   assert.ok(!/07:00,\s*12:00\s*y\s*17:00/.test(fullBit), 'no deben quedar menciones a 07:00, 12:00 y 17:00');

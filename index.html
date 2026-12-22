@@ -361,6 +361,9 @@
                     <a data-pausa="Sin compras ágiles registradas." href="#" class="menu-item normal" data-target="view-compras-agiles" data-title="Compras ágiles">
                         <i class="ph-bold ph-handshake"></i><span class="menu-label">Compras ágiles</span>
                     </a>
+                    <a href="#" class="menu-item normal admin-only" data-target="view-correos" data-title="Correos por atender">
+                        <i class="ph-bold ph-envelope-open"></i><span class="menu-label">Correos por atender <span id="cb-badge" class="home-badge" style="display:none"></span></span>
+                    </a>
                     <a href="#" class="menu-item normal" data-target="view-seguimiento-oc" data-title="Seguimiento de OC">
                         <i class="ph-bold ph-clipboard-text"></i><span class="menu-label">Seguimiento de OC</span>
                     </a>
@@ -2644,6 +2647,10 @@
 
             <section id="view-seguimiento-oc" class="view-section" style="display:none;">
                 <div class="dashboard-container" id="soc-root"></div>
+            </section>
+
+            <section id="view-correos" class="view-section admin-only" style="display:none;">
+                <div class="dashboard-container" id="cb-root"></div>
             </section>
 
             <section id="view-proveedores" class="view-section" style="display:none;">
@@ -5862,6 +5869,9 @@
     <script src="ingresos-sin-oc-ui.js?v=21.362"></script>
     <script src="tags-conteo.js?v=21.362"></script>
     <script src="bitacora-oc.js?v=21.362"></script>
+    <script src="correo-lectura.js?v=21.362"></script>
+    <script src="novedades-oc.js?v=21.362"></script>
+    <script src="correos-bandeja.js?v=21.362"></script>
     <script src="proveedores.js?v=21.362"></script>
     <script src="id-producto.js?v=21.362"></script>
     <script src="plazos-oc.js?v=21.362"></script>

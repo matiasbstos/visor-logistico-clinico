@@ -83,6 +83,22 @@
         },
 
         {
+            id: 'correos-por-atender',
+            titulo: 'Correos por atender',
+            resumen: 'La bandeja de compras ordenada por lo que hay que hacer: qué te piden, para cuándo, qué falta que te respondan y qué es solo informativo.',
+            categoria: 'Ingresos',
+            vistaPrincipal: 'view-correos',
+            vistas: ['view-correos', 'view-seguimiento-oc'],
+            version: '21.362',
+            pasos: [
+                { t: 'Empieza por «Por responder»', x: 'Primero sale lo urgente y lo que vence. Cada línea muestra la frase del correo donde te piden algo.', img: null },
+                { t: 'Abre el correo y responde en Gmail', x: 'El Visor no envía correos. Con «Responder en Gmail» se abre esa misma conversación.', img: null },
+                { t: 'Marca cómo quedó', x: '«Resuelto» lo saca de la lista, «Espero a otro» lo deja en seguimiento y «Recordar mañana» lo trae de vuelta. Si llega un correo nuevo en la conversación, vuelve solo.', img: null },
+                { t: 'Busca cuando lo necesites', x: 'Escribe la orden, el proveedor, la guía o una palabra. «Buscar ahora» revisa el correo en el momento.', img: null },
+                { t: 'Mira las novedades en la orden', x: 'Al abrir una orden, arriba aparece lo último que avisaron por correo (atraso, despacho, sin stock o entrega fallida) con el botón «Ver correo».', img: null }
+            ]
+        },
+        {
             id: 'atraso-multa',
             titulo: 'Orden fuera de plazo: atraso y multa',
             resumen: 'Qué hacer cuando un proveedor entrega tarde: ver los días de atraso, estimar la multa y seguir el proceso de la Circular N° 01/2026.',

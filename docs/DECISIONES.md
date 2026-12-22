@@ -2760,3 +2760,14 @@ Pedido del usuario (12-12): descargar el contable y el disponible en Excel, mand
   - En la ficha de cada OC (`seguimiento-oc.js`, `pintarDetalle`) se agrega el bloque «Contacto del proveedor» con botón directo «Ver ficha del proveedor».
 - **Pruebas:** `tests/proveedores.js` (extracción de firma completa, exclusión de dominios propios/automáticos, fusión segura sin pisar confirmados, descartados que no reaparecen, compatibilidad con script v2 y verificación de contrato de `SCRIPT_BITACORA` v3) + regresión `tests/tdr-correos-oc.js`, sin datos personales reales.
 - **Sin cambios** en `plazos-oc.js`, `avisos-campana.js`, Inicio, `bultos.js` ni etiquetas impresas; en `script.js` solo se registró la vista `view-proveedores`.
+
+### 4.393 Correos por atender y novedades de la orden (v21.362)
+- **Pedido (Matías, 22-12-2026):** en compras.sar llegan demasiados correos y se le pasan los importantes; quiere verlos en el Visor, buscar, saber qué le preguntan, si debe responder y en qué estado está. Además, que cada orden muestre arriba lo que se avisa por correo (retraso, cambio), con botón al correo y botón para actualizar.
+- **Medición previa (solo lectura):** de los 50 hilos más recientes de la bandeja, 24 eran avisos automáticos del propio Visor, 4 publicidad y 22 de personas. Por eso la bandeja excluye esos avisos.
+- **`correo-lectura.js` (puro):** pedido, plazo, tema y estado de cada hilo con reglas escritas, no IA: siempre se muestra la frase original. Un asunto urgente sin pedido claro no se esconde. Las copias dirigidas a otra persona quedan en «Informativos», salvo que sean urgentes o venzan hoy o mañana.
+- **`correos-bandeja.js`, vista `#view-correos` (solo administradores):** Por responder, Esperando respuesta (a los 2 días hábiles sugiere insistir), Informativos y Al día. La marca de una persona vale hasta que llega un correo nuevo en el hilo.
+- **`novedades-oc.js`:** tablero al inicio de la ficha de la orden, con los correos que ya guarda la Bitácora.
+- **`SCRIPT_BITACORA` v4:** acciones `bandeja` (revisa, mínimo 60 s entre pasadas) y `bandeja-leer`, con `TOKEN_BANDEJA` aparte porque la clave de la Bitácora la lee todo el equipo. 30 días, máximo 150 hilos y 6 correos por hilo, sin enlaces (un correo real traía una clave de acceso en la dirección). Nunca envía, borra ni etiqueta. «Copiar el código» entrega las claves ya puestas.
+- **Datos:** colección `Bandeja_Correo` (`config` y un documento por hilo) con regla solo para administradores, **pendiente de publicación manual por Matías**. Sin la regla o sin el script nuevo, la vista lo explica y el resto del Visor funciona igual.
+- **Avisos al instante (webhook):** Mercado Público no describe ninguno en su página de la API y Gmail exigiría Pub/Sub en Google Cloud. Se usa revisión cada 15 minutos más el botón.
+- **Sin cambios** en etiquetas impresas, stock ni recepción. Pruebas en `tests/correo-lectura.js`.

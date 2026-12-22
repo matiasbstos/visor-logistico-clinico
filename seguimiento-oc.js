@@ -892,6 +892,7 @@
         root().innerHTML = `
             <div class="page-header mb-24"><div class="page-title"><button type="button" class="btn btn-outline btn-sm" id="soc-volver">← Órdenes</button>
                 <h1>OC ${esc(oc.numeroOC)}</h1><p>${esc(oc.proveedor || '')}${oc.descripcion ? ' · ' + esc(oc.descripcion) : ''}</p></div></div>
+            <div id="soc-nov-host"></div>
             <div class="erp-card soc-resumen-orden">
                 <div class="soc-resumen-orden__top"><span class="soc-resumen-orden__t">Plazo de la orden</span>${chip(pl)}</div>
                 <div class="soc-fechas">
@@ -957,6 +958,7 @@
                 <div id="soc-bitacora"></div></div>
             <div class="soc-pie">${esAdmin() ? '<button type="button" class="btn btn-outline btn-sm" id="soc-multa">Registrar decisión de multa</button> <button type="button" class="btn btn-outline btn-sm" id="soc-cerrar">' + (oc.cerrada ? 'Reabrir seguimiento' : 'Cerrar seguimiento') + '</button> <button type="button" class="btn btn-outline btn-sm" id="soc-config">Configurar correo</button> <button type="button" class="btn btn-outline btn-sm soc-elim" id="soc-elim"><i class="ph-bold ph-trash"></i> Eliminar orden</button>' : ''}</div>`;
         const q = (s) => root().querySelector(s);
+        if (window.SAR_NovedadesOC) window.SAR_NovedadesOC.montar(q('#soc-nov-host'), oc, pl.codigo === 'COMPLETA' || !!oc.cerrada);
         if (window.SAR_Proveedores && window.SAR_Proveedores.pintarBloqueOC) window.SAR_Proveedores.pintarBloqueOC(q('#soc-prov-contacto'), oc);
         q('#soc-volver').addEventListener('click', () => { ocActual = null; pintarLista(); });
         if (window.SAR_PlazosOC && window.SAR_PlazosOC.montar) window.SAR_PlazosOC.montar(q('#soc-plazos-host'), oc, { admin: esAdmin(), toast, registrar: async (cambios, texto) => { await registrarEvento(oc, { tipo: 'MULTA', texto, cambiosOC: cambios }); toast('Registrado', texto, 'success'); } });

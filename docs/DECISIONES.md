@@ -2691,3 +2691,10 @@ Pedido del usuario (12-12): descargar el contable y el disponible en Excel, mand
 - **Pantalla:** `.btn-secondary` y la familia `.btn-outline-*` no existían en style.css; aviso «Ingresar en Recepción · X» en Ingresos sin OC (un segundo listener lo borraba y el primer clic se perdía); pestañas cortadas en el teléfono (Informes, Configuración); filtros de Historial; botón de crear en lote solo para administradores.
 - **Repositorios de GitHub:** no se suma ninguna librería al sitio. axe-core queda como candidata para revisar accesibilidad en `tools/`, no en producción.
 - Sin cambios en `firestore.rules`. Pruebas nuevas: `recepcion-correcciones`, `recepcion-e2e`, `inicio-alertas`, `catalogo-vivo`.
+
+### 4.386 Agente «Tawnia», tableros de referencias y portada sin bordes laterales (v21.355)
+- **Pedido:** un agente que busque referencias y funcionalidades en Pinterest, que las guarde en tableros (la cuenta se comparte con otros proyectos) y que el sitio no se sienta hecho con IA.
+- **Agente `tawnia`:** referencias antes de diseñar (Face revisa después). Solo usa tableros privados «VISOR · …», ritmo lento, se detiene ante un 429, máximo 3 propuestas aterrizadas a una pantalla.
+- **Tableros y propuesta:** en `docs/IDENTIDAD_VISUAL.md`. La propuesta «Etiqueta de bodega» no se aplica sin aprobación de Matías.
+- **Corrección:** las fichas de «Qué atender» (4.385) salieron con un borde de color a la izquierda, prohibido por la guía de identidad desde v21.70. Se quitó; el estado lo dan el número, el ícono y el texto.
+- Sin cambios en `firestore.rules` ni en datos.

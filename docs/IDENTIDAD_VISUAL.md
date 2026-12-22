@@ -37,3 +37,14 @@ Guía viva para quien diseñe o revise pantallas (personas y el agente `face`, a
 ## Referencias de movimiento y método (revisadas v21.79)
 - **Bibliotecas de componentes animados** (Vengeance UI, Animate UI, UI Lora): son React/Tailwind y no se instalan en este sitio (JS puro). Se toman como **referencia de patrón**: números que cuentan hasta su valor, indicador deslizante en pestañas/segmentos, entradas escalonadas de listas, tarjetas que reaccionan al puntero. Reglas: ≤0,4 s, solo si explican un cambio, respetan `prefers-reduced-motion`.
 - **Skills de diseño** (/design-critique, /design-handoff, /figma-use-motion): el sitio no usa Figma, por lo que se adoptan los **métodos**, no las herramientas: crítica con severidad y cordura de datos, y ficha de especificación por componente (`docs/COMPONENTES.md`).
+
+## Tableros de referencias (Pinterest, 21-12-2026)
+Los usa «Tawnia» (`.claude/agents/tawnia.md`). La cuenta es compartida: los tableros del Visor son **privados** y empiezan con «VISOR · ».
+| Tablero | Qué guarda |
+|---|---|
+| VISOR · Identidad visual | Etiquetas de despacho, señalética hospitalaria, tipografía de bodega |
+| VISOR · Tablas e inventario | Listas densas con ficha al costado, mapas de bodega, filtros |
+| VISOR · Alertas y portada | Paneles de «qué hacer primero», prioridades |
+| VISOR · Teléfono y escáner | Pistoleo, conteo y acciones grandes en el teléfono |
+
+**Propuesta en revisión («Etiqueta de bodega»):** el sitio toma la forma de la etiqueta 100×60 (celdas con líneas en vez de tarjetas, cifras grandes, color sólido solo donde hay un problema). No se aplica hasta que Matías la apruebe; las etiquetas impresas no cambian.

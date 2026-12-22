@@ -5799,6 +5799,8 @@ document.addEventListener('DOMContentLoaded', () => {
             }).length;
 
             if (countHoyEl) countHoyEl.textContent = countHoy;
+            const ayer = new Date(Date.now() - 86400000).toLocaleDateString('es-CL'), trendEl = document.getElementById('historial-ayer');
+            if (trendEl) { const nAyer = data.filter(m => { const r = m.date || m.timestamp || m.fecha, d = r?.toDate ? r.toDate() : (r ? new Date(r) : null); return d && !isNaN(d.getTime()) && d.toLocaleDateString('es-CL') === ayer; }).length; trendEl.textContent = `Ayer: ${nAyer}`; }
 
             tbody.innerHTML = '';
             if (!data.length) {
@@ -6880,55 +6882,13 @@ document.addEventListener('DOMContentLoaded', () => {
                 totalValEl.innerText = new Intl.NumberFormat('es-CL', { style: 'currency', currency: 'CLP', maximumFractionDigits: 0 }).format(totalVal);
             }
 
-            // Stock Crítico
-            const critico = items.filter(i => (i.quantity || 0) <= (i.criticalLimit || 50)).length;
-            const criticoEl = document.getElementById('info-stock-critico');
-            if (criticoEl) {
-                criticoEl.innerText = `${critico} SKU`;
-            }
-
-            // Por Vencer (30D)
-            const hoy = new Date();
-            const limite30d = new Date();
-            limite30d.setDate(hoy.getDate() + 30);
-            const venciendo = items.filter(i => {
-                const dateStr = i.expirationDate;
-                const date = dateStr ? new Date(dateStr) : null;
-                if (date && date <= limite30d && date >= hoy) return true;
-                
-                const batches = i.batches || [];
-                return batches.some(b => {
-                    const bDateStr = b.expirationDate;
-                    const bDate = bDateStr ? new Date(bDateStr) : null;
-                    return bDate && bDate <= limite30d && bDate >= hoy;
-                });
-            }).length;
-            const venciendoEl = document.getElementById('info-vencimientos-30d');
-            if (venciendoEl) {
-                venciendoEl.innerText = `${venciendo} Lotes`;
-            }
-
-            // Rotación Promedio
-            const rotacionEl = document.getElementById('info-rotacion-prom');
-            if (rotacionEl) {
-                rotacionEl.innerText = '8.2 Días';
-            }
-
-            // Stock Inmovilizado (Stock > 0 sin salidas en los últimos 30 días)
-            const muertoEl = document.getElementById('info-stock-muerto');
-            if (muertoEl) {
-                const itemsWithStock = items.filter(i => (i.quantity || 0) > 0);
-                const recentOutputs = new Set();
-                if (window.globalMovimientosPredictivos) {
-                    window.globalMovimientosPredictivos.forEach(m => {
-                        if (m.type === 'salida' || m.type === 'egreso' || m.type === 'despacho') {
-                            recentOutputs.add((m.item || m.insumoName || "").toLowerCase());
-                        }
-                    });
-                }
-                const inmovilizados = itemsWithStock.filter(i => !recentOutputs.has((i.name || "").toLowerCase())).length;
-                muertoEl.innerText = `${inmovilizados} SKU`;
-            }
+            if (totalValEl && !(totalVal > 0)) totalValEl.innerText = 'Sin precios';
+            /* v21.354: mismos números que la portada (inicio-alertas.js). Antes: «crítico» contra un mínimo de 50 por defecto y una rotación fija de «8.2 Días» inventada */
+            const IA = window.SAR_InicioAlertas, poner = (id, v) => { const e = document.getElementById(id); if (e) e.innerText = v == null ? '…' : String(v); };
+            if (!IA) return;
+            const pintarKpi = (movs) => { const r = IA.calcular(items, movs), n = (l) => l == null ? null : l.length; poner('info-sin-stock', n(r.sinStock)); poner('info-pronto', n(r.pronto)); poner('info-vencidos', n(r.vencidos)); poner('info-por-vencer', n(r.porVencer)); };
+            pintarKpi(null);
+            if (window.SAR_Tendencias) window.SAR_Tendencias.leerMovs(60).then(pintarKpi).catch(() => { poner('info-sin-stock', '—'); poner('info-pronto', '—'); });
         };
 
         /* v21.354: movimientos antiguos (planilla de Sheets) usan fecha/insumo_nombre/tipo/cantidad/usuario: se leen igual que los nuevos */
@@ -7004,7 +6964,7 @@ document.addEventListener('DOMContentLoaded', () => {
                 });
             }
             else if (currentReportType === 'rotacion') {
-                thead.innerHTML = `<tr><th>INSUMO</th><th>ÚLT. INGRESO</th><th>ÚLT. EGRESO</th><th>ESTADÍA PROM.</th><th>RITMO (MENSUAL)</th><th>EFICIENCIA</th></tr>`;
+                thead.innerHTML = `<tr><th>INSUMO</th><th>ÚLT. INGRESO</th><th>ÚLT. EGRESO</th><th>RITMO (MENSUAL)</th><th>EFICIENCIA</th></tr>`;
                 
                 const filtered = globalReportData.filter(m => {
                     const name = (m.insumoName || m.item || "").toLowerCase();
@@ -7043,7 +7003,6 @@ document.addEventListener('DOMContentLoaded', () => {
                         <td class="font-bold">${window.escapeHTML(name)}</td>
                         <td>${lastIn}</td>
                         <td>${lastOut}</td>
-                        <td><span class="badge-purple">8.2 Días</span></td>
                         <td><span class="badge-gray">${monthlyOut} Salidas/Mes</span></td>
                         <td><div class="status-dot ${efficiencyClass}">${efficiencyText}</div></td>
                     `;
@@ -7309,7 +7268,6 @@ document.addEventListener('DOMContentLoaded', () => {
                     "Insumo": name,
                     "Entradas": data.in.length,
                     "Salidas": data.out.length,
-                    "Estadía Promedio": "8.2 Días",
                     "Ritmo Mensual": `${data.out.length} Salidas`
                 }));
             } else if (currentReportType === 'vencimientos') {
@@ -7386,7 +7344,7 @@ document.addEventListener('DOMContentLoaded', () => {
                 head = [['Insumo', 'Stock', 'P. Unit', 'Total', 'Ubicación']];
                 body = globalReportData.map(i => [i.name, i.quantity, `$${(i.unitPrice || 0).toLocaleString('es-CL')}`, `$${((i.quantity || 0) * (i.unitPrice || 0)).toLocaleString('es-CL')}`, i.location || 'S/U']);
             } else if (currentReportType === 'rotacion') {
-                head = [['Insumo', 'Entradas', 'Salidas', 'Estadía Prom.', 'Eficiencia']];
+                head = [['Insumo', 'Entradas', 'Salidas', 'Eficiencia']];
                 const rotationMap = {};
                 globalReportData.forEach(m => {
                     const name = m.insumoName || m.item;
@@ -7395,7 +7353,7 @@ document.addEventListener('DOMContentLoaded', () => {
                     if (m.type === 'entrada' || m.type === 'ingreso' || m.type === 'recepcion') rotationMap[name].in++;
                     else rotationMap[name].out++;
                 });
-                body = Object.entries(rotationMap).map(([name, data]) => [name, data.in, data.out, '8.2 Días', data.out > 10 ? 'ALTA' : (data.out > 2 ? 'MEDIA' : 'BAJA')]);
+                body = Object.entries(rotationMap).map(([name, data]) => [name, data.in, data.out, data.out > 10 ? 'ALTA' : (data.out > 2 ? 'MEDIA' : 'BAJA')]);
             } else if (currentReportType === 'vencimientos') {
                 head = [['Insumo', 'Lote', 'Stock', 'Vencimiento']];
                 globalReportData.forEach(i => {

@@ -5,8 +5,8 @@
     <script type="importmap">
         {
             "imports": {
-                "./script.js": "./script.js?v=21.353",
-                "./excelUtils.js": "./excelUtils.js?v=21.353"
+                "./script.js": "./script.js?v=21.354",
+                "./excelUtils.js": "./excelUtils.js?v=21.354"
             }
         }
     </script>
@@ -35,7 +35,7 @@
         })();
     </script>
     <script>
-        const APP_VERSION = '21.353';
+        const APP_VERSION = '21.354';
         if (localStorage.getItem('APP_VERSION') !== APP_VERSION) {
             localStorage.setItem('APP_VERSION', APP_VERSION);
             const cleanupPromises = [];
@@ -87,8 +87,8 @@
     <link rel="icon" type="image/png" sizes="32x32" href="assets/favicon-32.png">
     <link rel="apple-touch-icon" href="assets/apple-touch-icon.png">
     <meta name="theme-color" content="#1A3668">
-    <link rel="stylesheet" href="style.css?v=21.353">
-    <link rel="stylesheet" href="manual/manual.css?v=21.353">
+    <link rel="stylesheet" href="style.css?v=21.354">
+    <link rel="stylesheet" href="manual/manual.css?v=21.354">
     <link href="https://fonts.googleapis.com/css2?family=Outfit:wght@300;400;500;600;700&display=swap" rel="stylesheet">
     <link rel="manifest" href="manifest.json">
     <script>window.addEventListener('load', function () { setTimeout(function () { window.SAR_SplashFin && window.SAR_SplashFin(); }, 600); });</script>
@@ -1797,7 +1797,7 @@
 
             <!-- 4 Nodos Conectados del Ciclo de la Bandeja -->
             <div class="erp-node-flow-canvas" id="bandejas-node-flow-canvas">
-                <!-- Poblado dinámicamente con las bandejas reales de Firestore + demostración operativa -->
+                <!-- Poblado dinámicamente con las bandejas reales de Firestore -->
             </div>
 
             <!-- Resumen Inferior Rápido de Anomalías y Movimientos del Turno -->
@@ -2351,7 +2351,7 @@
                     <div class="registros-hoy">
                         <div class="rh-title">REGISTROS HOY</div>
                         <div class="rh-value">0</div>
-                        <div class="rh-trend"><i class="ph ph-trend-up"></i> 12% más que ayer</div>
+                        <div class="rh-trend" id="historial-ayer"></div>
                         <i class="ph ph-files rh-icon"></i>
                     </div>
                 </div>
@@ -2411,7 +2411,7 @@
                     <div class="tab-links-container" id="informes-tabs">
                         <a href="#" class="tab-link active" data-report="movimientos">Movimientos Diarios</a>
                         <a href="#" class="tab-link" data-report="valorizado">Inventario Valorizado</a>
-                        <a href="#" class="tab-link" data-report="rotacion">Análisis Rotación</a>
+                        <a href="#" class="tab-link" data-pausa="1" data-report="rotacion">Análisis Rotación</a>
                         <a href="#" class="tab-link" data-report="vencimientos">Vencimientos</a>
                         <a href="#" class="tab-link" data-report="mitigacion"><i class="ph ph-sparkle"></i> Plan de Mitigación IA</a>
                     </div>
@@ -2423,24 +2423,24 @@
                         <div class="stat-trend text-green"><i class="ph ph-trend-up"></i> Actualizado hoy</div>
                     </div>
                     <div class="card stat-card bc-red">
-                        <div class="card-title">STOCK CRÍTICO</div>
-                        <div class="card-value" id="info-stock-critico">--</div>
-                        <div class="stat-trend text-red"><i class="ph ph-warning"></i> Requiere reposición</div>
-                    </div>
-                    <div class="card stat-card bc-purple">
-                        <div class="card-title">ROTACIÓN PROMEDIO</div>
-                        <div class="card-value" id="info-rotacion-prom">--</div>
-                        <div class="stat-trend text-purple"><i class="ph ph-arrows-left-right"></i> Eficiencia</div>
+                        <div class="card-title">SIN STOCK</div>
+                        <div class="card-value" id="info-sin-stock">--</div>
+                        <div class="stat-trend text-red"><i class="ph ph-package"></i> Se usan y no queda</div>
                     </div>
                     <div class="card stat-card bc-orange">
-                        <div class="card-title">POR VENCER (30D)</div>
-                        <div class="card-value" id="info-vencimientos-30d">--</div>
-                        <div class="stat-trend text-orange"><i class="ph ph-clock"></i> Lotes en riesgo</div>
+                        <div class="card-title">SE ACABA PRONTO</div>
+                        <div class="card-value" id="info-pronto">--</div>
+                        <div class="stat-trend text-orange"><i class="ph ph-hourglass-medium"></i> Alcanza 15 días o menos</div>
                     </div>
-                    <div class="card stat-card bc-gray">
-                        <div class="card-title">STOCK INMOVILIZADO</div>
-                        <div class="card-value" id="info-stock-muerto">--</div>
-                        <div class="stat-trend text-muted"><i class="ph ph-ghost"></i> Sin salidas (30D)</div>
+                    <div class="card stat-card bc-red">
+                        <div class="card-title">VENCIDOS</div>
+                        <div class="card-value" id="info-vencidos">--</div>
+                        <div class="stat-trend text-red"><i class="ph ph-calendar-x"></i> Lotes con unidades</div>
+                    </div>
+                    <div class="card stat-card bc-orange">
+                        <div class="card-title">POR VENCER</div>
+                        <div class="card-value" id="info-por-vencer">--</div>
+                        <div class="stat-trend text-orange"><i class="ph ph-clock"></i> En 6 meses</div>
                     </div>
                 </div>
 
@@ -5854,117 +5854,117 @@
             to { transform: scale(1); opacity: 1; }
         }
     </style>
-    <script src="movimientos.js?v=21.353"></script>
-    <script src="reservas-inventario.js?v=21.353"></script>
-    <script src="kardex-producto.js?v=21.353"></script>
-    <script src="alias-insumos.js?v=21.353"></script>
-    <script type="module" src="script.js?v=21.353"></script>
-    <script type="module" src="patch-plantillas.js?v=21.353"></script>
-    <script src="bodega-explorador.js?v=21.353"></script>
-    <script src="precintos-inventario.js?v=21.353"></script>
-    <script src="prestamos-otros-centros.js?v=21.353"></script>
-    <script src="prestamos-otorgados.js?v=21.353"></script>
-    <script src="precinto-escaneo.js?v=21.353"></script>
-    <script src="sonidos.js?v=21.353"></script>
-    <script src="avisos-campana.js?v=21.353"></script>
-    <script src="bodegas-estantes.js?v=21.353"></script>
-    <script src="ubicaciones.js?v=21.353"></script>
-    <script src="bodegas-cierre.js?v=21.353"></script>
-    <script src="bodega-recepcion.js?v=21.353"></script>
-    <script src="progreso.js?v=21.353"></script>
-    <script src="cola-offline.js?v=21.353"></script>
-    <script src="oc-lector.js?v=21.353"></script>
-    <script src="acta-edicion.js?v=21.353"></script>
-    <script src="anonimizar-pacientes.js?v=21.353"></script>
-    <script src="cdp-presupuesto.js?v=21.353"></script>
-    <script src="imagenes-producto.js?v=21.353"></script>
-    <script src="catalogo-vivo.js?v=21.353"></script>
-    <script src="catalogo-vista.js?v=21.353"></script>
-    <script src="correo-html.js?v=21.353"></script>
-    <script src="avisos-correo.js?v=21.353"></script>
-    <script src="monitor-errores.js?v=21.353"></script>
-    <script src="lotes-alertas.js?v=21.353"></script>
-    <script src="correlativos.js?v=21.353"></script>
-    <script src="cuadre-ingreso.js?v=21.353"></script>
-    <script src="salud-inventario.js?v=21.353"></script>
-    <script src="codigo-sar.js?v=21.353"></script>
-    <script src="categorias.js?v=21.353"></script>
-    <script src="gobernanza.js?v=21.353"></script>
-    <script src="resumen-stock.js?v=21.353"></script>
-    <script src="vista-previa-agenda.js?v=21.353"></script>
-    <script src="menu-lateral.js?v=21.353"></script>
-    <script src="buscador-global.js?v=21.353"></script>
-    <script src="buscador-secciones.js?v=21.353"></script>
-    <script src="ajuste-ui.js?v=21.353"></script>
-    <script src="toma-conciliacion.js?v=21.353"></script>
-    <script src="toma-pantalla.js?v=21.353"></script>
-    <script src="fotos-telefono.js?v=21.353"></script>
-    <script src="cargando-global.js?v=21.353"></script>
-    <script src="respaldo-diario.js?v=21.353"></script>
-    <script src="cierre-mensual.js?v=21.353"></script>
-    <script src="tabla-columnas.js?v=21.353"></script>
-    <script src="acerca.js?v=21.353"></script>
-    <script src="memo-flujo.js?v=21.353"></script>
-    <script src="manual/guias.js?v=21.353"></script>
-    <script src="manual/manual.js?v=21.353"></script>
-    <script src="equipo-agentes.js?v=21.353"></script>
-    <script src="lector-codigos.js?v=21.353"></script>
-    <script src="traspaso-bodegas.js?v=21.353"></script>
-    <script src="ubicar.js?v=21.353"></script>
-    <script src="punto-de-uso.js?v=21.353"></script>
-    <script src="distribucion-centros.js?v=21.353"></script>
-    <script src="primeros-pasos.js?v=21.353"></script>
-    <script src="guia-lector.js?v=21.353"></script>
-    <script src="seguimiento-oc.js?v=21.353"></script>
-    <script src="respaldo-semanal.js?v=21.353"></script>
-    <script src="compras-agiles.js?v=21.353"></script>
-    <script src="ingreso-rapido.js?v=21.353"></script>
-    <script src="pendientes-entrega.js?v=21.353"></script>
-    <script src="sugerencias-producto.js?v=21.353"></script>
-    <script src="duplicados.js?v=21.353"></script>
-    <script src="recepciones-conformes.js?v=21.353"></script>
-    <script src="sustituciones.js?v=21.353"></script>
-    <script src="solicitudes-insumos.js?v=21.353"></script>
-    <script src="existencias-maestro.js?v=21.353"></script>
-    <script src="existencias-busqueda.js?v=21.353"></script>
-    <script src="ficha-producto.js?v=21.353"></script>
-    <script src="fotos-auto.js?v=21.353"></script>
-    <script src="sync-local.js?v=21.353"></script>
-    <script src="zebra-zpl.js?v=21.353"></script>
-    <script src="zebra-print.js?v=21.353"></script>
-    <script src="bultos.js?v=21.353"></script>
-    <script src="etiquetas-entrega.js?v=21.353"></script>
-    <script src="regularizacion-ingresos.js?v=21.353"></script>
-    <script src="buscar-ficha.js?v=21.353"></script>
-    <script src="ingresos-sin-oc.js?v=21.353"></script>
-    <script src="ingresos-sin-oc-ui.js?v=21.353"></script>
-    <script src="tags-conteo.js?v=21.353"></script>
-    <script src="bitacora-oc.js?v=21.353"></script>
-    <script src="id-producto.js?v=21.353"></script>
-    <script src="home-compras.js?v=21.353"></script>
-    <script src="inicio-alertas.js?v=21.353"></script>
-    <script src="secciones-pausa.js?v=21.353"></script>
-    <script src="home-ingresos.js?v=21.353"></script>
-    <script src="login-animado.js?v=21.353"></script>
-    <script src="nomenclaturas.js?v=21.353"></script>
-    <script src="errores.js?v=21.353"></script>
-    <script src="saldos-contables.js?v=21.353"></script>
-    <script src="informes-excel.js?v=21.353"></script>
-    <script src="tendencias-consumo.js?v=21.353"></script>
-    <script src="recepcion-conforme.js?v=21.353"></script>
-    <script src="acta-documentos.js?v=21.353"></script>
-    <script src="unificar-duplicados.js?v=21.353"></script>
-    <script src="fusion-segura.js?v=21.353"></script>
-    <script src="actas-entrega.js?v=21.353"></script>
-    <script src="actas-historico-centro.js?v=21.353"></script>
-    <script src="actas-merma.js?v=21.353"></script>
-    <script src="oxigeno.js?v=21.353"></script>
-    <script src="oxigeno-prestamos.js?v=21.353"></script>
-    <script src="oxigeno-ciclos.js?v=21.353"></script>
-    <script src="oxigeno-facturacion.js?v=21.353"></script>
-    <script src="vida-producto.js?v=21.353"></script>
-    <script src="editar-ingreso.js?v=21.353"></script>
-    <script src="bodega-transitoria.js?v=21.353"></script>
-    <script src="visor-adquisiciones.js?v=21.353"></script>
+    <script src="movimientos.js?v=21.354"></script>
+    <script src="reservas-inventario.js?v=21.354"></script>
+    <script src="kardex-producto.js?v=21.354"></script>
+    <script src="alias-insumos.js?v=21.354"></script>
+    <script type="module" src="script.js?v=21.354"></script>
+    <script type="module" src="patch-plantillas.js?v=21.354"></script>
+    <script src="bodega-explorador.js?v=21.354"></script>
+    <script src="precintos-inventario.js?v=21.354"></script>
+    <script src="prestamos-otros-centros.js?v=21.354"></script>
+    <script src="prestamos-otorgados.js?v=21.354"></script>
+    <script src="precinto-escaneo.js?v=21.354"></script>
+    <script src="sonidos.js?v=21.354"></script>
+    <script src="avisos-campana.js?v=21.354"></script>
+    <script src="bodegas-estantes.js?v=21.354"></script>
+    <script src="ubicaciones.js?v=21.354"></script>
+    <script src="bodegas-cierre.js?v=21.354"></script>
+    <script src="bodega-recepcion.js?v=21.354"></script>
+    <script src="progreso.js?v=21.354"></script>
+    <script src="cola-offline.js?v=21.354"></script>
+    <script src="oc-lector.js?v=21.354"></script>
+    <script src="acta-edicion.js?v=21.354"></script>
+    <script src="anonimizar-pacientes.js?v=21.354"></script>
+    <script src="cdp-presupuesto.js?v=21.354"></script>
+    <script src="imagenes-producto.js?v=21.354"></script>
+    <script src="catalogo-vivo.js?v=21.354"></script>
+    <script src="catalogo-vista.js?v=21.354"></script>
+    <script src="correo-html.js?v=21.354"></script>
+    <script src="avisos-correo.js?v=21.354"></script>
+    <script src="monitor-errores.js?v=21.354"></script>
+    <script src="lotes-alertas.js?v=21.354"></script>
+    <script src="correlativos.js?v=21.354"></script>
+    <script src="cuadre-ingreso.js?v=21.354"></script>
+    <script src="salud-inventario.js?v=21.354"></script>
+    <script src="codigo-sar.js?v=21.354"></script>
+    <script src="categorias.js?v=21.354"></script>
+    <script src="gobernanza.js?v=21.354"></script>
+    <script src="resumen-stock.js?v=21.354"></script>
+    <script src="vista-previa-agenda.js?v=21.354"></script>
+    <script src="menu-lateral.js?v=21.354"></script>
+    <script src="buscador-global.js?v=21.354"></script>
+    <script src="buscador-secciones.js?v=21.354"></script>
+    <script src="ajuste-ui.js?v=21.354"></script>
+    <script src="toma-conciliacion.js?v=21.354"></script>
+    <script src="toma-pantalla.js?v=21.354"></script>
+    <script src="fotos-telefono.js?v=21.354"></script>
+    <script src="cargando-global.js?v=21.354"></script>
+    <script src="respaldo-diario.js?v=21.354"></script>
+    <script src="cierre-mensual.js?v=21.354"></script>
+    <script src="tabla-columnas.js?v=21.354"></script>
+    <script src="acerca.js?v=21.354"></script>
+    <script src="memo-flujo.js?v=21.354"></script>
+    <script src="manual/guias.js?v=21.354"></script>
+    <script src="manual/manual.js?v=21.354"></script>
+    <script src="equipo-agentes.js?v=21.354"></script>
+    <script src="lector-codigos.js?v=21.354"></script>
+    <script src="traspaso-bodegas.js?v=21.354"></script>
+    <script src="ubicar.js?v=21.354"></script>
+    <script src="punto-de-uso.js?v=21.354"></script>
+    <script src="distribucion-centros.js?v=21.354"></script>
+    <script src="primeros-pasos.js?v=21.354"></script>
+    <script src="guia-lector.js?v=21.354"></script>
+    <script src="seguimiento-oc.js?v=21.354"></script>
+    <script src="respaldo-semanal.js?v=21.354"></script>
+    <script src="compras-agiles.js?v=21.354"></script>
+    <script src="ingreso-rapido.js?v=21.354"></script>
+    <script src="pendientes-entrega.js?v=21.354"></script>
+    <script src="sugerencias-producto.js?v=21.354"></script>
+    <script src="duplicados.js?v=21.354"></script>
+    <script src="recepciones-conformes.js?v=21.354"></script>
+    <script src="sustituciones.js?v=21.354"></script>
+    <script src="solicitudes-insumos.js?v=21.354"></script>
+    <script src="existencias-maestro.js?v=21.354"></script>
+    <script src="existencias-busqueda.js?v=21.354"></script>
+    <script src="ficha-producto.js?v=21.354"></script>
+    <script src="fotos-auto.js?v=21.354"></script>
+    <script src="sync-local.js?v=21.354"></script>
+    <script src="zebra-zpl.js?v=21.354"></script>
+    <script src="zebra-print.js?v=21.354"></script>
+    <script src="bultos.js?v=21.354"></script>
+    <script src="etiquetas-entrega.js?v=21.354"></script>
+    <script src="regularizacion-ingresos.js?v=21.354"></script>
+    <script src="buscar-ficha.js?v=21.354"></script>
+    <script src="ingresos-sin-oc.js?v=21.354"></script>
+    <script src="ingresos-sin-oc-ui.js?v=21.354"></script>
+    <script src="tags-conteo.js?v=21.354"></script>
+    <script src="bitacora-oc.js?v=21.354"></script>
+    <script src="id-producto.js?v=21.354"></script>
+    <script src="home-compras.js?v=21.354"></script>
+    <script src="inicio-alertas.js?v=21.354"></script>
+    <script src="secciones-pausa.js?v=21.354"></script>
+    <script src="home-ingresos.js?v=21.354"></script>
+    <script src="login-animado.js?v=21.354"></script>
+    <script src="nomenclaturas.js?v=21.354"></script>
+    <script src="errores.js?v=21.354"></script>
+    <script src="saldos-contables.js?v=21.354"></script>
+    <script src="informes-excel.js?v=21.354"></script>
+    <script src="tendencias-consumo.js?v=21.354"></script>
+    <script src="recepcion-conforme.js?v=21.354"></script>
+    <script src="acta-documentos.js?v=21.354"></script>
+    <script src="unificar-duplicados.js?v=21.354"></script>
+    <script src="fusion-segura.js?v=21.354"></script>
+    <script src="actas-entrega.js?v=21.354"></script>
+    <script src="actas-historico-centro.js?v=21.354"></script>
+    <script src="actas-merma.js?v=21.354"></script>
+    <script src="oxigeno.js?v=21.354"></script>
+    <script src="oxigeno-prestamos.js?v=21.354"></script>
+    <script src="oxigeno-ciclos.js?v=21.354"></script>
+    <script src="oxigeno-facturacion.js?v=21.354"></script>
+    <script src="vida-producto.js?v=21.354"></script>
+    <script src="editar-ingreso.js?v=21.354"></script>
+    <script src="bodega-transitoria.js?v=21.354"></script>
+    <script src="visor-adquisiciones.js?v=21.354"></script>
 </body>
 </html>

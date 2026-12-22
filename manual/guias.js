@@ -99,6 +99,19 @@
             ]
         },
         {
+            id: 'inicio-que-atender',
+            titulo: 'Inicio: qué atender hoy',
+            resumen: 'Las alertas de la portada: sin stock, vencidos, lo que se acaba pronto y lo que está por vencer.',
+            categoria: 'Inventario y Existencias',
+            vistas: ['view-panel'],
+            version: '21.354',
+            pasos: [
+                { t: 'Mira los números de arriba', x: '«Sin stock» son productos que se usaron en los últimos 60 días y no quedan en ninguna bodega. «Se acaba pronto» alcanza para 15 días o menos al ritmo de uso actual. «Vencidos» y «Por vencer» se cuentan por lote con unidades.', img: null },
+                { t: 'Toca un número para ver la lista', x: 'Lo clínico sale primero. «Ver ficha» abre el producto. Abajo está la acción de cada lista: proyección de compra, reporte de descarte o planificar rotación.', img: null },
+                { t: 'Si aparece «Fecha por corregir»', x: 'El año de vencimiento es imposible (por ejemplo 1928): es un error al escribir. Corrígelo en la ficha.', img: null }
+            ]
+        },
+        {
             id: 'bodega-recepcion-transitoria',
             titulo: 'Bodegas de Recepción Transitoria y consolidación',
             resumen: 'Recibir stock 100 % disponible mientras una bodega principal está en inventario físico, y consolidar lotes y bultos LPN al terminar.',
@@ -110,6 +123,7 @@
                 { t: 'Crear la bodega de recepción transitoria', x: 'En Gestión de Bodegas (solo administradores), elige Tipo «Bodega de recepción transitoria», selecciona la bodega principal destino sin renombrarla y ajusta el aviso operativo si lo requieres.', img: null },
                 { t: 'Crear una para cada bodega de una vez', x: 'En Gestión de Bodegas, «Crear recepción transitoria para cada bodega» lista las bodegas que aún no tienen la suya, con las habituales ya marcadas (carro de paro y centros externos quedan sin marcar). Revisa, desmarca las que no correspondan y presiona «Crear seleccionadas». Repetirlo no duplica nada.', img: null },
                 { t: 'Operar con aviso contextual permanente', x: 'Todo stock ingresado a esta bodega queda 100 % disponible de inmediato sin ser absorbido por sobregiros históricos de la bodega principal. Existencias, Ingresos, Traspasos, Actas, Solicitudes, Bultos, Auditoría y Monitor de Salud muestran permanentemente el aviso y su destino.', img: null },
+                { t: 'Si un producto está adeudado en la principal', x: 'Ese producto se queda en la recepción (si pasara, la deuda se lo comería) y el resto sí se consolida. Rectifica lo adeudado en Auditoría → Contable o en Salud del inventario y vuelve a consolidar.', img: null },
                 { t: 'Consolidar en la bodega destino y archivar', x: 'Al concluir el inventario físico, presiona «Consolidar en <destino>». El pre-chequeo muestra SKUs, lotes y bultos LPN y bloquea si hay reservas o sobregiros pendientes. Al confirmar, traslada stock y reubica los bultos LPN sin duplicar etiquetas, ofreciendo archivar la bodega en un clic conservando el Kardex.', img: null }
             ]
         },

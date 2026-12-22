@@ -36,6 +36,9 @@
   const medidas = (t) => norm(t).replace(/(\d)([a-z])/g, '$1 $2').replace(/([a-z])(\d)/g, '$1 $2').split(' ')
     .filter(w => /^\d+$/.test(w) || UNIDADES.has(w)).map(w => /^\d+$/.test(w) ? String(Number(w)) : w).sort().join(',');
 
+  /* con el MISMO código SAR solo separan los números y la talla; la unidad escrita distinta («500 ML»/«500 CC», «10X10»/«10X10 CM») es el mismo producto */
+  const numerosYTalla = (t) => { const n = norm(t), tl = (n.match(/\btalla\s+([a-z]{1,4}|\d+)\b/) || [])[1] || (n.match(/\b(xs|xl|xxl|xxxl)\b/) || [])[1] || ''; return (n.match(/\d+/g) || []).map(Number).sort((x, y) => x - y).join(',') + '|' + tl; };
+
   const excluida = (i) => !i || i.status === 'FUSIONADO' || i.estado === 'FUSIONADO' || !!i.fusionadoEn || i.status === 'CUARENTENA';
   const bodegaDe = (i) => i.location || i.bodegaNombre || i.ubicacion || 'Bodega Central';
   const gtinsDe = (i) => {
@@ -71,7 +74,7 @@
       let nivel = -1, exacta = false;
       const sarI = String(i.codigoSAR || '').trim().toUpperCase();
       /* Bloque 2 WMS: coincidencia prioritaria por codigoSAR oficial */
-      if (!choca && sarValido && sarI === sarValido) { nivel = 0; exacta = true; }
+      if (sarValido && sarI === sarValido && (!choca || numerosYTalla(nombre) === numerosYTalla(q.nombre || ''))) { nivel = 0; exacta = true; }
       /* B.A.: un ID MP puede ser compartido (glucosado/fisiológico 500, nitrilo/látex): solo es exacta si además el nombre coincide o se parece */
       else if (!choca && mp.length >= 4 && digitos(i.codigoMP) === mp) { nivel = 1; exacta = porNombre || rel === 'parecido'; }
       else if (!choca && g && (gtinsDe(i).has(g) || (q.gtinInsumoId && i.id === q.gtinInsumoId))) nivel = 2;

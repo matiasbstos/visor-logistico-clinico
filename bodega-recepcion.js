@@ -333,7 +333,8 @@
     if (!k && !o.id) return null;
     const lista = catalogo.length ? catalogo : await (async () => { const l = []; (await F.getDocs(F.collection(D, 'Bodegas'))).forEach((x) => l.push({ id: x.id, ...(x.data() || {}) })); return l; })();
     const iguales = k ? lista.filter((b) => norm(b.name || b.nombre) === k) : [];
-    const b = iguales.find((x) => !esArchivada(x)) || iguales[0] || (o.id ? { id: String(o.id) } : null);
+    /* el id manda: con el catálogo en memoria atrasado, una bodega nueva con el nombre de una archivada se rechazaba */
+    const b = (o.id ? { id: String(o.id) } : null) || iguales.find((x) => !esArchivada(x)) || iguales[0] || null;
     return b && b.id ? { ref: F.doc(D, 'Bodegas', b.id), id: b.id, nombre } : null;
   }
 
@@ -352,7 +353,15 @@
     const c = ctx || {}, g = destino.ref ? destino : await localizarBodega(destino, c);
     if (!g) return null;
     const s = await (c.tx ? c.tx.get(g.ref) : fs(c).getDoc(g.ref)), b = s.exists() ? s.data() : null;
-    if (b && esArchivada(b) && (!c.soloRecepcion || esRecepcionTransitoria(b))) throw errorArchivada(g.nombre, b);
+    if (b && esArchivada(b) && (!c.soloRecepcion || esRecepcionTransitoria(b))) {
+      /* sin id, la memoria pudo quedar atrás: se confirma en Bodegas si hay otra activa con ese nombre (fuera de la transacción) */
+      if (!c.tx && !destino.ref && !(typeof destino === 'object' && destino.id)) {
+        const k = norm(g.nombre); let otra = null;
+        (await fs(c).getDocs(fs(c).collection(db(c), 'Bodegas'))).forEach((x) => { const y = x.data() || {}; if (!otra && !esArchivada(y) && norm(y.name || y.nombre) === k) otra = x.id; });
+        if (otra) return { ref: fs(c).doc(db(c), 'Bodegas', otra), id: otra, nombre: g.nombre };
+      }
+      throw errorArchivada(g.nombre, b);
+    }
     return g;
   }
 
@@ -424,7 +433,7 @@
     if (!b || typeof b !== 'object') return false;
     if (b.tipo !== 'bulto') return false;
     const est = String(b.estado || '').toUpperCase();
-    if (b.anulado === true || ['ANULADO', 'ANULADA', 'VACIA', 'ELIMINADO'].includes(est)) return false;
+    if (b.anulado === true || ['ANULADO', 'ANULADA', 'VACIA', 'ELIMINADO', 'ENTREGADA'].includes(est)) return false;
     const bodAct = limpio(b.bodegaActual || b.bodega || '');
     return !!bodAct && norm(bodAct) === norm(nombreBodega);
   }
@@ -609,7 +618,19 @@
         const adeuda = num(x && x.data.sobregiro);
         if (adeuda > 0) plan.bloqueos.deudaDestino.push({ id: it.id, destinoId: x.id, nombre: it.name, sobregiro: adeuda, mensaje: textoDeuda(it.name, adeuda, destName) });
       }
-      if (plan.bloqueos.deudaDestino.length) plan.bloqueado = true;
+      /* lo adeudado en la principal se queda en la recepción y el resto sí pasa; solo bloquea si no queda nada más que mover */
+      const conDeuda = new Set(plan.bloqueos.deudaDestino.map((x) => x.id));
+      if (conDeuda.size) {
+        plan.omitidos = plan.items.filter((it) => conDeuda.has(it.id));
+        plan.items = plan.items.filter((it) => !conDeuda.has(it.id));
+        if (!plan.items.length) { plan.items = plan.omitidos; plan.omitidos = []; plan.bloqueado = true; }
+        else {
+          plan.totalSkus = plan.items.length;
+          plan.totalLotes = plan.items.reduce((s, it) => s + it.lotes.length, 0);
+          plan.totalUnidades = plan.items.reduce((s, it) => s + it.quantity, 0);
+          plan.totalBultos = plan.items.reduce((s, it) => s + it.bultos.length, 0) + plan.bultosSinItem.length;
+        }
+      }
     }
     return plan;
   }
@@ -652,7 +673,8 @@
     let plan = fresco;
     if (o.plan) {
       const frescos = new Map(fresco.items.map((x) => [x.id, x]));
-      plan = { ...fresco, items: o.plan.items.map((x) => ({ ...x, bultos: (frescos.get(x.id) || { bultos: [] }).bultos })) };
+      const quedan = new Set((fresco.omitidos || []).map((x) => x.id));   /* pudo aparecer deuda después de abrir la ventana */
+      plan = { ...fresco, items: o.plan.items.filter((x) => !quedan.has(x.id)).map((x) => ({ ...x, bultos: (frescos.get(x.id) || { bultos: [] }).bultos })) };
     }
     if (plan.bloqueado) {
       const partes = [];
@@ -1024,6 +1046,14 @@
         <b>Consolidación bloqueada por resguardo de integridad</b>
         <p>${plan.bloqueos.reservas.length || plan.bloqueos.sobregiros.length || plan.bloqueos.cuarentena.length ? `Resuelve todas las reservas activas (confirmar o anular actas EMITIDA), sobregiros o cuarentenas en <b>${esc(bod.name)}</b> antes de consolidar.` : `Lo adeudado en <b>${esc(bod.bodegaDestino)}</b> absorbería este stock y no quedaría disponible.`}</p>
         <div class="brt-table-wrap"><table class="brt-table"><thead><tr><th>Producto</th><th>Bloqueo</th><th>Detalle</th></tr></thead><tbody>${filasBloq}<!-- guardian-ok: filasBloq escapado con esc() y Number() --></tbody></table></div>
+      </div>`;
+    }
+
+    if (!plan.bloqueado && (plan.omitidos || []).length) {
+      bloqHtml = `<div class="brt-alert brt-alert--err" role="note">
+        <b>${Number(plan.omitidos.length)} producto(s) se quedan en ${esc(bod.name)}</b>
+        <p>Están adeudados en <b>${esc(bod.bodegaDestino)}</b>: si pasaran, la deuda absorbería ese stock. Rectifica lo adeudado (Auditoría → Contable o Salud del inventario) y vuelve a consolidar. El resto sí se puede consolidar ahora.</p>
+        <div class="brt-table-wrap"><table class="brt-table"><thead><tr><th>Producto</th><th>Quedan</th><th>Adeudado</th></tr></thead><tbody>${plan.bloqueos.deudaDestino.map((x) => `<tr><td>${esc(x.nombre)}</td><td>${Number((plan.omitidos.find((it) => it.id === x.id) || {}).quantity || 0).toLocaleString('es-CL')} u.</td><td>${Number(x.sobregiro).toLocaleString('es-CL')} u.</td></tr>`).join('')}</tbody></table></div>
       </div>`;
     }
 

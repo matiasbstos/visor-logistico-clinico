@@ -4085,145 +4085,9 @@
     // =========================================================================
     // 9. FLUJO DE BANDEJAS DE TURNO (BODEGA ➔ TURNO ➔ RETORNO) E INSPECTOR
     // =========================================================================
-    const BANDEJAS_DEMO_OPERATIVAS = [
-        {
-            id: 'BAN-DEMO-01',
-            tracking: 'BAN-2026-0841',
-            identificador: 'Bandeja 1 (Urgencias)',
-            numeroBandeja: 'Bandeja 1',
-            plantillaBase: 'Kit Estándar Urgencias SAR',
-            estado: 'EN_USO',
-            turnoAsignado: 'Turno Diurno A (08:00 - 20:00)',
-            enfermeroAsignado: 'enf.camila.soto@sar.cl',
-            creador: 'bodega.central@sar.cl',
-            fechaDespachoStr: 'Hoy, 08:05 hrs',
-            fechaRecepcionStr: 'Hoy, 08:14 hrs',
-            medicamentos: [
-                {
-                    nombreInsumo: 'KETOROLACO 30 MG/ML AMPOLLA',
-                    cantidadAsignada: 20,
-                    cantidadRecibida: 18,
-                    cantidadConsumida: 6,
-                    cantidadMerma: 1,
-                    observacion: 'Recorte al recibir: Se entregaron 18 ampollas por stock físico en estante.',
-                    observacionAdicional: '(+4) Consumo | (+2) Consumo | (+1) Quiebre por preparación (Ampolla trizada)'
-                },
-                {
-                    nombreInsumo: 'PARACETAMOL 500 MG COMPRIMIDO',
-                    cantidadAsignada: 50,
-                    cantidadRecibida: 50,
-                    cantidadConsumida: 12,
-                    cantidadMerma: 0,
-                    observacion: '',
-                    observacionAdicional: '(+12) Consumo'
-                },
-                {
-                    nombreInsumo: 'ONDANSETRÓN 4 MG/2ML AMPOLLA',
-                    cantidadAsignada: 15,
-                    cantidadRecibida: 15,
-                    cantidadConsumida: 3,
-                    cantidadMerma: 1,
-                    observacion: '',
-                    observacionAdicional: '(+3) Consumo | (+1) Precipitado detectado en jeringa'
-                }
-            ]
-        },
-        {
-            id: 'BAN-DEMO-02',
-            tracking: 'BAN-2026-0842',
-            identificador: 'Bandeja 2 (Reanimación / Box)',
-            numeroBandeja: 'Bandeja 2',
-            plantillaBase: 'Kit Reanimación y Vía Aérea',
-            estado: 'CREADA',
-            turnoAsignado: 'Turno Vespertino B (Por Iniciar)',
-            enfermeroAsignado: 'enf.rodrigo.vega@sar.cl',
-            creador: 'bodega.central@sar.cl',
-            fechaDespachoStr: 'Hoy, 08:30 hrs',
-            fechaRecepcionStr: 'Pendiente aceptación enfermería',
-            medicamentos: [
-                {
-                    nombreInsumo: 'ADRENALINA 1 MG/ML AMPOLLA',
-                    cantidadAsignada: 10,
-                    cantidadRecibida: 10,
-                    cantidadConsumida: 0,
-                    cantidadMerma: 0,
-                    observacion: ''
-                },
-                {
-                    nombreInsumo: 'SUERO FISIOLÓGICO 0.9% 500 ML',
-                    cantidadAsignada: 12,
-                    cantidadRecibida: 12,
-                    cantidadConsumida: 0,
-                    cantidadMerma: 0,
-                    observacion: ''
-                }
-            ]
-        },
-        {
-            id: 'BAN-DEMO-03',
-            tracking: 'BAN-2026-0839',
-            identificador: 'Bandeja 3 (Observación)',
-            numeroBandeja: 'Bandeja 3',
-            plantillaBase: 'Kit Observación Adulto/Pediátrico',
-            estado: 'EN_RECEPCION',
-            turnoAsignado: 'Turno Nocturno Saliente',
-            enfermeroAsignado: 'enf.patricia.morales@sar.cl',
-            creador: 'bodega.central@sar.cl',
-            fechaDespachoStr: 'Ayer, 20:00 hrs',
-            fechaRecepcionStr: 'Ayer, 20:10 hrs',
-            fechaCruceStr: 'Hoy, 07:55 hrs',
-            cruceCierreTurno: [
-                { nombreInsumo: 'SALBUTAMOL INHALADOR 100 MCG', usoVisor: 4, usoRayen: 3, coincide: false, justificacion: '1 puff de prueba técnica por válvula obstruida' }
-            ],
-            medicamentos: [
-                {
-                    nombreInsumo: 'SALBUTAMOL INHALADOR 100 MCG',
-                    cantidadAsignada: 8,
-                    cantidadRecibida: 8,
-                    cantidadConsumida: 4,
-                    cantidadMerma: 0,
-                    observacion: '',
-                    observacionAdicional: '(+4) Consumo y prueba de válvula (Diferencia RAYEN justificada)'
-                },
-                {
-                    nombreInsumo: 'METAMIZOL SÓDICO 1G/2ML AMPOLLA',
-                    cantidadAsignada: 20,
-                    cantidadRecibida: 20,
-                    cantidadConsumida: 9,
-                    cantidadMerma: 0,
-                    observacion: ''
-                }
-            ]
-        },
-        {
-            id: 'BAN-DEMO-04',
-            tracking: 'BAN-2026-0835',
-            identificador: 'Bandeja 1 (Ciclo Anterior)',
-            numeroBandeja: 'Bandeja 1',
-            plantillaBase: 'Kit Estándar Urgencias SAR',
-            estado: 'CERRADA_FINAL',
-            turnoAsignado: 'Turno Diurno Anterior (Cerrado)',
-            enfermeroAsignado: 'enf.juan.perez@sar.cl',
-            creador: 'bodega.central@sar.cl',
-            operadorReceptor: 'bodega.central@sar.cl',
-            fechaDespachoStr: 'Ayer, 08:00 hrs',
-            fechaRecepcionStr: 'Ayer, 08:12 hrs',
-            fechaRetornoStr: 'Ayer, 20:05 hrs',
-            medicamentos: [
-                {
-                    nombreInsumo: 'PARACETAMOL 500 MG COMPRIMIDO',
-                    cantidadAsignada: 50,
-                    cantidadRecibida: 50,
-                    cantidadConsumida: 18,
-                    cantidadMerma: 0,
-                    cantidadRetornadaOperador: 32,
-                    observacion: ''
-                }
-            ]
-        }
-    ];
+    /* v21.354: aquí había 4 bandejas de ejemplo con enfermeros inventados que se mostraban en producción. Solo bandejas reales. */
 
-    estadoMemoria.bandejasFlujoCache = [...BANDEJAS_DEMO_OPERATIVAS];
+    estadoMemoria.bandejasFlujoCache = [];
 
     function analizarAnomaliasBandeja(bandeja) {
         const meds = Array.isArray(bandeja.medicamentos) ? bandeja.medicamentos : [];
@@ -4299,7 +4163,7 @@
         const canvas = document.getElementById('bandejas-node-flow-canvas');
         if (!canvas) return;
 
-        const lista = estadoMemoria.bandejasFlujoCache || BANDEJAS_DEMO_OPERATIVAS;
+        const lista = estadoMemoria.bandejasFlujoCache || [];
         const conAnomalias = lista.filter(b => analizarAnomaliasBandeja(b).tieneAnomalia);
 
         const elAll = document.getElementById('tray-flow-count-all');
@@ -4446,7 +4310,7 @@
         const actions = document.getElementById('inspector-bandeja-actions');
         if (!modal || !body) return;
 
-        const bandeja = (estadoMemoria.bandejasFlujoCache || []).find(b => b.id === trayId) || BANDEJAS_DEMO_OPERATIVAS[0];
+        const bandeja = (estadoMemoria.bandejasFlujoCache || []).find(b => b.id === trayId);
         if (!bandeja) return;
 
         const info = analizarAnomaliasBandeja(bandeja);
@@ -4600,7 +4464,7 @@
     function sincronizarFirestoreBandejasConFlujo() {
         try {
             if (!window.firebaseFirestore || !window.firebaseFirestore.collection) return;
-            const dbRef = window.firebaseFirestore.db || window.db;
+            const dbRef = window.firebaseFirestore.db || window.db || window.firebaseDb;
             if (!dbRef) return;
 
             const q = window.firebaseFirestore.query(
@@ -4608,7 +4472,7 @@
             );
             window.firebaseFirestore.onSnapshot(q, (snap) => {
                 if (snap.empty) {
-                    estadoMemoria.bandejasFlujoCache = [...BANDEJAS_DEMO_OPERATIVAS];
+                    estadoMemoria.bandejasFlujoCache = [];
                 } else {
                     const reales = [];
                     snap.forEach(docSnap => {

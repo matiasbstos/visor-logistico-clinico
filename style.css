@@ -9119,7 +9119,7 @@ button.btn-ver-reservas.exm-res-link:hover {
 }
 
 /* ---- v21.354: portada «Qué atender» (inicio-alertas.js) y secciones en pausa ---- */
-.menu-item[data-pausa], .page-tab[data-pausa] { display: none !important; }
+.menu-item[data-pausa], .page-tab[data-pausa], .tab-link[data-pausa] { display: none !important; }
 body:not([data-user-role="admin"]):not([data-user-role="superadmin"]):not([data-user-role="administrador"]):not([data-user-role="global"]) [data-solo-admin] { display: none !important; }
 .ia-panel { margin-bottom: 14px; }
 .ia-panel h3 i { color: var(--sar-red); }

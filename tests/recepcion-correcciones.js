@@ -86,6 +86,27 @@ t('2a la deuda aparece durante la consolidación: la transacción la rechaza', a
   assert.deepStrictEqual([await q('p'), await q('r')], [5, 30]);
 });
 
+t('2a parcial: lo adeudado se queda en la recepción con sus bultos y el resto sí pasa', async () => {
+  await base(); await ins('p', CEN, 0, { sobregiro: 50 }); await ins('r', rec.name, 30); await ins('a', rec.name, 8, { name: 'AAA' }); await bulto('B-R', 'r');
+  const plan = await BR.planificarConsolidacion(rec);
+  assert.strictEqual(plan.bloqueado, false); assert.deepStrictEqual([plan.totalSkus, plan.totalUnidades, plan.totalBultos, plan.omitidos.length], [1, 8, 0, 1]);
+  const r = await cons({ plan }); assert.strictEqual(r.fallos.length, 0); assert.strictEqual(r.listaParaArchivar, false);
+  assert.deepStrictEqual([await q('p'), await q('r'), await q('a')], [0, 30, 0]);
+  assert.strictEqual((await ver('Contadores', 'bulto-B-R')).bodegaActual, rec.name);
+  await assert.rejects(BR.archivarBodegaRecepcion(rec, {}));
+});
+t('N2 mismo código SAR con la unidad escrita distinta es el mismo producto; otra talla u otros números, no', async () => {
+  const f = (name) => [{ id: 'a', data: { name, quantity: 1, codigoSAR: 'SAR-000009' } }], el = (a, b) => (BR.elegirFichaDestino({ name: a, codigoSAR: 'SAR-000009' }, f(b)) || {}).id;
+  assert.strictEqual(el('SUERO 500 ML', 'SUERO 500 CC'), 'a'); assert.strictEqual(el('GASA 10X10', 'GASA 10X10 CM'), 'a');
+  assert.strictEqual(el('SUERO 500 ML', 'SUERO 250 ML'), undefined); assert.strictEqual(el('GUANTE TALLA M', 'GUANTE TALLA L'), undefined);
+});
+t('N1 una etiqueta ya entregada no cuenta como bulto activo; N4 una bodega activa nueva no se confunde con la archivada del mismo nombre', async () => {
+  assert.strictEqual(BR.esBultoActivoEnBodega({ tipo: 'bulto', estado: 'ENTREGADA', bodegaActual: 'Central' }, 'Central'), false);
+  assert.strictEqual(BR.esBultoActivoEnBodega({ tipo: 'bulto', estado: 'ACTIVO', bodegaActual: 'Central' }, 'Central'), true);
+  await base(); await put('Bodegas', 'vieja', { name: 'Anexo', isActive: false, archivada: true }); await BR.cargarBodegas(true); await put('Bodegas', 'nueva', { name: 'Anexo', isActive: true });
+  assert.strictEqual((await BR.exigirBodegaActiva({ nombre: 'Anexo', id: 'nueva' })).id, 'nueva'); assert.strictEqual((await BR.exigirBodegaActiva('Anexo')).id, 'nueva');
+});
+
 // ---------------- 3. nada entra a una bodega archivada ----------------
 const ingreso = (x) => ING.confirmar({ opId: 'op' + Math.random(), motivo: 'cenabast', origen: 'PROV', documento: 'GD-1', destino: { nombre: rec.name, id: rec.id }, lineas: [{ nombre: 'GASA', modo: 'unidades', cantidad: 20, unidades: 20, lote: 'L9', vence: '01/2029' }], ...x }, { f: F, db, rol: 'superadmin', user: 'qa' });
 t('6b ingreso sin OC a una recepción archivada: se rechaza (también si se archiva justo antes de la transacción)', async () => {

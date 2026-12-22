@@ -2802,3 +2802,12 @@ Pedido del usuario (12-12): descargar el contable y el disponible en Excel, mand
   - Envía un correo de texto simple y corto (qué piden, de quién, plazo y enlace a `https://sarinventario.web.app/#view-correos`), nunca cuerpos completos.
 - **Sin cambios** en `correo-lectura.js`, `correos-bandeja.js`, `novedades-oc.js`, `avisos-campana.js`, `seguimiento-oc.js`, `identidad-vistas.css`, `firestore.rules`, `bultos.js` ni etiquetas impresas. Pruebas en `tests/mercado-publico.js` (sin red ni datos reales).
 - **Destinatarios confirmados (Matías, 22-12-2026):** matias.bustos, compras.sar y mariel.quintanilla, todos @cormumel.cl (las mismas tres de cada recepción de orden). Cambia lo dicho en 4.395 y arriba: el resumen se entrega **encendido** a esas tres; cualquier otra dirección detiene el envío. No sale en feriados y no repite lo que en el Visor ya está resuelto o en espera (acción `bandeja-marcas`, con la clave de la bandeja).
+
+## 4.397 Manual que parte por lo que ofrece, puesta en marcha y revisión general (v21.366)
+
+- **Pedido (Matías, 22-12-2026):** revisar que todo haga lo que corresponde y que el manual explique qué ofrece cada función, sin agobiar, y ayude a implementar lo nuevo.
+- **Portada:** «¿Qué necesitas hacer?», un buscador y 6 áreas. Antes eran 24 tarjetas con número de versión. Quien no administra no ve las guías que no puede usar.
+- **Guía:** qué te ofrece (2 o 3 frases), botón «Ir a esta pantalla» y pasos que se abren de a uno. Los 24 textos se reescribieron sin términos técnicos (quedan en `claves` para el buscador). Guías nuevas: «Seguir una orden de compra» y «Conectar el correo de compras».
+- **Puesta en marcha** (`PUESTA`, solo administradores): cinco tareas en tres momentos (una vez, primera semana, cada mañana). Se marca a mano y se guarda en el equipo (`localStorage`), no en Firestore. Al terminarla deja la portada.
+- **Corregido en la revisión:** (1) el id `btn-push-all-to-sheets` estaba repetido: el botón de Configuración no hacía nada y el de Toma de inventario enviaba dos veces; (2) los números de página de Existencias daban un error interno y un aviso inútil; (3) Excel y PDF de Historial e Informes, y la plantilla de carga, no avisaban si la librería aún no cargaba.
+- **Pruebas:** `tests/manual.js` (textos cortos, sin tecnicismos, enlaces e imágenes válidos) e id repetidos en `tests/unidad.js`. Las capturas `correos-1` y `seguimiento-oc-1` usan datos inventados.

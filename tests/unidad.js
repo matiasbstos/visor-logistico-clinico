@@ -1894,6 +1894,10 @@ t('v21.294: enviar() en solicitudes-insumos.js solo envía campos permitidos por
     assert.ok(permitidos.has(k), `clave "${k}" debe estar permitida en firestore.rules Solicitudes_Insumos create`);
   });
 });
+t('v21.366: index.html no repite ningún id (un id repetido deja un botón sin acción y al otro con dos)', () => {
+  const ids = [...require('fs').readFileSync(require('path').join(__dirname, '../index.html'), 'utf8').matchAll(/\sid="([\w-]+)"/g)].map(m => m[1]);
+  assert.deepStrictEqual([...new Set(ids.filter((x, i) => ids.indexOf(x) !== i))], []);
+});
 t('v21.344: Manual del Visor — IDs únicos, categorías válidas, pasos completos, sin colisiones de vistaPrincipal y búsqueda sin tildes', () => {
   delete require.cache[require.resolve('../manual/guias.js')];
   delete require.cache[require.resolve('../manual/manual.js')];

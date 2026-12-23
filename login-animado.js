@@ -36,18 +36,18 @@
     });
     $('lg-ir-ingreso-m').addEventListener('click', (e) => { e.preventDefault(); modo('ingreso'); });
     // El punto verde orbita mientras se valida; script.js avisa cuando llega la respuesta (tope 15 s por si nunca llega)
-    let t; const vista = $('login-view'), cajas = () => [$('lg-error'), $('lg-error-rec')];
-    function limpiar() { shell.classList.remove('lg-mal'); cajas().forEach(c => { c.hidden = true; c.textContent = ''; }); }
+    let t, tEntrar; const vista = $('login-view'), cajas = () => [$('lg-error'), $('lg-error-rec')];
+    function limpiar() { shell.classList.remove('lg-mal'); cajas().forEach(c => { if (c) { c.hidden = true; c.textContent = ''; } }); }
     function cargando() { limpiar(); shell.classList.add('lg-cargando'); clearTimeout(t); t = setTimeout(listo, 15000); }
     function listo() { clearTimeout(t); shell.classList.remove('lg-cargando'); }
     window.SAR_Login = {
         listo, limpiar,
         /** Muestra el error dentro del formulario que está a la vista y deja el cursor donde se corrige. */
-        error(texto) { listo(); const rec2 = shell.dataset.modo === 'recuperar', c = rec2 ? $('lg-error-rec') : $('lg-error'); c.textContent = texto; c.hidden = false; void shell.offsetWidth; shell.classList.add('lg-mal'); const f = rec2 ? $('reset-email') : $('login-pwd'); if (f) f.focus({ preventScroll: true }); },
+        error(texto) { clearTimeout(tEntrar); vista.classList.remove('lg-ok', 'lg-espera'); vista.style.display = 'flex'; listo(); const rec2 = shell.dataset.modo === 'recuperar', c = rec2 ? $('lg-error-rec') : $('lg-error'); if (c) { c.textContent = texto; c.hidden = false; } void shell.offsetWidth; shell.classList.add('lg-mal'); const f = rec2 ? $('reset-email') : $('login-pwd'); if (f) f.focus({ preventScroll: true }); },
         /** Sesión válida: el hexágono crece y la entrada se desvanece con la app ya cargando debajo. */
-        entrar() { listo(); limpiar(); if (vista.style.display === 'none') return; if (vista.classList.contains('lg-espera')) { vista.style.display = 'none'; return; } vista.classList.add('lg-ok'); setTimeout(() => { if (vista.classList.contains('lg-ok')) vista.style.display = 'none'; }, 240); },
-        /** Sin sesión: se ve el formulario. */
-        pedir() { vista.classList.remove('lg-ok', 'lg-espera'); vista.style.display = 'flex'; }
+        entrar() { listo(); limpiar(); clearTimeout(tEntrar); if (vista.style.display === 'none') { vista.classList.remove('lg-espera', 'lg-ok'); return; } if (vista.classList.contains('lg-espera')) { vista.classList.remove('lg-espera', 'lg-ok'); vista.style.display = 'none'; return; } vista.classList.add('lg-ok'); tEntrar = setTimeout(() => { if (vista.classList.contains('lg-ok')) { vista.style.display = 'none'; vista.classList.remove('lg-ok'); } }, 240); },
+        /** Sin sesión: se ve el formulario de ingreso, nunca invisible ni bloqueado. */
+        pedir() { clearTimeout(tEntrar); listo(); limpiar(); vista.classList.remove('lg-ok', 'lg-espera'); vista.style.display = 'flex'; if (shell.dataset.modo === 'recuperar') modo('ingreso'); const p = $('login-pwd'); if (p) p.value = ''; }
     };
     setTimeout(() => { if (vista.style.display !== 'none') vista.classList.remove('lg-espera'); }, 3000);   // si Firebase no responde, igual se puede entrar
     $('form-login').addEventListener('submit', cargando);

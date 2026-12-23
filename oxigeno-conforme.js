@@ -21,7 +21,9 @@
     const envase = (cap) => String(cap || '').replace(/\s+/g, '').replace(/³/g, '3').toUpperCase();
     const nombreGas = (gas) => { const g = String(gas || ''); return !g || /ox[ií]geno/i.test(g) ? 'Oxígeno' : g.replace(/\s+medicinal$/i, ''); };
     /** Solo los que llegaron llenos: es lo único que va en el acta. */
-    const llenos = (doc) => (((doc || {}).envases || {}).llegan || []).filter(x => x && x.estado === 'LLENO');
+    const llenos = (doc) => (((doc || {}).envases || {}).llegan || []).filter(x => x && String(x.estado || '').toUpperCase() === 'LLENO');
+    /** true si el documento tiene hoja de envases con llegadas anotadas (aunque ninguna haya venido llena). */
+    const tieneEnvases = (doc) => Array.isArray(((doc || {}).envases || {}).llegan) && doc.envases.llegan.length > 0;
     /** Una línea por tipo de envase: [{titulo, sublineas}]. Los códigos van debajo solo si se piden. */
     function detalle(lista, conCodigos) {
         const g = new Map();
@@ -89,15 +91,32 @@
         };
     }
     const b64 = (u) => { let b = ''; for (let i = 0; i < u.length; i += 0x8000) b += String.fromCharCode.apply(null, u.subarray(i, i + 0x8000)); return btoa(b); };
-    /** Manda el acta y la guía o factura, guarda ambos archivos y deja anotado cómo quedó. */
+    const enviando = new Set();
+    /** Manda el acta y la guía o factura, guarda ambos archivos y deja anotado cómo quedó. Protegido contra doble envío simultáneo. */
     async function enviar(doc, proveedor, actaBytes, d) {
-        const rc = doc.recepcionConforme || {}, tipo = rc.tipoDocumento === 'GUIA_DESPACHO' ? 'GUIA' : 'FACTURA', ext = (/\.([a-z0-9]{2,4})$/i.exec(d.archivo.nombre || '') || [, 'pdf'])[1].toLowerCase(), nomDoc = RC().nombreAdjunto(tipo, rc.numeroDoc || doc.folio, ext), nomActa = nombreActa(doc) + '.pdf';
-        if (S().cargarConfig) await S().cargarConfig();
-        const r = await S().enviarCorreo(d.to, correoDe(doc, proveedor, d.firma, rc.observaciones), { cc: d.cc, respaldo: true, attachments: [{ name: nomActa, mime: 'application/pdf', base64: b64(actaBytes) }, { name: nomDoc, mime: d.archivo.mime, base64: b64(d.archivo.bytes) }] });
-        const correo = { estado: r.estado, to: r.destinatarios || d.to, cc: r.cc || d.cc, detalle: r.detalle || '', fecha: hoy(), adjuntos: [nomActa, nomDoc] };
-        await fs().updateDoc(fs().doc(fs().collection(db(), 'oxigeno_facturas'), doc.id), { 'recepcionConforme.correo': correo });
-        try { await guardar(doc.id, CAT_ACTA, { nombre: nomActa, mime: 'application/pdf', bytes: actaBytes }); if (d.archivo.nuevo) await guardar(doc.id, CAT, d.archivo); } catch (e) { console.warn('[RC oxígeno] archivos', e); }
-        return correo;
+        if (!doc || !doc.id) throw new Error('Falta el documento para enviar el correo.');
+        if (enviando.has(doc.id)) throw new Error('Ya se está enviando este correo.');
+        enviando.add(doc.id);
+        try {
+            const rc = doc.recepcionConforme || {}, tipo = rc.tipoDocumento === 'GUIA_DESPACHO' ? 'GUIA' : 'FACTURA', ext = (/\.([a-z0-9]{2,4})$/i.exec(d.archivo.nombre || '') || [, 'pdf'])[1].toLowerCase(), nomDoc = RC().nombreAdjunto(tipo, rc.numeroDoc || doc.folio, ext), nomActa = nombreActa(doc) + '.pdf';
+            const docRef = fs().doc(fs().collection(db(), 'oxigeno_facturas'), doc.id);
+            /* Respaldar archivos antes de enviar para que si falla el correo el usuario no pierda el PDF al reintentar */
+            try { await guardar(doc.id, CAT_ACTA, { nombre: nomActa, mime: 'application/pdf', bytes: actaBytes }); if (d.archivo.nuevo) await guardar(doc.id, CAT, d.archivo); } catch (e) { console.warn('[RC oxígeno] archivos', e); }
+            if (S().cargarConfig) await S().cargarConfig();
+            let r;
+            try {
+                r = await S().enviarCorreo(d.to, correoDe(doc, proveedor, d.firma, rc.observaciones), { cc: d.cc, respaldo: true, attachments: [{ name: nomActa, mime: 'application/pdf', base64: b64(actaBytes) }, { name: nomDoc, mime: d.archivo.mime, base64: b64(d.archivo.bytes) }] });
+            } catch (err) {
+                const fallo = { estado: 'error', to: d.to, cc: d.cc, detalle: String((err && err.message) || err || 'No se pudo enviar'), fecha: hoy(), adjuntos: [nomActa, nomDoc] };
+                try { await fs().updateDoc(docRef, { 'recepcionConforme.correo': fallo }); } catch (e2) { console.warn('[RC oxígeno] estado error', e2); }
+                return fallo;
+            }
+            const correo = { estado: r.estado, to: r.destinatarios || d.to, cc: r.cc || d.cc, detalle: r.detalle || '', fecha: hoy(), adjuntos: [nomActa, nomDoc] };
+            try { await fs().updateDoc(docRef, { 'recepcionConforme.correo': correo }); } catch (e2) { console.warn('[RC oxígeno] anotar correo', e2); }
+            return correo;
+        } finally {
+            enviando.delete(doc.id);
+        }
     }
     /** Lo que se le dice a la persona según cómo quedó el correo. */
     function mensaje(c) {
@@ -114,6 +133,6 @@
         return window.SAR_Avisos.avisar({ id: `aviso-oxi-${Date.now()}`, evento: 'oxigeno-llegada', titulo: 'Llegada de cilindros de oxígeno', sujeto: documento || proveedor || '', asunto: `[Visor SAR] Llegada de cilindros de oxígeno${documento ? ' · ' + documento : ''}${proveedor ? ' · ' + proveedor : ''}`, intro: `${lista.length} ${lista.length === 1 ? 'llegó' : 'llegaron'} y ${(r.seVan || []).length} se ${(r.seVan || []).length === 1 ? 'fue' : 'fueron'}${proveedor ? `, con ${proveedor}` : ''}, el ${fCL(r.fecha)}.`, filas, notas });
     }
 
-    window.SAR_OxiConforme = { envase, llenos, detalle, descuadre, nombreActa, correoDe, estadoCorreo, seccion, enviar, mensaje, guardarDocumento, documentoDe, avisarLlegada };
+    window.SAR_OxiConforme = { envase, llenos, tieneEnvases, detalle, descuadre, nombreActa, correoDe, estadoCorreo, seccion, enviar, mensaje, guardarDocumento, documentoDe, avisarLlegada };
     if (typeof module !== 'undefined' && module.exports) module.exports = window.SAR_OxiConforme;
 })(typeof window !== 'undefined' ? window : globalThis);

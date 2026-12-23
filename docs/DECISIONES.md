@@ -2832,3 +2832,10 @@ Pedido del usuario (12-12): descargar el contable y el disponible en Excel, mand
 - **Un solo sonido:** la campanilla del Visor, o la del sistema si la página no puede sonar. Respeta el botón de sonidos.
 - **Límite:** lo dispara la página, así que el Visor debe seguir abierto en una pestaña. Con Chrome cerrado haría falta un servidor de avisos (Cloud Functions + FCM); no se hizo. Demora: hasta 15 min del script más 5 del Visor.
 - **Minimizado:** solo consulta si el aviso está activado, y no lee Firestore cuando el correo no cambió. Un error pasajero ya no detiene la revisión automática.
+
+## 4.400 «No existe» se confirma con el servidor (v21.368)
+
+- **Qué pasó (22-12-2026, en producción):** en la primera carga tras publicar, un superadmin quedó como «Rol No Definido» y la configuración de la Bitácora y la bandeja aparecían vacías. Firestore respondía «no existe» marcándolo como del servidor (`fromCache: false`); al recargar, todo estaba. No se perdió ningún dato. La causa exacta no se pudo reproducir; se sospecha de la copia local compartida entre pestañas.
+- **Riesgo que se cierra:** con ese falso «no existe», «Copiar el código» habría creado otra clave de la bandeja y cortado la conexión con el script.
+- **Ahora:** `SAR_PerfilRol.leerDoc` y el rol confirman el «no existe» con una transacción, que siempre lee del servidor. Sin poder confirmar, no se afirma: el rol queda «Permisos sin confirmar» y el código no se copia.
+- **Mismo origen, otro síntoma (22:32):** «Copiar el código del script» no hacía nada. En ese Chrome `getDoc` no respondía nunca, mientras que una transacción respondió en 1,2 s. `leerDoc` espera 2,5 s y luego lee directo del servidor; el rol hace lo mismo. El botón muestra «Copiando…» y siempre termina con un aviso.

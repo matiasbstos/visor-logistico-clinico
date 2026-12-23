@@ -158,4 +158,5 @@ body[data-view]:not([data-view="view-acceso-bodega"]) .main-content { background
   /* «¿Cómo se usa?» al lado del título: antes ocupaba una fila entera */
   .idv.idv .page-header, .idv.idv .si-cab { position: relative; } .idv.idv .page-header:has(> .man-btnfila) .page-title :is(h1, h2), .idv.idv .si-cab:has(> .man-btnfila) h2 { padding-right: 54px; min-height: 40px; display: flex; align-items: center; }
   .idv.idv .page-header > .man-btnfila, .idv.idv .si-cab > .man-btnfila { position: absolute; top: 0; right: 0; margin: 0; } .idv.idv .man-btnfila .man-btn { width: 44px; min-height: 42px; padding: 0; justify-content: center; gap: 0; font-size: 0; } .idv.idv .man-btnfila .man-btn i { font-size: 20px; }
+  #view-historial table :is(th, td), #view-informes table :is(th, td) { font-size: 14px !important; }
 }

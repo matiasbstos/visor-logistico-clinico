@@ -352,6 +352,7 @@ function instalar() {
     ScriptApp.newTrigger('revisarMercado').timeBased().everyDays(1).atHour(h).inTimezone(ZONA).create();
   });
   ScriptApp.newTrigger('enviarResumenPendientes').timeBased().everyDays(1).atHour(8).nearMinute(30).inTimezone(ZONA).create();
+  revisarDiario();   // relee los últimos 10 días: completa los correos reenviados
   revisar();
 }
 function revisar() {
@@ -405,7 +406,10 @@ function lineasSinCita_(c) {
   }
   return out;
 }
-function limpiar_(c) { return textoBandeja_(c).replace('[[REENVIADO]]', '\n').slice(0, 700); }   // conserva los párrafos y el correo reenviado; sin enlaces
+function limpiar_(c) {   // conserva los párrafos y, en un reenvío, deja lugar al correo original: ahí suele venir lo importante. Sin enlaces
+  const p = textoBandeja_(c).split('[[REENVIADO]]');
+  return p.length > 1 && p[1].trim() ? (p[0].trim().slice(0, 250) + '\n\n' + p[1].trim().slice(0, 650)).trim() : p[0].trim().slice(0, 700);
+}
 function correoExcluido_(email) {
   const e = String(email || '').trim().toLowerCase();
   const p = e.split('@'); if (p.length !== 2 || !p[0] || !p[1]) return true;
@@ -506,9 +510,10 @@ function revisar_(opts) {
     const d = leer_(), yo = Session.getEffectiveUser().getEmail().toLowerCase();
     const consulta = consultaIncremental_(d, !!opts.completo10d);
     let corto = false, huboCambios = false;
-    const vistos = {};
-    Object.keys(d.ocs).forEach(function (k) { d.ocs[k].eventos.forEach(function (e) { vistos[e.id] = 1; }); });
-    d.sueltos.forEach(function (e) { vistos[e.id] = 1; });
+    const vistos = {}, porReleer = {};   // v6: los correos guardados antes perdían el texto reenviado; se releen una vez si la búsqueda los alcanza
+    const anotar = function (e) { if (e.v >= 2) vistos[e.id] = 1; else (porReleer[e.id] = porReleer[e.id] || []).push(e); };
+    Object.keys(d.ocs).forEach(function (k) { d.ocs[k].eventos.forEach(anotar); });
+    d.sueltos.forEach(anotar);
     for (let ini = 0; ini < 2000; ini += 100) {
       if (Date.now() - t0 > maxMs) { corto = true; break; }
       const hilos = GmailApp.search(consulta, ini, 100);
@@ -530,8 +535,9 @@ function revisar_(opts) {
           const m = x.m, id = m.getId();
           if (registrarContacto_(d, m, x.cuerpo, listaClaves)) huboCambios = true;
           if (vistos[id]) return;
+          if (porReleer[id]) { const nuevo = limpiar_(x.cuerpo); porReleer[id].forEach(function (e) { e.resumen = nuevo; e.v = 2; }); vistos[id] = 1; huboCambios = true; return; }
           const de = m.getFrom() || '', clase = clasificar_(x.asunto, x.cuerpo), tx = sinAcentos_(x.asunto + ' ' + x.cuerpo.slice(0, 3000));
-          const ev = { id: id, fecha: m.getDate().toISOString(), dir: sinAcentos_(de).indexOf(yo) >= 0 ? 'ENVIADO' : 'RECIBIDO', reenviado: /^\s*(fwd?|rv|reenv)\s*:/i.test(x.asunto), de: de, para: m.getTo() || '', cc: m.getCc() || '', asunto: x.asunto.slice(0, 200), resumen: limpiar_(x.cuerpo), adjuntos: x.adj.slice(0, 8), hilo: hilos[i].getId(), clase: clase, refs: refs, porHilo: clavesEn_(x.texto).length === 0 && listaClaves.length > 0, declara: clase === 'recepcion_conforme' ? (/parcial/.test(tx) ? 'PARCIAL' : (/total|completa|integra/.test(tx) ? 'TOTAL' : '')) : '' };
+          const ev = { id: id, v: 2, fecha: m.getDate().toISOString(), dir: sinAcentos_(de).indexOf(yo) >= 0 ? 'ENVIADO' : 'RECIBIDO', reenviado: /^\s*(fwd?|rv|reenv)\s*:/i.test(x.asunto), de: de, para: m.getTo() || '', cc: m.getCc() || '', asunto: x.asunto.slice(0, 200), resumen: limpiar_(x.cuerpo), adjuntos: x.adj.slice(0, 8), hilo: hilos[i].getId(), clase: clase, refs: refs, porHilo: clavesEn_(x.texto).length === 0 && listaClaves.length > 0, declara: clase === 'recepcion_conforme' ? (/parcial/.test(tx) ? 'PARCIAL' : (/total|completa|integra/.test(tx) ? 'TOTAL' : '')) : '' };
           if (listaClaves.length) listaClaves.forEach(function (k) { (d.ocs[k] = d.ocs[k] || { eventos: [] }).eventos.push(ev); });
           else { d.sueltos.push(ev); if (d.sueltos.length > 4000) d.sueltos.shift(); }
           vistos[id] = 1; huboCambios = true;
@@ -827,69 +833,66 @@ function plazoTexto_(c, hoy) {
   if (c.plazo === man.toISOString().slice(0, 10)) return { t: 'Vence mañana', nivel: 'ojo' };
   return { t: 'Vence el ' + fechaTexto_(c.plazo), nivel: 'normal' };
 }
-function esperaTexto_(n) { return !(n > 0) ? 'Llegó hoy' : n === 1 ? 'Espera hace 1 día hábil' : 'Espera hace ' + n + ' días hábiles'; }
-/** Arma el resumen en dos formas: con el diseño del Visor (html) y en texto simple, para quien no ve imágenes ni formato. Todo lo que viene de un correo pasa por escHtml_. */
-function armarResumen_(pend, insistir, hoy, grupos) {
-  const MAX = 15, urg = pend.filter(function (c) { return c.prioridad === 1; }).length, muestra = pend.slice(0, MAX), resto = pend.length - muestra.length;
-  const una = function (n, a, b) { return n + ' ' + (n === 1 ? a : b); };
-  const asunto = 'Visor SAR · ' + una(pend.length, 'correo', 'correos') + ' por responder' + (urg ? ' (' + urg + ' para ahora)' : '');
-  const F = 'font-family:Barlow,Arial,Helvetica,sans-serif;', TINTA = '#10244A', GRIS = '#45536D', AZUL = '#1A3668', LINEA = '#DCE3EF';
-  const chip = { mal: 'background:#FDECEC;color:#B3161D;', ojo: 'background:#FFF3C4;color:#6B4E00;', normal: 'background:#E8EEF8;color:#1A3668;' };
-  const datos = function (c) {
-    const pide = unaLinea_(c.pide, 220);
-    return { de: unaLinea_(c.de || 'Sin remitente', 80), asunto: unaLinea_(String(c.asunto || '').replace(/^((re|rv|fw|fwd)\s*:\s*)+/i, ''), 110) || '(sin asunto)', pide: pide, plazo: plazoTexto_(c, hoy), espera: esperaTexto_(c.dias), ocs: (c.ocs || []).filter(function (o) { return String(c.asunto || '').toUpperCase().indexOf(o) < 0; }).slice(0, 2).join(', ') };
-  };
-  const cifra = function (n, t, rojo) { return '<td width="33%" valign="top" style="padding:0 4px;"><table role="presentation" width="100%" cellpadding="0" cellspacing="0" style="border:1px solid ' + LINEA + ';border-radius:12px 12px 12px 0;background:#FFFFFF;"><tr><td style="padding:12px 14px;' + F + '"><div style="font-size:30px;line-height:32px;font-weight:700;color:' + (rojo && n ? '#B3161D' : TINTA) + ';">' + Number(n) + '</div><div style="font-size:14px;line-height:18px;color:' + GRIS + ';">' + escHtml_(t) + '</div></td></tr></table></td>'; };
-  const titulo = function (t, n, x) { return '<tr><td style="padding:22px 24px 8px;' + F + '"><span style="font-size:18px;line-height:24px;font-weight:700;color:' + TINTA + ';">' + escHtml_(t) + '</span> <span style="font-size:15px;font-weight:700;color:' + AZUL + ';">' + Number(n) + '</span>' + (x ? '<div style="font-size:14px;line-height:19px;color:' + GRIS + ';">' + escHtml_(x) + '</div>' : '') + '</td></tr>'; };
-  const ficha = function (x, ahora) {
-    return '<tr><td style="padding:0 24px 8px;"><table role="presentation" width="100%" cellpadding="0" cellspacing="0" style="border:1px solid ' + LINEA + ';border-radius:12px 12px 12px 0;background:' + (ahora ? '#FFFFFF' : '#FAFBFD') + ';"><tr><td style="padding:12px 16px;' + F + 'color:' + TINTA + ';">'
-      + '<div style="font-size:16px;line-height:21px;font-weight:700;">' + escHtml_(x.de) + '</div>'
-      + '<div style="font-size:14px;line-height:19px;color:' + GRIS + ';">' + escHtml_(x.asunto) + '</div>'
-      + '<div style="font-size:15px;line-height:21px;padding:6px 0 8px;">' + (x.pide ? '«' + escHtml_(x.pide) + '»' : 'Dice que es urgente. Ábrelo para ver el detalle.') + '</div>'
-      + '<div style="font-size:14px;line-height:22px;color:' + GRIS + ';">' + (x.plazo ? '<span style="' + chip[x.plazo.nivel] + 'padding:3px 8px;border-radius:5px;font-weight:700;">' + escHtml_(x.plazo.t) + '</span> &nbsp;' : '') + escHtml_(x.espera) + (x.ocs ? ' &nbsp;|&nbsp; OC ' + escHtml_(x.ocs) : '') + '</div>'
-      + '</td></tr></table></td></tr>';
-  };
-  const renglon = function (a, b, der) { return '<tr><td style="padding:9px 0;border-top:1px solid ' + LINEA + ';' + F + 'font-size:15px;line-height:20px;color:' + TINTA + ';">' + (a ? '<b>' + escHtml_(a) + '</b><br>' : '') + '<span style="font-size:14px;color:' + (a ? GRIS : TINTA) + ';">' + escHtml_(b) + '</span></td><td align="right" valign="top" style="padding:9px 0 9px 12px;border-top:1px solid ' + LINEA + ';' + F + 'font-size:14px;line-height:20px;color:' + GRIS + ';white-space:nowrap;">' + escHtml_(der) + '</td></tr>'; };
-  const lista = function (h) { return '<tr><td style="padding:0 24px;"><table role="presentation" width="100%" cellpadding="0" cellspacing="0">' + h + '</table></td></tr>'; };
-  const boton = function (pad) { return '<tr><td style="padding:' + pad + ';"><table role="presentation" cellpadding="0" cellspacing="0"><tr><td style="background:' + AZUL + ';border-radius:9px 9px 9px 0;"><a href="' + URL_CORREOS_VISOR + '" style="display:inline-block;padding:13px 20px;' + F + 'font-size:16px;line-height:20px;font-weight:700;color:#FFFFFF;text-decoration:none;">Abrir Correos por atender</a></td></tr></table></td></tr>'; };
-  const texto = ['Correos por atender', fechaTexto_(hoy, true), '', 'Para ahora: ' + urg, 'Por responder: ' + pend.length, 'Conviene insistir: ' + insistir.length];
-  let filas = '';
-  (grupos || []).forEach(function (g) {
-    const l = muestra.filter(function (c) { return c.prioridad === g.n; }); if (!l.length) return;
-    const total = pend.filter(function (c) { return c.prioridad === g.n; }).length;
-    filas += titulo(g.t, total, g.x); texto.push('', g.t.toUpperCase() + ' (' + total + ')');
-    let renglones = '';   // «Puede esperar» va en lista corta: lo urgente es lo que debe verse
-    l.forEach(function (c) {
-      const x = datos(c), corto = g.n === 4 && !x.plazo;
-      if (corto) renglones += renglon(x.de, x.asunto, c.dias > 0 ? una(c.dias, 'día hábil', 'días hábiles') : 'Hoy'); else filas += ficha(x, g.n === 1);
-      texto.push('', '- ' + x.de + ' | ' + x.asunto, '  Qué piden: ' + (x.pide || 'dice que es urgente, ábrelo'), '  ' + (x.plazo ? x.plazo.t + ' | ' : '') + x.espera);
-    });
-    if (renglones) filas += lista(renglones);
+/** Arma el resumen en dos formas: con el diseño del Visor (html) y en texto simple. Una idea por correo: qué es para hoy y por quién empezar.
+    Un renglón por persona, 5 como tope; lo demás es solo un número y se revisa en el Visor. Todo lo que viene de un correo pasa por escHtml_. */
+function armarResumen_(pend, insistir, hoy) {
+  const TOPE = 5, una = function (n, a, b) { return n + ' ' + (n === 1 ? a : b); };
+  const man = new Date(hoy + 'T12:00:00Z'); man.setUTCDate(man.getUTCDate() + 1);
+  const manana = man.toISOString().slice(0, 10), esHoy = function (c) { return c.prioridad === 1 || !!(c.plazo && c.plazo <= manana); };   // lo que vence mañana se contesta hoy
+  const paraHoy = pend.filter(esHoy), otros = pend.filter(function (c) { return !esHoy(c); });
+  const limpia = function (t) { return unaLinea_(String(t || '').replace(/^\s*(?:(?:estimad[oa]s?|hola)[^:,.]{0,60}[:,.]\s*)?(?:buen(?:os|as) (?:d[ií]as|tardes)[,.:]?\s*)?(?:junto con saludar(?:l[eo]s?|la)?[,.:]?\s*)?/i, ''), 130); };
+  const mayus = function (t) { return t.charAt(0).toUpperCase() + t.slice(1); };
+  const grupos = [], porDe = {};
+  paraHoy.forEach(function (c) {
+    const de = unaLinea_(c.de || 'Sin remitente', 60), k = sinAcentos_(de);
+    if (!porDe[k]) { porDe[k] = { de: de, casos: [] }; grupos.push(porDe[k]); }
+    porDe[k].casos.push(c);
   });
-  if (resto > 0) { filas += '<tr><td style="padding:6px 24px 0;' + F + 'font-size:15px;line-height:21px;color:' + GRIS + ';">Y ' + una(resto, 'correo más', 'correos más') + ' en el Visor.</td></tr>'; texto.push('', 'Y ' + una(resto, 'correo más', 'correos más') + ' en el Visor.'); }
-  if (insistir.length) {
-    filas += titulo('Conviene insistir', insistir.length, 'Preguntamos y no han respondido'); texto.push('', 'CONVIENE INSISTIR (' + insistir.length + ')');
-    filas += lista(insistir.slice(0, 5).map(function (c) {
-      const x = datos(c), n = Number(c.dias) || 0; texto.push('- ' + x.asunto + ' (hace ' + una(n, 'día hábil', 'días hábiles') + ')');
-      return renglon('', x.asunto, una(n, 'día hábil', 'días hábiles'));
-    }).join(''));
-    if (insistir.length > 5) filas += '<tr><td style="padding:4px 24px 0;' + F + 'font-size:14px;color:' + GRIS + ';">Y ' + (insistir.length - 5) + ' más en el Visor.</td></tr>';
-  }
-  texto.push('', 'Abrir Correos por atender:', URL_CORREOS_VISOR);
+  grupos.forEach(function (g) {
+    const conPlazo = g.casos.filter(function (c) { return c.plazo; }).sort(function (x, y) { return x.plazo < y.plazo ? -1 : 1; });
+    const guia = conPlazo[0] || g.casos.filter(function (c) { return c.pide; })[0] || g.casos[0];
+    g.orden = conPlazo.length ? conPlazo[0].plazo : '9999'; g.dias = Math.max.apply(null, g.casos.map(function (c) { return Number(c.dias) || 0; }));
+    g.plazo = conPlazo.length ? plazoTexto_(conPlazo[0], hoy) : null;
+    g.linea = guia.pide ? '«' + mayus(limpia(guia.pide)) + '»' : unaLinea_(String(guia.asunto || '').replace(/^((re|rv|fw|fwd)\s*:\s*)+/i, ''), 110) || 'Sin asunto';
+  });
+  grupos.sort(function (x, y) { return x.orden < y.orden ? -1 : x.orden > y.orden ? 1 : y.dias - x.dias; });
+  const visibles = grupos.slice(0, TOPE), ocultos = grupos.slice(TOPE), n = paraHoy.length;
+  const titular = n ? 'Hoy: ' + una(n, 'correo', 'correos') + ' de ' + una(grupos.length, 'persona', 'personas') : 'Hoy no hay nada urgente';
+  const bajada = !otros.length ? (n ? 'Es todo lo que falta responder.' : '') : n ? 'Y ' + una(otros.length, 'correo más', 'correos más') + ' por responder.' : (otros.length === 1 ? 'Queda 1 correo' : 'Quedan ' + otros.length + ' correos') + ' por responder.';
+  const lim = new Date(hoy + 'T12:00:00Z'); lim.setUTCDate(lim.getUTCDate() + 7);
+  const en7 = lim.toISOString().slice(0, 10), cuenta = { atrasado: 0, corta: 0, plazo: 0, resto: 0 };   // cada correo cuenta una sola vez, en lo más apremiante
+  otros.forEach(function (c) { cuenta[c.atrasado ? 'atrasado' : c.prioridad === 3 ? 'corta' : c.plazo && c.plazo <= en7 ? 'plazo' : 'resto']++; });
+  const pie = [['Atrasados', cuenta.atrasado], ['Respuesta corta, hoy o mañana', cuenta.corta], ['Con plazo en los próximos 7 días', cuenta.plazo], ['Pueden esperar', cuenta.resto], ['No nos han respondido', insistir.length]].filter(function (x) { return x[1] > 0; });
+
+  const F = 'font-family:Barlow,Arial,Helvetica,sans-serif;', TINTA = '#10244A', GRIS = '#45536D', AZUL = '#1A3668', LINEA = '#DCE3EF';
+  const chip = { mal: 'background:#CC1B23;color:#FFFFFF;', ojo: 'background:#FFF3C4;color:#6B4E00;', normal: 'background:#E8EEF8;color:#1A3668;' };
+  const fila = function (g) {
+    return '<tr><td style="padding:14px 0;border-top:1px solid ' + LINEA + ';' + F + 'color:' + TINTA + ';">'
+      + '<div style="font-size:17px;line-height:24px;"><b>' + escHtml_(g.de) + '</b>' + (g.casos.length > 1 ? ' <span style="font-size:15px;color:' + GRIS + ';">' + g.casos.length + ' correos</span>' : '')
+      + (g.plazo ? ' &nbsp;<span style="' + chip[g.plazo.nivel] + 'padding:2px 8px;border-radius:5px;font-size:14px;font-weight:700;white-space:nowrap;">' + escHtml_(g.plazo.t) + '</span>' : '') + '</div>'
+      + '<div style="font-size:16px;line-height:22px;color:' + GRIS + ';">' + escHtml_(g.linea) + '</div></td></tr>';
+  };
+  const mas = ocultos.length ? '<tr><td style="padding:12px 0;border-top:1px solid ' + LINEA + ';' + F + 'font-size:15px;line-height:21px;color:' + GRIS + ';">También hoy: ' + escHtml_(ocultos.slice(0, 4).map(function (g) { return g.de; }).join(', ')) + (ocultos.length > 4 ? ' y ' + (ocultos.length - 4) + ' más' : '') + '.</td></tr>' : '';
+  const renglonPie = function (x) { return '<tr><td style="padding:7px 0;' + F + 'font-size:15px;line-height:20px;color:' + GRIS + ';">' + escHtml_(x[0]) + '</td><td align="right" style="padding:7px 0;' + F + 'font-size:15px;line-height:20px;font-weight:700;color:' + TINTA + ';">' + Number(x[1]) + '</td></tr>'; };
+  const primero = visibles[0], avance = primero ? 'Empieza por ' + primero.de + (primero.plazo ? ': ' + primero.plazo.t.toLowerCase() : '') + '. ' + bajada : bajada;
   const html = '<!DOCTYPE html><html lang="es"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><meta name="color-scheme" content="light"></head><body style="margin:0;padding:0;background:#F1F4F9;">'
-    + '<div style="display:none;max-height:0;overflow:hidden;">' + escHtml_(urg ? una(urg, 'correo necesita', 'correos necesitan') + ' respuesta hoy.' : 'Nada urgente por ahora.') + '</div>'
+    + '<div style="display:none;max-height:0;overflow:hidden;">' + escHtml_(avance) + '</div>'
     + '<table role="presentation" width="100%" cellpadding="0" cellspacing="0" style="background:#F1F4F9;"><tr><td align="center" style="padding:20px 10px;">'
-    + '<table role="presentation" width="100%" cellpadding="0" cellspacing="0" style="max-width:640px;background:#FFFFFF;border:1px solid #D3DCEA;border-radius:16px 16px 16px 0;">'
-    + '<tr><td style="padding:16px 24px;border-bottom:3px solid ' + AZUL + ';"><table role="presentation" width="100%" cellpadding="0" cellspacing="0"><tr>'
-    + '<td width="104" valign="middle"><img src="' + URL_LOGO + '" width="88" alt="SAR Elsa Romo" style="display:block;border:0;width:88px;height:auto;' + F + 'font-size:14px;color:' + AZUL + ';"></td>'
-    + '<td valign="middle" style="' + F + '"><div style="font-size:22px;line-height:27px;font-weight:700;color:' + TINTA + ';">Correos por atender</div><div style="font-size:15px;line-height:20px;color:' + GRIS + ';">' + escHtml_(fechaTexto_(hoy, true)) + '</div></td></tr></table></td></tr>'
-    + '<tr><td style="padding:18px 20px 0;"><table role="presentation" width="100%" cellpadding="0" cellspacing="0"><tr>' + cifra(urg, 'Para ahora', true) + cifra(pend.length, 'Por responder') + cifra(insistir.length, 'Conviene insistir') + '</tr></table></td></tr>'
-    + boton('16px 24px 0')
-    + filas
-    + '<tr><td style="padding:0 0 24px;font-size:0;line-height:0;">&nbsp;</td></tr>'
-    + '<tr><td style="padding:14px 24px;border-top:1px solid ' + LINEA + ';' + F + 'font-size:13px;line-height:18px;color:' + GRIS + ';">El Visor envía este resumen desde compras.sar los días hábiles en la mañana. Lo que marques como resuelto en el Visor no se repite.</td></tr>'
+    + '<table role="presentation" width="100%" cellpadding="0" cellspacing="0" style="max-width:560px;background:#FFFFFF;border:1px solid #D3DCEA;border-radius:16px 16px 16px 0;">'
+    + '<tr><td style="padding:14px 24px;border-bottom:1px solid ' + LINEA + ';"><table role="presentation" width="100%" cellpadding="0" cellspacing="0"><tr>'
+    + '<td width="84" valign="middle"><img src="' + URL_LOGO + '" width="72" alt="SAR Elsa Romo" style="display:block;border:0;width:72px;height:auto;' + F + 'font-size:14px;color:' + AZUL + ';"></td>'
+    + '<td valign="middle" style="' + F + 'font-size:15px;line-height:20px;color:' + GRIS + ';"><b style="color:' + TINTA + ';">Correos por atender</b><br>' + escHtml_(mayus(fechaTexto_(hoy, true))) + '</td></tr></table></td></tr>'
+    + '<tr><td style="padding:22px 24px 16px;' + F + '"><div style="font-size:26px;line-height:32px;font-weight:700;color:' + TINTA + ';">' + escHtml_(titular) + '</div>' + (bajada ? '<div style="font-size:16px;line-height:22px;color:' + GRIS + ';">' + escHtml_(bajada) + '</div>' : '') + '</td></tr>'
+    + (visibles.length ? '<tr><td style="padding:0 24px;"><table role="presentation" width="100%" cellpadding="0" cellspacing="0">' + visibles.map(fila).join('') + mas + '</table></td></tr>' : '')
+    + '<tr><td style="padding:8px 24px 22px;"><table role="presentation" width="100%" cellpadding="0" cellspacing="0"><tr><td align="center" style="background:' + AZUL + ';border-radius:10px 10px 10px 0;"><a href="' + URL_CORREOS_VISOR + '" style="display:block;padding:14px 20px;' + F + 'font-size:17px;line-height:22px;font-weight:700;color:#FFFFFF;text-decoration:none;">Abrir en el Visor</a></td></tr></table></td></tr>'
+    + (pie.length ? '<tr><td style="padding:10px 24px 14px;background:#F6F8FC;border-top:1px solid ' + LINEA + ';border-radius:0 0 16px 0;"><table role="presentation" width="100%" cellpadding="0" cellspacing="0">' + pie.map(renglonPie).join('') + '</table></td></tr>' : '')
     + '</table></td></tr></table></body></html>';
-  return { asunto: asunto, texto: texto.join('\n'), html: html, urgentes: urg };
+  const texto = [mayus(fechaTexto_(hoy, true)), '', titular, bajada, ''];
+  visibles.forEach(function (g) { texto.push('- ' + g.de + (g.casos.length > 1 ? ' (' + g.casos.length + ' correos)' : '') + (g.plazo ? '. ' + g.plazo.t : ''), '  ' + g.linea); });
+  if (ocultos.length) texto.push('- También hoy: ' + ocultos.map(function (g) { return g.de; }).join(', '));
+  if (pie.length) { texto.push(''); pie.forEach(function (x) { texto.push(x[0] + ': ' + x[1]); }); }
+  texto.push('', 'Abrir en el Visor:', URL_CORREOS_VISOR);
+  return { asunto: 'Visor SAR · ' + titular, texto: texto.join('\n'), html: html, urgentes: n };
 }
 function resumenPendientes_(ahoraOpt, prueba) {   // prueba: solo a compras.sar, cualquier día y sin gastar el envío de hoy
   const rawDest = prueba ? 'compras.sar@cormumel.cl' : String(CORREO_AVISOS || '').trim();
@@ -915,7 +918,7 @@ function resumenPendientes_(ahoraOpt, prueba) {   // prueba: solo a compras.sar,
     const casos = L.ordenar(hilos.filter(function (h) { return h && Array.isArray(h.mensajes) && h.mensajes.length; }).map(function (h) { return L.analizarHilo(h, ahoraIso, marcas[h.hilo]); }));
     const pend = casos.filter(function (c) { return c.estado === 'RESPONDER'; }), insistir = casos.filter(function (c) { return c.estado === 'ESPERANDO' && c.insistir; });
     if (!pend.length && !insistir.length) return { enviado: false, motivo: 'sin_pendientes', total: 0 };
-    const m = armarResumen_(pend, insistir, hoyCL, L.PRIORIDADES);
+    const m = armarResumen_(pend, insistir, hoyCL);
     MailApp.sendEmail(destino, (prueba ? 'Prueba · ' : '') + m.asunto, m.texto, { htmlBody: m.html, name: 'Visor SAR' });
     if (!prueba) props.setProperty('AVISO_ULTIMO_DIA', hoyCL);
     return { enviado: true, destino: destino, total: pend.length, urgentes: m.urgentes };

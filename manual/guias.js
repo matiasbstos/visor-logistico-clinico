@@ -50,7 +50,7 @@
                 { t: 'Ingresa la orden', x: 'Con «Ingresar desde PDF» el Visor lee la orden y tú revisas los datos antes de guardar. En «Otras formas» están las demás opciones.' },
                 { t: 'Mira qué requiere atención', x: 'Los tres números de arriba filtran la lista. Las pestañas separan lo que falta aceptar, lo que viene en camino y lo recibido.' },
                 { t: 'Abre una orden', x: 'En el computador la ficha se abre al lado de la lista; en el teléfono ocupa la pantalla. Arriba está el recorrido: enviada, aceptada, recibida, recepción conforme y cerrada.', img: 'seguimiento-oc-1.webp' },
-                { t: 'Revisa lo último del proveedor', x: 'Debajo del recorrido aparece si despachó, si se atrasa o si no tiene stock. «Ver correo» muestra la conversación y «Actualizar» busca en el momento.' },
+                { t: 'Revisa lo último del proveedor', x: 'Debajo del recorrido aparece si despachó, si se atrasa o si no tiene stock. Más abajo, «Todo lo que ha pasado» reúne los correos y lo registrado, por fecha: toca uno para leerlo. «Actualizar» busca en el momento.' },
                 { t: 'Haz lo que toca', x: 'El recuadro celeste dice el siguiente paso y trae el botón: recibir lo que falta o enviar la recepción conforme.' }
             ]
         },
@@ -66,7 +66,7 @@
                 { t: 'Marca cómo quedó', x: '«Resuelto» lo saca de la lista, «Espero a otro» lo deja en seguimiento y «Recordar mañana» lo trae de vuelta. Si llega un correo nuevo, vuelve solo.' },
                 { t: 'Corrige o busca', x: 'La prioridad es una sugerencia: puedes cambiarla, poner otra fecha o dejar una nota. Para encontrar uno, escribe la orden, el proveedor o una palabra. «Buscar ahora» no espera los 15 minutos.' },
                 { t: 'Activa el aviso en tu computador', x: 'Toca «Avisarme en este equipo» y acepta el permiso. Suena y aparece aunque Chrome esté minimizado, mientras el Visor siga abierto en una pestaña. La sesión se cierra tras 2 horas sin uso y ahí dejan de llegar. Se activa en cada computador.' },
-                { t: 'Recibe el resumen de la mañana', x: 'Cerca de las 08:30 de los días hábiles llega un correo con lo que falta responder: primero lo de ahora, con su plazo, y al final a quién conviene insistir. Si no hay nada pendiente, no llega.' }
+                { t: 'Recibe el resumen de la mañana', x: 'Cerca de las 08:30 de los días hábiles llega un correo corto: cuántos son para hoy, de quién y qué piden. Lo demás va solo contado y se revisa en el Visor. Si no hay nada pendiente, no llega.' }
             ]
         },
         {

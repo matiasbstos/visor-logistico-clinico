@@ -167,7 +167,7 @@ function respuestaMPRaw(oc, codEst, estTxt, opts) {
 }
 
 (async () => {
-  await p('SCRIPT_BITACORA v5: sintaxis válida, constantes obligatorias, sin ticket embebido y disparadores 07/12/17 + 08:30', () => {
+  await p('SCRIPT_BITACORA v6: sintaxis válida, constantes obligatorias, sin ticket embebido y disparadores 07/12/17 + 08:30', () => {
     const src = B.SCRIPT_BITACORA;
     assert.doesNotThrow(() => new Function(src), 'SCRIPT_BITACORA tiene error de sintaxis');
     assert.ok(/const SCRIPT_VERSION = 6;/.test(src), "SCRIPT_VERSION debe ser 6");
@@ -443,16 +443,21 @@ function respuestaMPRaw(oc, codEst, estTxt, opts) {
     assert.strictEqual(mail.to, 'matias.bustos@cormumel.cl');
     assert.ok(mail.body.includes("Coordinacion Demo"), 'debe incluir remitente');
     assert.ok(mail.body.includes("Vence mañana"), 'debe incluir plazo');
-    assert.ok(mail.body.includes('Qué piden:'), 'debe incluir qué piden');
+    assert.ok(mail.body.includes('confirmar horario'), 'debe incluir qué piden');
     assert.ok(mail.body.includes('https://sarinventario.web.app/#view-correos'), 'debe incluir enlace a Correos por atender');
     assert.ok(!mail.body.includes('DETALLE_INTERNO_LARGO_QUE_NO_DEBE_COPIARSE_ENTERO_EN_EL_AVISO'), 'no debe incluir cuerpo completo');
 
     // 5a) Con el diseño del Visor, sin ejecutar ni dibujar lo que venga dentro de un correo, y una prueba que va solo a compras.sar
-    assert.ok(/^<!DOCTYPE html>/.test(mail.html) && mail.html.includes('assets/logo-acta.png') && mail.html.includes('Vence mañana') && mail.html.includes('Abrir Correos por atender'), 'correo con diseño');
+    assert.ok(/^<!DOCTYPE html>/.test(mail.html) && mail.html.includes('assets/logo-acta.png') && mail.html.includes('Vence mañana') && mail.html.includes('Abrir en el Visor'), 'correo con diseño');
+    assert.ok(/^Visor SAR · Hoy: 1 correo de 1 persona$/.test(mail.subject), mail.subject);
     assert.ok(mail.html.length < 100000, 'Gmail corta los correos de más de 102 KB');
-    const raro = crearEntornoGAS({ correoAvisos: null, hilosBandeja: [{ hilo: 'h-raro', asunto: 'Urgente <img src=x onerror=alert(1)>', mensajes: [{ ...hiloPendiente.mensajes[0], id: 'm-raro', texto: '¿Pueden confirmar <script>alert(1)</script> la entrega?' }] }] });
+    const raro = crearEntornoGAS({ correoAvisos: null, hilosBandeja: [{ hilo: 'h-raro', asunto: 'Multa urgente <img src=x onerror=alert(1)>', mensajes: [{ ...hiloPendiente.mensajes[0], id: 'm-raro', texto: '¿Pueden confirmar <script>alert(1)</script> la entrega?' }] }] });
     assert.strictEqual(raro.sandbox.resumenPendientes_('2026-12-22T11:30:00Z').enviado, true);
-    assert.ok(!/<script|<img src=x/i.test(raro.enviados[0].html) && raro.enviados[0].html.includes('&lt;img'), 'el contenido del correo va escapado');
+    assert.ok(!/<script|<img src=x/i.test(raro.enviados[0].html) && /&lt;(img|script)/.test(raro.enviados[0].html), 'el contenido del correo va escapado');
+    /* Una persona ocupa un renglón aunque haya escrito varias veces; más de 5 personas no alargan el correo */
+    const mucho = crearEntornoGAS({ correoAvisos: null, hilosBandeja: Array.from({ length: 16 }, (_, i) => ({ hilo: 'h-m' + i, asunto: 'Multa ' + i, mensajes: [{ ...hiloPendiente.mensajes[0], id: 'm-m' + i, de: `Persona ${i % 8} <p${i % 8}@x.cl>`, texto: 'Le pido responder a la brevedad los descargos por la multa.' }] })) });
+    mucho.sandbox.resumenPendientes_('2026-12-22T11:30:00Z'); const mm = mucho.enviados[0];
+    assert.ok(/Hoy: 16 correos de 8 personas/.test(mm.subject), mm.subject); assert.strictEqual((mm.html.match(/2 correos<\/span>/g) || []).length, 5); assert.ok(/También hoy: Persona \d, Persona \d, Persona \d\./.test(mm.html));
     const prueba = crearEntornoGAS({ correoAvisos: null, hilosBandeja: [hiloPendiente] });
     assert.strictEqual(prueba.sandbox.resumenPendientes_('2026-12-26T11:30:00Z', true).enviado, true, 'la prueba sale cualquier día');
     assert.strictEqual(prueba.enviados[0].to, 'compras.sar@cormumel.cl');

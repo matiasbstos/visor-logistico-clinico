@@ -1236,6 +1236,7 @@
     const DESTINO_RECEPCION = ['mariel.quintanilla@cormumel.cl', 'compras.sar@cormumel.cl', 'matias.bustos@cormumel.cl'];   // correo de cada recepción: siempre estos tres
     const ICONOS = { LOTE: 'Lote y vencimiento', CONFORME: 'Recepción conforme', INCIDENCIA: 'Incidencia', ACEPTACION: 'Aceptación', NOTA: 'Comentario', ARCHIVO: 'Archivo', RECEPCION: 'Recepción', RECEPCION_ANULADA: 'Recepción anulada', MULTA: 'Multa', ESTADO: 'Estado', CREACION: 'Ingreso' };
     function pintarBitacora() {
+        if (ocActual && window.SAR_NovedadesOC && window.SAR_NovedadesOC.hitos) window.SAR_NovedadesOC.hitos(ocActual.id, eventos.map(e => ({ id: e.id, tipo: e.tipo, titulo: ICONOS[e.tipo] || e.tipo, texto: e.texto || '', autor: e.autor || '', fecha: e.fecha && e.fecha.toDate ? e.fecha.toDate().toISOString() : typeof e.fecha === 'string' ? e.fecha : '' })));
         const host = root() && root().querySelector('#soc-bitacora'); if (!host) return;
         const evs = soloNotas ? eventos.filter(e => e.tipo === 'NOTA' || e.tipo === 'ARCHIVO') : eventos;
         host.innerHTML = evs.length ? '<ul class="soc-bit">' + evs.map(e => `<li><div><strong>${esc(ICONOS[e.tipo] || e.tipo)}</strong>${e.etapa ? ` <span class="soc-etapa">${esc(e.etapa)}</span>` : ''} · ${esc(e.autor || '')} · <small>${esc(fmtFechaHora(e.fecha))}</small></div>

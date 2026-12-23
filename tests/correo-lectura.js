@@ -86,4 +86,13 @@ p('tablero de la orden: principal, pregunta sin respuesta y orden completa sin a
     const e = (id, f, dir, t) => ({ id, fecha: f, dir, de: 'V <v@p.cl>', asunto: 'Re: OC', resumen: t, hilo: 'h' + id }), ev = [e('1', '2026-12-10T12:00:00Z', 'RECIBIDO', 'Informamos un atraso en la entrega por quiebre de importación.'), e('2', '2026-12-18T12:00:00Z', 'ENVIADO', '¿Nos pueden confirmar la fecha de entrega?')];
     const r = N.resumen(ev, false, '2026-12-22T12:00:00Z'); assert.ok(r.principal && r.principal.nivel === 'alto'); assert.strictEqual(r.pregunta.dias, 4); const c = N.resumen(ev, true); assert.deepStrictEqual([c.principal, c.pregunta, c.total], [null, null, 2]);
 });
+p('historia de la orden: correos y registros en una línea, del más nuevo al más antiguo, con la frase útil', () => {
+    const e = (id, f, dir, t, x) => ({ id, fecha: f, dir, de: 'Ana <a@p.cl>', para: 'Beto <b@p.cl>, C <c@c.cl>', asunto: 'Re: OC', resumen: t, hilo: 'h' + id, ...x });
+    const h = N.historia([e('1', '2026-12-01T12:00:00Z', 'ENVIADO', 'Estimados: Buenas tardes, adjunto orden de compra generada hoy.'), e('2', '2026-12-22T12:00:00Z', 'RECIBIDO', 'Esta consulta es para Uds.\n\nTenemos al chofer en la dirección y nos informa que está cerrado, ¿dónde podemos despachar?')], [{ id: 'k', tipo: 'RECEPCION', titulo: 'Recepción', texto: 'Llegaron 10', autor: 'M', fecha: '2026-12-10T12:00:00Z' }, { id: 'z', tipo: 'NOTA', fecha: '' }]);
+    assert.deepStrictEqual(h.map(x => x.id), ['2', 'k', '1']); assert.strictEqual(h[0].titulo, 'No pudieron entregar'); assert.strictEqual(h[0].nivel, 'alto'); assert.strictEqual(h[2].quien, 'Para Beto'); assert.strictEqual(h[2].frase, 'Adjunto orden de compra generada hoy.');
+});
+p('script v6: un reenvío guarda el correo original y los guardados antes se releen una sola vez', () => {
+    const largo = 'Estimado centro, esta consulta es para Uds. ' + 'relleno '.repeat(120), t = S.limpiar_(largo + '\n\n---------- Forwarded message ---------\nDe: P <p@p.cl>\nSubject: Re\n\nTenemos al chofer y está cerrado, ¿dónde despachamos?');
+    assert.ok(/está cerrado, ¿dónde despachamos\?/.test(t), t); assert.ok(t.length <= 905); assert.ok(/porReleer\[id\]\.forEach/.test(B.SCRIPT_BITACORA));
+});
 console.log(`\n${ok} ok, ${mal} con falla`); process.exit(mal ? 1 : 0);

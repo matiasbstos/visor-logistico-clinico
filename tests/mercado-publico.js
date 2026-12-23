@@ -83,7 +83,7 @@ function crearEntornoGAS({ correoAvisos = '', ticket = 'TICKET-PRUEBA-NO-PUBLICA
       formatDate: (d) => new Date(d).toISOString().slice(0, 10).replace(/-/g, '/')
     },
     MailApp: {
-      sendEmail: (to, subject, body) => { enviados.push({ to, subject, body }); }
+      sendEmail: (to, subject, body, op) => { enviados.push({ to, subject, body, html: (op && op.htmlBody) || "" }); }
     },
     GmailApp: {
       search: () => [],
@@ -170,7 +170,7 @@ function respuestaMPRaw(oc, codEst, estTxt, opts) {
   await p('SCRIPT_BITACORA v5: sintaxis válida, constantes obligatorias, sin ticket embebido y disparadores 07/12/17 + 08:30', () => {
     const src = B.SCRIPT_BITACORA;
     assert.doesNotThrow(() => new Function(src), 'SCRIPT_BITACORA tiene error de sintaxis');
-    assert.ok(/const SCRIPT_VERSION = 5;/.test(src), 'SCRIPT_VERSION debe ser 5');
+    assert.ok(/const SCRIPT_VERSION = 6;/.test(src), "SCRIPT_VERSION debe ser 6");
     assert.ok(/const CORREO_AVISOS = 'matias\.bustos@cormumel\.cl,compras\.sar@cormumel\.cl,mariel\.quintanilla@cormumel\.cl';/.test(src), 'CORREO_AVISOS: las tres direcciones que pidió Matías (22-12-2026)');
     assert.ok(/const ARCHIVO_MERCADO = 'visor_mercado_v1\.json';/.test(src), 'archivo visor_mercado_v1.json');
     assert.ok(/RE_OC_MP = \/\^1298355-\\d\{1,5\}-\[A-Z\]\{2\}\\d\{2\}\$\//.test(src), 'regex estricta de OC');
@@ -441,11 +441,22 @@ function respuestaMPRaw(oc, codEst, estTxt, opts) {
     assert.strictEqual(envOk.enviados.length, 1);
     const mail = envOk.enviados[0];
     assert.strictEqual(mail.to, 'matias.bustos@cormumel.cl');
-    assert.ok(mail.body.includes('De: Coordinacion Demo'), 'debe incluir remitente');
-    assert.ok(mail.body.includes('Plazo: 2026-12-23'), 'debe incluir plazo');
+    assert.ok(mail.body.includes("Coordinacion Demo"), 'debe incluir remitente');
+    assert.ok(mail.body.includes("Vence mañana"), 'debe incluir plazo');
     assert.ok(mail.body.includes('Qué piden:'), 'debe incluir qué piden');
     assert.ok(mail.body.includes('https://sarinventario.web.app/#view-correos'), 'debe incluir enlace a Correos por atender');
     assert.ok(!mail.body.includes('DETALLE_INTERNO_LARGO_QUE_NO_DEBE_COPIARSE_ENTERO_EN_EL_AVISO'), 'no debe incluir cuerpo completo');
+
+    // 5a) Con el diseño del Visor, sin ejecutar ni dibujar lo que venga dentro de un correo, y una prueba que va solo a compras.sar
+    assert.ok(/^<!DOCTYPE html>/.test(mail.html) && mail.html.includes('assets/logo-acta.png') && mail.html.includes('Vence mañana') && mail.html.includes('Abrir Correos por atender'), 'correo con diseño');
+    assert.ok(mail.html.length < 100000, 'Gmail corta los correos de más de 102 KB');
+    const raro = crearEntornoGAS({ correoAvisos: null, hilosBandeja: [{ hilo: 'h-raro', asunto: 'Urgente <img src=x onerror=alert(1)>', mensajes: [{ ...hiloPendiente.mensajes[0], id: 'm-raro', texto: '¿Pueden confirmar <script>alert(1)</script> la entrega?' }] }] });
+    assert.strictEqual(raro.sandbox.resumenPendientes_('2026-12-22T11:30:00Z').enviado, true);
+    assert.ok(!/<script|<img src=x/i.test(raro.enviados[0].html) && raro.enviados[0].html.includes('&lt;img'), 'el contenido del correo va escapado');
+    const prueba = crearEntornoGAS({ correoAvisos: null, hilosBandeja: [hiloPendiente] });
+    assert.strictEqual(prueba.sandbox.resumenPendientes_('2026-12-26T11:30:00Z', true).enviado, true, 'la prueba sale cualquier día');
+    assert.strictEqual(prueba.enviados[0].to, 'compras.sar@cormumel.cl');
+    assert.strictEqual(prueba.sandbox.resumenPendientes_('2026-12-28T11:30:00Z').enviado, true, 'la prueba no gasta el envío del día');
 
     // 5b) Tal como se entrega: va a las tres direcciones, y no repite lo ya resuelto en el Visor ni sale en feriado
     const tres = crearEntornoGAS({ correoAvisos: null, hilosBandeja: [hiloPendiente] });

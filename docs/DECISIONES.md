@@ -2881,3 +2881,12 @@ Pedido del usuario (12-12): descargar el contable y el disponible en Excel, mand
   - Al entrar por enlace, Catálogo abría un tablero en pausa. Abre el catálogo.
   - En Configuración, «Guardar cambios» se oculta en «Script y correo», donde no guardaba nada.
 - **Pendiente de decisión:** «Tiempo de expiración de sesión» y «Validación dual» en Configuración no tienen efecto; la sesión siempre se cierra a los 30 minutos.
+
+## 4.405 Sesión de 2 horas y resumen de correos con el diseño del Visor (v21.373)
+
+- **Sesión (pedido de Matías, 23-12-2026):** se cierra tras 2 horas sin uso, para todos los roles; antes 30 minutos. Se mira el último uso en cualquier pestaña, para que una olvidada no cierre la que se está usando. Sin conexión o con trabajo pendiente no se cierra, igual que antes.
+- **Configuración:** se retiraron «Tiempo de cierre de sesión» y «Pedir doble confirmación al eliminar»: ninguno tenía efecto. La configuración global solo la lee un administrador, así que el plazo va fijo en el código.
+- **Resumen diario:** llega con logo, colores y formas del Visor, agrupado por prioridad. Lo urgente va en fichas con lo que piden y el plazo en palabras; lo que puede esperar, en lista corta; al final, a quién conviene insistir. Incluye versión en texto simple. Sin tipografías ni estilos externos, que Gmail descarta.
+- **Seguridad:** todo lo que viene de un correo pasa por `escHtml_`. No se agregan enlaces de los remitentes.
+- **`probarResumen`:** envía una prueba solo a compras.sar, cualquier día, sin gastar el envío de la mañana.
+- **Versión del script: 6.** La 5.1 se veía igual que la 5 desde el Visor, y por eso nadie notó que faltaba pegarla: los contactos antiguos siguieron en cero. Desde ahora sube con cada cambio, y Bitácora avisa si el código de Google quedó atrás.

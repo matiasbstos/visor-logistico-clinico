@@ -77,7 +77,7 @@
     // Datos
     // ---------------------------------------------------------------
     let verMas = false, cfg = { url: '', token: '' }, ordenes = [], correos = null, casos = [], filtro = 'TODOS', texto = '', abierto = null, cargando = false, error = '', scriptAntiguo = false;
-    const SCRIPT_VERSION_ACTUAL = 5;
+    const SCRIPT_VERSION_ACTUAL = 6;   /* v21.373: sube con cada cambio del código de Google; así el Visor avisa si falta pegar el nuevo */
     const marcarVersionScript = (res) => { if (res && res.ok) scriptAntiguo = !(Number(res.scriptVersion) >= SCRIPT_VERSION_ACTUAL); return res; };
     const refCfg = () => fs().doc(fs().collection(db(), 'Contadores'), 'config-bitacora');
     async function cargarCfg() { try { const s = await (window.SAR_PerfilRol ? window.SAR_PerfilRol.leerDoc(fs(), db(), refCfg()) : fs().getDoc(refCfg())); cfg = s.exists() ? { url: s.data().url || '', token: s.data().token || '' } : { url: '', token: '' }; } catch (e) { /* sin config */ } }
@@ -294,20 +294,22 @@
     // ---------------------------------------------------------------
     // Configuración + código del script
     // ---------------------------------------------------------------
-    const SCRIPT_BITACORA = String.raw`// Bitácora de órdenes de compra, contactos, Mercado Público y avisos · Visor Logístico SAR (v5.1)
+    const SCRIPT_BITACORA = String.raw`// Bitácora de órdenes de compra, contactos, Mercado Público y avisos · Visor Logístico SAR (v6)
 // 1) Entra a script.google.com CON LA CUENTA compras.sar@cormumel.cl y abre (o crea) el proyecto.
 // 2) Pega este código, deja el mismo TOKEN largo que pusiste en el Visor.
 // 3) (Opcional Mercado Público) Configuración del proyecto > Propiedades de la secuencia de comandos > agrega MP_TICKET con tu ticket (NUNCA lo pegues en el código).
 // 4) Resumen diario de correos pendientes (08:30, días hábiles): sale desde compras.sar a las direcciones de CORREO_AVISOS. Para apagarlo, déjalo vacío: ''.
 // 5) Ejecuta la función "instalar" y acepta los permisos. Borra disparadores antiguos y programa: correo cada 15 min, pasada 10d a las 03:00, Mercado Público 07/12/17 h y avisos 08:30 días hábiles.
-// 6) Implementar > Administrar implementaciones > Editar > Nueva versión > Implementar (mantiene la misma URL).
+// 6) Para ver cómo llega el resumen, ejecuta "probarResumen": lo envía solo a compras.sar, sin esperar a mañana.
+// 7) Implementar > Administrar implementaciones > Editar > Nueva versión > Implementar (mantiene la misma URL).
 const TOKEN = 'CAMBIA-ESTE-TOKEN-POR-UNA-CLAVE-LARGA';
 const TOKEN_BANDEJA = 'SIN-ACTIVAR';     // clave aparte de «Correos por atender»: solo la conoce el administrador del Visor
 const CORREO_AVISOS = 'matias.bustos@cormumel.cl,compras.sar@cormumel.cl,mariel.quintanilla@cormumel.cl';   // vacío = apagado
 const CORREOS_AVISOS_PERMITIDOS = ['compras.sar@cormumel.cl', 'matias.bustos@cormumel.cl', 'mariel.quintanilla@cormumel.cl'];   // cualquier otra dirección detiene el envío
 const FERIADOS_CL = [];                  // el Visor los pone al copiar el código
 const URL_CORREOS_VISOR = 'https://sarinventario.web.app/#view-correos';
-const SCRIPT_VERSION = 5;
+const URL_LOGO = 'https://sarinventario.web.app/assets/logo-acta.png';
+const SCRIPT_VERSION = 6;
 const UNIDAD = '1298355';                 // unidad de compra: las órdenes son 1298355-NNN-XX26
 const DIAS_PRIMERA_VEZ = 150;             // cuánto hacia atrás mira la primera vez
 const DIAS_PASADA_DIARIA = 10;            // pasada completa de madrugada
@@ -809,53 +811,118 @@ function diaSemanaCL_(fecha) {
 function diaIsoCL_(fecha) {
   return new Intl.DateTimeFormat('en-CA', { timeZone: ZONA, year: 'numeric', month: '2-digit', day: '2-digit' }).format(fecha);
 }
-function resumenPendientes_(ahoraOpt) {
-  const rawDest = String(CORREO_AVISOS || '').trim();
+function escHtml_(t) { return String(t == null ? '' : t).replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;').replace(/"/g, '&quot;').replace(/'/g, '&#39;'); }
+function unaLinea_(t, n) { const x = String(t || '').replace(/\s+/g, ' ').trim(); return x.length > n ? x.slice(0, n - 1).replace(/\s\S*$/, '') + '…' : x; }
+function fechaTexto_(iso, conDia) {   // 2026-12-23 -> miércoles 23 de diciembre
+  const m = /^(\d{4})-(\d{2})-(\d{2})$/.exec(String(iso || '')); if (!m) return '';
+  const meses = ['enero', 'febrero', 'marzo', 'abril', 'mayo', 'junio', 'julio', 'agosto', 'septiembre', 'octubre', 'noviembre', 'diciembre'];
+  const dias = ['domingo', 'lunes', 'martes', 'miércoles', 'jueves', 'viernes', 'sábado'];
+  return (conDia ? dias[new Date(Date.UTC(+m[1], +m[2] - 1, +m[3])).getUTCDay()] + ' ' : '') + Number(m[3]) + ' de ' + meses[Number(m[2]) - 1];
+}
+function plazoTexto_(c, hoy) {
+  if (!c.plazo) return null;
+  const man = new Date(hoy + 'T12:00:00Z'); man.setUTCDate(man.getUTCDate() + 1);
+  if (c.vencido) return { t: 'Venció el ' + fechaTexto_(c.plazo), nivel: 'mal' };
+  if (c.plazo === hoy) return { t: 'Vence hoy', nivel: 'mal' };
+  if (c.plazo === man.toISOString().slice(0, 10)) return { t: 'Vence mañana', nivel: 'ojo' };
+  return { t: 'Vence el ' + fechaTexto_(c.plazo), nivel: 'normal' };
+}
+function esperaTexto_(n) { return !(n > 0) ? 'Llegó hoy' : n === 1 ? 'Espera hace 1 día hábil' : 'Espera hace ' + n + ' días hábiles'; }
+/** Arma el resumen en dos formas: con el diseño del Visor (html) y en texto simple, para quien no ve imágenes ni formato. Todo lo que viene de un correo pasa por escHtml_. */
+function armarResumen_(pend, insistir, hoy, grupos) {
+  const MAX = 15, urg = pend.filter(function (c) { return c.prioridad === 1; }).length, muestra = pend.slice(0, MAX), resto = pend.length - muestra.length;
+  const una = function (n, a, b) { return n + ' ' + (n === 1 ? a : b); };
+  const asunto = 'Visor SAR · ' + una(pend.length, 'correo', 'correos') + ' por responder' + (urg ? ' (' + urg + ' para ahora)' : '');
+  const F = 'font-family:Barlow,Arial,Helvetica,sans-serif;', TINTA = '#10244A', GRIS = '#45536D', AZUL = '#1A3668', LINEA = '#DCE3EF';
+  const chip = { mal: 'background:#FDECEC;color:#B3161D;', ojo: 'background:#FFF3C4;color:#6B4E00;', normal: 'background:#E8EEF8;color:#1A3668;' };
+  const datos = function (c) {
+    const pide = unaLinea_(c.pide, 220);
+    return { de: unaLinea_(c.de || 'Sin remitente', 80), asunto: unaLinea_(String(c.asunto || '').replace(/^((re|rv|fw|fwd)\s*:\s*)+/i, ''), 110) || '(sin asunto)', pide: pide, plazo: plazoTexto_(c, hoy), espera: esperaTexto_(c.dias), ocs: (c.ocs || []).filter(function (o) { return String(c.asunto || '').toUpperCase().indexOf(o) < 0; }).slice(0, 2).join(', ') };
+  };
+  const cifra = function (n, t, rojo) { return '<td width="33%" valign="top" style="padding:0 4px;"><table role="presentation" width="100%" cellpadding="0" cellspacing="0" style="border:1px solid ' + LINEA + ';border-radius:12px 12px 12px 0;background:#FFFFFF;"><tr><td style="padding:12px 14px;' + F + '"><div style="font-size:30px;line-height:32px;font-weight:700;color:' + (rojo && n ? '#B3161D' : TINTA) + ';">' + Number(n) + '</div><div style="font-size:14px;line-height:18px;color:' + GRIS + ';">' + escHtml_(t) + '</div></td></tr></table></td>'; };
+  const titulo = function (t, n, x) { return '<tr><td style="padding:22px 24px 8px;' + F + '"><span style="font-size:18px;line-height:24px;font-weight:700;color:' + TINTA + ';">' + escHtml_(t) + '</span> <span style="font-size:15px;font-weight:700;color:' + AZUL + ';">' + Number(n) + '</span>' + (x ? '<div style="font-size:14px;line-height:19px;color:' + GRIS + ';">' + escHtml_(x) + '</div>' : '') + '</td></tr>'; };
+  const ficha = function (x, ahora) {
+    return '<tr><td style="padding:0 24px 8px;"><table role="presentation" width="100%" cellpadding="0" cellspacing="0" style="border:1px solid ' + LINEA + ';border-radius:12px 12px 12px 0;background:' + (ahora ? '#FFFFFF' : '#FAFBFD') + ';"><tr><td style="padding:12px 16px;' + F + 'color:' + TINTA + ';">'
+      + '<div style="font-size:16px;line-height:21px;font-weight:700;">' + escHtml_(x.de) + '</div>'
+      + '<div style="font-size:14px;line-height:19px;color:' + GRIS + ';">' + escHtml_(x.asunto) + '</div>'
+      + '<div style="font-size:15px;line-height:21px;padding:6px 0 8px;">' + (x.pide ? '«' + escHtml_(x.pide) + '»' : 'Dice que es urgente. Ábrelo para ver el detalle.') + '</div>'
+      + '<div style="font-size:14px;line-height:22px;color:' + GRIS + ';">' + (x.plazo ? '<span style="' + chip[x.plazo.nivel] + 'padding:3px 8px;border-radius:5px;font-weight:700;">' + escHtml_(x.plazo.t) + '</span> &nbsp;' : '') + escHtml_(x.espera) + (x.ocs ? ' &nbsp;|&nbsp; OC ' + escHtml_(x.ocs) : '') + '</div>'
+      + '</td></tr></table></td></tr>';
+  };
+  const renglon = function (a, b, der) { return '<tr><td style="padding:9px 0;border-top:1px solid ' + LINEA + ';' + F + 'font-size:15px;line-height:20px;color:' + TINTA + ';">' + (a ? '<b>' + escHtml_(a) + '</b><br>' : '') + '<span style="font-size:14px;color:' + (a ? GRIS : TINTA) + ';">' + escHtml_(b) + '</span></td><td align="right" valign="top" style="padding:9px 0 9px 12px;border-top:1px solid ' + LINEA + ';' + F + 'font-size:14px;line-height:20px;color:' + GRIS + ';white-space:nowrap;">' + escHtml_(der) + '</td></tr>'; };
+  const lista = function (h) { return '<tr><td style="padding:0 24px;"><table role="presentation" width="100%" cellpadding="0" cellspacing="0">' + h + '</table></td></tr>'; };
+  const boton = function (pad) { return '<tr><td style="padding:' + pad + ';"><table role="presentation" cellpadding="0" cellspacing="0"><tr><td style="background:' + AZUL + ';border-radius:9px 9px 9px 0;"><a href="' + URL_CORREOS_VISOR + '" style="display:inline-block;padding:13px 20px;' + F + 'font-size:16px;line-height:20px;font-weight:700;color:#FFFFFF;text-decoration:none;">Abrir Correos por atender</a></td></tr></table></td></tr>'; };
+  const texto = ['Correos por atender', fechaTexto_(hoy, true), '', 'Para ahora: ' + urg, 'Por responder: ' + pend.length, 'Conviene insistir: ' + insistir.length];
+  let filas = '';
+  (grupos || []).forEach(function (g) {
+    const l = muestra.filter(function (c) { return c.prioridad === g.n; }); if (!l.length) return;
+    const total = pend.filter(function (c) { return c.prioridad === g.n; }).length;
+    filas += titulo(g.t, total, g.x); texto.push('', g.t.toUpperCase() + ' (' + total + ')');
+    let renglones = '';   // «Puede esperar» va en lista corta: lo urgente es lo que debe verse
+    l.forEach(function (c) {
+      const x = datos(c), corto = g.n === 4 && !x.plazo;
+      if (corto) renglones += renglon(x.de, x.asunto, c.dias > 0 ? una(c.dias, 'día hábil', 'días hábiles') : 'Hoy'); else filas += ficha(x, g.n === 1);
+      texto.push('', '- ' + x.de + ' | ' + x.asunto, '  Qué piden: ' + (x.pide || 'dice que es urgente, ábrelo'), '  ' + (x.plazo ? x.plazo.t + ' | ' : '') + x.espera);
+    });
+    if (renglones) filas += lista(renglones);
+  });
+  if (resto > 0) { filas += '<tr><td style="padding:6px 24px 0;' + F + 'font-size:15px;line-height:21px;color:' + GRIS + ';">Y ' + una(resto, 'correo más', 'correos más') + ' en el Visor.</td></tr>'; texto.push('', 'Y ' + una(resto, 'correo más', 'correos más') + ' en el Visor.'); }
+  if (insistir.length) {
+    filas += titulo('Conviene insistir', insistir.length, 'Preguntamos y no han respondido'); texto.push('', 'CONVIENE INSISTIR (' + insistir.length + ')');
+    filas += lista(insistir.slice(0, 5).map(function (c) {
+      const x = datos(c), n = Number(c.dias) || 0; texto.push('- ' + x.asunto + ' (hace ' + una(n, 'día hábil', 'días hábiles') + ')');
+      return renglon('', x.asunto, una(n, 'día hábil', 'días hábiles'));
+    }).join(''));
+    if (insistir.length > 5) filas += '<tr><td style="padding:4px 24px 0;' + F + 'font-size:14px;color:' + GRIS + ';">Y ' + (insistir.length - 5) + ' más en el Visor.</td></tr>';
+  }
+  texto.push('', 'Abrir Correos por atender:', URL_CORREOS_VISOR);
+  const html = '<!DOCTYPE html><html lang="es"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><meta name="color-scheme" content="light"></head><body style="margin:0;padding:0;background:#F1F4F9;">'
+    + '<div style="display:none;max-height:0;overflow:hidden;">' + escHtml_(urg ? una(urg, 'correo necesita', 'correos necesitan') + ' respuesta hoy.' : 'Nada urgente por ahora.') + '</div>'
+    + '<table role="presentation" width="100%" cellpadding="0" cellspacing="0" style="background:#F1F4F9;"><tr><td align="center" style="padding:20px 10px;">'
+    + '<table role="presentation" width="100%" cellpadding="0" cellspacing="0" style="max-width:640px;background:#FFFFFF;border:1px solid #D3DCEA;border-radius:16px 16px 16px 0;">'
+    + '<tr><td style="padding:16px 24px;border-bottom:3px solid ' + AZUL + ';"><table role="presentation" width="100%" cellpadding="0" cellspacing="0"><tr>'
+    + '<td width="104" valign="middle"><img src="' + URL_LOGO + '" width="88" alt="SAR Elsa Romo" style="display:block;border:0;width:88px;height:auto;' + F + 'font-size:14px;color:' + AZUL + ';"></td>'
+    + '<td valign="middle" style="' + F + '"><div style="font-size:22px;line-height:27px;font-weight:700;color:' + TINTA + ';">Correos por atender</div><div style="font-size:15px;line-height:20px;color:' + GRIS + ';">' + escHtml_(fechaTexto_(hoy, true)) + '</div></td></tr></table></td></tr>'
+    + '<tr><td style="padding:18px 20px 0;"><table role="presentation" width="100%" cellpadding="0" cellspacing="0"><tr>' + cifra(urg, 'Para ahora', true) + cifra(pend.length, 'Por responder') + cifra(insistir.length, 'Conviene insistir') + '</tr></table></td></tr>'
+    + boton('16px 24px 0')
+    + filas
+    + '<tr><td style="padding:0 0 24px;font-size:0;line-height:0;">&nbsp;</td></tr>'
+    + '<tr><td style="padding:14px 24px;border-top:1px solid ' + LINEA + ';' + F + 'font-size:13px;line-height:18px;color:' + GRIS + ';">El Visor envía este resumen desde compras.sar los días hábiles en la mañana. Lo que marques como resuelto en el Visor no se repite.</td></tr>'
+    + '</table></td></tr></table></body></html>';
+  return { asunto: asunto, texto: texto.join('\n'), html: html, urgentes: urg };
+}
+function resumenPendientes_(ahoraOpt, prueba) {   // prueba: solo a compras.sar, cualquier día y sin gastar el envío de hoy
+  const rawDest = prueba ? 'compras.sar@cormumel.cl' : String(CORREO_AVISOS || '').trim();
   const destino = destinoAvisosValido_(rawDest);
   if (!destino) return { enviado: false, motivo: rawDest ? 'destinatario_no_permitido' : 'apagado' };
   const ahora = ahoraOpt ? new Date(ahoraOpt) : new Date();
   const wd = diaSemanaCL_(ahora);
-  if (wd === 'Sat' || wd === 'Sun') return { enviado: false, motivo: 'fin_de_semana' };
+  if (!prueba && (wd === 'Sat' || wd === 'Sun')) return { enviado: false, motivo: 'fin_de_semana' };
   const hoyCL = diaIsoCL_(ahora);
   const props = PropertiesService.getScriptProperties();
-  if (FERIADOS_CL.indexOf(hoyCL) >= 0) return { enviado: false, motivo: 'feriado' };
-  if (props.getProperty('AVISO_ULTIMO_DIA') === hoyCL) return { enviado: false, motivo: 'ya_enviado_hoy' };
+  if (!prueba && FERIADOS_CL.indexOf(hoyCL) >= 0) return { enviado: false, motivo: 'feriado' };
+  if (!prueba && props.getProperty('AVISO_ULTIMO_DIA') === hoyCL) return { enviado: false, motivo: 'ya_enviado_hoy' };
   const L = (typeof SAR_CorreoLectura !== 'undefined' && SAR_CorreoLectura) || (typeof globalThis !== 'undefined' && globalThis.SAR_CorreoLectura) || null;
   if (!L || !L.analizarHilo || !L.ordenar) return { enviado: false, motivo: 'sin_clasificador' };
   const b = bandeja_();
   const lock = LockService.getScriptLock();
   if (!lock.tryLock(5000)) return { enviado: false, motivo: 'ocupado' };
   try {
-    if (props.getProperty('AVISO_ULTIMO_DIA') === hoyCL) return { enviado: false, motivo: 'ya_enviado_hoy' };
+    if (!prueba && props.getProperty('AVISO_ULTIMO_DIA') === hoyCL) return { enviado: false, motivo: 'ya_enviado_hoy' };
     const ahoraIso = ahora.toISOString();
     const hilos = (b && Array.isArray(b.hilos)) ? b.hilos : [];
     const marcas = leerMarcas_();   // lo que ya resolvieron o dejaron en espera en el Visor no se repite
     const casos = L.ordenar(hilos.filter(function (h) { return h && Array.isArray(h.mensajes) && h.mensajes.length; }).map(function (h) { return L.analizarHilo(h, ahoraIso, marcas[h.hilo]); }));
     const pend = casos.filter(function (c) { return c.estado === 'RESPONDER'; }), insistir = casos.filter(function (c) { return c.estado === 'ESPERANDO' && c.insistir; });
     if (!pend.length && !insistir.length) return { enviado: false, motivo: 'sin_pendientes', total: 0 };
-    const urg = pend.filter(function (c) { return c.prioridad === 1; }).length;
-    const asunto = 'Visor SAR · ' + pend.length + ' correo' + (pend.length === 1 ? '' : 's') + ' por responder' + (urg ? ' (' + urg + ' para ahora)' : '');
-    const lineas = [
-      'Correos por atender (compras.sar) · ' + hoyCL,
-      'Por responder: ' + pend.length + (urg ? ' (' + urg + ' para ahora)' : ''),
-      ''
-    ];
-    pend.slice(0, 15).forEach(function (c, i) {
-      const pide = String(c.pide || c.porque || c.asunto || '').replace(/\s+/g, ' ').trim().slice(0, 180);
-      const de = String(c.de || 'Sin remitente').replace(/\s+/g, ' ').trim().slice(0, 80);
-      const plazo = c.plazo ? (c.vencido ? c.plazo + ' (vencido)' : c.plazo) : 'Sin plazo';
-      lineas.push((i + 1) + '. ' + (c.prioridad === 1 ? '[AHORA] ' : '') + 'De: ' + de + ' | Plazo: ' + plazo);
-      lineas.push('   Qué piden: ' + pide);
-    });
-    if (pend.length > 15) lineas.push('', '... y ' + (pend.length - 15) + ' correo(s) más en el Visor.');
-    if (insistir.length) { lineas.push('', 'No nos han respondido, conviene insistir: ' + insistir.length); insistir.slice(0, 5).forEach(function (c) { lineas.push('- ' + String(c.asunto).replace(/\s+/g, ' ').slice(0, 110) + ' (' + c.dias + ' días hábiles)'); }); }
-    lineas.push('', 'Abrir Correos por atender:', URL_CORREOS_VISOR);
-    MailApp.sendEmail(destino, asunto, lineas.join('\n'));
-    props.setProperty('AVISO_ULTIMO_DIA', hoyCL);
-    return { enviado: true, destino: destino, total: pend.length, urgentes: urg };
+    const m = armarResumen_(pend, insistir, hoyCL, L.PRIORIDADES);
+    MailApp.sendEmail(destino, (prueba ? 'Prueba · ' : '') + m.asunto, m.texto, { htmlBody: m.html, name: 'Visor SAR' });
+    if (!prueba) props.setProperty('AVISO_ULTIMO_DIA', hoyCL);
+    return { enviado: true, destino: destino, total: pend.length, urgentes: m.urgentes };
   } finally { lock.releaseLock(); }
 }
 function enviarResumenPendientes() { return resumenPendientes_(); }
+function probarResumen() { const r = resumenPendientes_(null, true); console.log(r.enviado ? 'Prueba enviada a ' + r.destino : 'No se envió: ' + r.motivo); return r; }
 
 function salida_(o) { return ContentService.createTextOutput(JSON.stringify(o)).setMimeType(ContentService.MimeType.JSON); }
 function doGet() { return salida_({ ok: true, servicio: 'bitacora', scriptVersion: SCRIPT_VERSION }); }

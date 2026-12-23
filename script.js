@@ -747,22 +747,27 @@ document.addEventListener('DOMContentLoaded', () => {
             if (window.cargarSelectEnfermeros) window.cargarSelectEnfermeros();
 
             // ==========================================
-            // AUTO-LOGOUT POR INACTIVIDAD (30 Minutos - SINGLETON)
+            // CIERRE POR INACTIVIDAD: 2 horas para todos (v21.373, pedido de Matías). Antes eran 30 minutos y dejaban de llegar los avisos.
+            // La sesión es una sola para todas las pestañas: se mira el último uso en cualquiera de ellas, para que una pestaña olvidada no saque a quien trabaja en otra.
             // ==========================================
             if (!window.inactivityListenersAttached) {
-                window.resetInactivityTimer = () => {
-                    if (window.inactivityTimeout) clearTimeout(window.inactivityTimeout);
-                    // 30 minutos = 1,800,000 ms
-                    window.inactivityTimeout = setTimeout(async () => {
-                        /* v21.231: sin conexión NO se cierra la sesión (no se podría volver a entrar y lo pendiente quedaría atrapado);
-                           con conexión, primero se envía lo pendiente de este usuario. */
-                        if (navigator.onLine === false || (window.SAR_Cola && window.SAR_Cola.pendientes().some(x => x.estado === 'pendiente' && (!x.por || x.por === (auth.currentUser && auth.currentUser.email))))) { console.warn('Inactividad: sesión abierta (sin conexión o con trabajo pendiente).'); window.resetInactivityTimer(); return; }
-                        if (window.SAR_enviarPendientes && !(await window.SAR_enviarPendientes(15000))) { window.resetInactivityTimer(); return; }
-                        console.warn("Cerrando sesión por inactividad prolongada (30m).");
-                        await signOut(auth);
-                        window.location.reload();
-                    }, 1800000);
+                const LIMITE_INACTIVO = 2 * 60 * 60 * 1000, CLAVE_USO = 'sar_ultimo_uso';
+                let anotado = 0;
+                const anotarUso = () => { const t = Date.now(); if (t - anotado < 20000) return; anotado = t; try { localStorage.setItem(CLAVE_USO, String(t)); } catch (e) { /* sin almacenamiento: vale solo esta pestaña */ } };
+                const ultimoUso = () => { let t = 0; try { t = Number(localStorage.getItem(CLAVE_USO)) || 0; } catch (e) { /* sigue */ } return Math.max(anotado, t <= Date.now() ? t : 0); };
+                const programarCierre = (ms) => { if (window.inactivityTimeout) clearTimeout(window.inactivityTimeout); window.inactivityTimeout = setTimeout(alVencer, ms); };
+                const alVencer = async () => {
+                    const falta = LIMITE_INACTIVO - (Date.now() - ultimoUso());
+                    if (falta > 1000) { programarCierre(falta); return; }
+                    /* v21.231: sin conexión NO se cierra la sesión (no se podría volver a entrar y lo pendiente quedaría atrapado);
+                       con conexión, primero se envía lo pendiente de este usuario. */
+                    if (navigator.onLine === false || (window.SAR_Cola && window.SAR_Cola.pendientes().some(x => x.estado === 'pendiente' && (!x.por || x.por === (auth.currentUser && auth.currentUser.email))))) { console.warn('Inactividad: sesión abierta (sin conexión o con trabajo pendiente).'); programarCierre(LIMITE_INACTIVO); return; }
+                    if (window.SAR_enviarPendientes && !(await window.SAR_enviarPendientes(15000))) { programarCierre(LIMITE_INACTIVO); return; }
+                    console.warn('Cerrando sesión por inactividad prolongada (2 horas).');
+                    await signOut(auth);
+                    window.location.reload();
                 };
+                window.resetInactivityTimer = () => { anotarUso(); programarCierre(LIMITE_INACTIVO); };
 
                 ['mousemove', 'keydown', 'touchstart', 'scroll', 'click'].forEach(evt => {
                     document.addEventListener(evt, window.resetInactivityTimer, { passive: true });

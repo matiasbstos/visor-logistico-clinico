@@ -65,8 +65,8 @@
                 { t: 'Abre el correo', x: 'Al lado ves qué piden y la conversación. «Responder en Gmail» abre esa misma conversación; el Visor no envía la respuesta.' },
                 { t: 'Marca cómo quedó', x: '«Resuelto» lo saca de la lista, «Espero a otro» lo deja en seguimiento y «Recordar mañana» lo trae de vuelta. Si llega un correo nuevo, vuelve solo.' },
                 { t: 'Corrige o busca', x: 'La prioridad es una sugerencia: puedes cambiarla, poner otra fecha o dejar una nota. Para encontrar uno, escribe la orden, el proveedor o una palabra. «Buscar ahora» no espera los 15 minutos.' },
-                { t: 'Activa el aviso en tu computador', x: 'Toca «Avisarme en este equipo» y acepta el permiso. Suena y aparece aunque Chrome esté minimizado, mientras el Visor siga abierto en una pestaña. Se activa en cada computador.' },
-                { t: 'Recibe el resumen de la mañana', x: 'A las 08:30 de los días hábiles llega un correo con lo que falta responder. Si no hay nada pendiente, no llega.' }
+                { t: 'Activa el aviso en tu computador', x: 'Toca «Avisarme en este equipo» y acepta el permiso. Suena y aparece aunque Chrome esté minimizado, mientras el Visor siga abierto en una pestaña. La sesión se cierra tras 2 horas sin uso y ahí dejan de llegar. Se activa en cada computador.' },
+                { t: 'Recibe el resumen de la mañana', x: 'Cerca de las 08:30 de los días hábiles llega un correo con lo que falta responder: primero lo de ahora, con su plazo, y al final a quién conviene insistir. Si no hay nada pendiente, no llega.' }
             ]
         },
         {
@@ -92,6 +92,7 @@
                 { t: 'Pégalo en la cuenta de compras', x: 'Con la cuenta compras.sar abre script.google.com, entra al proyecto y reemplaza todo el código por el nuevo.' },
                 { t: 'Ejecuta «instalar»', x: 'Google pide permisos la primera vez. Acéptalos con la cuenta de compras.' },
                 { t: 'Publica la versión', x: 'Implementar → Administrar implementaciones → Editar → Nueva versión → Implementar. La dirección no cambia. Después vuelve a «Configurar» en el Visor y toca «Guardar y revisar».' },
+                { t: 'Mira cómo llega el resumen', x: 'En el script elige «probarResumen» y toca «Ejecutar». Llega una prueba solo a compras.sar, sin esperar a mañana.' },
                 { t: 'Comprueba', x: 'Vuelve a Correos por atender y toca «Buscar ahora». Arriba debe decir que se revisó recién.' }
             ]
         },

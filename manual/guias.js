@@ -44,10 +44,10 @@
             id: 'seguimiento-oc', titulo: 'Seguir una orden de compra', categoria: 'Comprar y seguir órdenes', version: '21.374',
             resumen: 'En qué va cada orden y qué toca hacer ahora.',
             ofrece: ['Lo atrasado aparece primero.', 'Cada orden muestra su recorrido completo, con fechas.', 'Las fechas y la multa se calculan con la orden y los correos.'],
-            claves: 'OC seguimiento estado plazo prórroga nuevo plazo multa atraso fecha estimada bitácora comentario recepción conforme PDF discrepancia incidencia',
+            claves: 'OC adjuntos archivos correo seguimiento estado plazo prórroga nuevo plazo multa atraso fecha estimada bitácora comentario recepción conforme PDF discrepancia incidencia',
             vistaPrincipal: 'view-seguimiento-oc', vistas: ['view-seguimiento-oc'],
             pasos: [
-                { t: 'Ingresa la orden', x: 'Con «Ingresar desde PDF» el Visor lee la orden y tú revisas los datos antes de guardar. En «Otras formas» están las demás opciones.' },
+                { t: 'Ingresa la orden', x: 'Con «Ingresar desde PDF» el Visor lee la orden, busca los demás archivos en el correo y completa plazos y aceptación. Revisa, cambia o quita lo que no corresponda antes de guardar.' },
                 { t: 'Abre una orden', x: 'Los números y las pestañas de arriba filtran la lista. Al abrir una orden, al lado de su número está el botón de lo que toca ahora; «Más» tiene lo demás.', img: 'seguimiento-oc-1.webp' },
                 { t: 'Mira el resultado y las fechas', x: 'La primera frase dice si va a tiempo, si está atrasada o si hay multa que ver. Bajo el recorrido están las fechas que debe cumplir y de dónde salen.' },
                 { t: 'Si pidieron más tiempo', x: 'El Visor busca el pedido y la respuesta en los correos. Si se aceptó, cuenta el atraso desde la nueva fecha: revisa los respaldos y toca «Confirmar nuevo plazo». Si nadie respondió, sigue el plazo original. También puedes registrarlo en «Más».' },
@@ -63,7 +63,7 @@
             vistaPrincipal: 'view-oxigeno', vistas: ['view-oxigeno'],
             pasos: [
                 { t: 'Ingresa la guía o factura', x: 'En «Facturación y Presupuesto», toca «Ingresar Factura / Guía». Si todavía no tienes el documento, usa «Llegada de cilindros» en «Balones y Préstamos».' },
-                { t: 'Copia los que llegan', x: 'Escribe o escanea cada código y toca «Agregar». También puedes pegar varios. Parten como llenos; cambia el estado si alguno viene vacío.' },
+                { t: 'Copia los que llegan', x: 'Pon la cantidad de la hoja y qué envase es. Después escribe o escanea cada código, o pega varios. Parten como llenos; cambia el estado si alguno viene vacío.' },
                 { t: 'Copia los que se van', x: 'Los vacíos que ya están en el SAR aparecen como botones: toca los que se lleva el proveedor. Marca «Del SAR» si el cilindro es propio.' },
                 { t: 'Revisa los avisos', x: 'En rojo hay que corregir o quitar. En café, revisa: puede ser un código mal copiado que se parece a otro.' },
                 { t: 'Guarda e imprime', x: 'Se guarda todo junto. Después toca «Imprimir las etiquetas» y, si corresponde, «Recepción conforme».' }

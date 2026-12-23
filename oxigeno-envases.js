@@ -32,7 +32,7 @@
         const idx = new Map(), par = new Map(); (equipos || []).forEach(e => { const k = clave(e.serie); if (!idx.has(k)) idx.set(k, e); const p = parecida(e.serie); if (!par.has(p)) par.set(p, e); });
         const dentro = new Set((llegan || []).map(x => clave(x.codigo))), fuera = new Set((seVan || []).map(x => clave(x.codigo))), usadas = new Set();
         const una = (f, sale) => {
-            const k = clave(f.codigo), e = idx.get(k) || null, est = e ? e.estado : '', base = { k, sale, codigo: f.codigo, estado: f.estado === 'VACIO' ? 'VACIO' : 'LLENO', propio: !!f.propio, equipo: e };
+            const k = clave(f.codigo), e = idx.get(k) || null, est = e ? e.estado : '', base = { k, sale, codigo: f.codigo, estado: f.estado === 'VACIO' ? 'VACIO' : 'LLENO', propio: !!f.propio, gas: f.gas || '', capacidad: f.capacidad || '', equipo: e };
             const mal = (texto) => ({ ...base, nivel: 'error', texto }), clv = (sale ? 'S' : 'L') + k; if (usadas.has(clv)) return mal('Está repetido.'); usadas.add(clv);
             if (dentro.has(k) && fuera.has(k)) return mal('Está en las dos listas: llega y se va.');
             if (e && est === 'PRESTADO') return mal(`Figura entregado a ${e.prestadoA || e.ubicacion || 'otro centro'}. Registra primero su devolución.`);
@@ -48,8 +48,8 @@
     /** Puro. Cambios y eventos de una fila ya planificada. */
     function efectos(f, d) {
         const doc = { proveedor: d.proveedor || '', documento: d.documento || '', control: d.control || '' }, e = f.equipo || {}, pie = [d.documento ? d.documento : '', d.control ? `control de envases ${d.control}` : ''].filter(Boolean).join(', '), det = (t) => pie ? `${t} (${pie})` : t;
-        const ev = (tipo, detalle, a, b, lugar) => ({ tipo, fecha: d.fecha, detalle: det(detalle), ...doc, estadoAnterior: a, estadoNuevo: b, ubicacion: lugar }), prov = d.proveedor || 'Proveedor', comun = { ultimoDocumento: d.documento || '', ...(f.propio ? { propio: true } : {}), ...(d.proveedor && !f.propio ? { proveedor: d.proveedor } : {}) };
-        const nuevo = (estado, ubicacion) => ({ serie: f.codigo, tipo: 'Oxígeno portátil', gas: d.gas, capacidad: d.capacidad, estado, ubicacion, prestadoA: '', recargas: 0, ultimaRecarga: estado === 'LLENO' ? d.fecha : '', proveedor: d.proveedor || '', observacion: '', propio: !!f.propio, ultimoDocumento: d.documento || '' });
+        const ev = (tipo, detalle, a, b, lugar) => ({ tipo, fecha: d.fecha, detalle: det(detalle), ...doc, estadoAnterior: a, estadoNuevo: b, ubicacion: lugar }), prov = d.proveedor || 'Proveedor', comun = { ultimoDocumento: d.documento || '', ...(f.propio ? { propio: true } : {}), ...(d.proveedor && !f.propio ? { proveedor: d.proveedor } : {}), ...(f.equipo && !f.equipo.capacidad && (f.capacidad || d.capacidad) ? { capacidad: f.capacidad || d.capacidad } : {}) };
+        const nuevo = (estado, ubicacion) => ({ serie: f.codigo, tipo: 'Oxígeno portátil', gas: f.gas || d.gas, capacidad: f.capacidad || d.capacidad, estado, ubicacion, prestadoA: '', recargas: 0, ultimaRecarga: estado === 'LLENO' ? d.fecha : '', proveedor: d.proveedor || '', observacion: '', propio: !!f.propio, ultimoDocumento: d.documento || '' });
         if (f.accion === 'ALTA') return { nuevo: nuevo(f.estado, SEDE), eventos: [ev('ALTA', `Llegó ${f.estado === 'LLENO' ? 'lleno' : 'vacío'}`, '', f.estado, SEDE)] };
         if (f.accion === 'ALTA_Y_SALE') return { nuevo: nuevo('EN_RECARGA', prov), eventos: [ev('ALTA', 'Estaba en el SAR sin registrar', '', f.estado, SEDE), ev('ENVIO_RECARGA', `Se fue ${f.estado === 'LLENO' ? 'lleno' : 'vacío'}`, f.estado, 'EN_RECARGA', prov)] };
         if (f.accion === 'SALE') return { cambios: { estado: 'EN_RECARGA', ubicacion: prov, prestadoA: '', ...comun }, eventos: [ev('ENVIO_RECARGA', `Se fue ${f.estado === 'LLENO' ? 'lleno' : 'vacío'}`, e.estado, 'EN_RECARGA', prov)] };
@@ -63,15 +63,42 @@
     function preparar(d) {
         const f = fs(), col = f.collection(db(), 'Equipos_Oxigeno'), plan = planificar(d.equipos, d.llegan, d.seVan), total = plan.filas.length; if (!total) return null;
         if (plan.errores) throw new Error('Hay cilindros con problemas: corrígelos o quítalos.'); if (total > TOPE) throw new Error(`Son ${total} cilindros. Guarda hasta ${TOPE} por vez.`);
-        if (plan.filas.some(x => x.accion === 'ALTA' || x.accion === 'ALTA_Y_SALE') && !d.capacidad) throw new Error('Indica la capacidad de los cilindros nuevos.');
-        const ctrRef = d.control ? f.doc(f.collection(db(), 'Contadores'), `oxi-envases-${slug(d.proveedor).slice(0, 30)}-${slug(d.control)}`) : null;
-        const refs = plan.filas.map(x => ({ id: x.equipo ? x.equipo.id : slug(x.codigo) })).map(x => ({ ...x, ref: f.doc(col, x.id) })); let fin = null;
+        const sinCap = plan.filas.find(x => /^ALTA/.test(x.accion) && !x.capacidad && !d.capacidad); if (sinCap) throw new Error(`Indica qué envase es el cilindro ${sinCap.codigo}: falta la capacidad.`);
+        const ctrClave = clave(d.control).toLowerCase();
+        const ctrRef = ctrClave ? f.doc(f.collection(db(), 'Contadores'), `oxi-envases-${slug(d.proveedor).slice(0, 30)}-${ctrClave}`) : null;
+        const ocupados = new Set((d.equipos || []).map(e => e && e.id).filter(Boolean));
+        const idLibre = (cod) => { const b = (slug(cod) || clave(cod).toLowerCase()).slice(0, 56); if (!ocupados.has(b)) return b; let k = 2; while (ocupados.has(`${b}-${k}`)) k++; return `${b}-${k}`; };
+        const refs = plan.filas.map(x => {
+            const id = x.equipo ? x.equipo.id : idLibre(x.codigo); ocupados.add(id);
+            const altId = !x.equipo ? clave(x.codigo).toLowerCase().slice(0, 60) : '';
+            const altRef = altId && altId !== id && !ocupados.has(altId) ? f.doc(col, altId) : null;
+            return { id, ref: f.doc(col, id), altId, altRef };
+        }); let fin = null;
         return {
             async leer(tx) {
                 if (ctrRef) { const c = await tx.get(ctrRef); if (c.exists()) throw new Error(`El control de envases ${d.control} ya está registrado (${(c.data() || {}).documento || 'sin documento'}).`); }
-                const vivos = []; for (const r of refs) { const s = await tx.get(r.ref); if (s.exists()) vivos.push({ id: r.id, ...s.data() }); }
-                fin = planificar(vivos, d.llegan, d.seVan); const m = fin.filas.find((x, i) => x.nivel === 'error' || x.accion !== plan.filas[i].accion);
+                const vivos = [], vistos = new Set();
+                for (let i = 0; i < refs.length; i++) {
+                    const r = refs[i], pf = plan.filas[i], esNuevo = pf.accion === 'ALTA' || pf.accion === 'ALTA_Y_SALE';
+                    const s = await tx.get(r.ref);
+                    if (s.exists()) {
+                        const dt = s.data() || {};
+                        if (esNuevo && clave(dt.serie) !== pf.k) throw new Error(`El cilindro ${pf.codigo} no se puede guardar en ${r.id} porque ya existe ${dt.serie || r.id}. Recarga la lista e inténtalo de nuevo.`);
+                        if (!vistos.has(r.id)) { vivos.push({ id: r.id, ...dt }); vistos.add(r.id); }
+                    }
+                    if (r.altRef) {
+                        const a = await tx.get(r.altRef);
+                        if (a.exists() && clave((a.data() || {}).serie) === pf.k && !vistos.has(r.altId)) { vivos.push({ id: r.altId, ...a.data() }); vistos.add(r.altId); }
+                    }
+                }
+                fin = planificar(vivos, d.llegan, d.seVan);
+                const m = fin.filas.find((x, i) => x.nivel === 'error' || x.accion !== plan.filas[i].accion);
                 if (m) throw new Error(`El cilindro ${m.codigo} cambió mientras llenabas esto: ${m.texto} Revisa la lista y guarda de nuevo.`);
+                if (d.documento) {
+                    const docK = clave(d.documento);
+                    const dup = fin.filas.find(x => !x.sale && x.equipo && x.equipo.estado === 'LLENO' && x.equipo.ultimoDocumento && clave(x.equipo.ultimoDocumento) === docK);
+                    if (dup) throw new Error(`El cilindro ${dup.codigo} ya fue registrado en ${d.documento}.`);
+                }
             },
             escribir(tx) {
                 fin.filas.forEach((x, i) => {
@@ -81,7 +108,7 @@
                 if (ctrRef) tx.set(ctrRef, { tipo: 'oxi-envases', control: d.control, proveedor: d.proveedor || '', documento: d.documento || '', fecha: d.fecha, llegan: plan.llegan, seVan: plan.seVan, usuario: usuario(), updatedAt: f.serverTimestamp() });
             },
             resumen: { control: d.control || '', fecha: d.fecha, llegan: plan.filas.filter(x => !x.sale).map(x => ({ serie: x.equipo ? x.equipo.serie : x.codigo, estado: x.estado, propio: x.propio })), seVan: plan.filas.filter(x => x.sale).map(x => ({ serie: x.equipo ? x.equipo.serie : x.codigo, estado: x.estado, propio: x.propio })) },
-            etiquetas: plan.filas.map((x, i) => ({ x, i })).filter(o => !o.x.sale).map(({ x, i }) => ({ id: refs[i].id, serie: x.equipo ? x.equipo.serie : x.codigo, gas: (x.equipo && x.equipo.gas) || d.gas, capacidad: (x.equipo && x.equipo.capacidad) || d.capacidad, proveedor: d.proveedor || '', estado: x.estado, ultimaRecarga: d.fecha }))
+            etiquetas: plan.filas.map((x, i) => ({ x, i })).filter(o => !o.x.sale).map(({ x, i }) => ({ id: refs[i].id, serie: x.equipo ? x.equipo.serie : x.codigo, gas: (x.equipo && x.equipo.gas) || x.gas || d.gas, capacidad: (x.equipo && x.equipo.capacidad) || x.capacidad || d.capacidad, proveedor: d.proveedor || '', estado: x.estado, ultimaRecarga: x.estado === 'LLENO' ? d.fecha : ((x.equipo && x.equipo.ultimaRecarga) || '') }))
         };
     }
 
@@ -89,13 +116,18 @@
     const CAPS = ['0,5 m³', '1 m³', '2 m³', '3 m³', '5 m³', '6 m³', '10 m³'];
     /** Dibuja el apartado dentro de host. Devuelve { listo, datos(extra), hay() }. */
     function panel(host, op) {
-        op = op || {}; const st = { llegan: [], seVan: [], equipos: [], cargado: false, error: '' }, q = (s) => host.querySelector(s), gases = (O() && O().GASES) || ['Oxígeno medicinal'];
+        op = op || {}; const st = { llegan: [], seVan: [], equipos: [], cargado: false, error: '' }, q = (s) => host.querySelector(s), gases = [...new Set(((O() && O().GASES) || ['Oxígeno medicinal']).concat(['Nitrógeno', 'CO2', 'Argón', 'Acetileno', 'Gas MIG']))];
         host.innerHTML = `<div class="oxe"><div class="oxe-cab"><div><h4>Cilindros que llegan y que se van</h4><p>Copia los códigos de la hoja «Control de envases». Si no hubo cilindros, déjalo vacío.</p></div><b class="oxe-tot" id="oxe-tot" aria-live="polite"></b></div>
             <div class="oxe-datos"><label class="act-l">N° de control de envases<input id="oxe-control" autocomplete="off" inputmode="numeric" placeholder="Ej: 020042"></label><label class="act-l">Fecha<input id="oxe-fecha" type="date" value="${esc(hoy())}" max="${esc(hoy())}"></label>
-                <label class="act-l">Gas de los nuevos<select id="oxe-gas">${gases.map(g => `<option>${esc(g)}</option>`).join('')}</select></label><label class="act-l">Capacidad de los nuevos<select id="oxe-cap"><option value="">Elegir</option>${CAPS.map(c => `<option>${esc(c)}</option>`).join('')}</select></label></div>
-            <div class="oxe-cols">${[['llegan', 'Llegan', 'LLENO', 'ph-arrow-down'], ['seVan', 'Se van', 'VACIO', 'ph-arrow-up']].map(([k, t, e, i]) => `<section class="oxe-col" data-lado="${esc(k)}"><h5><i class="ph-bold ${esc(i)}" aria-hidden="true"></i> ${esc(t)} <b data-n></b></h5>
+                </div>
+            <div class="oxe-env"><b>¿Qué envase es?</b><label class="act-l">Gas<select id="oxe-gas">${gases.map(g => `<option>${esc(g)}</option>`).join('')}</select></label><label class="act-l">Capacidad<input id="oxe-cap" list="oxe-caps" autocomplete="off" placeholder="Ej: 6 m³"><datalist id="oxe-caps">${CAPS.map(c => `<option value="${esc(c)}">`).join('')}</datalist></label><p>Vale para todos los cilindros nuevos. Si uno es distinto, cámbialo en su línea.</p></div>
+            <div class="oxe-cols">${[['llegan', 'Llegan', 'LLENO', 'ph-arrow-down'], ['seVan', 'Se van', 'VACIO', 'ph-arrow-up']].map(([k, t, e, i]) => `<section class="oxe-col" data-lado="${esc(k)}"><h5><i class="ph-bold ${esc(i)}" aria-hidden="true"></i> ${esc(t)} <b data-n></b><label>Cantidad en la hoja<input data-cant type="number" min="0" max="60" step="1" inputmode="numeric"></label></h5><p class="oxe-cuadra" data-cuadra></p>
                 <div class="oxe-add"><input data-cod autocomplete="off" autocapitalize="characters" spellcheck="false" aria-label="Código de un cilindro: ${esc(t)}" placeholder="Escribe o escanea el código"><button type="button" class="btn btn-outline" data-agregar="${esc(e)}">Agregar</button></div><div data-rapidos></div><ul data-lista></ul></section>`).join('')}</div></div>`;
-        const col = (k) => host.querySelector(`[data-lado="${k}"]`);
+        const col = (k) => host.querySelector(`[data-lado="${k}"]`), capDe = (t) => (O() && O().normCap ? O().normCap(t) : String(t || '').trim());
+        /** Compara lo anotado con la cantidad que dice la hoja. { ok, texto } */
+        const cuadra = (k) => { const v = col(k).querySelector('[data-cant]').value, n = st[k].length; if (v === '') return { ok: true, texto: '' }; const h = Number(v); return h === n ? { ok: true, texto: n ? `Cuadra con la hoja: ${n}.` : '' } : { ok: false, texto: h > n ? `La hoja dice ${h}: ${h - n === 1 ? 'falta 1' : `faltan ${h - n}`} por anotar.` : `La hoja dice ${h} y anotaste ${n}: ${n - h === 1 ? 'sobra 1' : `sobran ${n - h}`}.` }; };
+        const pintarCuadra = (k) => { const r = cuadra(k), e = col(k).querySelector('[data-cuadra]'); e.textContent = r.texto; e.className = `oxe-cuadra ${r.ok ? 'oxe-cuadra--ok' : 'oxe-cuadra--mal'}`; };
+        const opcs = (l, v) => [...new Set(l.concat(v).filter(Boolean))].map(x => `<option${x === v ? ' selected' : ''}>${esc(x)}</option>`).join('');
         function pintar() {
             const p = planificar(st.equipos, st.llegan, st.seVan), n = (x, a, b) => `${Number(x)} ${x === 1 ? a : b}`;
             q('#oxe-tot').textContent = p.filas.length ? `${n(p.llegan, 'llega', 'llegan')}, ${n(p.seVan, 'se va', 'se van')}` : '';
@@ -103,7 +135,7 @@
                 const c = col(k), l = p.filas.filter(f => f.sale === (k === 'seVan')); c.querySelector('[data-n]').textContent = l.length || '';
                 c.querySelector('[data-lista]').innerHTML = l.map((f, i) => `<li class="oxe-f oxe-f--${esc(f.nivel)}"><div class="oxe-f1"><b>${esc(f.equipo ? f.equipo.serie : f.codigo)}</b>
                     <select data-est="${Number(i)}" aria-label="Estado de ${esc(f.codigo)}"><option value="LLENO"${f.estado === 'LLENO' ? ' selected' : ''}>Lleno</option><option value="VACIO"${f.estado === 'VACIO' ? ' selected' : ''}>Vacío</option></select>
-                    <label><input type="checkbox" data-propio="${Number(i)}"${f.propio ? ' checked' : ''}> Del SAR</label><button type="button" data-quitar="${Number(i)}" aria-label="Quitar ${esc(f.codigo)}">×</button></div><small>${st.cargado ? esc(f.texto) : esc(st.error || 'Buscando en el registro…')}</small></li>`).join('');
+                    <label><input type="checkbox" data-propio="${Number(i)}"${f.propio ? ' checked' : ''}> Del SAR</label><button type="button" data-quitar="${Number(i)}" aria-label="Quitar ${esc(f.codigo)}">×</button></div>${f.equipo ? `<span class="oxe-e">${esc([f.equipo.gas || 'Oxígeno medicinal', f.equipo.capacidad].filter(Boolean).join(', '))}</span>` : st.cargado && f.nivel !== 'error' ? `<div class="oxe-e"><select data-gas="${Number(i)}" aria-label="Gas de ${esc(f.codigo)}">${/* guardian-ok: opcs escapa */ opcs(gases, f.gas || q('#oxe-gas').value)}</select><select data-cap="${Number(i)}" aria-label="Capacidad de ${esc(f.codigo)}"><option value="">¿Capacidad?</option>${/* guardian-ok: opcs escapa */ opcs(CAPS, f.capacidad || capDe(q('#oxe-cap').value))}</select></div>` : ''}<small>${st.cargado ? esc(f.texto) : esc(st.error || 'Buscando en el registro…')}</small></li>`).join(''); pintarCuadra(k);
             });
             const en = new Set(st.llegan.concat(st.seVan).map(x => clave(x.codigo))), vac = st.equipos.filter(e => e.estado === 'VACIO' && !en.has(clave(e.serie))).slice(0, 30);
             col('seVan').querySelector('[data-rapidos]').innerHTML = vac.length ? `<div class="oxe-rap"><span>Vacíos en el SAR:</span>${vac.map(e => `<button type="button" data-rapido="${esc(e.id)}">${esc(e.serie)}</button>`).join('')}</div>` : '';
@@ -117,20 +149,23 @@
             const c = col(k), inp = c.querySelector('[data-cod]'), est = c.querySelector('[data-agregar]').dataset.agregar, ok = () => { if (agregar(k, inp.value, est)) inp.value = ''; inp.focus(); };
             c.querySelector('[data-agregar]').addEventListener('click', ok); inp.addEventListener('keydown', (e) => { if (e.key === 'Enter') { e.preventDefault(); ok(); } });
             inp.addEventListener('paste', (e) => { const t = (e.clipboardData || { getData: () => '' }).getData('text'); if (/[\n\t,;]/.test(t)) { e.preventDefault(); agregar(k, t, est); inp.value = ''; } });
-            c.addEventListener('change', (e) => { const s = e.target; if (s.dataset.est != null) { st[k][s.dataset.est].estado = s.value; pintar(); } else if (s.dataset.propio != null) st[k][s.dataset.propio].propio = s.checked; });
+            c.addEventListener('change', (e) => { const s = e.target; if (s.dataset.est != null) { st[k][s.dataset.est].estado = s.value; pintar(); } else if (s.dataset.propio != null) st[k][s.dataset.propio].propio = s.checked; else if (s.dataset.gas != null) st[k][s.dataset.gas].gas = s.value; else if (s.dataset.cap != null) st[k][s.dataset.cap].capacidad = s.value; });
+            c.querySelector('[data-cant]').addEventListener('input', () => pintarCuadra(k));
             c.addEventListener('click', (e) => { const b = e.target.closest('button'); if (!b) return; if (b.dataset.quitar != null) { st[k].splice(Number(b.dataset.quitar), 1); pintar(); } else if (b.dataset.rapido) { const x = st.equipos.find(y => y.id === b.dataset.rapido); if (x) agregar(k, x.serie, 'VACIO'); } });
         });
         async function cargar() { try { st.equipos = await (op.traer || traerEquipos)(); st.cargado = true; st.error = ''; st.llegan.concat(st.seVan).forEach(f => { const e = st.equipos.find(x => clave(x.serie) === clave(f.codigo)); if (e && e.propio) f.propio = true; }); } catch (e) { st.cargado = false; st.error = 'No se pudo leer el registro de cilindros.'; } pintar(); }
+        ['#oxe-gas', '#oxe-cap'].forEach(x => q(x).addEventListener('change', pintar));
         pintar(); const listo = cargar();
         return {
             listo, recargar: cargar, hay: () => st.llegan.length + st.seVan.length > 0,
             /** Datos listos para preparar(). Si quedó un código escrito sin agregar, lo dice: no se pierde en silencio. */
             datos(extra) {
                 const suelto = [...host.querySelectorAll('[data-cod]')].map(i => i.value.trim()).find(Boolean); if (suelto) throw new Error(`Falta agregar el código ${suelto} (o bórralo).`);
-                if (!this.hay()) { if (q('#oxe-control').value.trim()) throw new Error('Escribiste el N° de control de envases, pero ningún cilindro.'); return null; }
+                if (!this.hay()) { const c0 = ['llegan', 'seVan'].map(cuadra).find(r => !r.ok); if (c0) throw new Error(`Cilindros: ${c0.texto}`); if (q('#oxe-control').value.trim()) throw new Error('Escribiste el N° de control de envases, pero ningún cilindro.'); return null; }
                 if (!st.cargado) throw new Error('No se pudo leer el registro de cilindros. Revisa la conexión e inténtalo de nuevo.');
+                [['llegan', 'que llegan'], ['seVan', 'que se van']].forEach(([k, t]) => { const r = cuadra(k); if (!r.ok) throw new Error(`Cilindros ${t}: ${r.texto} Complétalos o corrige la cantidad.`); });
                 const fecha = q('#oxe-fecha').value; if (!/^\d{4}-\d{2}-\d{2}$/.test(fecha) || fecha > hoy()) throw new Error('Revisa la fecha de los cilindros: debe ser hoy o antes.');
-                return { equipos: st.equipos, llegan: st.llegan.map(x => ({ ...x })), seVan: st.seVan.map(x => ({ ...x })), control: q('#oxe-control').value.trim(), fecha, gas: q('#oxe-gas').value, capacidad: q('#oxe-cap').value, ...(extra || {}) };
+                return { equipos: st.equipos, llegan: st.llegan.map(x => ({ ...x })), seVan: st.seVan.map(x => ({ ...x })), control: q('#oxe-control').value.trim(), fecha, gas: q('#oxe-gas').value, capacidad: capDe(q('#oxe-cap').value), ...(extra || {}) };
             }
         };
     }

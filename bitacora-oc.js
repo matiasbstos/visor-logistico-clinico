@@ -82,9 +82,9 @@
     const refCfg = () => fs().doc(fs().collection(db(), 'Contadores'), 'config-bitacora');
     async function cargarCfg() { try { const s = await (window.SAR_PerfilRol ? window.SAR_PerfilRol.leerDoc(fs(), db(), refCfg()) : fs().getDoc(refCfg())); cfg = s.exists() ? { url: s.data().url || '', token: s.data().token || '' } : { url: '', token: '' }; } catch (e) { /* sin config */ } }
     async function cargarOrdenes() { const sn = await fs().getDocs(fs().query(fs().collection(db(), 'Seguimiento_OC'), fs().limit(500))); ordenes = []; sn.forEach(d => ordenes.push({ id: d.id, ...d.data() })); }
-    async function llamar(accion) {
+    async function llamar(accion, extra) {
         if (!cfg.url || !cfg.token) throw new Error('Falta configurar el script de la bitácora.');
-        const r = await fetch(cfg.url, { method: 'POST', headers: { 'Content-Type': 'text/plain;charset=utf-8' }, body: JSON.stringify({ token: cfg.token, accion }) });
+        const r = await fetch(cfg.url, { method: 'POST', headers: { 'Content-Type': 'text/plain;charset=utf-8' }, body: JSON.stringify({ ...(extra || {}), token: cfg.token, accion }) });
         const j = await r.json(); if (!j || !j.ok) throw new Error((j && j.error) === 'token' ? 'El token no coincide con el del script.' : ((j && j.error) || 'El script no respondió bien.'));
         return j;
     }
@@ -934,6 +934,18 @@ function probarResumen() { const r = resumenPendientes_(null, true); console.log
 
 function salida_(o) { return ContentService.createTextOutput(JSON.stringify(o)).setMimeType(ContentService.MimeType.JSON); }
 function doGet() { return salida_({ ok: true, servicio: 'bitacora', scriptVersion: SCRIPT_VERSION }); }
+// Entrega un archivo adjunto de un correo que ya está en la bitácora. Solo PDF, Excel o imagen, de un mensaje conocido y con el nombre exacto: no permite leer cualquier correo.
+const MAX_ADJUNTO = 12 * 1024 * 1024;
+function adjunto_(id, nombre) {
+  id = String(id || ''); nombre = String(nombre || '');
+  if (!/^[0-9a-f]{8,32}$/i.test(id) || !/\.(pdf|xlsx?|jpe?g|png)$/i.test(nombre)) return { ok: false, error: 'archivo no permitido' };
+  const d = leer_(), es = function (e) { return e.id === id && (e.adjuntos || []).indexOf(nombre) >= 0; };
+  if (!d.sueltos.some(es) && !Object.keys(d.ocs).some(function (k) { return d.ocs[k].eventos.some(es); })) return { ok: false, error: 'ese archivo no está en la bitácora' };
+  const m = GmailApp.getMessageById(id), a = m ? m.getAttachments({ includeInlineImages: false }).filter(function (x) { return x.getName() === nombre; })[0] : null;
+  if (!a) return { ok: false, error: 'el correo ya no tiene ese archivo' };
+  if (a.getSize() > MAX_ADJUNTO) return { ok: false, error: 'el archivo pesa más de 12 MB' };
+  return { ok: true, scriptVersion: SCRIPT_VERSION, nombre: nombre, mime: a.getContentType() || '', datos: Utilities.base64Encode(a.getBytes()) };
+}
 function doPost(e) {
   try {
     const p = JSON.parse(e.postData.contents);
@@ -947,6 +959,7 @@ function doPost(e) {
     if (p.accion === 'mercado') {
       return salida_(consultarMercado_(p.oc, !!p.forzar));
     }
+    if (p.accion === 'adjunto') return salida_(adjunto_(p.id, p.nombre));
     const props = PropertiesService.getScriptProperties();
     let d;
     if (p.accion === 'revisar') {
@@ -1213,6 +1226,27 @@ function doPost(e) {
         };
     }
 
+    /** Puro. Qué documento es, por su nombre: OC, DIST (cuadro de distribución), TDR, GUIA, FACTURA o ''. El acta de recepción conforme no se usa al ingresar. */
+    function clasificarAdjunto(nombre) {
+        const n = String(nombre || '').normalize('NFD').replace(/[\u0300-\u036f]/g, '').toLowerCase(); if (!/\.(pdf|xlsx?|jpe?g|png)$/.test(n) || /^rc[\s_-]?\d{5}|recepcion/.test(n)) return '';
+        if (/distribuci|\bcuadro\b/.test(n)) return 'DIST'; if (/terminos|\btdr\b|referencia/.test(n)) return 'TDR'; if (/factura|^fact?[\s_-]?\d/.test(n)) return 'FACTURA'; if (/guia|\bgde\b/.test(n)) return 'GUIA';
+        return /\d{4}\d{3}\s?-\s?\d{1,5}\s?-\s?[a-z]{2}\d{2}/.test(n) || /orden.{0,4}compra|^oc[\s_-]?\d/.test(n) ? 'OC' : '';
+    }
+    /** Puro. De los correos de la orden, el archivo más nuevo de cada tipo y las guías o facturas. Un archivo que nombra otra orden no se toma. */
+    function elegirAdjuntos(eventos, numeroOC) {
+        const deNombre = (t) => { const m = /(\d{7})\s?-\s?(\d{1,5})\s?-\s?([a-z]{2}\d{2})/i.exec(String(t || '')); return m ? claveOC(`${m[1]}-${m[2]}-${m[3]}`) : ''; }, out = { OC: null, DIST: null, TDR: null, detalle: [] }, l = [], vistos = new Set();
+        (eventos || []).slice().sort((a, b) => String(b.fecha).localeCompare(String(a.fecha))).forEach(e => (e.adjuntos || []).forEach(nombre => { const tipo = clasificarAdjunto(nombre); if (tipo && !(tipo === 'TDR' && /\.xlsx?$/i.test(nombre))) l.push({ id: e.id, nombre, tipo, fecha: e.fecha || '', clave: deNombre(nombre) }); }));
+        let k = claveOC(numeroOC || ''); if (!k) { const u = [...new Set(l.map(x => x.clave).filter(Boolean))]; if (u.length === 1) k = u[0]; else if (u.length > 1) return out; }
+        l.forEach(x => { if (x.clave && k && x.clave !== k) return; if (x.tipo === 'OC' && !x.clave) return; const v = x.nombre.replace(/\s*\(\d+\)(?=\.\w+$)/, '').toLowerCase(); if (x.tipo === 'GUIA' || x.tipo === 'FACTURA') { if (!vistos.has(v)) { vistos.add(v); out.detalle.push(x); } } else if (!out[x.tipo]) out[x.tipo] = x; });
+        out.detalle = out.detalle.slice(0, 6); return out;
+    }
+    /** Trae un adjunto del correo como archivo. Con un script antiguo la respuesta no trae el archivo: se avisa qué falta. */
+    async function traerAdjunto(id, nombre) {
+        if (!cfg.url || !cfg.token) await cargarCfg(); const r = await Promise.race([llamar('adjunto', { id, nombre }), new Promise((_, rej) => setTimeout(() => rej(new Error('El correo tardó demasiado en responder.')), 45000))]);
+        if (!r.datos) { const e = new Error('Falta pegar en Google el código nuevo del script (Bitácora → Configurar).'); e.antiguo = true; throw e; }
+        const b = atob(r.datos), u = new Uint8Array(b.length); for (let i = 0; i < b.length; i++) u[i] = b.charCodeAt(i); const ext = nombre.split('.').pop().toLowerCase();
+        return new File([u], nombre, { type: { pdf: 'application/pdf', xlsx: 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet', xls: 'application/vnd.ms-excel', png: 'image/png' }[ext] || 'image/jpeg' });
+    }
     const sinMarca = (t) => String(t || '').replace(/\s*\[\[REENVIADO\]\]\s*/g, '\n\n');
     /** Puro: extrae propuestas (plazos, aceptación, multas) desde correos previos ya filtrados, siempre con texto de origen. */
     function extraerPropuestasDeCorreos(eventos, extraerFn) {
@@ -1270,6 +1304,6 @@ function doPost(e) {
         } catch (e) { error = 'No se pudo leer el correo: ' + (e.message || e); }
         armarCasos(); pintar();
     }
-    window.SAR_Bitacora = { abrir, codigoConClaves, cargarCorreoLectura, configurar, urlScript: async () => { if (!cfg.url) await cargarCfg(); return cfg.url; }, calcularCaso, analizar, claveOC, buscarCorreosPrevios, extraerPropuestasDeCorreos, leerDatosCache, actualizarDatosCache, extraerContactoCorreo, correoExcluido, normalizarTelefonoCL, esScriptAntiguo: () => scriptAntiguo, SCRIPT_VERSION: SCRIPT_VERSION_ACTUAL, SCRIPT_BITACORA };
+    window.SAR_Bitacora = { abrir, codigoConClaves, cargarCorreoLectura, configurar, urlScript: async () => { if (!cfg.url) await cargarCfg(); return cfg.url; }, calcularCaso, analizar, claveOC, buscarCorreosPrevios, extraerPropuestasDeCorreos, clasificarAdjunto, elegirAdjuntos, traerAdjunto, leerDatosCache, actualizarDatosCache, extraerContactoCorreo, correoExcluido, normalizarTelefonoCL, esScriptAntiguo: () => scriptAntiguo, SCRIPT_VERSION: SCRIPT_VERSION_ACTUAL, SCRIPT_BITACORA };
     if (typeof module !== 'undefined') module.exports = window.SAR_Bitacora;
 })(typeof window !== 'undefined' ? window : globalThis, typeof document !== 'undefined' ? document : {});

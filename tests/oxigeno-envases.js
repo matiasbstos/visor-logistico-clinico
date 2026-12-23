@@ -30,5 +30,6 @@ const dat = (x) => ({ equipos: [], llegan: [], seVan: [], control: '020042', fec
         const a = eq('BX1001', 'EN_RECARGA'), B = base({ 'Equipos_Oxigeno/bx1001': { ...a, estado: 'PRESTADO', prestadoA: 'Posta Demo' } }); await assert.rejects(B.guarda(dat({ equipos: [a], llegan: [L('NV1'), L('BX1001')].map(x => x.codigo === 'NV1' ? L('NV111') : x) })), /BX1001 cambió mientras/); assert.ok(!B.m.has('Equipos_Oxigeno/nv111'));
     });
     await p('pide capacidad para los nuevos y no deja pasar errores', () => { base({}); assert.throws(() => E.preparar(dat({ llegan: [L('NV111')], capacidad: '' })), /capacidad/); assert.throws(() => E.preparar(dat({ llegan: [L('NV111'), L('NV111')] })), /problemas/); assert.strictEqual(E.preparar(dat({})), null); });
+    await p('cada cilindro nuevo puede ser un envase distinto', async () => { const B = base({}), x = await B.guarda(dat({ llegan: [L('NV111'), L('NV222', { capacidad: '1 m³', gas: 'Aire comprimido medicinal' })] })); assert.deepStrictEqual(['nv111', 'nv222'].map(i => { const g = B.m.get('Equipos_Oxigeno/' + i); return g.gas + ' ' + g.capacidad; }), ['Oxígeno medicinal 6 m³', 'Aire comprimido medicinal 1 m³']); assert.strictEqual(x.etiquetas[1].capacidad, '1 m³'); });
     console.log(`\n${ok} ok, ${mal} con falla`); process.exit(mal ? 1 : 0);
 })();

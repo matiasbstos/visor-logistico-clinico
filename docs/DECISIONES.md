@@ -2932,4 +2932,20 @@ Pedido del usuario (12-12): descargar el contable y el disponible en Excel, mand
 - **«Del SAR»:** en la hoja se marcan los propios. Se guarda en el cilindro (`propio`), se ve en la lista y se corrige en «Editar».
 - **Sin factura todavía:** «Llegada de cilindros» en Balones y Préstamos registra solo la hoja.
 - Revisado con Antigravity (flujo actual y riesgos); propuso lo mismo en transacción única, propiedad y etiquetas al terminar. Sin colecciones ni reglas nuevas.
+- **Cantidad y envase (pedido de Matías al ver la pantalla):** cada lista lleva la cantidad que dice la hoja y no deja guardar si no cuadra. «¿Qué envase es?» pide gas y capacidad para todos los nuevos, y cada cilindro se puede cambiar en su línea.
+- **Revisión de Antigravity (12 casos en `tests/oxigeno-casos.js`):** un cilindro antiguo con el código corregido podía sobrescribirse; corregido. La misma factura sin N° de control tampoco duplica recargas.
 - **Pendiente:** leer los códigos desde la foto. La letra manuscrita no se lee con seguridad y un código mal leído crea un cilindro que no existe.
+
+## 4.410 Al ingresar una orden, lo leído en los correos y el TDR se completa solo (v21.375)
+
+- **Pregunta de Matías (23-12-2026):** si esos datos se llenaban y los archivos se buscaban solos. Comprobado: los correos sí se buscan solos; cada dato pedía «Confirmar y aplicar» (4.390) y los archivos se eligen a mano.
+- **Ahora** los datos se completan solos si el campo está vacío o con el valor de fábrica (48 horas, 2 días). Nunca pisa lo que trae el PDF ni lo escrito a mano; cada uno muestra de dónde sale y se puede deshacer. Reemplaza la confirmación uno por uno de 4.390: la revisión es una sola, antes de «Ingresar orden», que es cuando se guarda.
+- El horario de recepción ya no arrastra la despedida («Saludos cordiales, Atte»).
+
+## 4.411 Los archivos de la orden se buscan solos en el correo (v21.375)
+
+- **Pedido de Matías (23-12-2026):** al subir un archivo, buscar los demás en los correos, ponerlos en su recuadro, avisar, y poder hacerlo a mano.
+- **Cómo:** con el N° de orden (leído del PDF o escrito) se revisan los adjuntos de sus correos. Por el nombre se reconocen orden, cuadro de distribución, términos de referencia, guía y factura. Los tres primeros se cargan solos si el recuadro está vacío y se leen igual que si se subieran a mano. Guías y facturas quedan con «Cargar», porque reemplazan productos.
+- **A la vista:** arriba dice qué se cargó, de qué correo y qué no se pudo leer, con «Quitar», «Cargar» o «Usar este». Un archivo que nombra otra orden no se toma.
+- **Script 6, acción `adjunto`:** entrega solo PDF, Excel o imagen, hasta 12 MB, de un correo que ya está en la bitácora y con el nombre exacto. Con el script antiguo avisa qué falta y todo sigue a mano.
+- Los términos de referencia en Word no se leen: hay que guardarlos como PDF.

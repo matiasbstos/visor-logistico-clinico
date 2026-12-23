@@ -184,6 +184,13 @@ function respuestaMPRaw(oc, codEst, estTxt, opts) {
     assert.ok(av && av.meta.atHour === 8 && av.meta.nearMinute === 30, 'disparador de avisos debe ser 08:30');
   });
 
+  await p('acción adjunto: solo entrega archivos permitidos de correos que ya están en la bitácora', () => {
+    const ID = 'abcdef1234567890', env = crearEntornoGAS({ ocsBitacora: { '1298355-901-AG26': { eventos: [{ id: ID, adjuntos: ['orden.pdf', 'grande.pdf', 'macro.exe'] }] } } }); let pedidos = 0;
+    const a = (n, peso) => ({ getName: () => n, getSize: () => peso, getContentType: () => 'application/pdf', getBytes: () => [1, 2, 3] }); env.sandbox.GmailApp.getMessageById = (id) => { pedidos++; return { getAttachments: () => [a('otro.pdf', 5), a('orden.pdf', 5), a('grande.pdf', 13 * 1024 * 1024)] }; }; env.sandbox.Utilities.base64Encode = (b) => 'B64:' + b.length;
+    const A = env.sandbox.adjunto_; assert.deepStrictEqual([A(ID, 'orden.pdf').ok, A(ID, 'orden.pdf').datos], [true, 'B64:3']); const antes = pedidos;
+    ['otro.pdf', 'macro.exe', '../x.pdf'].forEach(n => assert.strictEqual(A(ID, n).ok, false, n)); assert.strictEqual(A('ffffffffffff', 'orden.pdf').ok, false); assert.strictEqual(A("x' OR 1", 'orden.pdf').ok, false); assert.strictEqual(pedidos, antes, 'no abre correos que no corresponden'); assert.ok(/12 MB/.test(A(ID, 'grande.pdf').error));
+  });
+
   await p('acción mercado: valida OC estricta, proyecta solo campos permitidos, mapea 8 estados y registra historialEstados', () => {
     let estadoActual = 4;
     const env = crearEntornoGAS({

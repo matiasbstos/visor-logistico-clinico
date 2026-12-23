@@ -552,7 +552,7 @@
             if (q) v = limpiar(q[1]);
             if (v && v.length <= 90) reg('contraparte', v, m);
         }
-        m = /horario(?:\s+de\s+(?:recepci[oó]n|atenci[oó]n|entrega))?\s*:?\s*([^\n]+)/i.exec(t); if (m) reg('horario', limpiar(m[1]), m);
+        m = /horario(?:\s+de\s+(?:recepci[oó]n|atenci[oó]n|entrega))?\s*:?\s*([^\n]+)/i.exec(t); if (m) { const hr = limpiar(m[1].split(/\s*(?:\bsaludos\b|\batte\b|\batentamente\b|\bcordialmente\b|\bquedo atent|\s--)/i)[0]).replace(/[\s,;-]+$/, ''); if (/\d/.test(hr)) reg('horario', hr, m); }   /* sin la despedida del correo */
         /* «Identificación del oferente», al pie del TDR firmado: el contacto directo del proveedor */
         const iOf = t.search(/identificaci[oó]n\s+del\s+oferente/i);
         if (iOf >= 0) {

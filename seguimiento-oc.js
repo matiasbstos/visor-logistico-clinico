@@ -1545,6 +1545,7 @@
         const propsAplicadas = new Map(); let avisosRev = [];
         const campo = (id, et, v, tipo) => `<label>${et}<input type="${tipo || 'text'}" id="${id}" value="${esc(v == null ? '' : v)}"></label>`;
         const ov = modal('Ingresar orden de compra', `
+            <div id="p-adj"></div>
             <label>Orden de compra (Mercado Público) o Factura Electrónica: PDF (digital o escaneado), foto o Excel<input type="file" id="p-file" accept="application/pdf,image/*,.xlsx,.xls,application/vnd.openxmlformats-officedocument.spreadsheetml.sheet,application/vnd.ms-excel"></label>
             <label>Guías de despacho / Facturas de detalle (opcional, puedes subir varias a la vez): reemplazan una OC genérica por los productos reales<input type="file" id="p-guias" multiple accept="application/pdf,image/*"></label>
             <div id="p-guias-est" class="cierre-hint"></div>
@@ -1670,6 +1671,16 @@
             contraparte: ['Contraparte técnica', (v) => String(v)],
             horario: ['Horario de recepción', (v) => String(v)]
         };
+        /* 4.410: lo leído del TDR y de los correos se completa solo en los campos vacíos (o con el valor de fábrica). Nunca pisa lo que trae el PDF ni lo escrito a mano, y nada se guarda hasta «Ingresar orden». */
+        const DE_FABRICA = { aceptarHoras: '48', entregaDias: '2' }, delPDF = new Set(), deshechas = new Set(), claveDe = (p) => p.campo === 'multas' ? 'clausulaMultas' : p.campo;
+        function completarSolo(unicas) {
+            const listas = unicas.filter(p => !p.soloAviso && !deshechas.has(p._id)); if (!listas.length) return false; leerRev(ov); let hubo = false; const tomadas = new Set([...propsAplicadas.values()].map(x => x.claveRev));
+            listas.forEach(p => {
+                const k = claveDe(p), act = String(rev[k] == null ? '' : rev[k]).trim(); if (tomadas.has(k) || delPDF.has(k) || (act && act !== DE_FABRICA[k])) return;
+                propsAplicadas.set(p._id, { claveRev: k, antes: rev[k], valor: p.valor }); rev[k] = p.valor; if (p.campo === 'multas') rev.multaRegla = p.regla || null; tomadas.add(k); hubo = true;
+            });
+            if (hubo) pintarRev(avisosRev); return hubo;
+        }
         function pintarPropuestas() {
             const host = q('#p-propuestas'); if (!host) return;
             const todas = [...propsTDR, ...propsCorreoPegado, ...propsCorreosPrevios];
@@ -1681,12 +1692,13 @@
                 unicas.push({ ...p, _id: k });
             });
             if (!unicas.length) { host.innerHTML = ''; return; }
-            host.innerHTML = `<section class="soc-prev soc-prop-box" aria-label="Propuestas detectadas">
+            completarSolo(unicas); const nApl = unicas.filter(p => propsAplicadas.has(p._id)).length;
+            host.innerHTML = `<section class="soc-prev soc-prop-box" aria-label="Datos leídos">
                 <div class="soc-prev__head">
                     <span class="soc-dot soc-dot--info" aria-hidden="true"></span>
                     <i class="ph-bold ph-list-checks" aria-hidden="true"></i>
-                    <h4>Propuestas detectadas (${num(unicas.length)})</h4>
-                    <small>Revisa el texto de origen y confirma antes de aplicar. Ningún dato se aplica sin tu confirmación.</small>
+                    <h4>${nApl ? `${nApl === 1 ? 'Se completó 1 dato' : `Se completaron ${num(nApl)} datos`} con lo leído` : 'Datos leídos'}</h4>
+                    <small>Revísalos antes de ingresar la orden y deshaz el que no corresponda. No se cambia lo que trae el PDF ni lo que escribiste.</small>
                 </div>
                 <ul class="soc-prop-lista">${unicas.map((p, idx) => {
                     const meta = ETIQ_PROP[p.campo] || [p.campo, (v) => String(v)];
@@ -1696,14 +1708,14 @@
                             <span class="soc-prop-it__campo">${esc(meta[0])}: <strong>${esc(meta[1](p.valor))}</strong></span>
                             <span class="soc-prev__chip">${esc(p.fuente)}${p.archivo ? ' · ' + esc(p.archivo) : ''}${p.fecha ? ' · ' + esc(fmtFecha(String(p.fecha).slice(0, 10))) : ''}</span>
                         </div>
-                        ${p.origen && String(p.origen) !== String(p.valor) ? `<blockquote class="soc-prop__cita">«${esc(p.origen)}»</blockquote>` : ''}
-                        ${p.nota ? `<p class="cierre-hint">${esc(p.nota)}</p>` : ''}
+                        ${p.origen && String(p.origen) !== String(p.valor) ? (apl ? `<details class="soc-prop__ver"><summary>Ver de dónde sale</summary><blockquote class="soc-prop__cita">«${esc(p.origen)}»</blockquote></details>` : `<blockquote class="soc-prop__cita">«${esc(p.origen)}»</blockquote>`) : ''}
+                        ${p.nota && !apl ? `<p class="cierre-hint">${esc(p.nota)}</p>` : ''}
                         <div class="soc-prop-it__acc">
                             ${p.soloAviso
                                 ? '<span class="cierre-hint">Solo informativo: el plazo de la orden usa días hábiles.</span>'
                                 : (apl
-                                    ? `<span class="soc-prev__ok"><i class="ph-bold ph-check-circle"></i> Aplicada</span><button type="button" class="btn btn-outline btn-sm" data-prop-undo="${Number(idx)}">Deshacer</button>`
-                                    : `<button type="button" class="btn btn-primary btn-sm" data-prop-ok="${Number(idx)}">Confirmar y aplicar</button>`)}
+                                    ? `<span class="soc-prev__ok"><i class="ph-bold ph-check-circle"></i> Completado</span><button type="button" class="btn btn-outline btn-sm" data-prop-undo="${Number(idx)}">Deshacer</button>`
+                                    : `<button type="button" class="btn btn-outline btn-sm" data-prop-ok="${Number(idx)}">Usar este dato</button>`)}
                             ${p.gmailUrl ? `<a class="soc-prev__gm" target="_blank" rel="noopener" href="${esc(p.gmailUrl)}">Abrir en Gmail</a>` : ''}
                         </div>
                     </li>`;
@@ -1717,7 +1729,7 @@
                 propsAplicadas.forEach((x, k) => { if (x.claveRev === claveRev) { antes = x.antes; propsAplicadas.delete(k); } });   // una sola propuesta vigente por campo
                 rev[claveRev] = p.valor;
                 if (p.campo === 'multas') rev.multaRegla = p.regla || null;
-                propsAplicadas.set(p._id, { claveRev, antes, valor: p.valor });
+                deshechas.delete(p._id); propsAplicadas.set(p._id, { claveRev, antes, valor: p.valor });
                 pintarRev(avisosRev);
                 pintarPropuestas();
             }));
@@ -1727,7 +1739,7 @@
                 leerRev(ov);
                 if (String(rev[prev.claveRev]) === String(prev.valor)) rev[prev.claveRev] = prev.antes;   // si se corrigió a mano, se respeta
                 if (prev.claveRev === 'clausulaMultas') rev.multaRegla = null;
-                propsAplicadas.delete(p._id);
+                propsAplicadas.delete(p._id); unicas.filter(x => claveDe(x) === prev.claveRev).forEach(x => deshechas.add(x._id));   // deshecho: no se vuelve a completar solo
                 pintarRev(avisosRev);
                 pintarPropuestas();
             }));
@@ -1761,7 +1773,7 @@
             propsCorreosPrevios = B && B.extraerPropuestasDeCorreos && window.SAR_Lector
                 ? B.extraerPropuestasDeCorreos(res.eventos, window.SAR_Lector.extraerCorreo)
                 : [];
-            pintarPropuestas();
+            pintarPropuestas(); buscarAdjuntos(res.eventos);
             const fHora = (iso) => { const d = new Date(iso); return isNaN(d) ? '' : d.toLocaleString('es-CL', { day: '2-digit', month: '2-digit', year: 'numeric', hour: '2-digit', minute: '2-digit' }); };
             if (!res.total) {
                 host.innerHTML = `<section class="soc-prev"><div class="soc-prev__head"><span class="soc-dot" aria-hidden="true"></span><i class="ph-bold ph-envelope-simple" aria-hidden="true"></i><h4>Correos previos encontrados (0)</h4></div><p class="cierre-hint">No hay coincidencias exactas por OC, memo, SDC o CDP en la última revisión${res.ultima ? ' (' + esc(fHora(res.ultima)) + ')' : ''}.</p></section>`;
@@ -1785,7 +1797,7 @@
                     </div>
                     <div class="soc-prev__asunto">${esc(ev.asunto || '(Sin asunto)')}</div>
                     <small class="soc-prev__quien">${ev.dir === 'ENVIADO' ? 'Para: ' + esc(ev.para || '—') : 'De: ' + esc(ev.de || '—')}</small>
-                    ${ev.resumen ? `<p class="soc-prev__ext">${esc(ev.resumen)}</p>` : ''}
+                    ${ev.resumen ? `<p class="soc-prev__ext">${esc(String(ev.resumen).replace(/\s*\[\[REENVIADO\]\]\s*/g, ' '))}</p>` : ''}
                     <div class="soc-prev__pie">
                         ${(ev.adjuntos || []).length ? `<span class="soc-prev__adjs">${ev.adjuntos.map(a => `<span class="soc-prev__adj"><i class="ph-bold ph-paperclip" aria-hidden="true"></i> ${esc(a)}</span>`).join('')}</span>` : ''}
                         ${ev.gmailUrl ? `<a class="soc-prev__gm" target="_blank" rel="noopener" href="${esc(ev.gmailUrl)}">Abrir en Gmail</a>` : ''}
@@ -1795,6 +1807,43 @@
             </section>`;
             const bm = host.querySelector('#p-bit-mas');
             if (bm) bm.addEventListener('click', () => { bitacoraVerTodos = true; pintarCorreosPrevios(); });
+        }
+        /* 4.411: con un archivo o el N° de orden, busca los demás en los correos y los pone en su recuadro. Solo en recuadros vacíos; siempre se puede quitar, cambiar o cargar a mano. */
+        const RECUADRO = { OC: ['#p-file', 'Orden de compra', '#p-estado'], DIST: ['#p-dist', 'Cuadro de distribución', '#p-dist-est'], TDR: ['#p-tdr', 'Términos de referencia', '#p-tdr-est'], GUIA: ['#p-guias', 'Guía', '#p-guias-est'], FACTURA: ['#p-guias', 'Factura', '#p-guias-est'] };
+        const adj = new Map(); let adjOcupado = false, adjAntiguo = false;
+        const ocupado = (t) => t === 'OC' ? !!(q('#p-file').files.length || rev.origen === 'OC_MP' || rev.lineas.some(l => String(l.descripcion || '').trim())) : t === 'DIST' ? !!(q('#p-dist').files.length || rev.distrib) : t === 'TDR' ? !!q('#p-tdr').files.length : true;
+        function pintarAdj() {
+            const h = q('#p-adj'), l = [...adj.values()]; if (!h) return; if (!l.length) { h.innerHTML = ''; return; } const n = l.filter(x => x.est === 'listo').length;
+            h.innerHTML = `<section class="soc-adjs" aria-live="polite"><h4><i class="ph-bold ph-envelope-simple" aria-hidden="true"></i> ${adjAntiguo ? 'Hay archivos en el correo' : n ? `${n === 1 ? 'Se cargó 1 archivo' : `Se cargaron ${num(n)} archivos`} desde el correo` : 'Archivos encontrados en el correo'}</h4>
+                ${adjAntiguo ? '<p>Para traerlos solos falta pegar en Google el código nuevo del script (Bitácora, «Configurar»). Mientras tanto, súbelos a mano.</p>' : ''}
+                <ul>${l.map((x, i) => `<li><div><b>${esc(RECUADRO[x.tipo][1])}</b> <span>${esc(x.nombre)}</span><small>${esc({ espera: 'Por cargar', trae: 'Trayendo…', listo: 'Cargado', quitado: 'Quitado', hay: 'Ya hay un archivo en ese recuadro', mano: 'Disponible', error: x.error || 'No se pudo cargar' }[x.est])}${x.fecha ? `, correo del ${esc(fmtFecha(String(x.fecha).slice(0, 10)))}` : ''}</small></div>
+                    ${x.est === 'listo' && x.tipo !== 'GUIA' && x.tipo !== 'FACTURA' ? `<button type="button" class="btn btn-outline btn-sm" data-adj-q="${num(i)}">Quitar</button>` : ['quitado', 'hay', 'mano', 'error'].includes(x.est) && !adjAntiguo ? `<button type="button" class="btn btn-outline btn-sm" data-adj-c="${num(i)}">${x.est === 'hay' ? 'Usar este' : 'Cargar'}</button>` : ''}</li>`).join('')}</ul></section>`;
+            h.querySelectorAll('[data-adj-c]').forEach(b => b.addEventListener('click', () => { const x = l[Number(b.dataset.adjC)]; x.est = 'espera'; x.fuerza = true; procesarAdj(); }));
+            h.querySelectorAll('[data-adj-q]').forEach(b => b.addEventListener('click', () => { const x = l[Number(b.dataset.adjQ)], i = q(RECUADRO[x.tipo][0]); x.est = 'quitado'; i.value = ''; if (x.tipo === 'OC') { rev.origen = 'MANUAL'; q('#p-estado').textContent = 'Archivo quitado. Los datos leídos quedan abajo: corrígelos o borra lo que no corresponda.'; } else i.dispatchEvent(new Event('change', { bubbles: true })); pintarAdj(); }));
+        }
+        async function procesarAdj() {
+            if (adjOcupado || adjAntiguo) return; adjOcupado = true; const hechos = [];
+            try {
+                for (;;) {
+                    const x = [...adj.values()].find(y => y.est === 'espera'); if (!x || !ov.isConnected) break; const [sel, nom, est] = RECUADRO[x.tipo];
+                    if (!x.fuerza && ocupado(x.tipo)) { x.est = 'hay'; pintarAdj(); continue; } x.est = 'trae'; pintarAdj();
+                    try {
+                        const f = await window.SAR_Bitacora.traerAdjunto(x.id, x.nombre); if (!ov.isConnected) return; if (!x.fuerza && ocupado(x.tipo)) { x.est = 'hay'; continue; }
+                        const dt = new DataTransfer(), i = q(sel); dt.items.add(f); i.files = dt.files; i.dispatchEvent(new Event('change', { bubbles: true }));
+                        for (let k = 0; k < 240 && ov.isConnected; k++) { await new Promise(r => setTimeout(r, 250)); if (!q(est).querySelector('.r-prog__spin')) break; }   // un archivo a la vez: cada lectura cambia la revisión
+                        const er = q(est) && q(est).querySelector(':scope > .cierre-error:not(ul)'); x.est = er ? 'error' : 'listo'; x.error = er ? er.textContent : ''; if (!er) hechos.push(nom.toLowerCase());
+                    } catch (e) { if (e.antiguo) { adjAntiguo = true; adj.forEach(y => { if (['espera', 'trae'].includes(y.est)) y.est = 'mano'; }); break; } x.est = 'error'; x.error = e.message || 'No se pudo cargar'; }
+                    pintarAdj();
+                }
+            } finally { adjOcupado = false; if (ov.isConnected) pintarAdj(); }
+            if (hechos.length) toast('Archivos cargados desde el correo', `${hechos.join(', ')}. Revísalos antes de ingresar la orden.`, 'success');
+        }
+        function buscarAdjuntos(eventos) {
+            const B = window.SAR_Bitacora, L = window.SAR_CorreoLectura; if (!B || !B.elegirAdjuntos || q('#p-hist').checked) return;
+            const evs = (eventos || []).filter(e => !/^(memo|SDC|CDP)/.test(e.motivo || '') || !rev.numeroOC || !L || !L.claves(`${e.asunto} ${e.resumen}`).length), r = B.elegirAdjuntos(evs, rev.numeroOC); let nuevos = false;
+            ['OC', 'DIST', 'TDR'].forEach(t => { const x = r[t]; if (!x || [...adj.values()].some(y => y.tipo === t)) return; adj.set(t, { ...x, est: ocupado(t) ? 'hay' : 'espera' }); nuevos = true; });
+            r.detalle.forEach(x => { const k = x.id + x.nombre; if (!adj.has(k)) { adj.set(k, { ...x, est: 'mano' }); nuevos = true; } });
+            if (nuevos) { pintarAdj(); procesarAdj(); }
         }
         async function consultarCorreosPrevios(forzar) {
             const crit = criteriosCorreos();
@@ -1897,7 +1946,7 @@
                 propsCorreoPegado = armarPropuestasDeDatos(c, 'Correo pegado');
                 const guiasPrev = Array.isArray(rev.guiasDetalle) ? rev.guiasDetalle : [];
                 const tdrPrev = rev.tdrFile || null;
-                rev = { ...rev, ...r, guiasDetalle: guiasPrev, tdrFile: tdrPrev, origen: 'OC_MP' };
+                rev = { ...rev, ...r, guiasDetalle: guiasPrev, tdrFile: tdrPrev, origen: 'OC_MP' }; ['aceptarHoras', 'entregaDias'].forEach(k => { if (r[k]) delPDF.add(k); });
                 const esGen = !!(window.SAR_Lector.esOCGenerica && window.SAR_Lector.esOCGenerica(r));
                 const modo = r.origenLectura === 'ESCANEADA_IA' ? ' (escaneada · IA)' : (r.origenLectura === 'ESCANEADA_OCR_NAV' ? ' (escaneada · OCR local)' : (r.origenLectura === 'ESCANEADA_OCR' ? ' (escaneada · OCR)' : (r.origenLectura === 'FACTURA_REUTTER' ? ' (Factura REUTTER)' : (r.origenLectura === 'FACTURA_SII' ? ` (Factura Electrónica${r.numeroFactura ? ' N° ' + r.numeroFactura : ''})` : ''))));
                 if (guiasPrev.length && esGen) {

@@ -1,0 +1,46 @@
+/* Entrada y animaciones del Visor (v21.376, decisión 4.415). Una sola familia: el hexágono de la marca.
+   Solo se mueven transform y opacity; nada demora el trabajo. El movimiento reducido lo cubre la regla general de style.css. */
+/* 1 login */
+#login-view { background: var(--et-fondo); } #login-view .lg-fondo, #login-view .lg-lista { display: none; }
+#login-view :not(i, svg, svg *) { font-family: 'Barlow', system-ui, sans-serif; letter-spacing: 0; }
+#login-view .lg-shell { border: var(--et-borde); border-radius: var(--et-forma); box-shadow: var(--et-sombra); }
+#login-view .lg-logos img { height: 60px; } #login-view .lg-titulo { font-size: 28px; font-weight: 700; color: var(--et-tinta); }
+#login-view .lg-sub { font-size: 16px; color: var(--et-gris); } #login-view .form-label { font-size: 15px; color: var(--et-tinta); text-transform: none; }
+#login-view .form-control { min-height: 48px; font-size: 16px; background: #fff; border: 1px solid #B9C6DB; border-radius: var(--et-forma-s); }
+#login-view .lg-enviar { min-height: 48px; padding: 0 20px; font-size: 17px; font-weight: 600; text-transform: none; border-radius: var(--et-forma-s); box-shadow: none; }
+#login-view .lg-panel { background: var(--sar-blue); border-radius: 0; transition: transform .6s cubic-bezier(.65,0,.25,1); }
+#login-view .lg-panel::after { display: none; }
+#login-view .lg-panel::before { width: 620px; height: 620px; right: auto; left: calc(50% - 310px); top: calc(50% - 310px); border-radius: 0; background: rgba(255,255,255,.05); clip-path: polygon(50% 0, 93.3% 25%, 93.3% 75%, 50% 100%, 6.7% 75%, 6.7% 25%); animation: none; transition: transform .6s cubic-bezier(.65,0,.25,1); }
+#login-view .lg-shell[data-modo="recuperar"] .lg-panel::before { transform: rotate(60deg); }
+#login-view .lg-escudo { width: 112px; height: 112px; } #login-view .lg-panel h2 { font-size: 28px; font-weight: 700; } #login-view .lg-panel__sub { font-size: 16px; opacity: 1; color: #DCE6F6; }
+#login-view .lg-ghost { min-height: 44px; font-size: 16px; font-weight: 600; border: 1px solid rgba(255,255,255,.7); border-radius: var(--et-forma-s); }
+#login-view .lg-punto { animation: lgCrece .3s 1.2s ease-out forwards; }
+.lg-error { margin: 0 0 14px; padding: 10px 14px; border-radius: var(--et-forma-s); background: #FDE8E8; color: var(--et-rojo-t); font-size: 15px; font-weight: 600; } .lg-error[hidden] { display: none; }
+#login-view .lg-mal .lg-punto { fill: var(--et-rojo); } #login-view .lg-mal .lg-escudo { animation: lgNo .24s ease-out; } @keyframes lgNo { 25% { transform: translateX(-7px); } 60% { transform: translateX(5px); } }
+#login-view.lg-ok { opacity: 0; pointer-events: none; transition: opacity .24s ease-out; } #login-view.lg-ok .lg-escudo { transform: scale(1.2); transition: transform .24s ease-out; }
+@media (min-width: 761px) { .lg-volver { display: none; } #login-view.lg-espera .lg-panel { transform: translateX(-50%); } }
+#login-view.lg-espera .lg-lado, #login-view.lg-espera .lg-ghost { opacity: 0; visibility: hidden; }
+@media (max-width: 760px) {
+  #login-view .lg-shell { display: flex; flex-direction: column; } #login-view .lg-panel { display: block; order: -1; position: relative; left: 0; width: 100%; height: 120px; flex: none; transform: none; }
+  #login-view .lg-panel__cuerpo--ingreso { display: grid; grid-template-columns: 72px 1fr; gap: 0 16px; align-content: center; padding: 0 24px; text-align: left; opacity: 1; visibility: visible; transform: none; }
+  #login-view .lg-panel__cuerpo--recuperar, #login-view .lg-ghost { display: none; } #login-view .lg-escudo { width: 72px; height: 72px; margin: 0; grid-row: 1 / 3; } #login-view .lg-panel h2 { font-size: 24px; margin: 0; align-self: end; } #login-view .lg-panel__sub { font-size: 15px; margin: 0; }
+  #login-view .lg-olvido a { display: inline-flex; align-items: center; min-height: 44px; font-size: 16px; } #login-view .lg-logos, #login-view .lg-panel::before, #login-view .lg-panel__sub br { display: none; }
+}
+body .sar-splash { background: var(--sar-blue); transition: opacity .2s ease-out; } .sar-splash .sp-hex { animation: sarHex .4s ease-out forwards, sarFill .2s .35s ease-out forwards; } .sar-splash .sp-cruz { animation: spCruz .3s .4s ease-out forwards; } .sar-splash .sp-pt { animation: sarPt .2s .6s ease-out forwards; }
+.sar-splash b, .sar-splash small { font-family: 'Barlow', system-ui, sans-serif; letter-spacing: 0; animation: spTxt .3s .45s ease-out forwards; }
+/* 2 rueda hexagonal */
+i.ph-spin, i.bg-giro, .ml-busy::before { --hx: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 200 200'%3E%3Cpath d='M100 16 173 58v84l-73 42-73-42V58z' pathLength='100' fill='none' stroke='%23000' stroke-width='26' stroke-linejoin='round' stroke-linecap='round' stroke-dasharray='72 28'/%3E%3C/svg%3E"); display: inline-block; flex: none; width: 1.1em; height: 1.1em; border: 0; border-radius: 0; background: currentColor; -webkit-mask: var(--hx) center / contain no-repeat; mask: var(--hx) center / contain no-repeat; vertical-align: -.15em; animation: rprog .9s linear infinite; }
+i.ph-spin::before, i.bg-giro::before { content: none !important; }
+/* 3 exito */
+.sar-ok { background: none; backdrop-filter: none; pointer-events: none; animation: none; } .sar-ok__c { pointer-events: auto; border: var(--et-borde); border-radius: var(--et-forma); box-shadow: 0 12px 28px rgba(16,36,74,.18); animation: uxFade .15s ease-out; }
+.sar-ok__hex { animation: sarHex .2s ease-out forwards, sarFill .1s .12s ease-out forwards; } .sar-ok__chk { animation: sarChk .12s .13s ease-out forwards; } .sar-ok__pt { animation: sarPt .1s .15s ease-out forwards; }
+/* 4 vista */
+.view-section.active { animation: uxFade .16s ease-out; } .view-section.active :is(.stat-card, .erp-kpi-card):is(*, :nth-child(n)), .view-section table tbody tr:nth-child(-n+10) { animation: none; }
+.sar-esq, .sp-carga { animation: uxFade .15s .15s ease-out both; } .sp-carga { border-top: 1px solid #E2E8F0; } .sp-carga__bar { display: none; }
+/* 5 progreso */
+.sar-prog .sar-prog__anillo { display: none; } .sar-prog .sar-prog__marca { width: 96px; height: 96px; } .sar-prog .r-prog__c { border-radius: var(--et-forma); }
+.sar-prog .sar-hx { width: 96px; height: 96px; overflow: visible; } .sar-hx__h { fill: var(--sar-blue); } .sar-hx__c { fill: #fff; } .sar-hx__k { fill: none; stroke: #fff; stroke-width: 16; stroke-linecap: round; stroke-linejoin: round; stroke-dasharray: 130; stroke-dashoffset: 130; } .sar-hx__p { fill: var(--sar-green); stroke: #fff; stroke-width: 5; } .sar-hx__o { transform-origin: 100px 100px; animation: rprog 1.2s linear infinite; }
+.r-prog--ok .sar-hx__c { opacity: 0; } .r-prog--ok .sar-hx__k { animation: sarChk .2s ease-out forwards; } .r-prog--ok .sar-hx__o { animation: none; } .sar-prog.r-prog--ok .sar-prog__marca::after { content: none; }
+.sar-prog .sar-prog__barra i { width: 100%; background: var(--sar-blue); transform: scaleX(var(--av, 0)); transform-origin: left; transition: transform .2s ease-out; } .sar-prog:not(.con-avance) :is(.sar-prog__barra, .sar-prog__pct) { display: none; }
+/* Sin avance real basta el título y el paso en que va */
+.sar-prog:not(.con-avance) .sar-prog__info { display: none; }

@@ -66,7 +66,7 @@
                 { t: 'Copia los que llegan', x: 'Pon la cantidad de la hoja y qué envase es. Después escribe o escanea cada código, o pega varios. Parten como llenos; cambia el estado si alguno viene vacío.' },
                 { t: 'Copia los que se van', x: 'Los vacíos que ya están en el SAR aparecen como botones: toca los que se lleva el proveedor. Marca «Del SAR» si el cilindro es propio.' },
                 { t: 'Revisa los avisos', x: 'En rojo hay que corregir o quitar. En café, revisa: puede ser un código mal copiado que se parece a otro.' },
-                { t: 'Guarda e imprime', x: 'Se guarda todo junto. Después toca «Imprimir las etiquetas» y, si corresponde, «Recepción conforme».' }
+                { t: 'Guarda e imprime', x: 'Se guarda todo junto. Después toca «Etiquetas» y «Recepción conforme»: el acta sale llena con los cilindros llenos, y el correo va con el acta y el PDF de la guía o factura.' }
             ]
         },
         {
@@ -74,10 +74,10 @@
             resumen: 'Crea, reimprime, anula o cambia el precinto de un cilindro.',
             ofrece: ['Cada cilindro muestra el folio de la etiqueta que vale hoy.', 'Una etiqueta anulada guarda el motivo, quién la anuló y cuál la reemplazó.', 'Avisa si un cilindro tiene dos etiquetas o una con otro número.'],
             claves: 'oxígeno balón cilindro precinto etiqueta folio PO anular reimprimir cambiar nueva despegada rota zebra',
-            vistaPrincipal: 'view-oxigeno', vistas: ['view-oxigeno'],
+            vistas: ['view-oxigeno'],
             pasos: [
                 { t: 'Abre «Etiquetas»', x: 'Está en Oxígeno, al lado de «Balones y Préstamos». Busca por número de serie o por folio.' },
-                { t: 'Si falta, créala', x: 'En «Sin etiqueta» toca «Crear etiqueta». El folio se asigna al imprimir o descargar el PDF.' },
+                { t: 'Si falta, créala', x: 'En «Sin etiqueta» toca «Crear etiqueta». Si no tienes la impresora, toca «Imprimir después»: queda en «Por imprimir» y sale desde cualquier computador.' },
                 { t: 'Si se borró, reimprímela', x: '«Reimprimir» saca la misma etiqueta con el mismo folio y la última fecha de carga.' },
                 { t: 'Si se perdió o quedó mal, cámbiala', x: '«Cambiar por una nueva» pide el motivo, anula la anterior y deja lista la nueva para imprimir.' },
                 { t: 'Si ya no va, anúlala', x: '«Anular» también pide el motivo. El cilindro no cambia y ese folio no se vuelve a usar. Despega la etiqueta.' },

@@ -443,6 +443,7 @@
 #view-oxigeno .oxp-n { font-size: 14.5px; font-weight: 600; color: var(--sar-blue); }
 #view-oxigeno .oxp-lista { list-style: none; margin: 0; padding: 0; border-top: 1px solid #C3CEE0; }
 #view-oxigeno .oxp-fila { display: grid; grid-template-columns: 44px minmax(0, 1fr) auto; align-items: center; gap: 4px 8px; padding: 12px 0; border-bottom: 1px solid #DCE3EE; }
+#view-oxigeno .oxp-fila--sin { grid-template-columns: minmax(0, 1fr) auto; }
 #view-oxigeno .oxp-fila--an { grid-template-columns: minmax(0, 1fr); }
 #view-oxigeno .oxp-ck { display: grid; place-items: center; width: 44px; height: 44px; cursor: pointer; }
 #view-oxigeno .oxp-datos strong { font-size: 16px; }
@@ -453,12 +454,23 @@
 #view-oxigeno .oxp-acc { display: flex; flex-wrap: wrap; justify-content: flex-end; gap: 6px; }
 #view-oxigeno :is(.oxp-acc, .oxp-lote) .btn { min-height: 44px; font-size: 14.5px; }
 #view-oxigeno .btn.oxp-peligro { color: #B42318 !important; border-color: #E3B5AF !important; }
+/* Ventanas de facturación de oxígeno en el teléfono: nada se sale por la derecha (v21.376) */
+.oxf-form-grid > * { min-width: 0; } .oxf-form-grid :is(input:not([type=checkbox]), select, textarea) { width: 100%; min-width: 0; box-sizing: border-box; }
+@media (max-width: 760px) { .oxf-modal .oxf-form-grid { grid-template-columns: minmax(0, 1fr); } .oxf-modal .oxf-span2 { grid-column: auto; } .oxf-modal .cierre-acciones { flex-wrap: wrap; } }
+/* Correo de la recepción conforme de oxígeno (v21.376) */
+.oxc { margin: 14px 0 0; padding: 12px 14px 14px; border: 1px solid #C3CEE0; border-radius: 12px 12px 12px 0; }
+.oxc legend { padding: 0 6px; font-size: 15px; font-weight: 700; color: var(--sar-blue); }
+#oxc-campos { display: grid; gap: 10px; margin-top: 8px; } #oxc-campos[hidden] { display: none; }
+.oxc-nota { margin: 4px 0; font-size: 14px; line-height: 1.45; color: #55617A; }
+.oxc-ojo { margin: 6px 0; padding: 8px 12px; border-left: 4px solid #F3D015; background: #FFFBE0; font-size: 14.5px; color: #6B4E00; }
+.oxc-est { font-weight: 600; } .oxc-est.oxc-est--no { color: #9A3412; }
 #modal-precinto .pr-modal { max-height: calc(100dvh - 24px); overflow-y: auto; }
 #modal-precinto .pr-modal .modal-body { max-height: none; overflow: visible; }
 #modal-precinto .pr-reuso input { flex: none; width: 20px; height: 20px; accent-color: var(--sar-blue); }
 #modal-precinto .pr-pie-m { position: sticky; bottom: 0; background: #fff; padding-top: 10px; }
 @media (max-width: 900px) {
-  #view-oxigeno .oxp-fila:not(.oxp-fila--an) .oxp-acc { grid-column: 2; justify-content: flex-start; }
+  #view-oxigeno .oxp-fila:not(.oxp-fila--sin) .oxp-acc { grid-column: 2; justify-content: flex-start; }
+  #view-oxigeno .oxp-fila--sin .oxp-acc { grid-column: 1; justify-content: flex-start; }
 }
 
 @media (max-width: 1120px) {

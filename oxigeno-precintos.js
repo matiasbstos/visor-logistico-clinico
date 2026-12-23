@@ -19,6 +19,8 @@
   const hoy = () => { const d = new Date(); return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`; };
   const diaDe = (iso) => { const d = new Date(iso || ''); return isNaN(d) ? '' : fCL(`${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`); };
   const orden = (a, b) => String(b.folio).localeCompare(String(a.folio), 'es', { numeric: true });
+  /* las etiquetas anteriores a la v21.376 no guardaban esto: se cuentan como impresas una vez */
+  const vecesImpresa = (p) => p.impresiones === undefined ? 1 : Number(p.impresiones) || 0;
   const refPin = (folio) => fs().doc(fs().collection(db(), 'Contadores'), 'pin-' + folio);
   const refEq = (id) => fs().doc(fs().collection(db(), 'Equipos_Oxigeno'), id);
   const refEv = (id) => fs().doc(fs().collection(db(), 'Equipos_Oxigeno', id, 'Eventos'));
@@ -104,12 +106,12 @@
         const listas = plan.map(({ e, eq, vivas }, k) => {
           const base = parte[k], guardaEq = (folio) => { if (eq && eq.precintoFolio !== folio) tx.set(refEq(e.id), { precintoFolio: folio, updatedAt: f.serverTimestamp() }, { merge: true }); };
           if (!nueva && vivas.length) {
-            const p = vivas[0]; tx.set(refPin(p.folio), { ...datosDe(e), equipoId: e.id, impresiones: (Number(p.impresiones) || 1) + 1, ultimaImpresion: ahora, impresoPor: por, updatedAt: f.serverTimestamp() }, { merge: true });
+            const p = vivas[0]; tx.set(refPin(p.folio), { ...datosDe(e), equipoId: e.id, updatedAt: f.serverTimestamp() }, { merge: true });
             guardaEq(p.folio); return { ...base, ...datosDe(e), folio: p.folio };
           }
           ult += 1; const folio = window.SAR_Folio ? window.SAR_Folio.formato('PO', anio, ult) : `PO-${anio}-${String(ult).padStart(4, '0')}`, m = mot || 'Etiqueta nueva';
           vivas.forEach(p => { tx.set(refPin(p.folio), marcaAnulada(p, m, ahora, por, folio), { merge: true }); if (eq) evento(tx, e.id, { tipo: 'PRECINTO_ANULADO', detalle: `Etiqueta ${p.folio} anulada: ${m}. La reemplaza ${folio}` }); });
-          tx.set(refPin(folio), { tipo: TIPO, folio, equipoId: e.id, ...datosDe(e), estado: 'VIGENTE', impresiones: 1, ultimaImpresion: ahora, ...(vivas.length ? { reemplazaA: vivas.map(p => p.folio) } : {}), creadoPor: por, creadoEn: ahora, updatedAt: f.serverTimestamp() });
+          tx.set(refPin(folio), { tipo: TIPO, folio, equipoId: e.id, ...datosDe(e), estado: 'VIGENTE', impresiones: 0, porImprimir: true, ...(vivas.length ? { reemplazaA: vivas.map(p => p.folio) } : {}), creadoPor: por, creadoEn: ahora, updatedAt: f.serverTimestamp() });
           guardaEq(folio); if (eq) evento(tx, e.id, { tipo: 'PRECINTO_NUEVO', detalle: `Etiqueta ${folio}` });
           return { ...base, ...datosDe(e), folio };
         });
@@ -121,14 +123,26 @@
     return out;
   }
 
+  /** Anota si las etiquetas ya salieron de la impresora. si=false: quedan en «Por imprimir», para sacarlas después o desde otro computador. */
+  async function anotarImpresion(folios, si) {
+    const l = [...new Set((folios || []).filter(Boolean))], ahora = new Date().toISOString();
+    for (let i = 0; i < l.length; i += LOTE) await fs().runTransaction(db(), async (tx) => {
+      const pines = []; for (const fo of l.slice(i, i + LOTE)) { const s = await tx.get(refPin(fo)); if (s.exists() && !anulada(s.data())) pines.push(s.data()); }
+      pines.forEach(p => tx.set(refPin(p.folio), si ? { porImprimir: false, impresiones: vecesImpresa(p) + 1, ultimaImpresion: ahora, impresoPor: usuario(), updatedAt: fs().serverTimestamp() } : { porImprimir: true, updatedAt: fs().serverTimestamp() }, { merge: true }));
+    });
+    olvidar();
+  }
+
   /* ---------- pantalla ---------- */
-  const FILTROS = [['VIGENTES', 'Vigentes'], ['REVISAR', 'Por revisar'], ['SIN', 'Sin etiqueta'], ['ANULADAS', 'Anuladas']];
+  const FILTROS = [['VIGENTES', 'Vigentes'], ['IMPRIMIR', 'Por imprimir'], ['REVISAR', 'Por revisar'], ['SIN', 'Sin etiqueta'], ['ANULADAS', 'Anuladas'], ['TODAS', 'Registro completo']];
   let filtro = 'VIGENTES', busca = '', marcados = new Set(), ocupado = false;
   /** Puro: las filas de cada filtro. La clave es el folio, o el id del cilindro si no tiene etiqueta. */
   function listas(cr) {
-    const con = cr.filas.filter(f => f.vigente), L = { VIGENTES: con.map(f => ({ k: f.vigente.folio, p: f.vigente, e: f.equipo, aviso: avisoDe(f) })), REVISAR: [], SIN: cr.filas.filter(f => !f.vigente).map(f => ({ k: 'eq:' + f.equipo.id, p: null, e: f.equipo })), ANULADAS: cr.anuladas.map(x => ({ k: x.etiqueta.folio, p: x.etiqueta, e: x.equipo })) };
+    const con = cr.filas.filter(f => f.vigente), L = { IMPRIMIR: [], TODAS: [], VIGENTES: con.map(f => ({ k: f.vigente.folio, p: f.vigente, e: f.equipo, aviso: avisoDe(f) })), REVISAR: [], SIN: cr.filas.filter(f => !f.vigente).map(f => ({ k: 'eq:' + f.equipo.id, p: null, e: f.equipo })), ANULADAS: cr.anuladas.map(x => ({ k: x.etiqueta.folio, p: x.etiqueta, e: x.equipo })) };
     con.forEach(f => { const a = avisoDe(f); if (a && a.nivel === 'revisar') { L.REVISAR.push({ k: f.vigente.folio, p: f.vigente, e: f.equipo, aviso: a }); f.repetidas.forEach(p => L.REVISAR.push({ k: p.folio, p, e: f.equipo, repetida: true, aviso: { nivel: 'revisar', texto: `Repetida. La más nueva de este cilindro es ${f.vigente.folio}.` } })); } });
     cr.sueltas.forEach(p => L.REVISAR.push({ k: p.folio, p, e: null, aviso: { nivel: 'revisar', texto: 'Su número de serie no está entre los cilindros registrados.' } }));
+    L.IMPRIMIR = L.VIGENTES.filter(x => x.p.porImprimir === true);
+    const una = new Map(); [...L.VIGENTES, ...L.REVISAR, ...L.ANULADAS].forEach(x => { if (!una.has(x.k)) una.set(x.k, x); }); L.TODAS = [...una.values()].sort((a, b) => orden(a.p, b.p));
     return L;
   }
   const coincide = (x, q) => !q || clave(`${x.p ? x.p.folio + ' ' + x.p.serie : ''} ${x.e ? x.e.serie : ''}`).includes(clave(q)) || `${(x.e || x.p || {}).proveedor || ''} ${(x.e || {}).ubicacion || ''} ${(x.p || {}).motivoAnulacion || ''}`.toLowerCase().includes(q.toLowerCase());
@@ -137,13 +151,14 @@
     const d = x.e || x.p || {}, p = x.p, an = anulada(p), serie = x.e ? x.e.serie : p.serie;
     const linea = [d.capacidad, d.gas, d.proveedor].filter(Boolean).map(esc).join(' · ');
     const cuando = !p ? '' : an ? `Anulada${p.anuladoEn ? ' el ' + diaDe(p.anuladoEn) : ''}${p.anuladoPor ? ' por ' + esc(p.anuladoPor) : ''}: ${esc(p.motivoAnulacion || 'sin motivo escrito')}${p.reemplazadoPor ? `. La reemplazó <b>${esc(p.reemplazadoPor)}</b>` : ''}`
-      : `${p.creadoEn ? 'Creada el ' + diaDe(p.creadoEn) : 'Fecha de creación no registrada'}${Number(p.impresiones) > 1 ? ` · impresa ${Number(p.impresiones)} veces` : ''}`;
-    const acc = an ? '' : !p ? boton('crear', x.k, 'Crear etiqueta') : `${x.e && !x.repetida ? boton('reimprimir', x.k, 'Reimprimir') + boton('cambiar', x.k, 'Cambiar por una nueva') : ''}${boton('anular', x.k, 'Anular', true)}`;
-    return `<li class="oxp-fila${an ? ' oxp-fila--an' : ''}">${an ? '' : `<label class="oxp-ck"><input type="checkbox" data-oxp-ck="${esc(x.k)}"${marcados.has(x.k) ? ' checked' : ''} aria-label="Elegir ${esc(p ? p.folio : 'cilindro ' + serie)}"></label>`}
+      : `${p.creadoEn ? 'Creada el ' + diaDe(p.creadoEn) : 'Fecha de creación no registrada'}${p.porImprimir ? '. <b>Falta imprimirla</b>' : vecesImpresa(p) > 1 ? `. Impresa ${Number(vecesImpresa(p))} veces, la última el ${diaDe(p.ultimaImpresion)}` : p.ultimaImpresion ? `. Impresa el ${diaDe(p.ultimaImpresion)}` : ''}`;
+    const acc = an ? '' : !p ? boton('crear', x.k, 'Crear etiqueta') : `${x.e && !x.repetida ? boton('reimprimir', x.k, p.porImprimir ? 'Imprimir' : 'Reimprimir') + boton('cambiar', x.k, 'Cambiar por una nueva') : ''}${boton('anular', x.k, 'Anular', true)}`;
+    const sinCk = an || filtro === 'TODAS';
+    return `<li class="oxp-fila${an ? ' oxp-fila--an' : ''}${sinCk ? ' oxp-fila--sin' : ''}">${sinCk ? '' : `<label class="oxp-ck"><input type="checkbox" data-oxp-ck="${esc(x.k)}"${marcados.has(x.k) ? ' checked' : ''} aria-label="Elegir ${esc(p ? p.folio : 'cilindro ' + serie)}"></label>`}
       <div class="oxp-datos"><strong>N° ${esc(serie || '—')}</strong> <span class="oxp-folio">${p ? esc(p.folio) : 'Sin etiqueta'}</span><small>${linea}</small>${cuando ? `<small>${cuando}</small>` : ''}${x.aviso ? `<small class="oxp-aviso oxp-aviso--${x.aviso.nivel}">${esc(x.aviso.texto)}</small>` : ''}</div>
       <div class="oxp-acc">${acc}</div></li>`;
   }
-  const VACIO = { VIGENTES: 'Ningún cilindro tiene etiqueta todavía. Créalas en «Sin etiqueta».', REVISAR: 'No hay etiquetas por revisar.', SIN: 'Todos los cilindros tienen su etiqueta.', ANULADAS: 'No hay etiquetas anuladas.' };
+  const VACIO = { VIGENTES: 'Ningún cilindro tiene etiqueta todavía. Créalas en «Sin etiqueta».', REVISAR: 'No hay etiquetas por revisar.', SIN: 'Todos los cilindros tienen su etiqueta.', ANULADAS: 'No hay etiquetas anuladas.', IMPRIMIR: 'No hay etiquetas por imprimir.', TODAS: 'Todavía no hay etiquetas.' };
 
   async function montar(cont, equipos, alCambiar) {
     if (!cont) return;
@@ -152,12 +167,14 @@
     if (!cont.isConnected) return;
     const visibles = () => L[filtro].filter(x => coincide(x, busca.trim()));
     const pinta = () => {
-      const v = visibles(), claves = new Set(v.map(x => x.k)); marcados = new Set([...marcados].filter(k => claves.has(k))); const n = marcados.size, sin = filtro === 'SIN', an = filtro === 'ANULADAS', todos = v.length && n === v.length;
+      const v = visibles(), claves = new Set(v.map(x => x.k)); marcados = new Set([...marcados].filter(k => claves.has(k))); const n = marcados.size, sin = filtro === 'SIN', an = filtro === 'ANULADAS' || filtro === 'TODAS', todos = v.length && n === v.length;
       cont.querySelector('#oxp-filtros').innerHTML = FILTROS.map(([k, t]) => `<button type="button" class="oxi-cap${filtro === k ? ' oxi-on' : ''}" aria-pressed="${filtro === k}" data-oxp-f="${k}">${t} (${L[k].length})</button>`).join('');
-      cont.querySelector('#oxp-lote').innerHTML = an || !v.length ? '' : `<label class="oxp-todos"><input type="checkbox" id="oxp-todos"${todos ? ' checked' : ''}> ${v.length === 1 ? 'Elegir' : 'Elegir los ' + v.length}</label>${n ? `<span class="oxp-n">${n} ${n === 1 ? 'elegido' : 'elegidos'}</span>${sin ? boton('crear', '', 'Crear etiquetas') : `${filtro === 'VIGENTES' ? boton('reimprimir', '', 'Reimprimir') + boton('cambiar', '', 'Cambiar por nuevas') : ''}${boton('anular', '', 'Anular', true)}`}` : ''}`;
+      /* guardian-ok: boton() escapa con esc() y n es un número */
+      cont.querySelector('#oxp-lote').innerHTML = an || !v.length ? '' : `<label class="oxp-todos"><input type="checkbox" id="oxp-todos"${todos ? ' checked' : ''}> ${v.length === 1 ? 'Elegir' : 'Elegir los ' + v.length}</label>${n ? `<span class="oxp-n">${n} ${n === 1 ? 'elegido' : 'elegidos'}</span>${sin ? boton('crear', '', 'Crear etiquetas') : `${filtro === 'VIGENTES' ? boton('reimprimir', '', 'Reimprimir') + boton('cambiar', '', 'Cambiar por nuevas') : filtro === 'IMPRIMIR' ? boton('reimprimir', '', 'Imprimir') : ''}${boton('anular', '', 'Anular', true)}`}` : ''}`;
+      /* guardian-ok: filaHTML() escapa todo con esc() */
       cont.querySelector('#oxp-lista').innerHTML = v.length ? `<ul class="oxp-lista">${v.map(filaHTML).join('')}</ul>` : `<p class="act-hint">${esc(busca.trim() ? 'Nada coincide con esa búsqueda.' : VACIO[filtro])}</p>`;
     };
-    cont.innerHTML = `<p class="sub-text oxp-intro">Cada cilindro lleva una etiqueta con su folio PO. Si se rompe, se pierde o quedó mal, cámbiala: la anterior queda anulada y no se puede volver a usar.</p>
+    cont.innerHTML = `<p class="sub-text oxp-intro">Cada cilindro lleva una etiqueta con su folio PO. Si se rompe, se pierde o quedó mal, cámbiala: la anterior queda anulada y no se puede volver a usar. Las que dejes para después quedan en «Por imprimir» y las puedes sacar desde cualquier computador que entre al Visor.</p>
       <div class="oxi-barra"><input id="oxp-buscar" type="search" autocomplete="off" placeholder="Buscar por N° de serie o folio PO…" aria-label="Buscar etiqueta" value="${esc(busca)}"></div>
       <div class="oxi-caps" id="oxp-filtros" role="group" aria-label="Qué etiquetas ver"></div><div class="oxp-lote" id="oxp-lote"></div><div id="oxp-lista"></div>`;
     pinta();
@@ -186,16 +203,20 @@
       const m = await pideMotivo({ titulo: n === 1 ? `Cambiar ${cuales} por una nueva` : `Cambiar ${cuales} por nuevas`, texto: 'La anterior queda anulada y se crea otra con un folio nuevo, lista para imprimir.', si: n === 1 ? 'Crear la nueva' : 'Crear las nuevas' }); if (!m) return false;
       const l = await preparar(eqs, { nueva: true, motivo: m }); toast('Etiquetas', n === 1 ? `${l[0].folio} reemplaza a ${folios[0]}.` : `${n} etiquetas nuevas.`, 'success'); P.abrirOxigeno(l, { listas: true }); return true;
     }
-    P.abrirOxigeno(eqs, { marcadas: true }); return false;   /* el folio se asigna al imprimir */
+    P.abrirOxigeno(eqs, { marcadas: true }); return false;   /* el folio se asigna al imprimir o al dejarla para después */
   }
 
   /** Escribe el folio vigente en los espacios [data-precinto] de la lista de cilindros, sin volver a pintarla. */
   async function marcar(r, equipos) {
-    const l = [...r.querySelectorAll('[data-precinto]')]; if (!l.length) return;
-    try { const m = new Map(cruzar(await cargar(), equipos).filas.map(f => [f.equipo.id, f])); l.forEach(el => { const f = m.get(el.dataset.precinto); if (f) el.textContent = f.vigente ? ` · etiqueta ${f.vigente.folio}` : ' · sin etiqueta'; }); } catch (e) { console.warn('[Etiquetas oxígeno] no se pudo leer', e); }
+    const l = [...r.querySelectorAll('[data-precinto]')], tab = r.querySelector('.oxi-tab[data-tab="etiquetas"]');
+    try {
+      const cr = cruzar(await cargar(), equipos), m = new Map(cr.filas.map(f => [f.equipo.id, f])), n = listas(cr).IMPRIMIR.length;
+      l.forEach(el => { const f = m.get(el.dataset.precinto); if (f) el.textContent = !f.vigente ? ' · sin etiqueta' : ` · etiqueta ${f.vigente.folio}${f.vigente.porImprimir ? ' por imprimir' : ''}`; });
+      if (tab) tab.textContent = n ? `Etiquetas (${n} por imprimir)` : 'Etiquetas';
+    } catch (e) { console.warn('[Etiquetas oxígeno] no se pudo leer', e); }
   }
 
-  const api = { clave, anulada, cruzar, avisoDe, listas, anular, preparar, cargar, olvidar, montar, marcar };
+  const api = { clave, anulada, cruzar, avisoDe, listas, anular, preparar, anotarImpresion, cargar, olvidar, montar, marcar };
   if (typeof window !== 'undefined') window.SAR_OxiPrecintos = api;
   if (typeof module !== 'undefined' && module.exports) module.exports = api;
 })(typeof window !== 'undefined' ? window : globalThis, typeof document !== 'undefined' ? document : {});

@@ -6,19 +6,18 @@
     const esc = (s) => String(s == null ? '' : s).replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
     function iniciar(titulo, pasos, padre) {
         const p = document.createElement('div'); p.className = 'r-prog sar-prog'; p.setAttribute('role', 'status'); p.setAttribute('aria-live', 'polite');
-        p.innerHTML = `<div class="r-prog__c"><div class="sar-prog__marca" aria-hidden="true"><span class="sar-prog__anillo"></span><img src="assets/logo-sar.png" alt=""></div><strong class="r-prog__t"></strong><div class="sar-prog__barra" role="progressbar" aria-valuemin="0" aria-valuemax="100" aria-valuenow="0"><i></i></div><div class="sar-prog__info"><span class="sar-prog__det"></span><b class="sar-prog__pct">0%</b></div><ul class="r-prog__l"></ul></div>`;
+        p.innerHTML = `<div class="r-prog__c"><div class="sar-prog__marca" aria-hidden="true"><svg class="sar-hx" viewBox="0 0 200 200"><polygon class="sar-hx__h" points="100,12 176.2,56 176.2,144 100,188 23.8,144 23.8,56"/><path class="sar-hx__c" d="M88 62h24v26h26v24h-26v26H88v-26H62V88h26z"/><path class="sar-hx__k" d="M62 102l26 26 52-56"/><g class="sar-hx__o"><circle class="sar-hx__p" cx="146" cy="146" r="13"/></g></svg></div><strong class="r-prog__t"></strong><div class="sar-prog__barra" role="progressbar" aria-valuemin="0" aria-valuemax="100" aria-valuenow="0"><i></i></div><div class="sar-prog__info"><span class="sar-prog__det"></span><b class="sar-prog__pct">0%</b></div><ul class="r-prog__l"></ul></div>`;
         (padre || document.body).appendChild(p);
         try { if (window.SAR_Sonidos) window.SAR_Sonidos.tocar('carga'); } catch (e) { /* sin sonido */ }
         const t = p.querySelector('.r-prog__t'), l = p.querySelector('.r-prog__l');
         t.textContent = titulo || 'Procesando…';
         const bar = p.querySelector('.sar-prog__barra'), fill = bar.firstElementChild, det = p.querySelector('.sar-prog__det'), pc = p.querySelector('.sar-prog__pct');
         let pct = 0, real = false;
-        const pinta = (v, d) => { pct = Math.max(pct, Math.min(100, v)); const n = Math.round(pct); fill.style.width = pct + '%'; pc.textContent = n + '%'; bar.setAttribute('aria-valuenow', String(n)); if (d != null) det.textContent = d; };
-        // Sin porcentaje real, la barra avanza sola y despacio hasta ~90% para que se note que sigue trabajando.
-        const reloj = setInterval(() => { if (!real && pct < 90) pinta(pct + (92 - pct) * 0.04); }, 500);
-        const fin = () => clearInterval(reloj);
+        const pinta = (v, d) => { pct = Math.max(pct, Math.min(100, v)); const n = Math.round(pct); fill.style.setProperty('--av', String(pct / 100)); if (real) p.classList.add('con-avance'); pc.textContent = n + '%'; bar.setAttribute('aria-valuenow', String(n)); if (d != null) det.textContent = d; };
+        // Sin avance real no se muestra porcentaje: el punto orbita y eso basta (v21.376; antes el número era inventado).
+        const fin = () => {};
         const paso = (txt) => { const ult = l.lastElementChild; if (ult) ult.classList.add('ok'); const li = document.createElement('li'); li.textContent = txt; l.appendChild(li); l.scrollTop = l.scrollHeight; t.textContent = titulo || txt;
-            const m = /(\d+)\s*(?:de|\/)\s*(\d+)/.exec(String(txt)); if (m && Number(m[2]) > 0) { real = true; pinta(Math.min(99, Number(m[1]) / Number(m[2]) * 100), txt); } else { pinta(pct + (90 - pct) * 0.18, txt); } };
+            const m = /(\d+)\s*(?:de|\/)\s*(\d+)/.exec(String(txt)); if (m && Number(m[2]) > 0) { real = true; pinta(Math.min(99, Number(m[1]) / Number(m[2]) * 100), txt); } else pinta(pct, txt); };
         (pasos || []).forEach(paso);
         return {
             paso,

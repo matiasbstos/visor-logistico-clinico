@@ -584,8 +584,10 @@
         };
     }
 
+    const correoRC = (rc) => { const c = window.SAR_OxiConforme && window.SAR_OxiConforme.estadoCorreo(rc); return c ? `<small class="oxf-sub oxc-est${c.ok ? '' : ' oxc-est--no'}">${esc(c.texto)}</small>` : ''; };
     /** Construye los bloques con viñetas y sublíneas para replicar el detalle de la factura/guía en la Recepción Conforme oficial. */
     function construirBloquesRC(factura) {
+        const OC = window.SAR_OxiConforme, ll = OC ? OC.llenos(factura) : []; if (ll.length) return OC.detalle(ll);   /* v21.376: solo los llenos que llegaron */
         if (Array.isArray(factura.bloquesRC) && factura.bloquesRC.length) return factura.bloquesRC;
         const items = Array.isArray(factura.items) ? factura.items : [];
         if (!items.length) return [];
@@ -1266,7 +1268,8 @@
                 registradoPor: rcPrev.registradoPor || usuario(),
                 registradoEl: rcPrev.registradoEl || new Date().toISOString(),
                 editadoPor: usuario(),
-                editadoEn: new Date().toISOString()
+                editadoEn: new Date().toISOString(),
+                ...(rcPrev.correo ? { correo: rcPrev.correo } : {})
             };
             const upd = { recepcionConforme: rc };
             if (datosRC.tipoDocumento) upd.tipoDocumento = datosRC.tipoDocumento === 'GUIA_DESPACHO' ? 'GUIA_DESPACHO' : 'FACTURA';
@@ -1480,7 +1483,7 @@
      * Logo CORPO + "RECEPCIÓN CONFORME PRODUCTO O SERVICIO PARCIAL/TOTAL" + Datos Proveedor +
      * cuadro con viñetas/sublíneas replicadas desde la factura/guía + firma y timbre de Contraparte Técnica.
      */
-    async function descargarRCOficialCorporacionPDF(factura, proveedor) {
+    async function generarRCOficialPDF(factura, proveedor) {
         const PDFLib = await cargarPDFLib();
         const [logoBytes, firmaBytes] = await Promise.all([
             cargarAssetBytes('assets/logo-corpo-melipilla.jpg'),
@@ -1586,7 +1589,10 @@
         centrar('Firma contraparte técnica', 10.5, false, yf + 24, 0, W);
         centrar(`Nombre Contraparte Técnica: ${contraparte}`, 10.5, false, yf + 46, 0, W);
 
-        const bytes = await doc.save();
+        return doc.save();
+    }
+    async function descargarRCOficialCorporacionPDF(factura, proveedor) {
+        const bytes = await generarRCOficialPDF(factura, proveedor), numOC = factura.numeroOC || '';
         const url = URL.createObjectURL(new Blob([bytes], { type: 'application/pdf' }));
         const a = document.createElement('a');
         const ocClean = String(numOC || factura.folio || 'Oxigeno').replace(/[^A-Za-z0-9-]+/g, '');
@@ -2235,7 +2241,7 @@
                                 </td>
                                 <td class="num"><b>${clp(fac.totalBruto)}</b><small class="oxf-sub">Neto ${clp(fac.neto)} · IVA ${clp(fac.iva)}</small></td>
                                 <td>${rc.emitida
-                                    ? `<span class="oxf-badge oxf-b-ok">RC ${esc(rc.tipoRecepcion === 'TOTAL' ? 'Total' : 'Parcial')} · ${esc(rc.numeroActa || '')}</span><small class="oxf-sub">${esc(fechaCL(rc.fecha))} · ${esc(rc.contraparte || rc.receptorNombre || '')}</small>`
+                                    ? `<span class="oxf-badge oxf-b-ok">RC ${esc(rc.tipoRecepcion === 'TOTAL' ? 'Total' : 'Parcial')} · ${esc(rc.numeroActa || '')}</span><small class="oxf-sub">${esc(fechaCL(rc.fecha))} · ${esc(rc.contraparte || rc.receptorNombre || '')}</small>${correoRC(rc)}`
                                     : `<span class="oxf-badge oxf-b-pend">Pendiente RC</span>`}</td>
                                 <td class="oxf-cell-acc">
                                     ${fac.archivoUrl ? `<a class="btn btn-outline btn-sm" href="${esc(fac.archivoUrl)}" target="_blank" rel="noopener">Respaldo</a>` : ''}
@@ -3157,11 +3163,11 @@
             try {
                 const res = await guardarFacturaAtomica(payload, archivoActual, env);
                 await cargarDatos();
-                pintar();
-                ov.remove();
                 const extra = res.reemplazoMarcado ? ` · Folio ${res.reemplazoMarcado} marcado REEMPLAZADA` : '';
+                pintar(); ov.remove();
                 toast('Documento registrado', `Folio ${payload.folio} guardado (${clp(payload.totalBruto)})${extra}.`, 'success');
                 const guardada = facturas.find(x => x.id === res.id);
+                if (window.SAR_OxiConforme && archivoActual) { btn.textContent = 'Guardando el archivo…'; await window.SAR_OxiConforme.guardarDocumento(res.id, archivoActual); }
                 if (env) window.SAR_OxiEnvases.alTerminar(env, abrirRCDespues && guardada ? { t: 'Recepción conforme', f: () => abrirModalRecepcionConforme(guardada) } : null);
                 else if (abrirRCDespues && guardada) abrirModalRecepcionConforme(guardada);
             } catch (e) {
@@ -3187,6 +3193,7 @@
         const docTipoActual = rc.tipoDocumento || factura.tipoDocumento || 'FACTURA';
         const docTipoTxt = docTipoActual === 'GUIA_DESPACHO' ? 'Guía de Despacho' : 'Factura';
         const fechaProp = rc.fecha || factura.fechaEmision || hoyISO();
+        const conf = window.SAR_OxiConforme ? window.SAR_OxiConforme.seccion(factura) : null;
 
         const ov = crearModal(`${rc.emitida ? 'Editar acta de Recepción Conforme' : 'Recepción Conforme'} · ${docTipoTxt} N° ${factura.folio}`, `
             <p class="cierre-hint">Proveedor: <b>${esc(pv ? pv.razonSocial : '—')}</b> (${esc(pv ? pv.rut : '—')}) · OC <b>${esc(factura.numeroOC || '—')}</b> · Total <b>${clp(factura.totalBruto)}</b>. Al guardar puedes descargar el acta actualizada en <b>PDF</b> y <b>Word (.docx)</b>.</p>
@@ -3219,6 +3226,7 @@
                     </span>
                     <textarea id="oxf-rc-det" rows="7" style="font-family:monospace;font-size:.86rem;margin-top:4px;">${esc(bloquesRCTexto(bloquesIni))}</textarea>
                 </label>
+                <div class="oxf-span2">${conf ? conf.detalle : ''}</div>
                 <label class="act-l">Contraparte Técnica (firma del acta) *<input id="oxf-rc-ct" value="${esc(rc.contraparte || CONTRAPARTE_BASE)}"></label>
                 <label class="act-l">Recinto / Establecimiento<input id="oxf-rc-rec" value="${esc(rc.recinto || RECINTO_BASE)}"></label>
                 <label class="act-l">RUT Receptor (opcional acta saldo OC)<input id="oxf-rc-rut" value="${esc(rc.receptorRut || '')}" placeholder="Ej: 12.345.678-9"></label>
@@ -3226,6 +3234,7 @@
                 <label class="act-l oxf-span2">Observaciones (opcional)<textarea id="oxf-rc-obs" rows="2" placeholder="Observaciones adicionales…">${esc(rc.observaciones || '')}</textarea></label>
             </div>
             <label class="soc-toggle"><input type="checkbox" id="oxf-rc-firma"${rc.conFirma !== false ? ' checked' : ''}> Incluir firma y timbre oficial de la Contraparte Técnica en PDF y Word</label>
+            ${conf ? conf.correo : ''}
             <p class="cierre-error" id="oxf-rc-err"></p>
             <div class="cierre-acciones">
                 <button type="button" class="btn btn-outline" id="oxf-rc-no">Cancelar</button>
@@ -3249,11 +3258,15 @@
             toast('Restaurado', 'Se copió la descripción original de la factura/guía.', 'info');
         });
 
+        const envio = conf ? conf.enlazar(ov, { detalle: (b) => { ov.querySelector('#oxf-rc-det').value = bloquesRCTexto(b); }, boton: (si) => { ov.querySelector('#oxf-rc-ok').textContent = si ? 'Guardar y enviar' : 'Guardar acta (PDF y Word)'; } }) : null;
         ov.querySelector('#oxf-rc-no').addEventListener('click', () => ov.remove());
         ov.querySelector('#oxf-rc-ok').addEventListener('click', async () => {
             const btn = ov.querySelector('#oxf-rc-ok'); btn.disabled = true;
             ov.querySelector('#oxf-rc-err').textContent = '';
+            let prog = null;
             try {
+                const mail = envio ? await envio.leer() : null;
+                if (window.SAR_Progreso) prog = window.SAR_Progreso.iniciar('Guardando la recepción conforme…', []);
                 const nuevaRC = await registrarRecepcionConforme(factura.id, {
                     tipoRecepcion: selTipo.value,
                     fecha: inpFec.value,
@@ -3270,12 +3283,19 @@
                     observaciones: ov.querySelector('#oxf-rc-obs').value
                 });
                 await cargarDatos();
+                let actFac = facturas.find(x => x.id === factura.id), aviso = ['Acta guardada', `RC ${nuevaRC.tipoRecepcion} (${nuevaRC.numeroActa}) lista en PDF y Word.`, 'success'];
+                if (mail && actFac) {
+                    /* el acta ya quedó guardada: si el correo falla, se dice y se puede enviar de nuevo */
+                    try { if (prog) prog.paso('Enviando el correo…'); aviso = window.SAR_OxiConforme.mensaje(await window.SAR_OxiConforme.enviar(actFac, pv, await generarRCOficialPDF(actFac, pv), mail)); await cargarDatos(); actFac = facturas.find(x => x.id === factura.id); }
+                    catch (e) { console.error('[RC oxígeno]', e); aviso = ['El correo no salió', `El acta quedó guardada. ${e.message || e}`, 'error']; }
+                }
                 pintar();
                 ov.remove();
-                toast('Acta actualizada', `RC ${nuevaRC.tipoRecepcion} (${nuevaRC.numeroActa}) lista en PDF y Word.`, 'success');
-                const actFac = facturas.find(x => x.id === factura.id);
+                if (prog) prog.listo('Recepción conforme guardada', { aviso: false });
+                toast(...aviso);
                 if (actFac) abrirModalVistaActaPDF(actFac);
             } catch (e) {
+                if (prog) prog.error();
                 ov.querySelector('#oxf-rc-err').textContent = e.message || String(e);
                 btn.disabled = false;
             }

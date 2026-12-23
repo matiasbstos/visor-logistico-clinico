@@ -542,6 +542,6 @@
         });
     }
 
-    window.SAR_RecepcionConforme = { cargarPDFLib, cargarLogo, cargarFirma, bajar, fechaCorta, CONTRAPARTE_BASE, FIRMA_BASE, editar, regenerar, abrir, nombreAdjunto, nombreBaseActa, nombreActa, lineasActa, lineasDeRecepciones, guiasDeRecepciones, recsActivas, idsRecepcionesCubiertas, recsPendientesDeConforme, incidenciasAbiertas, incidenciasBloqueantes, encabezadoBase, validar, armarCorreo, generarActaPDF, DESTINATARIOS_BASE };
+    window.SAR_RecepcionConforme = { DESTINATARIOS_BASE, cargarPDFLib, cargarLogo, cargarFirma, bajar, fechaCorta, CONTRAPARTE_BASE, FIRMA_BASE, editar, regenerar, abrir, nombreAdjunto, nombreBaseActa, nombreActa, lineasActa, lineasDeRecepciones, guiasDeRecepciones, recsActivas, idsRecepcionesCubiertas, recsPendientesDeConforme, incidenciasAbiertas, incidenciasBloqueantes, encabezadoBase, validar, armarCorreo, generarActaPDF, DESTINATARIOS_BASE };
     if (typeof module !== 'undefined') module.exports = window.SAR_RecepcionConforme;
 })(window, document);

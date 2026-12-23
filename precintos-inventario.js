@@ -189,17 +189,17 @@
     let m = document.getElementById('modal-precinto'); if (!m) { m = document.createElement('div'); m.id = 'modal-precinto'; m.className = 'modal-overlay'; document.body.appendChild(m); }
     const elegidos = () => equipos.filter(e => marc.has(e.id));
     m.innerHTML = '<div class="modal-content pr-modal"><div class="modal-header"><div><span class="text-primary font-bold text-sm">OXÍGENO PORTÁTIL</span><h2>Precinto de control</h2></div><button type="button" class="btn btn-icon close-modal-btn" data-pr="cerrar"><i class="ph ph-x"></i></button></div>' +
-      '<div class="modal-body"><p class="sub-text">' + (o.listas ? '<b>Etiqueta nueva lista.</b> Ya tiene su folio; si la cierras sin imprimir, puedes reimprimirla después.' : '<b>Elige qué cilindros imprimir.</b> El N° de serie sale solo; el folio se asigna al imprimir o descargar.') + ' Formato 100×60 mm para la Zebra.</p>' +
+      '<div class="modal-body"><p class="sub-text">' + (o.listas ? '<b>Etiqueta nueva lista.</b> Ya tiene su folio; si no tienes la impresora, déjala para después.' : '<b>Elige qué cilindros imprimir.</b> El N° de serie sale solo; el folio se asigna al imprimir o descargar.') + ' Formato 100×60 mm para la Zebra.</p>' +
       (unico ? '' : '<div class="pr-sel-barra"><button type="button" class="btn btn-outline" data-pr="todos">Marcar todos</button><button type="button" class="btn btn-outline" data-pr="ninguno">Quitar todos</button><span id="pr-cuenta"></span></div>') +
       '<div class="pr-sel-lista">' + equipos.map(e => '<label class="pr-sel"><input type="checkbox" class="pr-ck" data-id="' + esc(e.id) + '"' + (marc.has(e.id) ? ' checked' : '') + '> <b>N° ' + esc(e.serie) + '</b> <small>' + esc(gasTxt(e)) + (e.capacidad ? ' · ' + esc(e.capacidad) : '') + (e.proveedor ? ' · ' + esc(e.proveedor) : '') + '</small></label>').join('') + '</div>' +
       (o.listas ? '' : '<label class="pr-reuso"><input type="checkbox" id="pr-reuso" checked> <span>Si el cilindro ya tiene etiqueta, imprimirla con su mismo folio. Si lo desmarcas, la anterior queda anulada y sale una nueva.</span></label>') + '<div class="pr-vista" id="pr-vista-oxi"></div></div>' +
-      '<div class="modal-footer pr-pie-m"><button type="button" class="btn btn-outline" data-pr="cerrar">Cerrar</button><button type="button" class="btn btn-outline" data-pr="pdf"><i class="ph-bold ph-file-pdf"></i> Descargar PDF</button><button type="button" class="btn btn-primary" data-pr="imprimir"><i class="ph-bold ph-printer"></i> Imprimir</button></div></div>';
+      '<div class="modal-footer pr-pie-m"><button type="button" class="btn btn-outline" data-pr="cerrar">Cerrar</button><button type="button" class="btn btn-outline" data-pr="despues">Imprimir después</button><button type="button" class="btn btn-outline" data-pr="pdf"><i class="ph-bold ph-file-pdf"></i> Descargar PDF</button><button type="button" class="btn btn-primary" data-pr="imprimir"><i class="ph-bold ph-printer"></i> Imprimir</button></div></div>';
     m.classList.add('active');
     const refrescar = () => {
       const l = elegidos(), v = m.querySelector('#pr-vista-oxi'), c = m.querySelector('#pr-cuenta');
       if (c) c.textContent = l.length + ' de ' + equipos.length + ' marcados';
       v.innerHTML = l.length ? etiquetaOxiHTML(asig.get(l[0].id) || l[0]) + (l.length > 1 ? '<p class="sub-text">Vista previa del primero (' + l.length + ' etiquetas).</p>' : '') : '<p class="sub-text">Marca al menos un balón para ver y imprimir su precinto.</p>';
-      m.querySelectorAll('[data-pr="pdf"],[data-pr="imprimir"]').forEach(b => { b.disabled = !l.length; });
+      m.querySelectorAll('[data-pr="pdf"],[data-pr="imprimir"],[data-pr="despues"]').forEach(b => { b.disabled = !l.length; });
       const bi = m.querySelector('[data-pr="imprimir"]'); if (bi) bi.innerHTML = '<i class="ph-bold ph-printer"></i> Imprimir' + (l.length ? ' (' + l.length + ')' : '');
     };
     refrescar();
@@ -214,6 +214,13 @@
       }
       return l.map(e => asig.get(e.id));
     };
+    /* El navegador no sabe si la etiqueta salió de la impresora: se pregunta. Si no salió, queda en «Por imprimir». */
+    const anotar = async (L, si) => { await window.SAR_OxiPrecintos.anotarImpresion(L.map(x => x.folio), si); document.dispatchEvent(new CustomEvent('sar-oxi-etiquetas')); };
+    const preguntar = async (L) => {
+      const una = L.length === 1, si = await window.SAR_Progreso.confirmar({ titulo: una ? '¿Salió impresa la etiqueta?' : '¿Salieron impresas las ' + L.length + ' etiquetas?', texto: 'Si no, quedan en Oxígeno, Etiquetas, «Por imprimir». Las puedes sacar después o desde otro computador.', si: 'Sí, ya salió', no: 'Dejar para después' });
+      try { await anotar(L, si); } catch (e) { console.error('[Precintos]', e); toast('Etiquetas', 'No se pudo anotar la impresión. La etiqueta sigue en el registro.', 'warning'); }
+      if (m.classList.contains('active')) m.classList.remove('active');
+    };
     m.onchange = (e) => { const c = e.target.closest && e.target.closest('.pr-ck'); if (!c) return; c.checked ? marc.add(c.dataset.id) : marc.delete(c.dataset.id); refrescar(); };
     m.onclick = async (e) => {
       const b = e.target.closest('[data-pr]'); if (!b) return; const a = b.dataset.pr;
@@ -221,7 +228,10 @@
       if (a === 'todos' || a === 'ninguno') { equipos.forEach(x => a === 'todos' ? marc.add(x.id) : marc.delete(x.id)); m.querySelectorAll('.pr-ck').forEach(c => { c.checked = marc.has(c.dataset.id); }); refrescar(); return; }
       if (b.disabled || !elegidos().length) return;
       b.disabled = true;
-      try { const L = await asignar(); if (!L) { b.disabled = false; return; } if (a === 'imprimir') imprimirHtml(L.map(etiquetaOxiHTML)); else if (a === 'pdf') await pdfOxigeno(L); refrescar(); }
+      try { const L = await asignar(); if (!L) { b.disabled = false; return; } refrescar();
+        if (a === 'despues') { await anotar(L, false); m.classList.remove('active'); toast('Etiquetas', (L.length === 1 ? L[0].folio + ' quedó' : L.length + ' etiquetas quedaron') + ' en Oxígeno, Etiquetas, «Por imprimir».', 'success'); }
+        else if (a === 'imprimir') { window.addEventListener('afterprint', () => setTimeout(() => preguntar(L), 150), { once: true }); imprimirHtml(L.map(etiquetaOxiHTML)); }
+        else if (a === 'pdf') { await pdfOxigeno(L); await preguntar(L); } }
       catch (err) { console.error('[Precintos]', err); toast('Precinto', 'No se pudo preparar la etiqueta (código PI-02). Revisa la conexión.', 'error'); b.disabled = false; }
     };
   }

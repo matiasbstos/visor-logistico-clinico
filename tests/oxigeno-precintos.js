@@ -35,8 +35,13 @@ function base(equipos, etiquetas, ultimo) {
         const e = eq('BX100'), B = base([e], [et(1, 'BX100'), et(2, 'BX100')], 5); await assert.rejects(P.preparar([e], { nueva: true }), /motivo/); assert.strictEqual(B.ult(), 5);
         const r = await P.preparar([e], { nueva: true, motivo: 'Mal impresa' }); assert.strictEqual(r[0].folio, PO(6)); assert.deepStrictEqual([B.pin(1).reemplazadoPor, B.pin(2).reemplazadoPor], [PO(6), PO(6)]); assert.deepStrictEqual(B.pin(6).reemplazaA, [PO(2), PO(1)]); assert.strictEqual(B.eq('bx100').precintoFolio, PO(6)); assert.strictEqual(B.evs().length, 3);
     });
-    await p('reimprimir: mismo folio, no toca el contador, cuenta la impresión y conserva quién la creó', async () => {
-        const e = eq('BX100'), B = base([e], [et(1, 'BX100')], 1), r = await P.preparar([e]); assert.strictEqual(r[0].folio, PO(1)); assert.strictEqual(B.ult(), 1); assert.deepStrictEqual([B.pin(1).impresiones, B.pin(1).creadoPor, B.pin(1).fechaCarga], [2, 'antes@demo.cl', '2026-12-01']); assert.strictEqual(B.evs().length, 0);
+    await p('reimprimir: mismo folio, no toca el contador ni pisa quién la creó', async () => {
+        const e = eq('BX100'), B = base([e], [et(1, 'BX100')], 1), r = await P.preparar([e]); assert.strictEqual(r[0].folio, PO(1)); assert.strictEqual(B.ult(), 1); assert.deepStrictEqual([B.pin(1).creadoPor, B.pin(1).fechaCarga], ['antes@demo.cl', '2026-12-01']); assert.strictEqual(B.evs().length, 0); await P.anotarImpresion([PO(1)], true); assert.strictEqual(B.pin(1).impresiones, 2);
+    });
+    await p('imprimir después: la nueva queda por imprimir hasta que alguien diga que salió, desde cualquier equipo', async () => {
+        const e = eq('BX100'), B = base([e], [], 0); await P.preparar([e]); assert.deepStrictEqual([B.pin(1).porImprimir, B.pin(1).impresiones], [true, 0]); const L = async () => P.listas(P.cruzar(await P.cargar(true), [e]));
+        assert.strictEqual((await L()).IMPRIMIR.length, 1); await P.anotarImpresion([PO(1)], true); assert.deepStrictEqual([B.pin(1).porImprimir, B.pin(1).impresiones], [false, 1]); assert.strictEqual((await L()).IMPRIMIR.length, 0);
+        await P.anotarImpresion([PO(1)], false); assert.strictEqual((await L()).IMPRIMIR.length, 1); await P.anular([PO(1)], { motivo: 'x', equipos: [e] }); const F = await L(); assert.deepStrictEqual([F.IMPRIMIR.length, F.TODAS.length], [0, 1]); await P.anotarImpresion([PO(1)], true); assert.strictEqual(B.pin(1).impresiones, 1);
     });
     await p('otra persona la creó mientras tanto: usa la que quedó en el cilindro', async () => {
         const e = eq('BX100'), B = base([{ ...e, precintoFolio: PO(9) }], [], 9); B.m.set('Contadores/pin-' + PO(9), { ...et(9, 'BX100'), tipo: 'otro-indice' }); assert.strictEqual((await P.preparar([e]))[0].folio, PO(9)); assert.strictEqual(B.ult(), 9);

@@ -1259,18 +1259,30 @@ function doPost(e) {
             vistos.add(k);
             out.push({ campo, valor, origen: origen || sinMarca(ev.resumen) || ev.asunto || '', fuente: 'Correo previo', fecha: ev.fecha || '', asunto: ev.asunto || '', gmailUrl: ev.gmailUrl || '', nota: nota || '' });
         };
-        /* Solo frases afirmativas: «solicito aceptación», «no ha sido aceptada» o «¿fue aceptada?» no confirman nada. */
+        /* Solo hechos: «deberá ser aceptada», «una vez aceptada», «la factura fue aceptada», «no ha sido aceptada» o «¿fue aceptada?» no confirman nada (4.412). */
         const reConfirmaAcep = /\b(?:orden(?:\s+de\s+compra)?\s+aceptada|aceptada\s+por\s+el\s+proveedor|oc\s+aceptada|(?:ha\s+sido|fue)\s+aceptada|(?:hemos|he)\s+aceptado\s+(?:la\s+)?(?:orden|oc))\b/i;
-        const reNoConfirma = /\b(?:para\s+aceptar|por\s+aceptar|pendiente\s+de\s+aceptaci[oó]n|debe\s+aceptar|plazo\s+(?:de|para)\s+aceptar|rechazad[ao])\b|\b(?:no|sin|a[uú]n|todav[ií]a|tampoco|si|cuando|una\s+vez)\b[^.\n]{0,60}acept|acept[^.\n]{0,60}\?/i;
+        const reNoConfirma = /\b(?:para\s+aceptar|por\s+aceptar|pendiente\s+de\s+aceptaci[oó]n|debe\s+aceptar|plazo\s+(?:de|para)\s+aceptar|rechazad[ao])\b|\b(?:no|sin|a[uú]n|todav[ií]a|tampoco|si|cuando|una\s+vez|deber[aá]n?|deben?|tiene\s+que|debiera|sea|ser|luego\s+de|despu[eé]s\s+de|desde\s+que)\b[^.\n]{0,60}acept|factura[^.\n]{0,40}acept|acept[^.\n]{0,60}\?/i;
+        const MES = ['enero', 'febrero', 'marzo', 'abril', 'mayo', 'junio', 'julio', 'agosto', 'septiembre', 'octubre', 'noviembre', 'diciembre'];
+        /** La frase que afirma la aceptación y, si la dice, su fecha: «fue aceptada el lunes 13/07/2026», «el 05.10.2026». null si ninguna frase lo afirma. */
+        const aceptacionEn = (texto, anio) => {
+            for (const fr of String(texto || '').replace(/(\d)\.(?=\d)/g, '$1/').split(/(?<=[.!?])\s+|\n{2,}/)) {
+                const f = fr.replace(/\s+/g, ' ').trim(), m = reConfirmaAcep.exec(f); if (!m || reNoConfirma.test(f)) continue;
+                const r = f.slice(m.index, m.index + 110), x = /\b(\d{1,2})[/-](\d{1,2})(?:[/-](\d{2,4}))?\b/.exec(r), y = x ? null : new RegExp('\\b(\\d{1,2}) de (' + MES.join('|') + ')(?: (?:de|del) (\\d{4}))?', 'i').exec(r), d = x || y; if (!d || /entreg|despach|lleg/i.test(r.slice(0, d.index))) return { frase: f, fecha: '' };
+                let a = Number(d[3] || anio); if (a < 100) a += 2000; const mm = x ? Number(x[2]) : MES.indexOf(y[2].toLowerCase()) + 1, iso = `${a}-${String(mm).padStart(2, '0')}-${String(Number(d[1])).padStart(2, '0')}`; return { frase: f, fecha: mm >= 1 && mm <= 12 && Number(d[1]) <= 31 ? iso : '' };
+            }
+            return null;
+        };
         eventos.forEach(ev => {
             const res = sinMarca(ev.resumen), txt = [ev.asunto || '', res].filter(Boolean).join('\n');
             const ex = fn(txt) || {}, org = ex.origenes || {};
             if (ex.aceptarHoras) add('aceptarHoras', ex.aceptarHoras, org.aceptarHoras, ev);
             if (ex.entregaDias) add('entregaDias', ex.entregaDias, org.entregaDias, ev);
             if (ex.aceptada) add('aceptada', ex.aceptada, org.aceptada, ev);
-            else if (ev.fecha && reConfirmaAcep.test(txt) && !reNoConfirma.test(txt)) {
-                const iso = diaChile(ev.fecha);
-                if (/^\d{4}-\d{2}-\d{2}$/.test(iso)) add('aceptada', iso, `${ev.asunto || ''}${res ? ' — ' + res : ''}`.slice(0, 240), ev, 'Fecha del correo que confirma la aceptación');
+            else if (ev.fecha) {
+                const iso = diaChile(ev.fecha), ac = aceptacionEn(txt, iso.slice(0, 4)), interno = ev.dir === 'ENVIADO' || /@cormumel\.cl/i.test(ev.de || '');
+                /* Con fecha escrita, esa vale. Sin fecha, solo si lo dice el proveedor: ese correo es el aviso. Un comentario interno sin fecha no dice cuándo fue. */
+                if (ac && ac.fecha && ac.fecha <= iso) add('aceptada', ac.fecha, ac.frase.slice(0, 240), ev, 'Fecha escrita en el correo');
+                else if (ac && !ac.fecha && !interno && /^\d{4}-\d{2}-\d{2}$/.test(iso)) add('aceptada', iso, ac.frase.slice(0, 240), ev, 'Fecha del correo que confirma la aceptación');
             }
             if (ex.multas) add('multas', ex.multas, org.multas, ev);
             if (ex.contraparte) add('contraparte', ex.contraparte, org.contraparte, ev);

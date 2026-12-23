@@ -74,6 +74,7 @@
             const altRef = altId && altId !== id && !ocupados.has(altId) ? f.doc(col, altId) : null;
             return { id, ref: f.doc(col, id), altId, altRef };
         }); let fin = null;
+        const enResumen = (x) => ({ serie: x.equipo ? x.equipo.serie : x.codigo, estado: x.estado, propio: x.propio, capacidad: (x.equipo && x.equipo.capacidad) || x.capacidad || d.capacidad || '', gas: (x.equipo && x.equipo.gas) || x.gas || d.gas || '' });
         return {
             async leer(tx) {
                 if (ctrRef) { const c = await tx.get(ctrRef); if (c.exists()) throw new Error(`El control de envases ${d.control} ya está registrado (${(c.data() || {}).documento || 'sin documento'}).`); }
@@ -107,7 +108,8 @@
                 });
                 if (ctrRef) tx.set(ctrRef, { tipo: 'oxi-envases', control: d.control, proveedor: d.proveedor || '', documento: d.documento || '', fecha: d.fecha, llegan: plan.llegan, seVan: plan.seVan, usuario: usuario(), updatedAt: f.serverTimestamp() });
             },
-            resumen: { control: d.control || '', fecha: d.fecha, llegan: plan.filas.filter(x => !x.sale).map(x => ({ serie: x.equipo ? x.equipo.serie : x.codigo, estado: x.estado, propio: x.propio })), seVan: plan.filas.filter(x => x.sale).map(x => ({ serie: x.equipo ? x.equipo.serie : x.codigo, estado: x.estado, propio: x.propio })) },
+            resumen: { control: d.control || '', fecha: d.fecha, llegan: plan.filas.filter(x => !x.sale).map(enResumen), seVan: plan.filas.filter(x => x.sale).map(enResumen) },
+            proveedor: d.proveedor || '', documento: d.documento || '',
             etiquetas: plan.filas.map((x, i) => ({ x, i })).filter(o => !o.x.sale).map(({ x, i }) => ({ id: refs[i].id, serie: x.equipo ? x.equipo.serie : x.codigo, gas: (x.equipo && x.equipo.gas) || x.gas || d.gas, capacidad: (x.equipo && x.equipo.capacidad) || x.capacidad || d.capacidad, proveedor: d.proveedor || '', estado: x.estado, ultimaRecarga: x.estado === 'LLENO' ? d.fecha : ((x.equipo && x.equipo.ultimaRecarga) || '') }))
         };
     }
@@ -176,10 +178,10 @@
     }
     /** Lo que sigue después de guardar: etiquetas de los que llegaron y, si viene de una factura, la recepción conforme. */
     function alTerminar(p, otra) {
-        if (O() && O().recargar) O().recargar(); const l = p.etiquetas, s = p.resumen.seVan.length, n = l.length;
-        const ov = ventana('Cilindros registrados', `<p class="oxe-fin">${n === 1 ? 'Llegó 1 cilindro' : `Llegaron ${Number(n)} cilindros`} y ${s === 1 ? 'se fue 1' : `se fueron ${Number(s)}`}.</p><div class="cierre-acciones"><button type="button" class="btn btn-outline" data-fin>Cerrar</button>${otra ? `<button type="button" class="btn btn-outline" data-otra>${esc(otra.t)}</button>` : ''}${n ? `<button type="button" class="btn btn-primary" data-etq>Imprimir ${n === 1 ? 'la etiqueta' : `las ${Number(n)} etiquetas`}</button>` : ''}</div>`);
+        if (O() && O().recargar) O().recargar(); if (window.SAR_OxiConforme) window.SAR_OxiConforme.avisarLlegada(p.resumen, p.proveedor, p.documento); const l = p.etiquetas, s = p.resumen.seVan.length, n = l.length;
+        const ov = ventana('Cilindros registrados', `<p class="oxe-fin">${n === 1 ? 'Llegó 1 cilindro' : `Llegaron ${Number(n)} cilindros`} y ${s === 1 ? 'se fue 1' : `se fueron ${Number(s)}`}.</p><div class="cierre-acciones"><button type="button" class="btn btn-outline" data-fin>Cerrar</button>${otra ? `<button type="button" class="btn btn-outline" data-otra>${esc(otra.t)}</button>` : ''}${n ? `<button type="button" class="btn btn-primary" data-etq>Etiquetas: imprimir o dejar para después</button>` : ''}</div>`);
         ov.firstElementChild.classList.replace('oxf-modal-xl', 'oxe-corta'); ov.querySelector('[data-fin]').addEventListener('click', () => ov.remove()); const b = ov.querySelector('[data-otra]'); if (b) b.addEventListener('click', () => { otra.f(); });
-        const e = ov.querySelector('[data-etq]'); if (e) { e.focus(); e.addEventListener('click', () => { const P = window.SAR_Precintos; if (!P || !P.abrirOxigeno) { toast('Etiquetas', 'El módulo de precintos aún no carga. Inténtalo de nuevo.', 'warning'); return; } P.abrirOxigeno(l); const mp = document.getElementById('modal-precinto'), t = mp && mp.querySelector('[data-pr="todos"]'); if (mp) mp.style.zIndex = String((Number(getComputedStyle(ov).zIndex) || 10000) + 1); if (t) t.click(); }); }
+        const e = ov.querySelector('[data-etq]'); if (e) { e.focus(); e.addEventListener('click', () => { const P = window.SAR_Precintos; if (!P || !P.abrirOxigeno) { toast('Etiquetas', 'El módulo de precintos aún no carga. Inténtalo de nuevo.', 'warning'); return; } P.abrirOxigeno(l, { marcadas: true }); const mp = document.getElementById('modal-precinto'), t = null; if (mp) mp.style.zIndex = String((Number(getComputedStyle(ov).zIndex) || 10000) + 1); if (t) t.click(); }); }
     }
     /** Sin factura: la hoja sola, para cuando el documento llega después. */
     function abrir() {

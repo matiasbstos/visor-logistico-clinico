@@ -560,7 +560,7 @@ const toastContainer = document.createElement('div');
 toastContainer.style.position = 'fixed';
 toastContainer.style.bottom = '20px';
 toastContainer.style.right = '20px';
-toastContainer.style.zIndex = '9999';
+toastContainer.style.zIndex = '10050';   /* sobre el login (10000) y las ventanas */
 toastContainer.style.display = 'flex';
 toastContainer.style.flexDirection = 'column';
 toastContainer.style.gap = '10px';
@@ -577,15 +577,15 @@ function showToast(title, text, type = 'info') {
 
     toast.style.backgroundColor = 'white';
     toast.style.color = 'var(--text-main)';
-    toast.style.borderLeft = `4px solid ${bgColor}`;
+    toast.style.border = '1px solid #D3DCEA';
     toast.style.padding = '16px 20px';
-    toast.style.borderRadius = '8px';
+    toast.style.borderRadius = '12px 12px 12px 0';
     toast.style.boxShadow = '0 10px 15px -3px rgba(0,0,0,0.1), 0 4px 6px -2px rgba(0,0,0,0.05)';
     toast.style.display = 'flex';
     toast.style.alignItems = 'center';
     toast.style.gap = '12px';
     toast.style.minWidth = '250px';
-    toast.style.animation = 'slideIn 0.3s ease-out forwards';
+    toast.style.animation = 'uxFade .15s ease-out';
     toast.style.transition = 'opacity 0.3s ease-out';
 
     toast.innerHTML = `
@@ -602,7 +602,7 @@ function showToast(title, text, type = 'info') {
     setTimeout(() => {
         toast.style.animation = 'slideOut 0.3s ease-in forwards';
         setTimeout(() => toast.remove(), 300);
-    }, 4000);
+    }, type === 'error' ? 8000 : 4000);
 }
 window.showToast = showToast;
 
@@ -641,7 +641,7 @@ document.addEventListener('DOMContentLoaded', () => {
             e.preventDefault();
             const btn = loginForm.querySelector('button[type="submit"]');
             const originalText = btn.innerHTML;
-            btn.innerHTML = '<i class="ph-spinner ph-spin"></i> VALIDANDO...';
+            btn.textContent = 'Validando…';
             btn.disabled = true;
 
             const email = document.getElementById('login-email').value;
@@ -654,16 +654,11 @@ document.addEventListener('DOMContentLoaded', () => {
                 // Dejamos que el "onAuthStateChanged" maneje todo centralizadamente.
             } catch (error) {
                 console.error("Fallo Auth:", error);
-                let titulo = "Acceso Denegado";
-                let mensaje = "Su credencial es inválida o carece de permisos para ingresar.";
-
-                if (error.code === 'auth/too-many-requests') {
-                    titulo = "Cuenta Bloqueada Temporalmente";
-                    mensaje = "Por seguridad, el acceso ha sido bloqueado debido a múltiples intentos fallidos. Intente nuevamente en unos minutos.";
-                } else if (error.code === 'auth/invalid-credential' || error.code === 'auth/wrong-password') {
-                    mensaje = "El correo o la contraseña son incorrectos.";
-                }
-                window.showToast(titulo, mensaje, "error");
+                const mensaje = error.code === 'auth/too-many-requests' ? 'Demasiados intentos. Espere unos minutos e intente otra vez.'
+                    : error.code === 'auth/network-request-failed' || navigator.onLine === false ? 'Sin conexión. Revise internet e intente otra vez.'
+                    : error.code === 'auth/user-disabled' ? 'Esta cuenta está desactivada. Hable con el encargado de insumos.'
+                    : 'Correo o contraseña incorrectos. Revise e intente otra vez.';
+                if (window.SAR_Login) window.SAR_Login.error(mensaje); else window.showToast('No se pudo entrar', mensaje, 'error');
             } finally {
                 btn.innerHTML = originalText;
                 btn.disabled = false;
@@ -705,25 +700,25 @@ document.addEventListener('DOMContentLoaded', () => {
             const email = loginEmailInput.value.trim();
 
             if (!email) {
-                window.showToast('Atención Requerida', 'Ingrese su correo para recuperar la contraseña', 'warning');
+                if (window.SAR_Login) window.SAR_Login.error('Ingrese su correo para recuperar la contraseña.');
+                else window.showToast('Atención Requerida', 'Ingrese su correo para recuperar la contraseña', 'warning');
                 loginEmailInput.focus();
                 return;
             }
 
             try {
                 await sendPasswordResetEmail(auth, email);
-                window.showToast('Gestión Exitosa', 'Correo de recuperación enviado a su bandeja principal.', 'success');
+                if (window.SAR_Login) window.SAR_Login.listo();
+                window.showToast('Revise su correo', 'Si está registrado, recibirá un enlace para crear una contraseña nueva.', 'success');
             } catch (error) {
                 console.error("Password Reset Error:", error);
 
-                let errorMsg = 'Error al enviar la solicitud.';
-                if (error.code === 'auth/user-not-found' || error.code === 'auth/invalid-email') {
-                    errorMsg = 'El correo institucional proporcionado no figura en nuestra base de datos.';
-                } else if (error.code === 'auth/too-many-requests') {
-                    errorMsg = 'Múltiples intentos denegados. Intente nuevamente en 5 minutos.';
+                if (error.code === 'auth/user-not-found') {   /* no se dice qué correos existen */
+                    if (window.SAR_Login) window.SAR_Login.listo();
+                    window.showToast('Revise su correo', 'Si está registrado, recibirá un enlace para crear una contraseña nueva.', 'success'); return;
                 }
-
-                window.showToast('Acción Fallida', errorMsg, 'error');
+                const errorMsg = error.code === 'auth/invalid-email' ? 'Ese correo está mal escrito. Revíselo.' : error.code === 'auth/too-many-requests' ? 'Demasiados intentos. Espere unos minutos.' : (error.code === 'auth/network-request-failed' || navigator.onLine === false) ? 'Sin conexión. Revise internet e intente otra vez.' : 'No se pudo enviar el enlace. Intente otra vez.';
+                if (window.SAR_Login) window.SAR_Login.error(errorMsg); else window.showToast('No se pudo enviar', errorMsg, 'error');
             }
         });
     }
@@ -733,7 +728,7 @@ document.addEventListener('DOMContentLoaded', () => {
         if (user) {
             try { if (!window.__sarSonoIngreso && window.SAR_Sonidos) { window.__sarSonoIngreso = true; window.SAR_Sonidos.tocar('ingreso'); } } catch (e) { /* sin sonido */ }
             // Usuario validado -> Forzar explícitamente el ocultamiento del login y mostrar Dashboard
-            document.getElementById('login-view').style.display = 'none';
+            if (window.SAR_Login) window.SAR_Login.entrar(); else document.getElementById('login-view').style.display = 'none';
             document.getElementById('main-app').style.display = 'flex';
 
             // Inyectar el correo en la barra superior
@@ -1717,7 +1712,13 @@ document.addEventListener('DOMContentLoaded', () => {
             }
         } else {
             // Refugio blindado: Forzamos la vista de login a visible y la app a oculto
-            document.getElementById('login-view').style.display = 'flex';
+            if (window.SAR_Login) window.SAR_Login.pedir();
+            else {
+                const lv = document.getElementById('login-view');
+                if (lv) { lv.classList.remove('lg-ok', 'lg-espera'); lv.style.display = 'flex'; }
+                const lp = document.getElementById('login-pwd');
+                if (lp) lp.value = '';
+            }
             document.getElementById('main-app').style.display = 'none';
             isAppInitialized = false;
 

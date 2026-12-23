@@ -221,5 +221,13 @@ p('archivos del correo: reconoce cada uno por su nombre y no toma los de otra or
   assert.strictEqual(B.elegirAdjuntos(l, '').OC, null, 'con dos órdenes posibles no adivina'); assert.strictEqual(B.elegirAdjuntos(l.slice(0, 2), '').OC.id, 'a2'); assert.deepStrictEqual(B.elegirAdjuntos([], 'x').detalle, []);
 });
 
+p('aceptación en correos: la nota estándar y otras frases no confirman; la fecha escrita manda (4.412, frases con la forma de las reales)', () => {
+  const E = (resumen, x) => B.extraerPropuestasDeCorreos([{ id: '1', fecha: '2026-11-30T18:56:58Z', asunto: 'orden de compra generada', de: 'Compras <a@cormumel.cl>', dir: 'RECIBIDO', resumen, ...x }], L.extraerCorreo).filter(p => p.campo === 'aceptada').map(p => p.valor), ext = { de: 'Ventas <v@prov.cl>' };
+  ['*NOTA: Orden de Compra deberá ser aceptada por el proveedor dentro de un plazo máximo de 48 horas.', 'La factura fue aceptada para su tramitación debido a que contaba con respaldo.', 'Días de entrega: 2 días hábiles una vez aceptada la orden de compra.', 'La OC no ha sido aceptada por el proveedor.', 'Según los antecedentes, la OC fue aceptada con atraso.'].forEach(t => { assert.deepStrictEqual(E(t), [], t); });
+  assert.deepStrictEqual(E('*NOTA: Orden de Compra deberá ser aceptada por el proveedor en 48 horas.', ext), []);
+  assert.deepStrictEqual(E('Considerando que la OC fue aceptada el 05.10.2026, el plazo para la recepción se cumplió.'), ['2026-10-05']); assert.deepStrictEqual(E('Revisando la OC fue aceptada el lunes 13/07/2026. Lo solicitado va en camino.', ext), ['2026-07-13']);
+  assert.deepStrictEqual(E('Estimados Orden aceptada y será entregada lunes 26 de octubre Saludos', { ...ext, fecha: '2026-10-22T13:00:00Z' }), ['2026-10-22']); assert.deepStrictEqual(E('Estimados: orden aceptada. Gracias.', ext), ['2026-11-30']);
+});
+
 console.log(`\n${ok} ok, ${mal} con falla`);
 process.exit(mal ? 1 : 0);

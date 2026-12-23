@@ -5,8 +5,8 @@
     <script type="importmap">
         {
             "imports": {
-                "./script.js": "./script.js?v=21.375",
-                "./excelUtils.js": "./excelUtils.js?v=21.375"
+                "./script.js": "./script.js?v=21.377",
+                "./excelUtils.js": "./excelUtils.js?v=21.377"
             }
         }
     </script>
@@ -35,7 +35,7 @@
         })();
     </script>
     <script>
-        const APP_VERSION = '21.375';
+        const APP_VERSION = '21.377';
         if (localStorage.getItem('APP_VERSION') !== APP_VERSION) {
             localStorage.setItem('APP_VERSION', APP_VERSION);
             const cleanupPromises = [];
@@ -87,11 +87,12 @@
     <link rel="icon" type="image/png" sizes="32x32" href="assets/favicon-32.png">
     <link rel="apple-touch-icon" href="assets/apple-touch-icon.png">
     <meta name="theme-color" content="#1A3668">
-    <link rel="stylesheet" href="style.css?v=21.375">
-    <link rel="stylesheet" href="identidad.css?v=21.375">
-    <link rel="stylesheet" href="manual/manual.css?v=21.375">
-    <link rel="stylesheet" href="identidad-vistas.css?v=21.375">
-    <link rel="stylesheet" href="identidad-secciones.css?v=21.375">
+    <link rel="stylesheet" href="style.css?v=21.377">
+    <link rel="stylesheet" href="identidad.css?v=21.377">
+    <link rel="stylesheet" href="manual/manual.css?v=21.377">
+    <link rel="stylesheet" href="identidad-vistas.css?v=21.377">
+    <link rel="stylesheet" href="identidad-secciones.css?v=21.377">
+    <link rel="stylesheet" href="identidad-movimiento.css?v=21.377">
     <link href="https://fonts.googleapis.com/css2?family=Outfit:wght@300;400;500;600;700&display=swap" rel="stylesheet">
     <link rel="manifest" href="manifest.json">
     <script>window.addEventListener('load', function () { setTimeout(function () { window.SAR_SplashFin && window.SAR_SplashFin(); }, 600); });</script>
@@ -103,7 +104,7 @@
 
 <body>
     <div class="sar-splash" id="sar-splash" aria-hidden="true"><svg viewBox="0 0 200 200"><polygon class="sp-hex" points="100,12 176.2,56 176.2,144 100,188 23.8,144 23.8,56"/><path class="sp-cruz" d="M88 62h24v26h26v24h-26v26H88v-26H62V88h26z"/><circle class="sp-pt" cx="146" cy="146" r="11"/></svg><b>VISOR</b><small>LOGÍSTICO</small></div>
-    <script>(function () { var t0 = Date.now(), s = document.getElementById('sar-splash'); window.SAR_SplashFin = function () { if (!s || s.dataset.fin) return; s.dataset.fin = '1'; setTimeout(function () { s.classList.add('fuera'); setTimeout(function () { s.remove(); }, 400); }, Math.max(0, 1800 - (Date.now() - t0))); }; setTimeout(window.SAR_SplashFin, 5000); })();</script>
+    <script>(function () { var t0 = Date.now(), s = document.getElementById('sar-splash'); window.SAR_SplashFin = function () { if (!s || s.dataset.fin) return; s.dataset.fin = '1'; setTimeout(function () { s.classList.add('fuera'); setTimeout(function () { s.remove(); }, 220); }, Math.max(0, 900 - (Date.now() - t0))); }; setTimeout(window.SAR_SplashFin, 5000); })();</script>
     <!-- ESTILOS EXCLUSIVOS DE LOGIN -->
     <style>
         .login-overlay {
@@ -135,7 +136,7 @@
     </style>
 
     <!-- VISTA DE LOGIN -->
-    <div id="login-view" class="login-overlay">
+    <div id="login-view" class="login-overlay lg-espera">
         <div class="lg-fondo" aria-hidden="true"><span></span><span></span><span></span></div>
         <div class="lg-shell" id="lg-shell" data-modo="ingreso">
             <!-- Ingreso -->
@@ -147,12 +148,12 @@
                 <p class="lg-sub">Use su correo institucional y la contraseña asignada.</p>
                 <form id="form-login">
                     <div class="form-group lg-campo">
-                        <label class="form-label" for="login-email">Correo Institucional</label>
+                        <label class="form-label" for="login-email">Correo institucional</label>
                         <input type="email" class="form-control" id="login-email" required autocomplete="username"
                             placeholder="nombre.apellido@cormumel.cl">
                     </div>
                     <div class="form-group lg-campo">
-                        <label class="form-label" for="login-pwd">Contraseña Asignada</label>
+                        <label class="form-label" for="login-pwd">Contraseña</label>
                         <div style="position: relative;">
                             <input type="password" class="form-control" id="login-pwd" required placeholder="••••••••" autocomplete="current-password"
                                 style="padding-right: 40px;">
@@ -162,9 +163,8 @@
                             </button>
                         </div>
                     </div>
-                    <button type="submit" class="btn btn-primary btn-large lg-enviar">
-                        ACREDITAR IDENTIDAD <i class="ph-bold ph-arrow-right"></i>
-                    </button>
+                    <p class="lg-error" id="lg-error" role="alert" hidden></p>
+                    <button type="submit" class="btn btn-primary btn-large lg-enviar">Entrar</button>
                     <!-- Un solo acceso visible a "olvidé mi contraseña": el botón del panel (desliza a Recuperar acceso);
                          en móvil, donde no hay panel, este enlace hace lo mismo. #forgot-pwd-link queda oculto: es el que envía el correo. -->
                     <div class="lg-olvido lg-olvido--movil"><a href="#" id="lg-ir-recuperar-m">¿Olvidó su contraseña?</a></div>
@@ -178,12 +178,12 @@
                 <p class="lg-sub">Le enviaremos un enlace a su correo institucional para crear una contraseña nueva.</p>
                 <form id="form-recuperar" novalidate>
                     <div class="form-group lg-campo">
-                        <label class="form-label" for="reset-email">Correo Institucional</label>
+                        <label class="form-label" for="reset-email">Correo institucional</label>
                         <input type="email" class="form-control" id="reset-email" placeholder="nombre.apellido@cormumel.cl" autocomplete="username">
                     </div>
-                    <button type="submit" class="btn btn-primary btn-large lg-enviar">
-                        ENVIAR ENLACE <i class="ph-bold ph-paper-plane-tilt"></i>
-                    </button>
+                    <p class="lg-error" id="lg-error-rec" role="alert" hidden></p>
+                    <button type="submit" class="btn btn-primary btn-large lg-enviar">Enviar enlace</button>
+                    <div class="lg-olvido lg-volver"><a href="#" id="lg-ir-ingreso-m">Volver a ingresar</a></div>
                 </form>
             </section>
 
@@ -191,8 +191,8 @@
             <aside class="lg-panel" id="lg-panel">
                 <div class="lg-panel__cuerpo lg-panel__cuerpo--ingreso">
                     <div class="lg-escudo"><svg class="lg-marca" viewBox="0 0 200 200" aria-hidden="true"><polygon class="lg-hex" points="100,12 176.2,56 176.2,144 100,188 23.8,144 23.8,56" pathLength="100"/><path class="lg-cruz" d="M88 62h24v26h26v24h-26v26H88v-26H62V88h26z"/><g class="lg-orbita"><circle class="lg-punto" cx="146" cy="146" r="11"/></g></svg></div>
-                    <h2>VISOR LOGÍSTICO</h2>
-                    <p class="lg-panel__sub">SAR Arpillerista Elsa Romo Aravena<br>Melipilla</p>
+                    <h2>Visor Logístico</h2>
+                    <p class="lg-panel__sub">SAR Arpillerista Elsa Romo Aravena,<br> Melipilla</p>
                     <ul class="lg-lista">
                         <li><i class="ph-bold ph-package"></i> Inventario y vencimientos</li>
                         <li><i class="ph-bold ph-shopping-cart"></i> Compras, OC y recepción</li>
@@ -4238,7 +4238,7 @@
             </div>
             
             <div class="form-group" style="margin-bottom: 15px;">
-                <label class="form-label">Correo Institucional</label>
+                <label class="form-label">Correo institucional</label>
                 <input type="text" class="form-control" id="profile-email" disabled style="background-color: #e9ecef; cursor: not-allowed;" aria-label="profile email" title="profile email">
             </div>
             
@@ -5578,131 +5578,134 @@
             to { transform: scale(1); opacity: 1; }
         }
     </style>
-    <script src="movimientos.js?v=21.375"></script>
-    <script src="reservas-inventario.js?v=21.375"></script>
-    <script src="kardex-producto.js?v=21.375"></script>
-    <script src="alias-insumos.js?v=21.375"></script>
-    <script type="module" src="script.js?v=21.375"></script>
-    <script type="module" src="patch-plantillas.js?v=21.375"></script>
-    <script src="bodega-explorador.js?v=21.375"></script>
-    <script src="precintos-inventario.js?v=21.375"></script>
-    <script src="prestamos-otros-centros.js?v=21.375"></script>
-    <script src="prestamos-otorgados.js?v=21.375"></script>
-    <script src="precinto-escaneo.js?v=21.375"></script>
-    <script src="sonidos.js?v=21.375"></script>
-    <script src="avisos-campana.js?v=21.375"></script>
-    <script src="bodegas-estantes.js?v=21.375"></script>
-    <script src="ubicaciones.js?v=21.375"></script>
-    <script src="bodegas-cierre.js?v=21.375"></script>
-    <script src="bodega-recepcion.js?v=21.375"></script>
-    <script src="progreso.js?v=21.375"></script>
-    <script src="cola-offline.js?v=21.375"></script>
-    <script src="oc-lector.js?v=21.375"></script>
-    <script src="acta-edicion.js?v=21.375"></script>
-    <script src="anonimizar-pacientes.js?v=21.375"></script>
-    <script src="cdp-presupuesto.js?v=21.375"></script>
-    <script src="imagenes-producto.js?v=21.375"></script>
-    <script src="catalogo-vivo.js?v=21.375"></script>
-    <script src="catalogo-vista.js?v=21.375"></script>
-    <script src="correo-html.js?v=21.375"></script>
-    <script src="avisos-correo.js?v=21.375"></script>
-    <script src="monitor-errores.js?v=21.375"></script>
-    <script src="lotes-alertas.js?v=21.375"></script>
-    <script src="correlativos.js?v=21.375"></script>
-    <script src="cuadre-ingreso.js?v=21.375"></script>
-    <script src="salud-inventario.js?v=21.375"></script>
-    <script src="codigo-sar.js?v=21.375"></script>
-    <script src="categorias.js?v=21.375"></script>
-    <script src="gobernanza.js?v=21.375"></script>
-    <script src="resumen-stock.js?v=21.375"></script>
-    <script src="vista-previa-agenda.js?v=21.375"></script>
-    <script src="menu-lateral.js?v=21.375"></script>
-    <script src="buscador-global.js?v=21.375"></script>
-    <script src="buscador-secciones.js?v=21.375"></script>
-    <script src="ajuste-ui.js?v=21.375"></script>
-    <script src="toma-conciliacion.js?v=21.375"></script>
-    <script src="toma-pantalla.js?v=21.375"></script>
-    <script src="fotos-telefono.js?v=21.375"></script>
-    <script src="cargando-global.js?v=21.375"></script>
-    <script src="respaldo-diario.js?v=21.375"></script>
-    <script src="cierre-mensual.js?v=21.375"></script>
-    <script src="tabla-columnas.js?v=21.375"></script>
-    <script src="acerca.js?v=21.375"></script>
-    <script src="memo-flujo.js?v=21.375"></script>
-    <script src="manual/guias.js?v=21.375"></script>
-    <script src="manual/manual.js?v=21.375"></script>
-    <script src="equipo-agentes.js?v=21.375"></script>
-    <script src="lector-codigos.js?v=21.375"></script>
-    <script src="traspaso-bodegas.js?v=21.375"></script>
-    <script src="ubicar.js?v=21.375"></script>
-    <script src="punto-de-uso.js?v=21.375"></script>
-    <script src="distribucion-centros.js?v=21.375"></script>
-    <script src="primeros-pasos.js?v=21.375"></script>
-    <script src="guia-lector.js?v=21.375"></script>
-    <script src="seguimiento-oc.js?v=21.375"></script>
-    <script src="respaldo-semanal.js?v=21.375"></script>
-    <script src="compras-agiles.js?v=21.375"></script>
-    <script src="ingreso-rapido.js?v=21.375"></script>
-    <script src="pendientes-entrega.js?v=21.375"></script>
-    <script src="sugerencias-producto.js?v=21.375"></script>
-    <script src="duplicados.js?v=21.375"></script>
-    <script src="recepciones-conformes.js?v=21.375"></script>
-    <script src="sustituciones.js?v=21.375"></script>
-    <script src="solicitudes-insumos.js?v=21.375"></script>
-    <script src="identidad.js?v=21.375"></script>
-    <script src="perfil-rol.js?v=21.375"></script>
-    <script src="menu-pie.js?v=21.375"></script>
-    <script src="menu-grupos.js?v=21.375"></script>
-    <script src="existencias-maestro.js?v=21.375"></script>
-    <script src="existencias-etiqueta.js?v=21.375"></script>
-    <script src="existencias-busqueda.js?v=21.375"></script>
-    <script src="ficha-producto.js?v=21.375"></script>
-    <script src="fotos-auto.js?v=21.375"></script>
-    <script src="sync-local.js?v=21.375"></script>
-    <script src="zebra-zpl.js?v=21.375"></script>
-    <script src="zebra-print.js?v=21.375"></script>
-    <script src="bultos.js?v=21.375"></script>
-    <script src="etiquetas-entrega.js?v=21.375"></script>
-    <script src="regularizacion-ingresos.js?v=21.375"></script>
-    <script src="buscar-ficha.js?v=21.375"></script>
-    <script src="ingresos-sin-oc.js?v=21.375"></script>
-    <script src="ingresos-sin-oc-ui.js?v=21.375"></script>
-    <script src="tags-conteo.js?v=21.375"></script>
-    <script src="bitacora-oc.js?v=21.375"></script>
-    <script src="mercado-publico.js?v=21.375"></script>
-    <script src="correo-lectura.js?v=21.375"></script>
-    <script src="avisos-pc.js?v=21.375"></script>
-    <script src="novedades-oc.js?v=21.375"></script>
-    <script src="correos-bandeja.js?v=21.375"></script>
-    <script src="proveedores.js?v=21.375"></script>
-    <script src="id-producto.js?v=21.375"></script>
-    <script src="plazos-oc.js?v=21.375"></script>
-    <script src="home-compras.js?v=21.375"></script>
-    <script src="inicio-alertas.js?v=21.375"></script>
-    <script src="inicio-pendientes.js?v=21.375"></script>
-    <script src="secciones-pausa.js?v=21.375"></script>
-    <script src="home-ingresos.js?v=21.375"></script>
-    <script src="login-animado.js?v=21.375"></script>
-    <script src="nomenclaturas.js?v=21.375"></script>
-    <script src="errores.js?v=21.375"></script>
-    <script src="saldos-contables.js?v=21.375"></script>
-    <script src="informes-excel.js?v=21.375"></script>
-    <script src="tendencias-consumo.js?v=21.375"></script>
-    <script src="recepcion-conforme.js?v=21.375"></script>
-    <script src="acta-documentos.js?v=21.375"></script>
-    <script src="unificar-duplicados.js?v=21.375"></script>
-    <script src="fusion-segura.js?v=21.375"></script>
-    <script src="actas-entrega.js?v=21.375"></script>
-    <script src="actas-historico-centro.js?v=21.375"></script>
-    <script src="actas-merma.js?v=21.375"></script>
-    <script src="oxigeno.js?v=21.375"></script>
-    <script src="oxigeno-prestamos.js?v=21.375"></script>
-    <script src="oxigeno-ciclos.js?v=21.375"></script>
-    <script src="oxigeno-envases.js?v=21.375"></script>
-    <script src="oxigeno-facturacion.js?v=21.375"></script>
-    <script src="vida-producto.js?v=21.375"></script>
-    <script src="editar-ingreso.js?v=21.375"></script>
-    <script src="bodega-transitoria.js?v=21.375"></script>
-    <script src="visor-adquisiciones.js?v=21.375"></script>
+    <script src="movimientos.js?v=21.377"></script>
+    <script src="reservas-inventario.js?v=21.377"></script>
+    <script src="kardex-producto.js?v=21.377"></script>
+    <script src="alias-insumos.js?v=21.377"></script>
+    <script type="module" src="script.js?v=21.377"></script>
+    <script type="module" src="patch-plantillas.js?v=21.377"></script>
+    <script src="bodega-explorador.js?v=21.377"></script>
+    <script src="precintos-inventario.js?v=21.377"></script>
+    <script src="prestamos-otros-centros.js?v=21.377"></script>
+    <script src="prestamos-otorgados.js?v=21.377"></script>
+    <script src="precinto-escaneo.js?v=21.377"></script>
+    <script src="sonidos.js?v=21.377"></script>
+    <script src="avisos-campana.js?v=21.377"></script>
+    <script src="bodegas-estantes.js?v=21.377"></script>
+    <script src="ubicaciones.js?v=21.377"></script>
+    <script src="bodegas-cierre.js?v=21.377"></script>
+    <script src="bodega-recepcion.js?v=21.377"></script>
+    <script src="progreso.js?v=21.377"></script>
+    <script src="cola-offline.js?v=21.377"></script>
+    <script src="oc-lector.js?v=21.377"></script>
+    <script src="acta-edicion.js?v=21.377"></script>
+    <script src="anonimizar-pacientes.js?v=21.377"></script>
+    <script src="cdp-presupuesto.js?v=21.377"></script>
+    <script src="imagenes-producto.js?v=21.377"></script>
+    <script src="catalogo-vivo.js?v=21.377"></script>
+    <script src="catalogo-vista.js?v=21.377"></script>
+    <script src="correo-html.js?v=21.377"></script>
+    <script src="avisos-correo.js?v=21.377"></script>
+    <script src="monitor-errores.js?v=21.377"></script>
+    <script src="lotes-alertas.js?v=21.377"></script>
+    <script src="correlativos.js?v=21.377"></script>
+    <script src="cuadre-ingreso.js?v=21.377"></script>
+    <script src="salud-inventario.js?v=21.377"></script>
+    <script src="codigo-sar.js?v=21.377"></script>
+    <script src="categorias.js?v=21.377"></script>
+    <script src="gobernanza.js?v=21.377"></script>
+    <script src="resumen-stock.js?v=21.377"></script>
+    <script src="vista-previa-agenda.js?v=21.377"></script>
+    <script src="menu-lateral.js?v=21.377"></script>
+    <script src="buscador-global.js?v=21.377"></script>
+    <script src="buscador-secciones.js?v=21.377"></script>
+    <script src="ajuste-ui.js?v=21.377"></script>
+    <script src="toma-conciliacion.js?v=21.377"></script>
+    <script src="toma-pantalla.js?v=21.377"></script>
+    <script src="fotos-telefono.js?v=21.377"></script>
+    <script src="cargando-global.js?v=21.377"></script>
+    <script src="respaldo-diario.js?v=21.377"></script>
+    <script src="cierre-mensual.js?v=21.377"></script>
+    <script src="tabla-columnas.js?v=21.377"></script>
+    <script src="acerca.js?v=21.377"></script>
+    <script src="memo-flujo.js?v=21.377"></script>
+    <script src="manual/guias.js?v=21.377"></script>
+    <script src="manual/manual.js?v=21.377"></script>
+    <script src="equipo-agentes.js?v=21.377"></script>
+    <script src="lector-codigos.js?v=21.377"></script>
+    <script src="traspaso-bodegas.js?v=21.377"></script>
+    <script src="ubicar.js?v=21.377"></script>
+    <script src="punto-de-uso.js?v=21.377"></script>
+    <script src="distribucion-centros.js?v=21.377"></script>
+    <script src="primeros-pasos.js?v=21.377"></script>
+    <script src="guia-lector.js?v=21.377"></script>
+    <script src="seguimiento-oc.js?v=21.377"></script>
+    <script src="respaldo-semanal.js?v=21.377"></script>
+    <script src="compras-agiles.js?v=21.377"></script>
+    <script src="ingreso-rapido.js?v=21.377"></script>
+    <script src="pendientes-entrega.js?v=21.377"></script>
+    <script src="sugerencias-producto.js?v=21.377"></script>
+    <script src="duplicados.js?v=21.377"></script>
+    <script src="recepciones-conformes.js?v=21.377"></script>
+    <script src="sustituciones.js?v=21.377"></script>
+    <script src="solicitudes-insumos.js?v=21.377"></script>
+    <script src="identidad.js?v=21.377"></script>
+    <script src="perfil-rol.js?v=21.377"></script>
+    <script src="menu-pie.js?v=21.377"></script>
+    <script src="menu-grupos.js?v=21.377"></script>
+    <script src="existencias-maestro.js?v=21.377"></script>
+    <script src="existencias-etiqueta.js?v=21.377"></script>
+    <script src="existencias-busqueda.js?v=21.377"></script>
+    <script src="ficha-producto.js?v=21.377"></script>
+    <script src="fotos-auto.js?v=21.377"></script>
+    <script src="sync-local.js?v=21.377"></script>
+    <script src="zebra-zpl.js?v=21.377"></script>
+    <script src="zebra-print.js?v=21.377"></script>
+    <script src="bultos.js?v=21.377"></script>
+    <script src="etiquetas-entrega.js?v=21.377"></script>
+    <script src="regularizacion-ingresos.js?v=21.377"></script>
+    <script src="buscar-ficha.js?v=21.377"></script>
+    <script src="ingresos-sin-oc.js?v=21.377"></script>
+    <script src="ingresos-sin-oc-ui.js?v=21.377"></script>
+    <script src="tags-conteo.js?v=21.377"></script>
+    <script src="bitacora-oc.js?v=21.377"></script>
+    <script src="mercado-publico.js?v=21.377"></script>
+    <script src="correo-lectura.js?v=21.377"></script>
+    <script src="avisos-pc.js?v=21.377"></script>
+    <script src="novedades-oc.js?v=21.377"></script>
+    <script src="correos-bandeja.js?v=21.377"></script>
+    <script src="proveedores.js?v=21.377"></script>
+    <script src="id-producto.js?v=21.377"></script>
+    <script src="plazos-oc.js?v=21.377"></script>
+    <script src="home-compras.js?v=21.377"></script>
+    <script src="nombres-parecidos.js?v=21.377"></script>
+    <script src="inicio-alertas.js?v=21.377"></script>
+    <script src="inicio-pendientes.js?v=21.377"></script>
+    <script src="secciones-pausa.js?v=21.377"></script>
+    <script src="home-ingresos.js?v=21.377"></script>
+    <script src="login-animado.js?v=21.377"></script>
+    <script src="nomenclaturas.js?v=21.377"></script>
+    <script src="errores.js?v=21.377"></script>
+    <script src="saldos-contables.js?v=21.377"></script>
+    <script src="informes-excel.js?v=21.377"></script>
+    <script src="tendencias-consumo.js?v=21.377"></script>
+    <script src="recepcion-conforme.js?v=21.377"></script>
+    <script src="acta-documentos.js?v=21.377"></script>
+    <script src="unificar-duplicados.js?v=21.377"></script>
+    <script src="fusion-segura.js?v=21.377"></script>
+    <script src="actas-entrega.js?v=21.377"></script>
+    <script src="actas-historico-centro.js?v=21.377"></script>
+    <script src="actas-merma.js?v=21.377"></script>
+    <script src="oxigeno.js?v=21.377"></script>
+    <script src="oxigeno-prestamos.js?v=21.377"></script>
+    <script src="oxigeno-ciclos.js?v=21.377"></script>
+    <script src="oxigeno-conforme.js?v=21.377"></script>
+    <script src="oxigeno-envases.js?v=21.377"></script>
+    <script src="oxigeno-precintos.js?v=21.377"></script>
+    <script src="oxigeno-facturacion.js?v=21.377"></script>
+    <script src="vida-producto.js?v=21.377"></script>
+    <script src="editar-ingreso.js?v=21.377"></script>
+    <script src="bodega-transitoria.js?v=21.377"></script>
+    <script src="visor-adquisiciones.js?v=21.377"></script>
 </body>
 </html>

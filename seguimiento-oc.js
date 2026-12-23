@@ -274,7 +274,7 @@
         const plano = '<div style="font-family:Arial,sans-serif;font-size:14px;white-space:pre-wrap">' + esc(cuerpo) + '</div>';
         let html = plano;
         try {   // versión con la identidad visual del SAR (si el módulo no está, sale el texto de siempre)
-            if (window.SAR_CorreoHTML) { const pl = estadoPlazo(oc, hoy); html = window.SAR_CorreoHTML.armar({ titulo, texto, autor, orden: { numeroOC: oc.numeroOC, proveedor: oc.proveedor || '', plazo: `Aceptada el ${fmtFecha(oc.aceptada)} · plazo ${num(oc.plazoDiasHabiles) || 5} días hábiles · vence el ${fmtFecha(pl.limite)} · ${pl.texto}`, centros: totalesPorCentro(oc).map(t => ({ centro: t.centro, recibido: t.recibido, pedido: t.pedido, pendiente: t.pendiente })) } }); }
+            if (window.SAR_CorreoHTML) { const pl = estadoPlazo(oc, hoy); html = window.SAR_CorreoHTML.armar({ titulo, texto, autor, orden: { numeroOC: oc.numeroOC, proveedor: oc.proveedor || '', plazo: oc.aceptada ? `Aceptada el ${fmtFecha(oc.aceptada)}, con ${num(oc.plazoDiasHabiles) || 5} días hábiles de plazo: vence el ${fmtFecha(pl.limite)}. ${pl.texto}` : `Sin fecha de aceptación registrada. ${pl.texto}`, centros: totalesPorCentro(oc).map(t => ({ centro: t.centro, recibido: t.recibido, pedido: t.pedido, pendiente: t.pendiente })) } }); }
         } catch (e) { html = plano; }
         return { subject: `OC ${oc.numeroOC} · ${titulo}`, text: cuerpo, html };
     }
@@ -914,7 +914,12 @@
 
     /** Puro. La orden tal como queda contando la recepción conforme que se envió desde Gmail (4.407): cubre las recepciones sin acta hechas hasta el día del correo. Devuelve la misma orden si no hay nada que sumar. */
     function conConformeDeCorreo(oc, m) {
-        if (!oc || !m || !m.fecha) return oc; const cubre = recsPendientesDeConforme(oc).filter(r => r.recId && r.fecha && String(r.fecha) <= m.fecha); if (!cubre.length) return oc;
+        if (!oc || !m || !m.fecha) return oc; const cubre = recsPendientesDeConforme(oc).filter(r => r.recId && r.fecha && String(r.fecha) <= m.fecha);
+        if (!cubre.length) {   /* el acta ya está registrada, pero sin correo enviado desde el Visor: si se mandó desde Gmail, queda como enviada (4.412) */
+            const h = Array.isArray(oc.recepcionesConformes) && oc.recepcionesConformes.length ? oc.recepcionesConformes : (oc.recepcionConforme ? [oc.recepcionConforme] : []), u = h[h.length - 1]; if (!u || (u.correo || {}).estado === 'enviado' || String(u.fecha || '') > m.fecha) return oc;
+            const c = { ...(u.correo || {}), estado: 'enviado', origen: 'gmail', fecha: m.fecha, cuando: m.cuando || '', hilo: m.hilo || '' }, n = { ...u, correo: c }, ids = new Set(u.recIds || []);
+            return { ...oc, recepcionConforme: n, ...(Array.isArray(oc.recepcionesConformes) && oc.recepcionesConformes.length ? { recepcionesConformes: [...h.slice(0, -1), n] } : { recepcionesConformes: [n] }), recepciones: (oc.recepciones || []).map(r => r && ids.has(r.recId) && r.conforme ? { ...r, conforme: { ...r.conforme, correo: c } } : r) };
+        }
         const ids = new Set(cubre.map(r => r.recId)), parcial = pendientesDe(oc).some(x => x.pendiente > 0), guias = [...new Set(cubre.map(r => String(r.guia || '').trim()).filter(Boolean))], correo = { estado: 'enviado', origen: 'gmail', fecha: m.fecha, cuando: m.cuando || '', hilo: m.hilo || '' };
         const entrada = { id: `rc-gmail-${m.hilo || m.fecha}`, recIds: [...ids], fecha: m.fecha, parcial, tipoDoc: 'GUIA', numeroDoc: guias[0] || '', documentos: guias.map(n => ({ tipo: 'GUIA', numero: n })), correo };
         const prev = Array.isArray(oc.recepcionesConformes) && oc.recepcionesConformes.length ? oc.recepcionesConformes : (oc.recepcionConforme ? [{ id: 'rc-prev', ...oc.recepcionConforme }] : []);
@@ -3031,6 +3036,6 @@ function imagenesWeb(q, n) {   // busca la descripcion en imagenes de internet (
         if (t.dataset.tab === 'script') setTimeout(() => pantallaConfig(document.getElementById('cfg-script')), 0);
     });
 
-    window.SAR_SeguimientoOC = { FERIADOS_BASE, etapasOC, clasificarOC, agruparOC, CATEGORIAS_OC, buscarFotosFaltantes, enHorarioCorreo, proximoHorarioHabil, HORARIO_CORREO, vaciarCola, abrirCuando, anularRecepcion, eliminarArchivosCategoria, eliminarArchivosActa, formCatalogo, registrarCatalogo, guardarArchivo, abrir, pendientesDe, estadoEntregas, pendientesDeRecepcion, armarOCdesdeRevision, mezclarIngreso, aplicarRecepcion, recepcionConStock, recsPendientesDeConforme, conConformeDeCorreo, conLecturaDeCorreo, leerCorreos, pasoActual, _setOcActual: (o) => { ocActual = o; }, sumarHabiles, habilesEntre, estadoPlazo, estadoLinea, totalesPorCentro, discrepancias, parsearCuadro, armarCorreo, resumenTexto, setFeriadosExtra, emailValido, enviarCorreo, cargarConfig, configurado: () => !!(configCorreo.webhookUrl && configCorreo.token), _setConfig: (c) => { configCorreo = { ...configCorreo, ...c }; } };
+    window.SAR_SeguimientoOC = { configActual: () => configCorreo, FERIADOS_BASE, etapasOC, clasificarOC, agruparOC, CATEGORIAS_OC, buscarFotosFaltantes, enHorarioCorreo, proximoHorarioHabil, HORARIO_CORREO, vaciarCola, abrirCuando, anularRecepcion, eliminarArchivosCategoria, eliminarArchivosActa, formCatalogo, registrarCatalogo, guardarArchivo, abrir, pendientesDe, estadoEntregas, pendientesDeRecepcion, armarOCdesdeRevision, mezclarIngreso, aplicarRecepcion, recepcionConStock, recsPendientesDeConforme, conConformeDeCorreo, conLecturaDeCorreo, leerCorreos, pasoActual, _setOcActual: (o) => { ocActual = o; }, sumarHabiles, habilesEntre, estadoPlazo, estadoLinea, totalesPorCentro, discrepancias, parsearCuadro, armarCorreo, resumenTexto, setFeriadosExtra, emailValido, enviarCorreo, cargarConfig, configurado: () => !!(configCorreo.webhookUrl && configCorreo.token), _setConfig: (c) => { configCorreo = { ...configCorreo, ...c }; } };
     if (typeof module !== 'undefined') module.exports = window.SAR_SeguimientoOC;
 })(window, document);

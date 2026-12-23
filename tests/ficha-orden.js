@@ -27,4 +27,8 @@ p('lo leído en los correos mueve las fechas de esa orden, pero lo registrado ma
     /* aceptación leída del correo: calcula el plazo */
     assert.strictEqual(V({ ...c, aceptada: '' }, { ...l, prorroga: {}, aceptada: { fecha: '2026-12-02', frase: 'z' } }).fechaLimite, S.sumarHabiles('2026-12-02', 5)); assert.strictEqual(V({ ...c, historica: true }, l).prorroga, undefined);
 });
+p('acta registrada en el Visor y correo mandado desde Gmail: queda como enviada (4.412)', () => {
+    const rc = { id: 'x', fecha: '2026-12-22', recIds: ['R'], documentos: [{ tipo: 'GUIA', numero: '439' }], correo: { estado: 'no_enviado', fecha: '2026-12-23' } }, o = oc(100, { recepciones: [{ recId: 'R', fecha: '2026-12-22', conforme: { enviada: true, correo: { estado: 'no_enviado' } } }], recepcionConforme: rc, recepcionesConformes: [rc] }), m = { fecha: '2026-12-23', cuando: '2026-12-23T14:07:06Z', hilo: 'h', adjuntos: [] }, v = S.conConformeDeCorreo(o, m);
+    assert.strictEqual(v.recepcionConforme.correo.estado, 'enviado'); assert.strictEqual(v.recepcionesConformes.length, 1); assert.strictEqual(v.recepcionConforme.documentos[0].numero, '439'); assert.strictEqual(v.recepciones[0].conforme.correo.origen, 'gmail'); assert.strictEqual(S.conConformeDeCorreo(v, m), v); assert.strictEqual(S.conConformeDeCorreo(o, { ...m, fecha: '2026-12-21' }), o);
+});
 console.log(`\n${ok} ok, ${mal} con falla`); process.exit(mal ? 1 : 0);

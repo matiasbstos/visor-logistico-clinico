@@ -104,12 +104,13 @@
         const max = Math.max(0, ...ent.map(x => x.dias));
         if (completa) {
             if (max && cerrado && cerrado <= lim) return { ...base, dias: max, nivel: 'ojo', titulo: `Llegó con ${dias(max)} de atraso, pero vinieron antes`, texto: `Debía llegar el ${f(lim)}${nuevo}. El ${f(cerrado)} avisaron que no pudieron entregar: revísalo antes de notificar una multa.${inc}` };
+            if (max && oc.aceptadaCorreo && !oc.prorroga) return { ...base, dias: max, nivel: 'ojo', titulo: `Habría llegado con ${dias(max)} de atraso`, texto: `Un correo dice que aceptó el ${f(oc.aceptada)}, así que debía llegar el ${f(lim)}. Confirma esa fecha antes de notificar una multa.${inc}`, falta: 'aceptacion' };
             if (max) { const x = multa(); return { ...base, dias: max, monto: x.monto, nivel: 'mal', titulo: `Llegó con ${dias(max)} de atraso`, texto: `Debía llegar el ${f(lim)}${nuevo}. ${x.t} Falta notificar al proveedor.${inc}` }; }
             return { ...base, nivel: abiertas ? 'ojo' : 'bien', titulo: conforme && !abiertas ? 'Todo en orden' : 'Llegó a tiempo', texto: `Vencía el ${f(lim)}${nuevo}${ult ? ` y se completó el ${f(ult)}` : ''}. No corresponde multa por atraso.${conforme ? '' : ' Falta la recepción conforme.'}${inc}` };
         }
         if (p.codigo === 'CERRADA') return { ...base, dias: max, nivel: 'ojo', titulo: 'Cerrada con productos sin recibir', texto: `${falta === 1 ? 'Quedó 1 unidad' : `Quedaron ${falta.toLocaleString('es-CL')} unidades`} sin llegar.${max ? ` Lo recibido llegó con ${dias(max)} de atraso.` : ''}${inc}` };
         const parte = ent.length ? ' Ya llegó una parte.' : '';
-        if (hoy > lim) { const d = S().habilesEntre(lim, hoy); return { ...base, dias: d, nivel: 'mal', titulo: `Atrasada ${dias(d)}`, texto: `Debía llegar el ${f(lim)}${nuevo}.${parte}${piden || ' Puede corresponder multa: notifica al proveedor.'}${inc}` }; }
+        if (hoy > lim) { const d = S().habilesEntre(lim, hoy); return { ...base, dias: d, nivel: 'mal', titulo: `Atrasada ${dias(d)}`, texto: `Debía llegar el ${f(lim)}${nuevo}.${parte}${piden || (oc.aceptadaCorreo && !oc.prorroga ? ` La aceptación (${f(oc.aceptada)}) sale de un correo: confírmala antes de notificar.` : ' Puede corresponder multa: notifica al proveedor.')}${inc}` }; }
         const r = S().habilesEntre(hoy, lim);
         return { ...base, nivel: r <= 1 || max || abiertas ? 'ojo' : 'bien', titulo: r === 0 ? 'Vence hoy' : 'Dentro de plazo', texto: `${r === 0 ? 'Debe llegar hoy.' : `Debe llegar hasta el ${f(lim)}${nuevo}: ${r === 1 ? 'queda' : 'quedan'} ${dias(r)}.`}${parte}${piden}${inc}` };
     }

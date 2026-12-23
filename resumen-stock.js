@@ -9,7 +9,7 @@
 (function (window, document) {
     'use strict';
     const STAFF = ['admin', 'administrador', 'operador', 'global', 'superadmin'];
-    const MAX_FILAS = 30, DIAS_URGENTE = 30, DIAS_PRECAUCION = 90;
+    const MAX_FILAS = 10, DIAS_URGENTE = 30, DIAS_PRECAUCION = 90;
     const num = (v, d) => (v === undefined || v === null || v === '' || !Number.isFinite(Number(v))) ? d : Number(v);
     const diaKey = (d) => d.toISOString().slice(0, 10).replace(/-/g, '');
     function parseFecha(v) {
@@ -40,8 +40,8 @@
     function debeEnviar(r, hoy) { const urg = r.vencidos.length + r.urgentes.length + r.criticos.length > 0; return urg || (hoy || new Date()).getDay() === 1; }
     function aFilas(r) {
         const f = [];
-        r.vencidos.slice(0, MAX_FILAS).forEach(x => f.push({ nombre: x.nombre, cantidad: x.cantidad, extra: `VENCIDO hace ${-x.dias} d (${x.vence})${x.lote ? ' · lote ' + x.lote : ''}${x.bodega ? ' · ' + x.bodega : ''}` }));
-        r.urgentes.slice(0, MAX_FILAS).forEach(x => f.push({ nombre: x.nombre, cantidad: x.cantidad, extra: `Vence en ${x.dias} d (${x.vence})${x.lote ? ' · lote ' + x.lote : ''}${x.bodega ? ' · ' + x.bodega : ''}` }));
+        r.vencidos.slice(0, MAX_FILAS).forEach(x => f.push({ nombre: x.nombre, cantidad: x.cantidad, extra: `${-x.dias > 3650 ? `Fecha por corregir (${x.vence})` : `Venció hace ${-x.dias} días (${x.vence})`}${x.lote ? ' · lote ' + x.lote : ''}${x.bodega ? ' · ' + x.bodega : ''}` }));
+        r.urgentes.slice(0, MAX_FILAS).forEach(x => f.push({ nombre: x.nombre, cantidad: x.cantidad, extra: `Vence en ${x.dias} días (${x.vence})${x.lote ? ' · lote ' + x.lote : ''}${x.bodega ? ' · ' + x.bodega : ''}` }));
         r.criticos.slice(0, MAX_FILAS).forEach(x => f.push({ nombre: x.nombre, cantidad: x.cantidad, extra: `${x.vigente ? 'Stock vigente (sin lotes vencidos ni por vencer) bajo el mínimo' : 'Bajo el mínimo'} (${x.minimo})${x.bodega ? ' · ' + x.bodega : ''}` }));
         return f;
     }

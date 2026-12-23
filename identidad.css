@@ -221,3 +221,12 @@ body[data-user-role="enfermero"] .mg-listo .mg-cuerpo, body[data-user-role="tran
 .sidebar.collapsed .mg-listo .mg-cuerpo { grid-template-rows: 0fr; visibility: hidden; height: 0; } .sidebar.collapsed .mg-num, .sidebar.collapsed .mg-abierto .mg-num { display: block; position: absolute; top: 3px; right: 6px; min-width: 18px; padding: 0 4px; font-size: 11.5px; } .sidebar.collapsed .mg-num[hidden] { display: none; }
 .sidebar.collapsed .mg-abierto > .sidebar-group-title { background: rgba(255, 255, 255, .16); }
 @media (prefers-reduced-motion: reduce) { .mg-flecha { transition: none; } }
+/* Sin stock: por qué aparece cada uno (v21.377) */
+.ia-seg { display: flex; flex-wrap: wrap; gap: 6px; margin: 4px 0 8px; }
+.ia-seg button { min-height: 44px; padding: 6px 14px; border: 1px solid #C3CEE0; border-radius: var(--et-forma-s); background: #fff; color: var(--sar-blue); font: inherit; font-size: 15px; font-weight: 600; cursor: pointer; }
+.ia-seg button b { margin-left: 4px; font-variant-numeric: tabular-nums; } .ia-seg button[aria-pressed="true"] { background: var(--sar-blue); border-color: var(--sar-blue); color: #fff; }
+.ia-expl { margin: 0 0 6px; max-width: 78ch; font-size: 15px; line-height: 1.45; color: var(--et-gris); }
+.ia-op { grid-column: 1 / -1; display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 8px 16px; padding: 10px 14px; border-radius: var(--et-forma-s); background: var(--et-celeste); }
+.ia-op > span:first-child { flex: 1 1 280px; min-width: 0; } .ia-op b { font-size: 15.5px; font-weight: 600; color: var(--et-tinta); overflow-wrap: anywhere; } .ia-op small { display: block; font-size: 14.5px; line-height: 1.4; color: var(--et-gris); }
+.ia-op-b { display: flex; gap: 8px; } .ia-op-b .btn { min-height: 44px; }
+.ia-op--dec { margin-top: 8px; } .ia-op--dec small b { font-size: inherit; }

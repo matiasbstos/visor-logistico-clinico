@@ -2949,3 +2949,50 @@ Pedido del usuario (12-12): descargar el contable y el disponible en Excel, mand
 - **A la vista:** arriba dice qué se cargó, de qué correo y qué no se pudo leer, con «Quitar», «Cargar» o «Usar este». Un archivo que nombra otra orden no se toma.
 - **Script 6, acción `adjunto`:** entrega solo PDF, Excel o imagen, hasta 12 MB, de un correo que ya está en la bitácora y con el nombre exacto. Con el script antiguo avisa qué falta y todo sigue a mano.
 - Los términos de referencia en Word no se leen: hay que guardarlos como PDF.
+
+## 4.412 Aceptación leída de los correos y acta mandada desde Gmail: dos correcciones con datos reales (v21.376)
+
+- **Encontrado al comprobar la 21.375 en producción con la OC 1039.** La nota estándar de Compras, «Orden de Compra deberá ser aceptada por el proveedor…», se leía como aceptación y fijaba la fecha del correo. De 25 órdenes con una aceptación leída, unas 16 eran esa nota; otras hablaban de la factura.
+- **Regla nueva:** «deberá ser», «una vez aceptada», «la factura fue aceptada» y similares no confirman. Si la frase trae fecha («fue aceptada el 05.10.2026»), vale esa. Sin fecha, solo cuenta si lo escribe el proveedor.
+- **Antes de hablar de multa:** con una aceptación sacada de un correo, la ficha dice «Habría llegado con…» y pide confirmar la fecha.
+- **Acta sin correo:** si se registró en el Visor sin enviar y después se mandó desde Gmail, ahora dice «Recepción conforme enviada el …». «Anotar en la orden» lo deja guardado.
+- **Por qué no lo vieron las pruebas:** usaban frases inventadas. Se agregaron frases con la forma de las reales.
+
+## 4.413 Etiquetas de los cilindros de oxígeno: anular, cambiar y reimprimir (v21.376)
+
+- **Pedido (23-12-2026):** que el precinto de oxígeno funcione como las etiquetas normales: poder anularlas y crear nuevas.
+- **Antes:** solo se podía imprimir. Si se desmarcaba «mismo folio», salía otra etiqueta y la anterior seguía valiendo, sin aviso.
+- **Ahora (`oxigeno-precintos.js`, pestaña «Etiquetas» en Oxígeno):** crear, reimprimir con el mismo folio, anular con motivo y cambiar por una nueva. Filtros: Vigentes, Por revisar, Sin etiqueta y Anuladas.
+- **Una sola transacción por grupo de 40:** sube el contador, anula la anterior (`reemplazadoPor`), crea la nueva (`reemplazaA`, `equipoId`) y deja el evento en el cilindro. `Equipos_Oxigeno.precintoFolio` guarda el folio vigente, para que dos personas a la vez no creen dos.
+- **Un folio anulado nunca se reutiliza.** Si no se pueden leer las etiquetas, no se crea ninguna; antes ese error se ignoraba y se podían duplicar.
+- **Por revisar:** cilindro con dos etiquetas vigentes, etiqueta con otro N° de serie y etiqueta sin cilindro. Las anteriores a esta versión se cruzan por N° de serie.
+- **El diseño impreso no cambia.** El código de barras lleva el N° de serie, no el folio: al leer una etiqueta anulada se sigue encontrando el cilindro. Por eso hay que despegarla.
+- **Reglas de Firestore:** no cambian.
+- **Imprimir ahora o después:** la etiqueta nueva nace en «Por imprimir». Después de imprimir se pregunta si salió, porque el navegador no puede saberlo. Si no, se saca más tarde o desde otro computador. «Registro completo» muestra todas, también las anuladas.
+
+## 4.414 Oxígeno: recepción conforme con el formato de siempre y su correo; un solo diseño para los avisos (v21.376)
+
+- **Revisado en el correo:** las cuatro actas enviadas por la OC 1298355-684-AG26 (agosto a noviembre). Son parciales, con una línea por envase, «Oxígeno 1M3 (12 UNIDADES)», sin códigos, y el correo lleva el acta y la guía. En agosto Contabilidad pidió que fuera parcial y no total.
+- **Ahora (`oxigeno-conforme.js`):** el detalle se llena solo con los cilindros **llenos** anotados al ingresar la guía o factura. Los códigos se pueden agregar con una casilla; no van por defecto. Avisa si la guía dice otra cantidad.
+- **Correo:** asunto «RECEPCION CONFORME <orden>», misma lista que los demás insumos, acta y documento adjuntos. No dice «quedan unidades pendientes»: esa orden se gasta por recargas. Queda anotado en `recepcionConforme.correo` y se ve en la lista.
+- **Archivos:** se guardan en `Seguimiento_OC/oxigeno-<id>/Archivos`, porque Storage no está activado y así no cambian las reglas.
+- **Llegada de cilindros:** al guardar sale un aviso interno con los que llegaron, los que se fueron y sus códigos.
+- **Avisos por correo:** todos salían de `correo-html.js` con el diseño antiguo. Ahora usan el del resumen diario. El de vencimientos y bajo stock muestra 10 por grupo, no 30.
+
+## 4.415 Entrada y animaciones: una sola familia, el hexágono (v21.376)
+
+- **Se conserva** el panel que se desliza y el hexágono que se dibuja. Cambian la letra, los colores planos y los textos («Entrar», no «Acreditar identidad»).
+- **Fallas corregidas:** el aviso de clave incorrecta quedaba **debajo** del login y no se veía; un corte de internet decía «credencial inválida»; en el teléfono, «Recuperar acceso» no tenía vuelta.
+- **Correo de recuperación:** ya no revela si un correo existe.
+- **Avance:** el porcentaje era inventado. Ahora solo aparece si es real.
+- **Tiempos:** abrir en el teléfono baja de 1,8 a 0,9 s; «Guardado» ya no tapa la pantalla.
+
+## 4.416 «Sin stock» separa lo que falta de lo que tiene otro nombre (v21.377)
+
+- **Pedido (23-12-2026):** hay productos «sin stock» que pueden estar ingresados con otro nombre. Investigar cómo lo resuelven otros sistemas y revisar los 34.
+- **Revisión de los 34 en producción:** 7 llegaron y se enviaron completos a la bodega de la Corporación. Casi todos los demás salieron **sin haberse ingresado**, y varios tienen stock con un nombre casi igual («… RM», «Professional», «x10»). El cálculo sumaba por nombre exacto.
+- **Cómo lo hacen otros** (investigación con Gemini, fuentes en la conversación): el stock se suma por código interno; los nombres de proveedor van en una tabla de equivalencias; lo dudoso lo decide una persona y esa decisión se recuerda. Un número distinto nunca se junta solo.
+- **Ahora (`nombres-parecidos.js`):** compara medida, envase, marca y tipo. Medida o talla distinta: otro producto. Otra marca, otro envase o «estéril» en uno solo: alternativa, no el mismo.
+- **La persona decide** en Inicio: «Es el mismo» suma el stock, «No es» no vuelve a preguntar, y se puede deshacer. No une fichas ni mueve stock.
+- **Envíos a la bodega de la Corporación:** en las alertas de Inicio ya no cuentan como uso. La proyección de compra **no** cambió: queda por decidir.
+- **Sin cambios de reglas:** las decisiones van en `Contadores`.

@@ -66,7 +66,22 @@
                 { t: 'Copia los que llegan', x: 'Pon la cantidad de la hoja y qué envase es. Después escribe o escanea cada código, o pega varios. Parten como llenos; cambia el estado si alguno viene vacío.' },
                 { t: 'Copia los que se van', x: 'Los vacíos que ya están en el SAR aparecen como botones: toca los que se lleva el proveedor. Marca «Del SAR» si el cilindro es propio.' },
                 { t: 'Revisa los avisos', x: 'En rojo hay que corregir o quitar. En café, revisa: puede ser un código mal copiado que se parece a otro.' },
-                { t: 'Guarda e imprime', x: 'Se guarda todo junto. Después toca «Imprimir las etiquetas» y, si corresponde, «Recepción conforme».' }
+                { t: 'Guarda e imprime', x: 'Se guarda todo junto. Después toca «Etiquetas» y «Recepción conforme»: el acta sale llena con los cilindros llenos, y el correo va con el acta y el PDF de la guía o factura.' }
+            ]
+        },
+        {
+            id: 'oxigeno-etiquetas', titulo: 'Etiquetas de los cilindros de oxígeno', categoria: 'Comprar y seguir órdenes', version: '21.376',
+            resumen: 'Crea, reimprime, anula o cambia el precinto de un cilindro.',
+            ofrece: ['Cada cilindro muestra el folio de la etiqueta que vale hoy.', 'Una etiqueta anulada guarda el motivo, quién la anuló y cuál la reemplazó.', 'Avisa si un cilindro tiene dos etiquetas o una con otro número.'],
+            claves: 'oxígeno balón cilindro precinto etiqueta folio PO anular reimprimir cambiar nueva despegada rota zebra',
+            vistas: ['view-oxigeno'],
+            pasos: [
+                { t: 'Abre «Etiquetas»', x: 'Está en Oxígeno, al lado de «Balones y Préstamos». Busca por número de serie o por folio.' },
+                { t: 'Si falta, créala', x: 'En «Sin etiqueta» toca «Crear etiqueta». Si no tienes la impresora, toca «Imprimir después»: queda en «Por imprimir» y sale desde cualquier computador.' },
+                { t: 'Si se borró, reimprímela', x: '«Reimprimir» saca la misma etiqueta con el mismo folio y la última fecha de carga.' },
+                { t: 'Si se perdió o quedó mal, cámbiala', x: '«Cambiar por una nueva» pide el motivo, anula la anterior y deja lista la nueva para imprimir.' },
+                { t: 'Si ya no va, anúlala', x: '«Anular» también pide el motivo. El cilindro no cambia y ese folio no se vuelve a usar. Despega la etiqueta.' },
+                { t: 'Revisa los avisos', x: 'En «Por revisar» salen las repetidas, las que dicen otro número y las que no tienen cilindro.' }
             ]
         },
         {
@@ -183,14 +198,16 @@
         },
         // ---------------- ENCONTRAR Y ORDENAR ----------------
         {
-            id: 'inicio-que-atender', titulo: 'Qué atender hoy', categoria: 'Encontrar y ordenar', version: '21.354',
+            id: 'inicio-que-atender', titulo: 'Qué atender hoy', categoria: 'Encontrar y ordenar', version: '21.377',
             resumen: 'Los números del Inicio y qué hacer con cada uno.',
             ofrece: ['Lo que falta, lo vencido y lo que se acaba, en una mirada.', 'Lo clínico sale primero.'],
-            claves: 'alertas portada panel quiebre vencidos',
+            claves: 'alertas portada panel quiebre vencidos sin stock otro nombre parecido duplicado mismo producto',
             vistas: ['view-panel'],
             pasos: [
                 { t: 'Mira los números', x: '«Sin stock» son productos que se usaron en los últimos 60 días y ya no quedan. «Se acaba pronto» alcanza para 15 días o menos. «Vencidos» y «Por vencer» se cuentan por lote.' },
                 { t: 'Toca uno', x: 'Se abre la lista. «Ver ficha» muestra el producto y abajo está lo que puedes hacer con esa lista.' },
+                { t: 'Si puede tener otro nombre', x: 'En «Sin stock», abre «Con otro nombre». Compara los dos nombres y lo que cambia. «Es el mismo» suma su stock y «No es» no vuelve a preguntar.' },
+                { t: 'Si salió sin ingreso', x: 'El Visor no sabe cuánto queda, porque nunca se ingresó. Cuéntalo e ingrésalo en Regularización.' },
                 { t: 'Si dice «Fecha por corregir»', x: 'El año de vencimiento es imposible, por ejemplo 1928. Corrígelo en la ficha.' }
             ]
         },

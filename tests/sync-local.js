@@ -64,7 +64,14 @@ function crearEntorno(opts = {}) {
       const sa = conds.find(c => c.__t === 'startAfter');
       const lim = conds.find(c => c.__t === 'limit');
       llamadasGetDocs.push({ col, limit: lim ? lim.n : null, startAfter: sa ? sa.doc.id : null, orderBy: ord ? ord.campo : null });
-      if (typeof opts.onGetDocs === 'function') opts.onGetDocs(col, lim ? lim.n : null);
+      if (typeof opts.onGetDocs === 'function') {
+        const resHook = opts.onGetDocs(col, lim ? lim.n : null, q);
+        if (resHook && resHook.__throw) throw resHook.__throw;
+        if (resHook && resHook.metadata) {
+          const docs = (resHook.docs || []).map(item => ({ id: item.id, data: () => ({ ...item }) }));
+          return { docs, size: docs.length, metadata: resHook.metadata, forEach: (fn) => docs.forEach(fn) };
+        }
+      }
 
       let lista = (colecciones[col] || []).slice();
       for (const w of wheres) {
@@ -83,7 +90,8 @@ function crearEntorno(opts = {}) {
       }
       if (lim) lista = lista.slice(0, lim.n);
       const docs = lista.map(item => ({ id: item.id, data: () => ({ ...item }) }));
-      return { docs, size: docs.length, forEach: (fn) => docs.forEach(fn) };
+      const fromCache = typeof opts.fromCacheDe === 'function' ? !!opts.fromCacheDe(col, q) : false;
+      return { docs, size: docs.length, metadata: { fromCache, hasPendingWrites: false }, forEach: (fn) => docs.forEach(fn) };
     },
     onSnapshot: (q, _opts, cb) => {
       const reg = { col: q.__col, cerrado: false };
@@ -126,7 +134,12 @@ function crearEntorno(opts = {}) {
     procesar: async () => {},
     pendientes: () => []
   };
+  const toasts = [];
+  const eventosDisparados = [];
+  sandbox.showToast = (titulo, msg, tipo) => { toasts.push({ titulo, msg, tipo }); };
+  sandbox.dispatchEvent = (ev) => { eventosDisparados.push(ev && ev.type ? ev.type : String(ev)); };
   if (opts.bultos) sandbox.SAR_Bultos = opts.bultos;
+  if (opts.imagenes) sandbox.SAR_Imagenes = opts.imagenes;
   if (opts.catalogoVista) sandbox.SAR_CatalogoVista = opts.catalogoVista;
 
   const codigo = fs.readFileSync(path.join(__dirname, '..', 'sync-local.js'), 'utf8');
@@ -139,6 +152,8 @@ function crearEntorno(opts = {}) {
     esqueletos,
     llamadasGetDocs,
     oyentesActivos,
+    toasts,
+    eventosDisparados,
     setEmail: (e) => { sandbox.firebaseAuth.currentUser = e ? { email: e } : null; }
   };
 }
@@ -386,6 +401,192 @@ function cargarBultosConMock(totalBultos) {
     assert.strictEqual(eventos[0], 'cola', 'SAR_Cola.procesar debe ejecutarse primero, antes de esperar o bajar');
     assert.strictEqual(eventos[1], 'espera', 'La descarga debe ceder el paso al esqueleto antes del primer getDocs');
     assert.ok(eventos[2] && eventos[2].startsWith('getDocs:'), 'Los getDocs corren después de que termina la espera');
+  });
+
+  await test('error a mitad de camino NO guarda marca, no pisa la anterior, borra sar-sync-usr y avisa incompleta', async () => {
+    const marcaAnterior = '2026-12-23T11:00:00.000Z';
+    const ahoraMs = Date.parse('2026-12-23T12:00:00.000Z');
+    const env = crearEntorno({
+      email: 'bodega@sar.cl',
+      colecciones: { Insumos: [{ id: '1' }], Bodegas: [{ id: 'b1' }] },
+      onGetDocs: (col) => {
+        if (col === 'Actas_Entrega') {
+          const err = new Error('unavailable: conexión interrumpida');
+          err.code = 'unavailable';
+          return { __throw: err };
+        }
+      }
+    });
+    env.storage.setItem('sar-sync-ult', marcaAnterior);
+    env.storage.setItem('sar-sync-usr', 'bodega@sar.cl');
+
+    await env.sync.sincronizar({ forzar: true, aviso: true, ahora: () => ahoraMs, dormir: async () => {}, pausaPaginaMs: 0 });
+
+    assert.strictEqual(env.storage.getItem('sar-sync-ult'), marcaAnterior, 'No debe pisar la marca anterior si falló a mitad de camino');
+    assert.strictEqual(env.storage.getItem('sar-sync-usr'), null, 'Debe borrar sar-sync-usr para forzar descarga completa la próxima vez');
+    assert.strictEqual(env.sync._completaHecha(), false, 'completaHecha debe quedar en false si hubo error de red');
+    assert.ok(env.toasts.length === 1 && env.toasts[0].titulo.toLowerCase().includes('incompleta'), 'El aviso debe indicar sincronización incompleta y no Sincronizado');
+  });
+
+  await test('página con metadata.fromCache en colección o bultos NO guarda marca y borra sar-sync-usr', async () => {
+    const marcaAnterior = '2026-12-23T11:10:00.000Z';
+    const ahoraMs = Date.parse('2026-12-23T12:00:00.000Z');
+    // Caso A: una colección normal viene desde caché local
+    const envA = crearEntorno({
+      email: 'bodega@sar.cl',
+      colecciones: { Insumos: [{ id: '1' }], Historial_Movimientos: [{ id: 'h1', date: '2026-12-23' }] },
+      fromCacheDe: (col) => col === 'Historial_Movimientos'
+    });
+    envA.storage.setItem('sar-sync-ult', marcaAnterior);
+    envA.storage.setItem('sar-sync-usr', 'bodega@sar.cl');
+
+    await envA.sync.sincronizar({ forzar: true, aviso: true, ahora: () => ahoraMs, dormir: async () => {}, pausaPaginaMs: 0 });
+    assert.strictEqual(envA.storage.getItem('sar-sync-ult'), marcaAnterior, 'fromCache en colección no debe actualizar sar-sync-ult');
+    assert.strictEqual(envA.storage.getItem('sar-sync-usr'), null, 'fromCache en colección debe borrar sar-sync-usr');
+    assert.strictEqual(envA.sync._completaHecha(), false);
+    assert.ok(envA.toasts[0] && envA.toasts[0].titulo.toLowerCase().includes('incompleta'));
+
+    // Caso B: consultarTodosBultos recibe una página desde caché local (gancho alRecibirPagina)
+    const { B } = cargarBultosConMock(600);
+    let pagBultos = 0;
+    const envB = crearEntorno({
+      email: 'bodega@sar.cl',
+      colecciones: { Insumos: [{ id: '1' }] },
+      bultos: {
+        consultarTodosBultos: async (opc) => {
+          const docs = await B.consultarTodosBultos({
+            ...opc,
+            alRecibirPagina: (info) => {
+              pagBultos++;
+              if (opc.alRecibirPagina) opc.alRecibirPagina({ ...info, fromCache: info.pag === 1 });
+            }
+          });
+          return docs;
+        }
+      }
+    });
+    envB.storage.setItem('sar-sync-ult', marcaAnterior);
+    envB.storage.setItem('sar-sync-usr', 'bodega@sar.cl');
+
+    await envB.sync.sincronizar({ forzar: true, aviso: true, ahora: () => ahoraMs, dormir: async () => {}, pausaPaginaMs: 0 });
+    assert.strictEqual(pagBultos, 2, 'consultarTodosBultos debió invocar alRecibirPagina por cada página');
+    assert.strictEqual(envB.storage.getItem('sar-sync-ult'), marcaAnterior, 'fromCache en bultos no debe actualizar sar-sync-ult');
+    assert.strictEqual(envB.storage.getItem('sar-sync-usr'), null, 'fromCache en bultos debe borrar sar-sync-usr');
+    assert.strictEqual(envB.sync._completaHecha(), false);
+  });
+
+  await test('error permission-denied en una colección SÍ deja guardar la marca como completa', async () => {
+    const ahoraMs = Date.parse('2026-12-23T12:15:00.000Z');
+    const env = crearEntorno({
+      email: 'operador@sar.cl',
+      rol: 'operador',
+      colecciones: { Insumos: [{ id: '1' }], Bodegas: [{ id: 'b1' }] },
+      onGetDocs: (col) => {
+        if (col === 'Solicitudes_Ajuste') {
+          const err = new Error('Missing or insufficient permissions');
+          err.code = 'permission-denied';
+          return { __throw: err };
+        }
+      }
+    });
+
+    await env.sync.sincronizar({ forzar: true, aviso: true, ahora: () => ahoraMs, dormir: async () => {}, pausaPaginaMs: 0 });
+
+    assert.strictEqual(env.storage.getItem('sar-sync-ult'), new Date(ahoraMs).toISOString(), 'permission-denied no debe invalidar la marca');
+    assert.strictEqual(env.storage.getItem('sar-sync-usr'), 'operador@sar.cl');
+    assert.strictEqual(env.sync._completaHecha(), true);
+    assert.strictEqual(env.toasts[0] && env.toasts[0].titulo, 'Sincronizado');
+  });
+
+  await test('copia reciente al abrir reserva folios, carga imágenes cediendo a la pantalla, restaura contadores y dispara sar-avisos', async () => {
+    const t0 = Date.parse('2026-12-23T12:00:00.000Z');
+    // Paso 1: descarga completa guarda los contadores SAR_SinFoto y SAR_FotosPorConfirmar
+    const env1 = crearEntorno({
+      email: 'bodega@sar.cl',
+      colecciones: {
+        Catalogo_Productos: [
+          { id: 'c1', sinFoto: true, fotoEstado: 'por_confirmar' },
+          { id: 'c2', sinFoto: true, fotoEstado: 'ok' },
+          { id: 'c3', sinFoto: false, fotoEstado: 'por_confirmar' }
+        ]
+      },
+      catalogoVista: { faltaFoto: (d) => Boolean(d && d.sinFoto) }
+    });
+    await env1.sync.sincronizar({ forzar: true, ahora: () => t0, dormir: async () => {}, pausaPaginaMs: 0 });
+    assert.strictEqual(env1.sandbox.SAR_SinFoto, 2);
+    assert.strictEqual(env1.sandbox.SAR_FotosPorConfirmar, 2);
+    const ultGuardado = env1.storage.getItem('sar-sync-ult');
+    const usrGuardado = env1.storage.getItem('sar-sync-usr');
+    const contGuardado = env1.storage.getItem('sar-sync-cont');
+    assert.ok(contGuardado, 'Debe persistir los contadores junto a la marca');
+
+    // Paso 2: nueva apertura 10 min después con el mismo usuario (sin bajar catálogo)
+    const eventos = [];
+    let reloj = t0 + 10 * 60 * 1000;
+    const esq = { isConnected: true, hidden: false, style: { display: 'block' }, parentElement: null };
+    let imgArgs = null;
+    const env2 = crearEntorno({
+      email: 'bodega@sar.cl',
+      colecciones: { Catalogo_Productos: [{ id: 'c1', sinFoto: true }] },
+      bultos: { reservarTramo: async () => { eventos.push('reservarTramo'); } },
+      imagenes: { cargar: async (forzar) => { imgArgs = forzar; eventos.push('imagenes'); } },
+      cola: { hayConexion: async () => true, procesar: async () => { eventos.push('cola'); }, pendientes: () => [] }
+    });
+    env2.storage.setItem('sar-sync-ult', ultGuardado);
+    env2.storage.setItem('sar-sync-usr', usrGuardado);
+    env2.storage.setItem('sar-sync-cont', contGuardado);
+    env2.esqueletos.push(esq);
+
+    let dormidas = 0;
+    await env2.sync.sincronizar({
+      alAbrir: true,
+      ahora: () => reloj,
+      dormir: async (ms) => {
+        reloj += ms;
+        dormidas++;
+        if (dormidas === 1) { eventos.push('cedioPantalla'); esq.isConnected = false; }
+      },
+      pollMs: 250
+    });
+
+    assert.strictEqual(env2.llamadasGetDocs.length, 0, 'No debe volver a bajar el catálogo ni colecciones');
+    assert.strictEqual(env2.sandbox.SAR_SinFoto, 2, 'Debe restaurar SAR_SinFoto');
+    assert.strictEqual(env2.sandbox.SAR_FotosPorConfirmar, 2, 'Debe restaurar SAR_FotosPorConfirmar');
+    assert.strictEqual(env2.sync._completaHecha(), true, 'completaHecha debe quedar en true tras encender vivo');
+    assert.strictEqual(env2.sync._oyentes(), 3, 'Debe encender los oyentes en vivo');
+    assert.deepStrictEqual(eventos, ['cola', 'cedioPantalla', 'reservarTramo', 'imagenes'], 'La cola va primero; reservarTramo e imágenes ceden a la pantalla');
+    assert.strictEqual(imgArgs, undefined, 'SAR_Imagenes.cargar() debe llamarse sin forzar red');
+    assert.ok(env2.eventosDisparados.includes('sar-avisos'), 'Debe disparar el evento sar-avisos para la campana');
+  });
+
+  await test('tope acumulado de 90 s por sincronización evita que un esqueleto atascado demore media hora', async () => {
+    const insumos = [];
+    for (let i = 1; i <= 3250; i++) insumos.push({ id: 'i-' + String(i).padStart(4, '0') }); // 7 páginas (6×500 + 250)
+    const env = crearEntorno({
+      email: 'bodega@sar.cl',
+      colecciones: { Insumos: insumos }
+    });
+    // Esqueleto pegado permanentemente por un error de pantalla
+    env.esqueletos.push({ isConnected: true, hidden: false, style: { display: 'block' }, parentElement: null });
+    let reloj = 0;
+    let pausaPaginasMs = 0;
+    let esperaEsqueletoMs = 0;
+    await env.sync.sincronizar({
+      forzar: true,
+      ahora: () => reloj,
+      dormir: async (ms) => {
+        reloj += ms;
+        if (ms === 120) pausaPaginasMs += ms;
+        else esperaEsqueletoMs += ms;
+      },
+      pollMs: 250,
+      pausaPaginaMs: 120
+    });
+
+    assert.strictEqual(esperaEsqueletoMs, 90000, 'La espera acumulada por esqueleto debe toparse exactamente en 90.000 ms (90 s)');
+    assert.ok(pausaPaginasMs >= 6 * 120, 'Las páginas siguientes deben seguir solo con la pausa corta entre páginas');
+    assert.strictEqual(env.llamadasGetDocs.filter(x => x.col === 'Insumos').length, 7, 'Debe completar todas las páginas sin abortar');
+    assert.strictEqual(env.sync._completaHecha(), true);
   });
 
   console.log(`\nResultado sync-local.js: ${ok} ok, ${fallas} fallas`);

@@ -64,14 +64,41 @@
         const f = fs(), col = f.collection(db(), 'Equipos_Oxigeno'), plan = planificar(d.equipos, d.llegan, d.seVan), total = plan.filas.length; if (!total) return null;
         if (plan.errores) throw new Error('Hay cilindros con problemas: corrígelos o quítalos.'); if (total > TOPE) throw new Error(`Son ${total} cilindros. Guarda hasta ${TOPE} por vez.`);
         if (plan.filas.some(x => x.accion === 'ALTA' || x.accion === 'ALTA_Y_SALE') && !d.capacidad) throw new Error('Indica la capacidad de los cilindros nuevos.');
-        const ctrRef = d.control ? f.doc(f.collection(db(), 'Contadores'), `oxi-envases-${slug(d.proveedor).slice(0, 30)}-${slug(d.control)}`) : null;
-        const refs = plan.filas.map(x => ({ id: x.equipo ? x.equipo.id : slug(x.codigo) })).map(x => ({ ...x, ref: f.doc(col, x.id) })); let fin = null;
+        const ctrClave = clave(d.control).toLowerCase();
+        const ctrRef = ctrClave ? f.doc(f.collection(db(), 'Contadores'), `oxi-envases-${slug(d.proveedor).slice(0, 30)}-${ctrClave}`) : null;
+        const ocupados = new Set((d.equipos || []).map(e => e && e.id).filter(Boolean));
+        const idLibre = (cod) => { const b = (slug(cod) || clave(cod).toLowerCase()).slice(0, 56); if (!ocupados.has(b)) return b; let k = 2; while (ocupados.has(`${b}-${k}`)) k++; return `${b}-${k}`; };
+        const refs = plan.filas.map(x => {
+            const id = x.equipo ? x.equipo.id : idLibre(x.codigo); ocupados.add(id);
+            const altId = !x.equipo ? clave(x.codigo).toLowerCase().slice(0, 60) : '';
+            const altRef = altId && altId !== id && !ocupados.has(altId) ? f.doc(col, altId) : null;
+            return { id, ref: f.doc(col, id), altId, altRef };
+        }); let fin = null;
         return {
             async leer(tx) {
                 if (ctrRef) { const c = await tx.get(ctrRef); if (c.exists()) throw new Error(`El control de envases ${d.control} ya está registrado (${(c.data() || {}).documento || 'sin documento'}).`); }
-                const vivos = []; for (const r of refs) { const s = await tx.get(r.ref); if (s.exists()) vivos.push({ id: r.id, ...s.data() }); }
-                fin = planificar(vivos, d.llegan, d.seVan); const m = fin.filas.find((x, i) => x.nivel === 'error' || x.accion !== plan.filas[i].accion);
+                const vivos = [], vistos = new Set();
+                for (let i = 0; i < refs.length; i++) {
+                    const r = refs[i], pf = plan.filas[i], esNuevo = pf.accion === 'ALTA' || pf.accion === 'ALTA_Y_SALE';
+                    const s = await tx.get(r.ref);
+                    if (s.exists()) {
+                        const dt = s.data() || {};
+                        if (esNuevo && clave(dt.serie) !== pf.k) throw new Error(`El cilindro ${pf.codigo} no se puede guardar en ${r.id} porque ya existe ${dt.serie || r.id}. Recarga la lista e inténtalo de nuevo.`);
+                        if (!vistos.has(r.id)) { vivos.push({ id: r.id, ...dt }); vistos.add(r.id); }
+                    }
+                    if (r.altRef) {
+                        const a = await tx.get(r.altRef);
+                        if (a.exists() && clave((a.data() || {}).serie) === pf.k && !vistos.has(r.altId)) { vivos.push({ id: r.altId, ...a.data() }); vistos.add(r.altId); }
+                    }
+                }
+                fin = planificar(vivos, d.llegan, d.seVan);
+                const m = fin.filas.find((x, i) => x.nivel === 'error' || x.accion !== plan.filas[i].accion);
                 if (m) throw new Error(`El cilindro ${m.codigo} cambió mientras llenabas esto: ${m.texto} Revisa la lista y guarda de nuevo.`);
+                if (d.documento) {
+                    const docK = clave(d.documento);
+                    const dup = fin.filas.find(x => !x.sale && x.equipo && x.equipo.estado === 'LLENO' && x.equipo.ultimoDocumento && clave(x.equipo.ultimoDocumento) === docK);
+                    if (dup) throw new Error(`El cilindro ${dup.codigo} ya fue registrado en ${d.documento}.`);
+                }
             },
             escribir(tx) {
                 fin.filas.forEach((x, i) => {
@@ -81,7 +108,7 @@
                 if (ctrRef) tx.set(ctrRef, { tipo: 'oxi-envases', control: d.control, proveedor: d.proveedor || '', documento: d.documento || '', fecha: d.fecha, llegan: plan.llegan, seVan: plan.seVan, usuario: usuario(), updatedAt: f.serverTimestamp() });
             },
             resumen: { control: d.control || '', fecha: d.fecha, llegan: plan.filas.filter(x => !x.sale).map(x => ({ serie: x.equipo ? x.equipo.serie : x.codigo, estado: x.estado, propio: x.propio })), seVan: plan.filas.filter(x => x.sale).map(x => ({ serie: x.equipo ? x.equipo.serie : x.codigo, estado: x.estado, propio: x.propio })) },
-            etiquetas: plan.filas.map((x, i) => ({ x, i })).filter(o => !o.x.sale).map(({ x, i }) => ({ id: refs[i].id, serie: x.equipo ? x.equipo.serie : x.codigo, gas: (x.equipo && x.equipo.gas) || d.gas, capacidad: (x.equipo && x.equipo.capacidad) || d.capacidad, proveedor: d.proveedor || '', estado: x.estado, ultimaRecarga: d.fecha }))
+            etiquetas: plan.filas.map((x, i) => ({ x, i })).filter(o => !o.x.sale).map(({ x, i }) => ({ id: refs[i].id, serie: x.equipo ? x.equipo.serie : x.codigo, gas: (x.equipo && x.equipo.gas) || d.gas, capacidad: (x.equipo && x.equipo.capacidad) || d.capacidad, proveedor: d.proveedor || '', estado: x.estado, ultimaRecarga: x.estado === 'LLENO' ? d.fecha : ((x.equipo && x.equipo.ultimaRecarga) || '') }))
         };
     }
 

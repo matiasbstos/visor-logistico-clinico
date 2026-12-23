@@ -294,7 +294,7 @@
     // ---------------------------------------------------------------
     // Configuración + código del script
     // ---------------------------------------------------------------
-    const SCRIPT_BITACORA = String.raw`// Bitácora de órdenes de compra, contactos, Mercado Público y avisos · Visor Logístico SAR (v5)
+    const SCRIPT_BITACORA = String.raw`// Bitácora de órdenes de compra, contactos, Mercado Público y avisos · Visor Logístico SAR (v5.1)
 // 1) Entra a script.google.com CON LA CUENTA compras.sar@cormumel.cl y abre (o crea) el proyecto.
 // 2) Pega este código, deja el mismo TOKEN largo que pusiste en el Visor.
 // 3) (Opcional Mercado Público) Configuración del proyecto > Propiedades de la secuencia de comandos > agrega MP_TICKET con tu ticket (NUNCA lo pegues en el código).
@@ -316,6 +316,7 @@ const ARCHIVO_MERCADO = 'visor_mercado_v1.json';
 const ZONA = 'America/Santiago';
 const MIN_ACTUALIZAR_MS = 60000;          // mínimo 60 s entre revisiones incrementales desde el Visor
 const CORTE_ACTUALIZAR_MS = 20000;        // corte seguro (20 s) para la acción "actualizar"
+const DIAS_CONTACTOS_ATRAS = 730;         // contactos de proveedores: hasta 2 años atrás
 const CORTE_FONDO_MS = 270000;            // corte de seguridad (4,5 min) para disparadores en segundo plano
 const CACHE_MP_MS = 6 * 60 * 60 * 1000;   // caché de 6 horas para Mercado Público
 const MIN_FORZAR_MP_MS = 60 * 1000;       // mínimo 60 s cuando llega forzar: true
@@ -351,7 +352,12 @@ function instalar() {
   ScriptApp.newTrigger('enviarResumenPendientes').timeBased().everyDays(1).atHour(8).nearMinute(30).inTimezone(ZONA).create();
   revisar();
 }
-function revisar() { const d = revisar_({ completo10d: false, maxMs: CORTE_FONDO_MS }); if (bandejaActiva_()) { try { bandeja_(); } catch (e) { console.error(e); } } return d; }
+function revisar() {
+  const t0 = Date.now(), d = revisar_({ completo10d: false, maxMs: CORTE_FONDO_MS });
+  if (bandejaActiva_()) { try { bandeja_(); } catch (e) { console.error(e); } }
+  try { contactosAtras_(Math.min(120000, CORTE_FONDO_MS - (Date.now() - t0))); } catch (e) { console.error(e); }
+  return d;
+}
 function revisarDiario() { return revisar_({ completo10d: true, maxMs: CORTE_FONDO_MS }); }
 function archivo_() { const it = DriveApp.getFilesByName(ARCHIVO); return it.hasNext() ? it.next() : DriveApp.createFile(ARCHIVO, '{"ultima":"","ocs":{},"sueltos":[],"contactos":{}}', 'application/json'); }
 function leer_() {
@@ -457,7 +463,7 @@ function cargoEn_(lineas) {
   }
   return area;
 }
-function registrarContacto_(d, m, cuerpo, ordenes) {
+function registrarContacto_(d, m, cuerpo, ordenes, atras) {   // atras: correo antiguo, sus órdenes van al final y no desplazan a las recientes
   const rem = parseRemitente_(m.getFrom() || '');
   if (!rem.correo || correoExcluido_(rem.correo)) return false;
   const lineas = lineasSinCita_(cuerpo);
@@ -476,7 +482,7 @@ function registrarContacto_(d, m, cuerpo, ordenes) {
   prev.telefonos = prev.telefonos || [];
   tels.forEach(function (t) { if (prev.telefonos.indexOf(t) < 0 && prev.telefonos.length < 6) { prev.telefonos.push(t); cambio = true; } });
   prev.ordenes = prev.ordenes || [];
-  (ordenes || []).forEach(function (oc) { if (prev.ordenes.indexOf(oc) < 0) { prev.ordenes.unshift(oc); if (prev.ordenes.length > 40) prev.ordenes.pop(); cambio = true; } });
+  (ordenes || []).forEach(function (oc) { if (prev.ordenes.indexOf(oc) < 0) { if (atras) { if (prev.ordenes.length < 40) { prev.ordenes.push(oc); cambio = true; } return; } prev.ordenes.unshift(oc); if (prev.ordenes.length > 40) prev.ordenes.pop(); cambio = true; } });
   if (!prev.ultimaFecha || fecha > prev.ultimaFecha) { prev.ultimaFecha = fecha; cambio = true; }
   if (!prev.primeraFecha || fecha < prev.primeraFecha) { prev.primeraFecha = fecha; cambio = true; }
   return cambio;
@@ -538,6 +544,32 @@ function revisar_(opts) {
     if (!corto && !d.completo) { d.completo = true; huboCambios = true; }
     if (huboCambios) { d.ultima = ahora; guardar_(d); }
     return d;
+  } finally { lock.releaseLock(); }
+}
+// ---------- Contactos de proveedores en correos antiguos: una sola vez, de a poco en cada revisión de 15 min, del más nuevo al más antiguo ----------
+function contactosAtras_(maxMs) {
+  const props = PropertiesService.getScriptProperties(), POR_VUELTA = 25; let c = {};
+  try { c = JSON.parse(props.getProperty('CONTACTOS_ATRAS') || '{}') || {}; } catch (e) { c = {}; }
+  if (c.listo || !(maxMs > 15000)) return c;
+  const lock = LockService.getScriptLock(); if (!lock.tryLock(5000)) return c;
+  try {
+    const t0 = Date.now();
+    if (!c.antes) c = { antes: Utilities.formatDate(new Date(t0 + 86400000), ZONA, 'yyyy/MM/dd'), ini: 0, listo: false };   // fecha fija: los correos nuevos no corren la cuenta
+    const d = leer_(), consulta = UNIDAD + ' newer_than:' + DIAS_CONTACTOS_ATRAS + 'd before:' + c.antes;
+    while (Date.now() - t0 < maxMs) {
+      const hilos = GmailApp.search(consulta, c.ini, POR_VUELTA); let cambio = false;
+      GmailApp.getMessagesForThreads(hilos).forEach(function (msgs, i) {
+        const asunto = hilos[i].getFirstMessageSubject() || '', claves = {}, info = msgs.map(function (m) { return { m: m, cuerpo: (m.getPlainBody() || '').slice(0, 20000) }; });
+        info.forEach(function (x) { clavesEn_(asunto + '\n' + x.cuerpo).forEach(function (k) { claves[k] = 1; }); });
+        const l = Object.keys(claves); if (!l.length) return;
+        info.reverse().forEach(function (x) { try { if (registrarContacto_(d, x.m, x.cuerpo, l, true)) cambio = true; } catch (e) { console.error(e); } });   // un correo raro no detiene el resto
+      });
+      if (cambio) guardar_(d);
+      c.ini += hilos.length; c.listo = hilos.length < POR_VUELTA;
+      props.setProperty('CONTACTOS_ATRAS', JSON.stringify(c));   // se guarda en cada vuelta: si se corta, sigue desde aquí
+      if (c.listo) break;
+    }
+    return c;
   } finally { lock.releaseLock(); }
 }
 // ---------- «Correos por atender»: hilos recientes de la bandeja y de los enviados (solo lectura) ----------

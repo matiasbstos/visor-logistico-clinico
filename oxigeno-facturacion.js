@@ -587,7 +587,9 @@
     const correoRC = (rc) => { const c = window.SAR_OxiConforme && window.SAR_OxiConforme.estadoCorreo(rc); return c ? `<small class="oxf-sub oxc-est${c.ok ? '' : ' oxc-est--no'}">${esc(c.texto)}</small>` : ''; };
     /** Construye los bloques con viñetas y sublíneas para replicar el detalle de la factura/guía en la Recepción Conforme oficial. */
     function construirBloquesRC(factura) {
-        const OC = window.SAR_OxiConforme, ll = OC ? OC.llenos(factura) : []; if (ll.length) return OC.detalle(ll);   /* v21.376: solo los llenos que llegaron */
+        const OC = window.SAR_OxiConforme;
+        if (OC && OC.tieneEnvases && OC.tieneEnvases(factura)) return OC.detalle(OC.llenos(factura));   /* v21.376: solo los llenos que llegaron; si solo llegaron vacíos no copia ítems de la guía */
+        const ll = OC ? OC.llenos(factura) : []; if (ll.length) return OC.detalle(ll);
         if (Array.isArray(factura.bloquesRC) && factura.bloquesRC.length) return factura.bloquesRC;
         const items = Array.isArray(factura.items) ? factura.items : [];
         if (!items.length) return [];
@@ -3260,8 +3262,11 @@
 
         const envio = conf ? conf.enlazar(ov, { detalle: (b) => { ov.querySelector('#oxf-rc-det').value = bloquesRCTexto(b); }, boton: (si) => { ov.querySelector('#oxf-rc-ok').textContent = si ? 'Guardar y enviar' : 'Guardar acta (PDF y Word)'; } }) : null;
         ov.querySelector('#oxf-rc-no').addEventListener('click', () => ov.remove());
+        let guardandoRC = false;
         ov.querySelector('#oxf-rc-ok').addEventListener('click', async () => {
-            const btn = ov.querySelector('#oxf-rc-ok'); btn.disabled = true;
+            const btn = ov.querySelector('#oxf-rc-ok');
+            if (guardandoRC || btn.disabled) return;
+            guardandoRC = true; btn.disabled = true;
             ov.querySelector('#oxf-rc-err').textContent = '';
             let prog = null;
             try {
@@ -3297,7 +3302,7 @@
             } catch (e) {
                 if (prog) prog.error();
                 ov.querySelector('#oxf-rc-err').textContent = e.message || String(e);
-                btn.disabled = false;
+                guardandoRC = false; btn.disabled = false;
             }
         });
     }

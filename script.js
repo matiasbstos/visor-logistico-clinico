@@ -700,7 +700,8 @@ document.addEventListener('DOMContentLoaded', () => {
             const email = loginEmailInput.value.trim();
 
             if (!email) {
-                window.showToast('Atención Requerida', 'Ingrese su correo para recuperar la contraseña', 'warning');
+                if (window.SAR_Login) window.SAR_Login.error('Ingrese su correo para recuperar la contraseña.');
+                else window.showToast('Atención Requerida', 'Ingrese su correo para recuperar la contraseña', 'warning');
                 loginEmailInput.focus();
                 return;
             }
@@ -716,7 +717,7 @@ document.addEventListener('DOMContentLoaded', () => {
                     if (window.SAR_Login) window.SAR_Login.listo();
                     window.showToast('Revise su correo', 'Si está registrado, recibirá un enlace para crear una contraseña nueva.', 'success'); return;
                 }
-                const errorMsg = error.code === 'auth/invalid-email' ? 'Ese correo está mal escrito. Revíselo.' : error.code === 'auth/too-many-requests' ? 'Demasiados intentos. Espere unos minutos.' : error.code === 'auth/network-request-failed' ? 'Sin conexión. Revise internet e intente otra vez.' : 'No se pudo enviar el enlace. Intente otra vez.';
+                const errorMsg = error.code === 'auth/invalid-email' ? 'Ese correo está mal escrito. Revíselo.' : error.code === 'auth/too-many-requests' ? 'Demasiados intentos. Espere unos minutos.' : (error.code === 'auth/network-request-failed' || navigator.onLine === false) ? 'Sin conexión. Revise internet e intente otra vez.' : 'No se pudo enviar el enlace. Intente otra vez.';
                 if (window.SAR_Login) window.SAR_Login.error(errorMsg); else window.showToast('No se pudo enviar', errorMsg, 'error');
             }
         });
@@ -1711,7 +1712,13 @@ document.addEventListener('DOMContentLoaded', () => {
             }
         } else {
             // Refugio blindado: Forzamos la vista de login a visible y la app a oculto
-            if (window.SAR_Login) window.SAR_Login.pedir(); else document.getElementById('login-view').style.display = 'flex';
+            if (window.SAR_Login) window.SAR_Login.pedir();
+            else {
+                const lv = document.getElementById('login-view');
+                if (lv) { lv.classList.remove('lg-ok', 'lg-espera'); lv.style.display = 'flex'; }
+                const lp = document.getElementById('login-pwd');
+                if (lp) lp.value = '';
+            }
             document.getElementById('main-app').style.display = 'none';
             isAppInitialized = false;
 

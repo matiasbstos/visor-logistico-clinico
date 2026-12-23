@@ -28,11 +28,11 @@
   /* ---------- puro ---------- */
   /** Qué etiqueta vale para cada cilindro. La más nueva sin anular es la vigente; otras sin anular del mismo cilindro son repetidas. */
   function cruzar(etiquetas, equipos) {
-    const porId = new Map(), porSerie = new Map(), filas = new Map();
-    (equipos || []).forEach(e => { porId.set(e.id, e); porSerie.set(clave(e.serie), e); filas.set(e.id, { equipo: e, vigente: null, repetidas: [] }); });
+    const porId = new Map(), porSerie = new Map(), porFolio = new Map(), filas = new Map();
+    (equipos || []).forEach(e => { porId.set(e.id, e); porSerie.set(clave(e.serie), e); if (e.precintoFolio) porFolio.set(String(e.precintoFolio), e); filas.set(e.id, { equipo: e, vigente: null, repetidas: [] }); });
     const anuladas = [], sueltas = [];
     (etiquetas || []).slice().sort(orden).forEach(p => {
-      const e = p.equipoId ? porId.get(p.equipoId) : porSerie.get(clave(p.serie));
+      const e = (p.equipoId && porId.get(p.equipoId)) || porFolio.get(String(p.folio)) || porSerie.get(clave(p.serie));
       if (anulada(p)) { anuladas.push({ etiqueta: p, equipo: e || null }); return; }
       if (!e) { sueltas.push(p); return; }
       const f = filas.get(e.id); if (f.vigente) f.repetidas.push(p); else f.vigente = p;
@@ -72,13 +72,18 @@
       const r = await fs().runTransaction(db(), async (tx) => {
         const ahora = new Date().toISOString(), por = usuario(), pines = [];
         for (const fo of parte) { const s = await tx.get(refPin(fo)); if (s.exists() && s.data().tipo === TIPO && !anulada(s.data())) pines.push(s.data()); }
-        const eqs = new Map();
-        for (const p of pines) { const id = p.equipoId || (equipos.find(e => clave(e.serie) === clave(p.serie)) || {}).id; if (!id) continue; if (!eqs.has(id)) { const s = await tx.get(refEq(id)); eqs.set(id, s.exists() ? s.data() : null); } p._eq = id; }
+        const eqs = new Map(), eqPorFolio = new Map();
+        for (const p of pines) {
+          const id = p.equipoId || (equipos.find(e => e.precintoFolio === p.folio) || equipos.find(e => clave(e.serie) === clave(p.serie)) || {}).id;
+          if (!id) continue;
+          if (!eqs.has(id)) { const s = await tx.get(refEq(id)); eqs.set(id, s.exists() ? s.data() : null); }
+          eqPorFolio.set(p.folio, id);
+        }
         pines.forEach(p => {
           tx.set(refPin(p.folio), marcaAnulada(p, motivo, ahora, por), { merge: true });
-          const e = p._eq && eqs.get(p._eq); if (!e) return;
-          if (e.precintoFolio === p.folio) tx.set(refEq(p._eq), { precintoFolio: '', updatedAt: fs().serverTimestamp() }, { merge: true });
-          evento(tx, p._eq, { tipo: 'PRECINTO_ANULADO', detalle: `Etiqueta ${p.folio} anulada: ${motivo}` });
+          const id = eqPorFolio.get(p.folio), e = id && eqs.get(id); if (!e) return;
+          if (e.precintoFolio === p.folio) tx.set(refEq(id), { precintoFolio: '', updatedAt: fs().serverTimestamp() }, { merge: true });
+          evento(tx, id, { tipo: 'PRECINTO_ANULADO', detalle: `Etiqueta ${p.folio} anulada: ${motivo}` });
         });
         return pines.map(p => p.folio);
       });
@@ -90,18 +95,38 @@
 
   /** Deja una etiqueta lista para imprimir por cilindro. nueva=false: reusa el folio vigente o crea el primero. nueva=true: anula la vigente (con motivo) y crea otra. Devuelve los equipos con su folio, en el mismo orden. */
   async function preparar(equipos, o) {
-    const { nueva = false, motivo = '', alGuardar } = o || {}, mot = String(motivo).trim().slice(0, 180), out = [];
-    const todas = cruzar(await cargar(true), equipos).filas, conocidas = new Map(todas.map(x => [x.equipo.id, [x.vigente, ...x.repetidas].filter(Boolean).map(p => p.folio)]));
+    const { nueva = false, motivo = '', alGuardar } = o || {}, mot = String(motivo).trim().slice(0, 180);
+    const unicos = [], vistos = new Set();
+    (equipos || []).forEach(e => { if (e && e.id && !vistos.has(e.id)) { vistos.add(e.id); unicos.push(e); } });
+    const etActuales = await cargar(true), todas = cruzar(etActuales, unicos).filas, conocidas = new Map(todas.map(x => [x.equipo.id, [x.vigente, ...x.repetidas].filter(Boolean).map(p => p.folio)]));
     if (nueva && !mot && [...conocidas.values()].some(l => l.length)) throw new Error('Escribe el motivo del cambio.');
-    for (let i = 0; i < equipos.length; i += LOTE) {
-      const parte = equipos.slice(i, i + LOTE);
+    const anio = new Date().getFullYear(), reAnio = new RegExp(`^PO-${anio}-(\\d+)$`);
+    const maxExistente = etActuales.reduce((mx, p) => { const m = reAnio.exec(String(p.folio || '')); return m ? Math.max(mx, Number(m[1])) : mx; }, 0);
+    const porIdRes = new Map();
+    for (let i = 0; i < unicos.length; i += LOTE) {
+      const parte = unicos.slice(i, i + LOTE);
       const r = await fs().runTransaction(db(), async (tx) => {
-        const f = fs(), anio = new Date().getFullYear(), rc = f.doc(f.collection(db(), 'Contadores'), 'precinto-oxi-' + anio), ahora = new Date().toISOString(), por = usuario();
-        const sc = await tx.get(rc); let ult = sc.exists() ? Number(sc.data().ultimo) || 0 : 0; const antes = ult, plan = [];
+        const f = fs(), rc = f.doc(f.collection(db(), 'Contadores'), 'precinto-oxi-' + anio), ahora = new Date().toISOString(), por = usuario();
+        const sc = await tx.get(rc); let ult = Math.max(sc.exists() ? Number(sc.data().ultimo) || 0 : 0, maxExistente); const antes = sc.exists() ? Number(sc.data().ultimo) || 0 : 0, plan = [];
         for (const e of parte) {
           const se = await tx.get(refEq(e.id)), eq = se.exists() ? se.data() : null, folios = [...new Set([...(conocidas.get(e.id) || []), eq && eq.precintoFolio].filter(Boolean))], vivas = [];
           for (const fo of folios) { const s = await tx.get(refPin(fo)); if (s.exists() && !anulada(s.data())) vivas.push(s.data()); }
           vivas.sort(orden); plan.push({ e: eq ? { ...e, ...eq, id: e.id } : e, eq, vivas });
+        }
+        if (nueva && !mot && plan.some(x => x.vivas.length)) throw new Error('Escribe el motivo del cambio.');
+        /* Pre-reservar folios verificando en lectura que ningún pin-<folio> exista ya (ni anulado ni vigente) */
+        const foliosNuevos = new Map();
+        for (let k = 0; k < plan.length; k++) {
+          if (!nueva && plan[k].vivas.length) continue;
+          let folio = '', intentos = 0;
+          while (intentos < 50) {
+            ult += 1; intentos += 1;
+            const cand = window.SAR_Folio ? window.SAR_Folio.formato('PO', anio, ult) : `PO-${anio}-${String(ult).padStart(4, '0')}`;
+            const sp = await tx.get(refPin(cand));
+            if (!sp.exists()) { folio = cand; break; }
+          }
+          if (!folio) throw new Error('No se pudo asignar un folio libre para la etiqueta.');
+          foliosNuevos.set(k, folio);
         }
         const listas = plan.map(({ e, eq, vivas }, k) => {
           const base = parte[k], guardaEq = (folio) => { if (eq && eq.precintoFolio !== folio) tx.set(refEq(e.id), { precintoFolio: folio, updatedAt: f.serverTimestamp() }, { merge: true }); };
@@ -109,7 +134,7 @@
             const p = vivas[0]; tx.set(refPin(p.folio), { ...datosDe(e), equipoId: e.id, updatedAt: f.serverTimestamp() }, { merge: true });
             guardaEq(p.folio); return { ...base, ...datosDe(e), folio: p.folio };
           }
-          ult += 1; const folio = window.SAR_Folio ? window.SAR_Folio.formato('PO', anio, ult) : `PO-${anio}-${String(ult).padStart(4, '0')}`, m = mot || 'Etiqueta nueva';
+          const folio = foliosNuevos.get(k), m = mot || 'Etiqueta nueva';
           vivas.forEach(p => { tx.set(refPin(p.folio), marcaAnulada(p, m, ahora, por, folio), { merge: true }); if (eq) evento(tx, e.id, { tipo: 'PRECINTO_ANULADO', detalle: `Etiqueta ${p.folio} anulada: ${m}. La reemplaza ${folio}` }); });
           tx.set(refPin(folio), { tipo: TIPO, folio, equipoId: e.id, ...datosDe(e), estado: 'VIGENTE', impresiones: 0, porImprimir: true, ...(vivas.length ? { reemplazaA: vivas.map(p => p.folio) } : {}), creadoPor: por, creadoEn: ahora, updatedAt: f.serverTimestamp() });
           guardaEq(folio); if (eq) evento(tx, e.id, { tipo: 'PRECINTO_NUEVO', detalle: `Etiqueta ${folio}` });
@@ -118,16 +143,20 @@
         if (ult > antes) tx.set(rc, { ultimo: ult, tipo: 'contador-precinto-oxigeno', updatedAt: f.serverTimestamp() }, { merge: true });
         return listas;
       });
-      out.push(...r); olvidar(); if (alGuardar) alGuardar(r);
+      r.forEach(x => porIdRes.set(x.id, x)); olvidar(); if (alGuardar) alGuardar(r);
     }
-    return out;
+    return (equipos || []).map(e => (e && porIdRes.get(e.id)) || e);
   }
 
   /** Anota si las etiquetas ya salieron de la impresora. si=false: quedan en «Por imprimir», para sacarlas después o desde otro computador. */
   async function anotarImpresion(folios, si) {
-    const l = [...new Set((folios || []).filter(Boolean))], ahora = new Date().toISOString();
+    const l = [...new Set((folios || []).map(x => String(x || '').trim()).filter(Boolean))], ahora = new Date().toISOString();
     for (let i = 0; i < l.length; i += LOTE) await fs().runTransaction(db(), async (tx) => {
-      const pines = []; for (const fo of l.slice(i, i + LOTE)) { const s = await tx.get(refPin(fo)); if (s.exists() && !anulada(s.data())) pines.push(s.data()); }
+      const pines = [];
+      for (const fo of l.slice(i, i + LOTE)) {
+        const s = await tx.get(refPin(fo));
+        if (s.exists() && s.data().tipo === TIPO && s.data().folio && !anulada(s.data())) pines.push(s.data());
+      }
       pines.forEach(p => tx.set(refPin(p.folio), si ? { porImprimir: false, impresiones: vecesImpresa(p) + 1, ultimaImpresion: ahora, impresoPor: usuario(), updatedAt: fs().serverTimestamp() } : { porImprimir: true, updatedAt: fs().serverTimestamp() }, { merge: true }));
     });
     olvidar();

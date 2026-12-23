@@ -35,9 +35,9 @@
         const pasos = (hitosVisor || []).filter(h => h && h.fecha).map(h => ({ k: 'hito', id: h.id, fecha: h.fecha, ico: ICO[h.tipo] ? h.tipo : 'HITO', nivel: '', titulo: h.titulo || 'Registro', quien: h.autor || 'Visor', asunto: '', frase: h.texto || '', texto: '', adjuntos: [], hilo: '', tipo: h.tipo || '', etapa: h.etapa || '', archivos: h.archivos || [], aviso: h.aviso || '', avisoMal: !!h.avisoMal }));
         return correos.concat(pasos).filter(x => x.fecha).sort((a, b) => String(b.fecha).localeCompare(String(a.fecha)));
     }
-    /** Puro. Último correo con el que se mandó la recepción conforme de esta orden, aunque se haya escrito a mano en Gmail (4.407). Las respuestas de esa conversación no cuentan, salvo que lleven el acta. */
+    /** Puro. Último correo con el que se mandó la recepción conforme de esta orden, aunque se haya escrito a mano en Gmail (4.407). Tiene que llevar adjuntos y no ser un reclamo («falta recepción conforme»). Las respuestas de esa conversación no cuentan, salvo que lleven el acta. */
     function conformeEnviada(eventos) {
-        const e = (eventos || []).filter(x => x && x.dir === 'ENVIADO' && x.fecha && /recepci[oó]n(?:es)?\s+conforme|(?:^|:\s*)rc\s?\d{5,}/i.test(x.asunto || '') && (!/^\s*(?:re|rv|fwd?|reenv)\s*:/i.test(x.asunto) || (x.adjuntos || []).some(a => /^rc[\s_-]?\d{5,}|recepci[oó]n[\s_-]*conforme/i.test(a)))).sort((a, b) => String(b.fecha).localeCompare(String(a.fecha)))[0];
+        const e = (eventos || []).filter(x => x && x.dir === 'ENVIADO' && x.fecha && (x.adjuntos || []).length && !/\b(?:falta|faltan|pendiente|pendientes|solicit|consulta|recordatorio|sin)/i.test(x.asunto || '') && /recepci[oó]n(?:es)?\s+conforme|(?:^|:\s*)rc\s?\d{5,}/i.test(x.asunto || '') && (!/^\s*(?:re|rv|fwd?|reenv)\s*:/i.test(x.asunto) || (x.adjuntos || []).some(a => /^rc[\s_-]?\d{5,}|recepci[oó]n[\s_-]*conforme/i.test(a)))).sort((a, b) => String(b.fecha).localeCompare(String(a.fecha)))[0];
         return e ? { fecha: L().dia(e.fecha), cuando: e.fecha, hilo: e.hilo || '', para: e.para || '', adjuntos: (e.adjuntos || []).slice(0, 12) } : null;
     }
     const dm = (iso) => { const x = L().dia(iso); return x ? `${x.slice(8, 10)}-${x.slice(5, 7)}-${x.slice(0, 4)}` : ''; };

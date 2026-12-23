@@ -1,6 +1,6 @@
 {
  "version": 1,
- "actualizado": "2026-12-21",
+ "actualizado": "2026-12-23",
  "agentes": [
   {
    "id": "hannibal",
@@ -33,13 +33,19 @@
    "modelo": "según la tarea",
    "tareas": [
     {
+     "fecha": "2026-12-23",
+     "tarea": "Resumen de correos de un vistazo y ficha de la orden: acción arriba, resultado y bitácora única",
+     "ref": "v21.374",
+     "resultado": "aprobado"
+    },
+    {
      "fecha": "2026-12-07",
      "tarea": "Rediseño de Ingresos y revisión de la maqueta",
      "ref": ""
     }
    ],
    "revisiones": {
-    "aprobado": 0,
+    "aprobado": 1,
     "observado": 0,
     "rechazado": 0
    }
@@ -113,6 +119,12 @@
    "modelo": "según la tarea",
    "tareas": [
     {
+     "fecha": "2026-12-23",
+     "tarea": "Referencias de línea de tiempo y correo diario; no pudo abrir SAP ni Salesforce",
+     "ref": "v21.374",
+     "resultado": "aprobado"
+    },
+    {
      "fecha": "2026-12-12",
      "tarea": "Referencias reui.io para la pantalla Equipo de agentes (Instagram y Pinterest bloqueados, informado)",
      "ref": "v21.332",
@@ -120,7 +132,7 @@
     }
    ],
    "revisiones": {
-    "aprobado": 1,
+    "aprobado": 2,
     "observado": 0,
     "rechazado": 0
    }
@@ -188,9 +200,16 @@
    "ejemplo": "Amy, revisa el cambio completo antes de publicar.",
    "palabras": "revisión diff publicar sintaxis lógica",
    "modelo": "según la tarea",
-   "tareas": [],
+   "tareas": [
+    {
+     "fecha": "2026-12-23",
+     "tarea": "Revisó plazos y correos: 8 fallas, corregidas antes de publicar",
+     "ref": "v21.374",
+     "resultado": "aprobado"
+    }
+   ],
    "revisiones": {
-    "aprobado": 0,
+    "aprobado": 1,
     "observado": 0,
     "rechazado": 0
    }
@@ -366,13 +385,19 @@
    "modelo": "según la tarea",
    "tareas": [
     {
+     "fecha": "2026-12-23",
+     "tarea": "Revisó el resumen diario para lectura rápida",
+     "ref": "v21.374",
+     "resultado": "aprobado"
+    },
+    {
      "fecha": "2026-12-07",
      "tarea": "Toques en terreno de Ingresos y revisión de la maqueta",
      "ref": ""
     }
    ],
    "revisiones": {
-    "aprobado": 0,
+    "aprobado": 1,
     "observado": 0,
     "rechazado": 0
    }

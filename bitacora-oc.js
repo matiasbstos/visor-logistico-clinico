@@ -406,8 +406,9 @@ function lineasSinCita_(c) {
   }
   return out;
 }
-function limpiar_(c) {   // conserva los párrafos y, en un reenvío, deja lugar al correo original: ahí suele venir lo importante. Sin enlaces
-  const p = textoBandeja_(c).split('[[REENVIADO]]');
+function esReenvio_(asunto) { return /^\s*(fwd?|rv|reenv)\s*:/i.test(String(asunto || '')); }
+function limpiar_(c, reenvio) {   // conserva los párrafos y, en un reenvío, deja lugar al correo original: ahí suele venir lo importante. Sin enlaces
+  const p = textoBandeja_(c, reenvio).split('[[REENVIADO]]');
   return p.length > 1 && p[1].trim() ? (p[0].trim().slice(0, 250) + '\n[[REENVIADO]]\n' + p[1].trim().slice(0, 650)).trim() : p[0].trim().slice(0, 700);
 }
 function correoExcluido_(email) {
@@ -535,9 +536,9 @@ function revisar_(opts) {
           const m = x.m, id = m.getId();
           if (registrarContacto_(d, m, x.cuerpo, listaClaves)) huboCambios = true;
           if (vistos[id]) return;
-          if (porReleer[id]) { const nuevo = limpiar_(x.cuerpo); porReleer[id].forEach(function (e) { e.resumen = nuevo; e.v = 2; }); vistos[id] = 1; huboCambios = true; return; }
+          if (porReleer[id]) { const nuevo = limpiar_(x.cuerpo, esReenvio_(x.asunto)); porReleer[id].forEach(function (e) { e.resumen = nuevo; e.v = 2; }); vistos[id] = 1; huboCambios = true; return; }
           const de = m.getFrom() || '', clase = clasificar_(x.asunto, x.cuerpo), tx = sinAcentos_(x.asunto + ' ' + x.cuerpo.slice(0, 3000));
-          const ev = { id: id, v: 2, fecha: m.getDate().toISOString(), dir: sinAcentos_(de).indexOf(yo) >= 0 ? 'ENVIADO' : 'RECIBIDO', reenviado: /^\s*(fwd?|rv|reenv)\s*:/i.test(x.asunto), de: de, para: m.getTo() || '', cc: m.getCc() || '', asunto: x.asunto.slice(0, 200), resumen: limpiar_(x.cuerpo), adjuntos: x.adj.slice(0, 8), hilo: hilos[i].getId(), clase: clase, refs: refs, porHilo: clavesEn_(x.texto).length === 0 && listaClaves.length > 0, declara: clase === 'recepcion_conforme' ? (/parcial/.test(tx) ? 'PARCIAL' : (/total|completa|integra/.test(tx) ? 'TOTAL' : '')) : '' };
+          const ev = { id: id, v: 2, fecha: m.getDate().toISOString(), dir: sinAcentos_(de).indexOf(yo) >= 0 ? 'ENVIADO' : 'RECIBIDO', reenviado: esReenvio_(x.asunto), de: de, para: m.getTo() || '', cc: m.getCc() || '', asunto: x.asunto.slice(0, 200), resumen: limpiar_(x.cuerpo, esReenvio_(x.asunto)), adjuntos: x.adj.slice(0, 8), hilo: hilos[i].getId(), clase: clase, refs: refs, porHilo: clavesEn_(x.texto).length === 0 && listaClaves.length > 0, declara: clase === 'recepcion_conforme' ? (/parcial/.test(tx) ? 'PARCIAL' : (/total|completa|integra/.test(tx) ? 'TOTAL' : '')) : '' };
           if (listaClaves.length) listaClaves.forEach(function (k) { (d.ocs[k] = d.ocs[k] || { eventos: [] }).eventos.push(ev); });
           else { d.sueltos.push(ev); if (d.sueltos.length > 4000) d.sueltos.shift(); }
           vistos[id] = 1; huboCambios = true;
@@ -571,7 +572,7 @@ function contactosAtras_(maxMs) {
       GmailApp.getMessagesForThreads(hilos).forEach(function (msgs, i) {
         const asunto = hilos[i].getFirstMessageSubject() || '', claves = {}, info = msgs.map(function (m) { return { m: m, cuerpo: (m.getPlainBody() || '').slice(0, 20000) }; });
         info.forEach(function (x) { clavesEn_(asunto + '\n' + x.cuerpo).forEach(function (k) { claves[k] = 1; }); });
-        info.forEach(function (x) { let id = ''; try { id = x.m.getId(); } catch (e) { return; } if (viejos[id]) { const nuevo = limpiar_(x.cuerpo); viejos[id].forEach(function (e) { e.resumen = nuevo; e.v = 2; }); delete viejos[id]; cambio = true; } });
+        info.forEach(function (x) { let id = '', rv = false; try { id = x.m.getId(); if (viejos[id]) rv = esReenvio_(x.m.getSubject ? x.m.getSubject() : ''); } catch (e) { return; } if (viejos[id]) { const nuevo = limpiar_(x.cuerpo, rv); viejos[id].forEach(function (e) { e.resumen = nuevo; e.v = 2; }); delete viejos[id]; cambio = true; } });
         const l = Object.keys(claves); if (!l.length) return;
         info.reverse().forEach(function (x) { try { if (registrarContacto_(d, x.m, x.cuerpo, l, true)) cambio = true; } catch (e) { console.error(e); } });   // un correo raro no detiene el resto
       });
@@ -590,15 +591,16 @@ function bandejaActiva_() { return TOKEN_BANDEJA.length >= 24; }
 function archivoBandeja_() { const it = DriveApp.getFilesByName(ARCHIVO_BANDEJA); return it.hasNext() ? it.next() : DriveApp.createFile(ARCHIVO_BANDEJA, '{"ms":0,"hilos":[]}', 'application/json'); }
 function leerBandeja_() { try { const d = JSON.parse(archivoBandeja_().getBlob().getDataAsString()); return { ms: Number(d.ms) || 0, hilos: d.hilos || [] }; } catch (e) { return { ms: 0, hilos: [] }; } }
 // Texto propio del correo (sin las citas) y, si es un reenvío, también el correo reenviado: ahí suele venir la pregunta. Sin enlaces: pueden traer claves de acceso.
-function textoBandeja_(cuerpo) {
+function textoBandeja_(cuerpo, reenvio) {
   const cita = function (l) { return /^>/.test(l) || /^(el|on) .+(escribi|wrote)/i.test(l) || /^(el|on) (lun|mar|mi[eé]|jue|vie|s[aá]b|dom|mon|tue|wed|thu|fri|sat|sun)[a-z.]*,? .*\d{4}/i.test(l); };
+  const outlook = function (n) { return /^\*?(de|from):/i.test(lineas[n].trim()) && /^\*?(enviado|enviada|fecha|sent|date)\b.*:/im.test(lineas.slice(n + 1, n + 4).map(function (x) { return x.trim(); }).join('\n')); };   // Outlook no pone guiones: «De: … Enviado: …»
   const corte = /^-{2,}\s*(mensaje|forwarded|original)/i, lineas = String(cuerpo || '').split(/\r?\n/), propio = [], reenv = [];
   let i = 0;
-  for (; i < lineas.length; i++) { const l = lineas[i].trim(); if (corte.test(l) || cita(l)) break; propio.push(l); }
-  if (i < lineas.length && corte.test(lineas[i].trim())) {
+  for (; i < lineas.length; i++) { const l = lineas[i].trim(); if (corte.test(l) || cita(l) || outlook(i)) break; propio.push(l); }
+  if (i < lineas.length && (corte.test(lineas[i].trim()) || (reenvio && outlook(i)))) {   // en una respuesta, lo citado no es un reenvío
     for (i++; i < lineas.length && !lineas[i].trim(); i++) { /* líneas en blanco */ }
     for (; i < lineas.length && lineas[i].trim(); i++) { /* encabezado del reenvío: De, Fecha, Asunto, Para */ }
-    for (; i < lineas.length; i++) { const l = lineas[i].trim(); if (corte.test(l) || cita(l)) break; reenv.push(l); }
+    for (; i < lineas.length; i++) { const l = lineas[i].trim(); if (corte.test(l) || cita(l) || outlook(i)) break; reenv.push(l); }
   }
   const limpio = function (a) { return a.join('\n').replace(/<?https?:\/\/\S+/gi, '').replace(/\[(image|cid)[^\]]*\]/gi, '').replace(/[ \t]+/g, ' ').replace(/\n{3,}/g, '\n\n').trim(); };
   const r = limpio(reenv);
@@ -627,7 +629,7 @@ function bandeja_() {
         if (Date.now() - t0 > 120000) { if (a) out.push(a); continue; }   // lo que no alcanzó se lee en la próxima pasada
         out.push({ hilo: id, n: n, f: f, asunto: (t.getFirstMessageSubject() || '').slice(0, 200), mensajes: t.getMessages().slice(-MAX_MSJ_BANDEJA).map(function (m) {
           const de = m.getFrom() || '';
-          return { id: m.getId(), fecha: m.getDate().toISOString(), dir: sinAcentos_(de).indexOf(yo) >= 0 ? 'ENVIADO' : 'RECIBIDO', de: de.slice(0, 160), para: (m.getTo() || '').slice(0, 400), cc: (m.getCc() || '').slice(0, 400), texto: textoBandeja_((m.getPlainBody() || '').slice(0, 30000)), adjuntos: m.getAttachments({ includeInlineImages: false }).slice(0, 10).map(function (x) { return x.getName(); }) };
+          return { id: m.getId(), fecha: m.getDate().toISOString(), dir: sinAcentos_(de).indexOf(yo) >= 0 ? 'ENVIADO' : 'RECIBIDO', de: de.slice(0, 160), para: (m.getTo() || '').slice(0, 400), cc: (m.getCc() || '').slice(0, 400), texto: textoBandeja_((m.getPlainBody() || '').slice(0, 30000), esReenvio_(m.getSubject())), adjuntos: m.getAttachments({ includeInlineImages: false }).slice(0, 10).map(function (x) { return x.getName(); }) };
         }) });
       }
       if (lote.length < 50) break;

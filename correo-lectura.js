@@ -135,16 +135,20 @@
     const RE_ENTREGA = /entreg|despach|llega|arrib|tarda|demora|fabricacion|esper(ar|en)|prorrog|nuev[ao] (fecha|plazo)|reprogram|disponible/;
     /** Fecha de entrega que dice una frase (AAAA-MM-DD) o ''. Cuenta desde el día del correo. Nunca devuelve una fecha pasada: «entregados el 30 de noviembre» no es un anuncio. */
     function fechaAnunciada(frase, fechaCorreo, habiles) {
-        const n = norm(frase), base = dia(fechaCorreo); if (!base || !RE_ENTREGA.test(n) || /plazo (maximo )?(de|para) (la )?(entrega|despacho|aceptacion)|terminos de referencia|\btdr\b|horario/.test(n) || (/\b(pago|factura(cion)?)\b/.test(n) && !/entreg|despach|llega|tarda/.test(n))) return '';
-        const tope = sumaDia(base, 150), vale = (f) => f >= base && f <= tope ? f : '', anio = Number(base.slice(0, 4)), arma = (a, m, d) => { m = Number(m); d = Number(d); if (!(m >= 1 && m <= 12 && d >= 1 && d <= 31)) return ''; let y = a ? Number(a) : anio; if (y < 100) y += 2000; const x = (z) => `${z}-${String(m).padStart(2, '0')}-${String(d).padStart(2, '0')}`; return !a && x(y) < base && Number(base.slice(5, 7)) - m > 6 ? x(y + 1) : x(y); };
+        const n = norm(frase), base = dia(fechaCorreo); if (!base || !RE_ENTREGA.test(n) || /plazo (maximo )?(de|para) (la )?(entrega|despacho|aceptacion)|terminos de referencia|\btdr\b|horario|garantia|validez|vigencia|cotizacion/.test(n) || (/\b(pago|factura(cion)?)\b/.test(n) && !/entreg|despach|llega|tarda/.test(n))) return '';
+        const paso = /\b(?:entregad|despachad|enviad|recibid|llegad)[oa]s?\b|\b(?:llego|llegaron|(?:entregamos|despachamos)(?! en )|se despacho|se entrego)\b/.test(n) && !/\b(?:sera|seran|siendo|estaria|estara|estarian|quedara) /.test(n);   /* cuenta algo que ya ocurrió */
+        const tope = sumaDia(base, 150), vale = (f) => f >= base && f <= tope && !isNaN(new Date(f + 'T12:00:00Z')) && new Date(f + 'T12:00:00Z').toISOString().slice(0, 10) === f ? f : '', anio = Number(base.slice(0, 4)), arma = (a, m, d) => { m = Number(m); d = Number(d); if (!(m >= 1 && m <= 12 && d >= 1 && d <= 31)) return ''; let y = a ? Number(a) : anio; if (y < 100) y += 2000; const x = (z) => `${z}-${String(m).padStart(2, '0')}-${String(d).padStart(2, '0')}`; return !a && x(y) < base && Number(base.slice(5, 7)) - m > 6 ? x(y + 1) : x(y); };
         let m = new RegExp('\\b(\\d{1,2}) de (' + MESES.join('|') + ')(?: (?:de|del) (\\d{4}))?').exec(n); if (m) return vale(arma(m[3], MESES.indexOf(m[2]) + 1, m[1]));
-        m = /\b(\d{1,2})[/-](\d{1,2})(?:[/-](\d{2,4}))?\b(?![/-]?\d)/.exec(n.replace(/\d{4,}[\d-]*-[a-z]{2}\d{2}/g, ' ')); if (m) return vale(arma(m[3], m[2], m[1]));
+        m = /\b(\d{1,2})[/-](\d{1,2})(?:[/-](\d{2,4}))?\b(?![/-]?\d)(?! ?(?:dias?|horas?|hrs?)\b)/.exec(n.replace(/\d{4,}[\d-]*-[a-z]{2}\d{2}/g, ' ')); if (m) return vale(arma(m[3], m[2], m[1]));
+        if (paso) return '';
         m = /(?<!hace )(?<!hace unos )\b(\d{1,2})(?:\s?\)?\s?(?:a|o|y|-)\s?(\d{1,2}))?\)? dias?( habiles| corridos)?/.exec(n); if (m) { const d = Number(m[2] || m[1]); return d >= 1 && d <= 90 ? vale(/habiles/.test(m[3] || '') && habiles ? habiles(base, d) : sumaDia(base, d)) : ''; }
         m = /\b(?:el|este|proximo|dia) (?:dia )?(lunes|martes|miercoles|jueves|viernes)\b/.exec(n); if (m) { const q = ['lunes', 'martes', 'miercoles', 'jueves', 'viernes'].indexOf(m[1]) + 1, h = new Date(base + 'T12:00:00Z').getUTCDay(); return sumaDia(base, ((q - h + 7) % 7) || 7); }
         return /(entreg|despach|llega)[^.]{0,40}(?<!la )\bmanana\b/.test(n) ? sumaDia(base, 1) : '';
     }
-    const RE_SI = /\bse (?:podria|puede|podra) (?:aceptar|esperar|recibir)|\bpodemos (?:esperar|recibir)|\b(?:se acepta|aceptamos|se autoriza|autorizamos|autorizad[oa]|aprobad[oa])\b.{0,60}(?:plazo|fecha|prorroga|entrega|despacho|extension)|\bno hay (?:problema|inconveniente)|\bde acuerdo con (?:la|el) (?:nueva|nuevo|fecha|plazo)|\bpueden? (?:entregar|despachar) (?:el|en esa|ese)/;
-    const RE_NO = /\bno (?:es posible|sera posible|se acepta|se puede|se podria|podemos|aceptamos|se autoriza|corresponde) ?(?:aceptar|esperar|extender|recibir|la|el|una|mas)?/;
+    /* Respuesta del equipo a un pedido de más tiempo. Ante la duda no se da por aceptado: un «no», un «siempre que» o una frase que no habla del plazo no cambian la fecha. */
+    const RE_SI = /\bse (?:podria|puede|podra) (?:aceptar|esperar|recibir)|\bpodemos (?:esperar|recibir)|\b(?:se acepta|aceptamos|se autoriza|autorizamos|autorizad[oa]|aprobad[oa])\b.{0,60}(?:plazo|fecha|prorroga|entrega|despacho|extension)|(?:plazo|fecha|prorroga|extension).{0,40}\b(?:aceptad|autorizad|aprobad)[oa]\b|\bno hay (?:problema|inconveniente).{0,60}(?:plazo|fecha|esper|entreg|despach|recib)|\bde acuerdo con (?:la|el) (?:nueva|nuevo|fecha|plazo)|\bpueden? (?:entregar|despachar) (?:el|en esa|ese)/;
+    const RE_NO = /\b(?:no|tampoco|nunca|imposible|rechaza\w*)\b(?! hay (?:problema|inconveniente))[^.]{0,45}(?:acept|acuerdo|autoriz|aprob|posible|esper|recib|conced|exten|ampli)|\bimposible\b|\brechaza/;
+    const RE_DEPENDE = /\b(?:siempre que|siempre y cuando|solo si|sujeto a|previa|en caso de que|lo consultare|debo consultar|hay que ver si)\b/;
     /** Puro. ¿Pidieron más tiempo y qué se respondió? Devuelve { aceptada, pendiente }: la última prórroga aceptada y el último pedido sin respuesta (o rechazado), cada uno con sus respaldos.
         Lo que va después de «[[REENVIADO]]» lo escribió otra persona: así un reenvío interno no se confunde con la respuesta. */
     function prorrogaDe(eventos, habiles) {
@@ -154,9 +158,10 @@
         });
         const resp = partes.filter(p => p.interno && !/\?/.test(p.frase)), corta = (p) => ({ frase: p.frase.length > 240 ? p.frase.slice(0, 237).replace(/\s\S*$/, '') + '…' : p.frase, fecha: dia(p.fecha), de: p.de, hilo: p.hilo }); let aceptada = null, pendiente = null;
         partes.filter(p => !p.interno).forEach(p => {
-            const nueva = fechaAnunciada(p.frase, p.fecha, habiles); if (!nueva) return; const r = resp.find(x => String(x.fecha) >= String(p.fecha) && (RE_NO.test(x.n) || RE_SI.test(x.n)));
+            const nueva = fechaAnunciada(p.frase, p.fecha, habiles); if (!nueva) return; const r = resp.filter(x => String(x.fecha) >= String(p.fecha) && (!x.hilo || !p.hilo || x.hilo === p.hilo) && !RE_DEPENDE.test(x.n) && (RE_NO.test(x.n) || RE_SI.test(x.n))).pop();   /* manda la última respuesta de esa conversación */
             if (r && !RE_NO.test(r.n)) { const dicha = fechaAnunciada(r.frase, r.fecha, habiles); aceptada = { fecha: dicha || nueva, otra: dicha && dicha !== nueva ? nueva : '', pedido: corta(p), respuesta: corta(r) }; pendiente = null; }
-            else if (!aceptada || nueva !== aceptada.fecha) pendiente = { fecha: nueva, pedido: corta(p), respuesta: r ? corta(r) : null, rechazada: !!r };
+            else if (r) { aceptada = aceptada && aceptada.respuesta.fecha < corta(r).fecha && aceptada.pedido.frase === corta(p).frase ? null : aceptada; pendiente = { fecha: nueva, pedido: corta(p), respuesta: corta(r), rechazada: true }; }
+            else if (!aceptada || nueva !== aceptada.fecha) pendiente = { fecha: nueva, pedido: corta(p), respuesta: null, rechazada: false };
         });
         return { aceptada, pendiente };
     }

@@ -934,7 +934,7 @@
     function conLecturaDeCorreo(oc, l) {
         if (!oc || !l || oc.historica) return oc; let v = oc; const limDe = (o) => o.fechaLimite || (o.aceptada ? sumarHabiles(o.aceptada, num(o.plazoDiasHabiles) || 5) : '');
         if (!oc.aceptada && l.aceptada) v = { ...v, aceptada: l.aceptada.fecha, aceptadaCorreo: l.aceptada, fechaLimite: oc.prorroga ? oc.fechaLimite : sumarHabiles(l.aceptada.fecha, num(oc.plazoDiasHabiles) || 5) };
-        const a = l.prorroga && l.prorroga.aceptada, q = l.prorroga && l.prorroga.pendiente, lim = limDe(v);
+        const a = l.prorroga && l.prorroga.aceptada, q = l.prorroga && l.prorroga.pendiente && !(oc.prorroga && oc.prorroga.registrada && l.prorroga.pendiente.pedido && l.prorroga.pendiente.pedido.fecha <= oc.prorroga.registrada) ? l.prorroga.pendiente : null, lim = limDe(v);
         if (a && !oc.prorroga && (!lim || a.fecha > lim)) v = { ...v, fechaLimite: a.fecha, prorroga: { ...a, original: lim, porConfirmar: true } };
         if (q && !(v.prorroga && q.fecha <= v.prorroga.fecha)) v = { ...v, prorrogaPedida: q };
         if (l.regla) v = { ...v, datos: { ...(v.datos || {}), multaRegla: l.regla } };
@@ -1069,7 +1069,7 @@
         if (window.SAR_NovedadesOC) { if (histVista.id !== oc.id) histVista = { id: oc.id, filtro: 'todo', todos: false }; histVista.alLeer = (evs, conforme) => { const l = leerCorreos(oc, evs, conforme), firma = JSON.stringify(l); if ((leidoCorreo.get(oc.id) || {}).firma === firma) return; const antes = JSON.stringify(conLecturaDeCorreo(oc, leidoCorreo.get(oc.id))); leidoCorreo.set(oc.id, { ...l, firma }); if (JSON.stringify(conLecturaDeCorreo(oc, l)) !== antes) setTimeout(() => { if (ocActual && ocActual.id === oc.id) pintarDetalle(); }, 0); }; window.SAR_NovedadesOC.montar(q('#soc-nov-host'), q('#soc-bitacora'), oc, pl.codigo === 'COMPLETA' || !!oc.cerrada, histVista); }
         if (window.SAR_Proveedores && window.SAR_Proveedores.pintarBloqueOC) window.SAR_Proveedores.pintarBloqueOC(q('#soc-prov-contacto'), oc);
         q('#soc-volver').addEventListener('click', cerrarFicha);
-        if (window.SAR_PlazosOC && window.SAR_PlazosOC.montar) window.SAR_PlazosOC.montar(q('#soc-plazos-host'), oc, { admin: esAdmin(), toast, registrar: async (cambios, texto) => { await registrarEvento(oc, { tipo: 'MULTA', texto, cambiosOC: cambios }); toast('Registrado', texto, 'success'); } });
+        if (window.SAR_PlazosOC && window.SAR_PlazosOC.montar && !(v.prorroga && v.prorroga.porConfirmar)) window.SAR_PlazosOC.montar(q('#soc-plazos-host'), oc, { admin: esAdmin(), toast, registrar: async (cambios, texto) => { await registrarEvento(oc, { tipo: 'MULTA', texto, cambiosOC: cambios }); toast('Registrado', texto, 'success'); } });
         marcarMigas(true);
         const ped = q('#soc-ped'); if (ped) ped.addEventListener('toggle', () => { verPedido = ped.open; });
         const tdo = q('#soc-todos'); if (tdo) tdo.addEventListener('change', (e) => { verTodos = e.target.checked; pintarDetalle(); });
@@ -1226,7 +1226,7 @@
     /** El resultado de la orden en una frase (plazos-oc.js), con el botón de lo que falta para resolverlo. */
     function veredictoHTML(oc, real) {
         const P = window.SAR_PlazosOC; if (!P || !P.veredicto) return ''; const v = P.veredicto(oc), ico = { bien: 'ph-check-circle', ojo: 'ph-warning', mal: 'ph-warning-octagon', info: 'ph-info' }[v.nivel];
-        const verMulta = ['NOTIFICAR', 'DESCARGOS', 'INFORME', 'RESOLUCION', 'PAGO'].includes(P.estadoMulta(oc).paso);
+        const verMulta = ['NOTIFICAR', 'DESCARGOS', 'INFORME', 'RESOLUCION', 'PAGO'].includes(P.estadoMulta(real).paso) && !(oc.prorroga && oc.prorroga.porConfirmar);   /* con fechas sin confirmar no se abre la multa: primero se confirma */
         return `<div class="soc-ver soc-ver--${esc(v.nivel)}" role="status"><i class="ph-bold ${esc(ico)}" aria-hidden="true"></i><div><b>${esc(v.titulo)}</b><p>${esc(v.texto)}</p></div>${verMulta ? '<button type="button" class="btn btn-outline btn-sm" id="soc-ver-multa">Ver la multa</button>' : !real.aceptada && !real.cerrada ? `<button type="button" class="btn btn-outline btn-sm" id="soc-acepta">${oc.aceptadaCorreo ? 'Confirmar aceptación' : 'Registrar aceptación'}</button>` : ''}</div>`;
     }
     /** Archivos elegidos para el comentario, con la opción de quitarlos antes de guardar. */

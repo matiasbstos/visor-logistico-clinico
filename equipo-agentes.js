@@ -152,8 +152,12 @@
         v.document.open(); v.document.write(hoja()); v.document.close();
     }
     function abrir() {
+        const mc = d.querySelector('.main-content');
+        if (mc) mc.scrollTop = 0;
+        if (w.scrollTo) w.scrollTo(0, 0);
         if (!esSuper()) { render(); return; }
         filtro = ''; fEq = ''; fRango = ''; fRech = false; abierto = ''; d.documentElement.classList.remove('eqa-bloq'); cargar(true);
+        requestAnimationFrame(() => { const m2 = d.querySelector('.main-content'); if (m2) m2.scrollTop = 0; });
         if (timer) clearInterval(timer);
         timer = setInterval(() => { const s = d.getElementById('view-equipo-agentes'); if (!s || s.style.display === 'none' || d.hidden) { clearInterval(timer); timer = null; d.documentElement.classList.remove('eqa-bloq'); return; } if (!abierto && !(d.activeElement && d.activeElement.id === 'eq-q')) cargar(false); }, 60000);
     }

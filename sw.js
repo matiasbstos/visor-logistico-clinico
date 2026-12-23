@@ -21,6 +21,7 @@ const urlsToCache = [
   './style.css?v=21.370',
   './identidad.css?v=21.370',
   './identidad-vistas.css?v=21.370',
+  './identidad-secciones.css?v=21.370',
   './identidad.js?v=21.370',
   './perfil-rol.js?v=21.370',
   './menu-pie.js?v=21.370',

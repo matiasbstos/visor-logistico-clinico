@@ -928,18 +928,24 @@
   function abrir() {
     const root = document.getElementById('tags-root'); if (!root) return;
     root.innerHTML = `<div class="tg">
+      <div class="page-header">
+        <div class="page-title">
+          <h1>Tags de conteo</h1>
+          <p>Reserva tags «CONTADO», entrega accesos al equipo de conteo y revisa las cajas contadas.</p>
+        </div>
+      </div>
       <div class="tg-grid">
         <div class="act-card tg-res">
           <h3 class="act-h">1. Reservar e imprimir tags «CONTADO»</h3>
           <p class="act-hint">Cada tag imprime un correlativo BUL único y su QR. Si eliges una bodega (ej. Bodega Satélite Vestidor), el teléfono la selecciona automáticamente al escanear el tag.</p>
-          <div class="tg-fila" style="margin-bottom:8px;">
+          <div class="tg-fila">
             <label class="form-label" for="tg-bod-res" style="flex:1;min-width:190px;margin:0;">Bodega asociada (opcional)
               <select id="tg-bod-res" class="form-control" style="width:100%;margin-top:4px;"><option value="">Cargando bodegas…</option></select>
             </label>
-            <button type="button" class="btn btn-secondary btn-sm" id="tg-bod-new" data-solo-admin style="align-self:flex-end;height:38px;">+ Nueva bodega</button>
+            <button type="button" class="btn btn-secondary btn-sm" id="tg-bod-new" data-solo-admin>+ Nueva bodega</button>
           </div>
-          <div class="tg-fila"><label class="form-label" for="tg-n">Cantidad de tags</label><input id="tg-n" class="form-control" type="number" min="1" max="200" value="20" inputmode="numeric"><button type="button" class="btn btn-primary" id="tg-go"><i class="ph-bold ph-printer" aria-hidden="true"></i> Reservar e imprimir</button></div>
-          <p class="act-hint">PDF de 100 × 60 mm, un tag por página, para la Zebra ZD230 (imprimir a tamaño real).</p>
+          <div class="tg-fila"><label class="form-label" for="tg-n">Cantidad de tags<input id="tg-n" class="form-control" type="number" min="1" max="200" value="20" inputmode="numeric"></label><button type="button" class="btn btn-primary" id="tg-go"><i class="ph-bold ph-printer" aria-hidden="true"></i> Reservar e imprimir</button></div>
+          <p class="act-hint" style="margin-top:10px;">PDF de 100 × 60 mm, un tag por página, para la Zebra ZD230 (imprimir a tamaño real).</p>
         </div>
         <div class="act-card tg-cred">
           <h3 class="act-h">2. Credencial de contador (teléfono)</h3>
@@ -953,8 +959,10 @@
           <div id="tg-cred-lista"></div>
         </div>
       </div>
-      <h3 class="act-h" style="margin-top:18px;">3. Conteos recibidos del teléfono · Aceptar y generar etiquetas de cajas</h3>
-      <div id="tg-tabla"></div>
+      <div class="tg-panel-tabla">
+        <h3 class="act-h">3. Conteos recibidos del teléfono · Aceptar y generar etiquetas de cajas</h3>
+        <div id="tg-tabla"></div>
+      </div>
     </div>`;
 
     root.querySelector('#tg-bod-res').onchange = (e) => { bodSelId = e.target.value; };

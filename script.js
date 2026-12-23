@@ -1689,7 +1689,7 @@ document.addEventListener('DOMContentLoaded', () => {
                 if (typeof window.startRealTimeBodegas === 'function') window.startRealTimeBodegas();
                 if (typeof window.startRealTimeUsers === 'function') window.startRealTimeUsers();
                 if (typeof window.startRealTimeConfig === 'function') window.startRealTimeConfig();
-                if (typeof window.startRealTimeInformes === 'function') window.startRealTimeInformes();
+                /* v21.371: Informes se carga al abrirlo (router). Aquí leía TODO el historial en cada ingreso, aunque nadie entrara a Informes */
                 if (typeof window.startRealTimeLogs === 'function') window.startRealTimeLogs();
                 if (typeof window.startRealTimeCompras === 'function') window.startRealTimeCompras();
 

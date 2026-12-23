@@ -2868,4 +2868,5 @@ Pedido del usuario (12-12): descargar el contable y el disponible en Excel, mand
 - **Informes, movimientos:** toda cantidad salía con «+», también las entregas. Usa el mismo cálculo que Historial, y el tipo va en palabras. Vale también para Excel y PDF.
 - **Informes, vencimientos:** en Chile la fecha salía un día antes. Se muestran solo lotes con unidades: vencido, por vencer (6 meses) o vigente.
 - **«Plan de Mitigación IA» retirado:** contaba solo el tipo antiguo «salida» y podía decir «Stock seguro» de productos que se entregan por acta o solicitud. El botón «Qué comprar» abre Tendencias. `calculateBurnRate` usa ahora `SAR_Mov.consumoDe`.
+- **Entrada más liviana:** Informes se carga al abrirlo. Antes, cada ingreso al Visor leía el historial completo aunque nadie entrara ahí.
 - Pruebas: `tests/informes.js`.

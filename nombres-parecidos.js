@@ -56,19 +56,21 @@
     (rel || []).forEach(r => { if (!r || !r.relacion) return; m.set(par(r.a, r.b), r.relacion); if (r.relacion === 'MISMO') { const x = raiz(clave(r.a)), y = raiz(clave(r.b)); if (x !== y) padre.set(x, y); } });
     return { de: (a, b) => m.get(par(a, b)) || '', raiz };
   }
-  const CORPO = /^bodega (?:central )?corpo\b/;
+  const CORPO = /^(?:centro:)?bodega (?:central )?corpo\b/;
   /** Puro: ¿la salida fue un envío a la bodega de la Corporación? Es un traslado, no un uso del SAR. */
   const esCorpo = (destino) => CORPO.test(clave(destino));
+  /** Puro: para quién salió ('SAR', 'CENTRO', 'CORPO'): lo dice movimientos.js; sin ese dato, solo se reconoce la bodega de la Corporación. */
+  const para = (m) => (m && m.para) || (esCorpo(m && m.destino) ? 'CORPO' : 'SAR');
   /** Puro: ordena los «sin stock» en cuatro: faltan (se ingresó y se acabó), nombre (hay stock con un nombre casi igual), sinIngreso (salió sin
-   *  haberse ingresado: no se sabe cuánto queda) y corpo (todo lo que salió fue a la bodega de la Corporación). conStock = [{nombre, codigo, disp, bodegas}] */
+   *  haberse ingresado: no se sabe cuánto queda) y centros (todo lo que salió fue a otros centros o a la bodega de la Corporación; el SAR no lo usó y no tiene mínimo). conStock = [{nombre, codigo, disp, bodegas}] */
   function clasificar(sinStock, conStock, movs, rel) {
-    const I = indice(rel), P = new Map(), pt = (n) => { if (!P.has(n)) P.set(n, partes(n)); return P.get(n); }, porClave = new Map(), out = { faltan: [], nombre: [], sinIngreso: [], corpo: [] };
-    (movs || []).forEach(m => { if (!m || !(m.consumo > 0) || !m.clave) return; const k = I.raiz(clave(m.clave)), x = porClave.get(k) || { total: 0, corpo: 0, sin: 0 }; x.total += m.consumo; if (esCorpo(m.destino)) x.corpo += m.consumo; x.sin += num(m.sinRespaldo); porClave.set(k, x); });
+    const I = indice(rel), P = new Map(), pt = (n) => { if (!P.has(n)) P.set(n, partes(n)); return P.get(n); }, porClave = new Map(), out = { faltan: [], nombre: [], sinIngreso: [], centros: [] }, vacio = () => ({ total: 0, corpo: 0, fuera: 0, sin: 0, destinos: new Map() });
+    (movs || []).forEach(m => { if (!m || !(m.consumo > 0) || !m.clave) return; const k = I.raiz(clave(m.clave)), x = porClave.get(k) || vacio(), q = para(m); x.total += m.consumo; if (q === 'CORPO') x.corpo += m.consumo; if (q !== 'SAR') { x.fuera += m.consumo; const d = String(m.destino || '').replace(/^CENTRO:/, '').trim(); if (d) x.destinos.set(clave(d), d); } x.sin += num(m.sinRespaldo); porClave.set(k, x); });
     (sinStock || []).forEach(s => {
-      const k = I.raiz(clave(s.nombre)), mv = porClave.get(k) || { total: 0, corpo: 0, sin: 0 }, f = { ...s, sinRespaldo: mv.sin, opciones: [], alternativa: null };
-      if (mv.total > 0 && mv.corpo >= mv.total) { out.corpo.push(f); return; }
+      const k = I.raiz(clave(s.nombre)), mv = porClave.get(k) || vacio(), f = { ...s, sinRespaldo: mv.sin, destinos: [...mv.destinos.values()], opciones: [], alternativa: null };
+      if (mv.total > 0 && mv.corpo >= mv.total) { out.centros.push(f); return; }
       const c = (conStock || []).filter(x => x.disp > 0 && I.raiz(clave(x.nombre)) !== k && I.de(s.nombre, x.nombre) !== 'DISTINTO').map(x => ({ ...x, ...(comparar(pt(s.nombre), pt(x.nombre)) || {}) })).filter(x => x.nivel).sort((a, b) => 'mismo probable otra'.indexOf(a.nivel) - 'mismo probable otra'.indexOf(b.nivel) || a.cambia.length - b.cambia.length || b.disp - a.disp);
-      f.opciones = c.filter(x => x.nivel !== 'otra').slice(0, 2); f.alternativa = c.find(x => x.nivel === 'otra') || null; (f.opciones.length ? out.nombre : mv.total > 0 && mv.sin >= mv.total - mv.corpo ? out.sinIngreso : out.faltan).push(f);
+      f.opciones = c.filter(x => x.nivel !== 'otra').slice(0, 2); f.alternativa = c.find(x => x.nivel === 'otra') || null; (f.opciones.length ? out.nombre : mv.total > 0 && mv.sin >= mv.total - mv.corpo ? out.sinIngreso : mv.total > 0 && mv.fuera >= mv.total && !(s.minimo > 0) ? out.centros : out.faltan).push(f);
     });
     return out;
   }
@@ -84,6 +86,6 @@
     cache = null; return id;
   }
 
-  const api = { clave, partes, comparar, indice, esCorpo, clasificar, idDe, leer, decidir };
+  const api = { clave, partes, comparar, indice, esCorpo, para, clasificar, idDe, leer, decidir };
   window.SAR_NombresParecidos = api; if (typeof module !== 'undefined' && module.exports) module.exports = api;
 })(typeof window !== 'undefined' ? window : globalThis);

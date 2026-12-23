@@ -143,7 +143,11 @@
     async function cargar() {
         const f = fs();
         try { const os = await f.getDoc(f.doc(f.collection(db(), 'Contadores'), 'oxigeno-opciones')); if (os.exists()) { const d = os.data(); opciones = { gases: d.gases || [], capacidades: d.capacidades || [] }; } } catch (e) {}
-        const snap = await f.getDocs(f.collection(db(), 'Equipos_Oxigeno'));
+        let snap = await f.getDocs(f.collection(db(), 'Equipos_Oxigeno'));
+        /* 4.417: con mala conexión Firestore responde vacío desde la copia local. Eso no es «0 cilindros»: es que todavía no llegan. */
+        const sinLlegar = (s) => { let n = 0; s.forEach(() => { n++; }); return !n && !!(s.metadata && s.metadata.fromCache); };
+        for (let i = 0; i < 5 && sinLlegar(snap) && navigator.onLine !== false; i++) { await new Promise(r => setTimeout(r, 2500)); snap = await f.getDocs(f.collection(db(), 'Equipos_Oxigeno')); }
+        if (sinLlegar(snap)) throw new Error('los cilindros todavía no llegan desde internet. Revisa la conexión y vuelve a entrar; no los agregues de nuevo.');
         if (window.SAR_OxiPrecintos) window.SAR_OxiPrecintos.olvidar();
         equipos = []; snap.forEach(d => equipos.push({ id: d.id, ...d.data() }));
         equipos.sort((a, b) => String(a.serie).localeCompare(String(b.serie), 'es', { numeric: true }));

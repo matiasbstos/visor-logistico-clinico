@@ -44,7 +44,8 @@
     const bodega = String((pb && pb !== '—' ? pb : '') || (consumo < 0 ? m.bodegaDestino : m.bodegaOrigen) || '').trim();
     const ruta = String(m.ubicacionRuta || ub || '').trim(), i = ruta.indexOf(' · ');
     const zona = i > 0 ? ruta.slice(0, i).trim() : (ub ? bodega : '');
-    return { id: m.id || '', t: f ? f.getTime() : 0, tipo: m.type || '', nombre, clave: norm(nombre), bodega, zona, ubicacion: ub, ruta, consumo, carga, conteo, destino: String(m.dest || m.destination || m.bodegaDestino || '').trim(), sinRespaldo: num(m.sinRespaldo) || num((/(\d+) u\. sin respaldo/.exec(String(m.observacion || '')) || [])[1]) };
+    const centro = M && M.centroDe && consumo ? M.centroDe(m) : '';
+    return { para: M && M.paraQuien ? M.paraQuien(m) : 'SAR', id: m.id || '', t: f ? f.getTime() : 0, tipo: m.type || '', nombre, clave: norm(nombre), bodega, zona, ubicacion: ub, ruta, consumo, carga, conteo, destino: centro || String(m.dest || m.destination || m.bodegaDestino || '').trim(), sinRespaldo: num(m.sinRespaldo) || num((/(\d+) u\. sin respaldo/.exec(String(m.observacion || '')) || [])[1]) };
   }
   /** Puro: filtra movimientos normalizados. f = {clave, bodega, zona, ubicacion, desde (ms)}. */
   function filtrar(movs, f) {
@@ -52,6 +53,10 @@
     return (movs || []).filter(m => (!f.clave || m.clave === f.clave) && (!f.bodega || m.bodega === f.bodega) && (!f.zona || m.zona === f.zona)
       && (!f.ubicacion || m.ubicacion === f.ubicacion) && (!f.desde || m.t >= f.desde));
   }
+  /** Puro: 4.417 · ¿esta salida entra en la cuenta? quien 'SAR' = solo lo que usó el SAR; otro valor = todas las salidas. */
+  const cuenta = (quien) => (m) => !m.consumo || quien !== 'SAR' || (m.para || 'SAR') === 'SAR';
+  /** Puro: unidades entregadas a otros centros y a la bodega de la Corporación. */
+  const fueraDe = (movs) => (movs || []).reduce((a, m) => { if (m.consumo && m.para === 'CENTRO') a.centros += m.consumo; else if (m.consumo && m.para === 'CORPO') a.corpo += m.consumo; return a; }, { centros: 0, corpo: 0 });
   const lunes = (t) => { const d = new Date(t); d.setHours(0, 0, 0, 0); d.setDate(d.getDate() - ((d.getDay() + 6) % 7)); return d.getTime(); };
   /** Puro: consumo total, promedio diario (total ÷ días del período) y serie semanal (semanas que parten el lunes). */
   function resumenConsumo(movs, o) {
@@ -103,15 +108,15 @@
     (porRecibir || []).forEach(o => (o.lineas || []).forEach(l => { const k = (l.codigoMP && porCod.get(String(l.codigoMP))) || norm(l.producto); if (!k) return; m.set(k, (m.get(k) || 0) + Math.max(0, num(l.pendiente))); }));
     return m;
   }
-  /** Puro: una fila por producto (con consumo en el período o con stock). o = {dias, horizonte, seguridadDias}. */
+  /** Puro: una fila por producto (con consumo en el período o con stock). o = {dias, horizonte, seguridadDias, quien}. */
   function tabla(movs, stock, camino, o) {
-    o = o || {}; const dias = Math.max(1, num(o.dias) || 30), cons = new Map(), nombres = new Map();
-    (movs || []).forEach(m => { if (!m.consumo || !m.clave) return; cons.set(m.clave, (cons.get(m.clave) || 0) + m.consumo); if (!nombres.has(m.clave)) nombres.set(m.clave, m.nombre); });
-    const claves = new Set([...cons.keys(), ...(stock || new Map()).keys()]);
+    o = o || {}; const dias = Math.max(1, num(o.dias) || 30), cons = new Map(), nombres = new Map(), fuera = new Map(), vale = cuenta(o.quien);
+    (movs || []).forEach(m => { if (!m.consumo || !m.clave) return; if (m.para === 'CENTRO' || m.para === 'CORPO') fuera.set(m.clave, (fuera.get(m.clave) || 0) + m.consumo); if (vale(m)) cons.set(m.clave, (cons.get(m.clave) || 0) + m.consumo); if (!nombres.has(m.clave)) nombres.set(m.clave, m.nombre); });
+    const claves = new Set([...cons.keys(), ...fuera.keys(), ...(stock || new Map()).keys()]);
     return [...claves].map(k => {
       const st = (stock && stock.get(k)) || null, total = cons.get(k) || 0, diario = total > 0 ? total / dias : 0;
       const p = proyeccion({ diario, horizonte: o.horizonte, seguridadDias: o.seguridadDias, disponible: st ? st.disp : 0, enCamino: (camino && camino.get(k)) || 0 });
-      return { clave: k, nombre: (st && st.nombre) || nombres.get(k) || k, codigo: (st && st.codigo) || '', consumo: total, diario: r1(diario), disponible: p.disponible, enCamino: p.enCamino, cobertura: p.cobertura, sugerido: p.sugerido };
+      return { clave: k, nombre: (st && st.nombre) || nombres.get(k) || k, codigo: (st && st.codigo) || '', consumo: total, fuera: fuera.get(k) || 0, diario: r1(diario), disponible: p.disponible, enCamino: p.enCamino, cobertura: p.cobertura, sugerido: p.sugerido };
     });
   }
   /** Puro: ordena la tabla; cobertura null (sin consumo) siempre al final. */
@@ -154,7 +159,7 @@
   }
 
   // ---------------- pantalla ----------------
-  const st = { dias: 30, clave: '', bodega: '', zona: '', ubicacion: '', horizonte: 30, seg: 7, k: 'cobertura', asc: true, cargando: false, error: '' };
+  const st = { quien: 'SAR', dias: 30, clave: '', bodega: '', zona: '', ubicacion: '', horizonte: 30, seg: 7, k: 'cobertura', asc: true, cargando: false, error: '' };
   let movs = [], stock = [], camino = [], grafico = null;
   const root = () => document.getElementById('tend-root');
 
@@ -174,7 +179,7 @@
   function filasTabla(desde) {
     const vis = filtrar(movs, { bodega: st.bodega, zona: st.zona, ubicacion: st.ubicacion, desde });
     const sm = stockMap(stock, st.bodega);
-    return ordenar(tabla(vis, sm, enCaminoMap(camino, stockMap(stock, '')), { dias: st.dias, horizonte: st.horizonte, seguridadDias: st.seg }), st.k, st.asc);
+    return ordenar(tabla(vis, sm, enCaminoMap(camino, stockMap(stock, '')), { dias: st.dias, horizonte: st.horizonte, seguridadDias: st.seg, quien: st.quien }), st.k, st.asc);
   }
 
   function pintar() {
@@ -191,6 +196,7 @@
       <select id="tend-z" class="form-control" aria-label="Zona">${opciones(zonas, st.zona, 'Todas las zonas')}</select>
       <select id="tend-u" class="form-control" aria-label="Ubicación">${opciones(ubis, st.ubicacion, 'Todas las ubicaciones')}</select>
       <select id="tend-p" class="form-control" aria-label="Período">${[30, 60, 90].map(d => `<option value="${d}"${d === st.dias ? ' selected' : ''}>Últimos ${d} días</option>`).join('')}</select>
+      <select id="tend-c" class="form-control" aria-label="Qué salidas contar"><option value="SAR"${st.quien === 'SAR' ? ' selected' : ''}>Solo lo que usa el SAR</option><option value="TODO"${st.quien === 'SAR' ? '' : ' selected'}>Todas las salidas</option></select>
       <button type="button" class="btn btn-outline" id="tend-act"><i class="ph ph-arrows-clockwise"></i> Actualizar</button>
     </div>
     <div class="sal-barra tend-proy">
@@ -202,24 +208,24 @@
     if (st.cargando) cuerpo = window.SAR_Progreso ? window.SAR_Progreso.cargando('Leyendo los movimientos del período…') : '<p class="act-hint">Leyendo los movimientos…</p>';
     else if (st.error) cuerpo = `<p class="act-hint act-sin">No se pudieron leer los movimientos: ${esc(st.error)}</p>`;
     else cuerpo = (st.clave ? fichaHtml(desde) : '<p class="act-hint">Elige un producto para ver su consumo semanal, cuántos días dura en cada ubicación y cuánto comprar.</p>') + tablaHtml(desde);
-    r.innerHTML = `<div class="page-header mb-24"><div class="page-title"><h2>Tendencias de consumo</h2><p>Cuánto se usa cada insumo, cuánto dura en cada ubicación y cuánto pedir según el consumo real.</p></div></div>${filtros}${cuerpo}`;   /* guardian-ok: filtros y cuerpo ya escapan cada dato (esc) */
+    r.innerHTML = `<div class="page-header mb-24"><div class="page-title"><h2>Tendencias de consumo</h2><p>Cuánto se usa cada insumo, cuánto dura en cada ubicación y cuánto pedir según lo que usa el SAR.</p></div></div>${filtros}${cuerpo}`;   /* guardian-ok: filtros y cuerpo ya escapan cada dato (esc) */
     enlazar(r);
     if (st.clave && !st.cargando && !st.error) dibujar(desde);
   }
 
   function fichaHtml(desde) {
-    const vis = filtrar(movs, { clave: st.clave, bodega: st.bodega, zona: st.zona, ubicacion: st.ubicacion, desde });
+    const todas = filtrar(movs, { clave: st.clave, bodega: st.bodega, zona: st.zona, ubicacion: st.ubicacion, desde }), vis = todas.filter(cuenta(st.quien)), fu = fueraDe(todas);
     const res = resumenConsumo(vis, { dias: st.dias }), dur = duraciones(filtrar(movs, { clave: st.clave, zona: st.zona, ubicacion: st.ubicacion, desde }));
     const ciclos = [].concat(...dur.map(d => d.ciclos)), prom = ciclos.length ? r1(ciclos.reduce((s, c) => s + c.dias, 0) / ciclos.length) : null;
     const sm = stockMap(stock, st.bodega).get(st.clave), cam = enCaminoMap(camino, stockMap(stock, '')).get(st.clave) || 0;
     const p = proyeccion({ diario: res.total / res.dias, horizonte: st.horizonte, seguridadDias: st.seg, disponible: sm ? sm.disp : 0, enCamino: cam });
-    const nom = (sm && sm.nombre) || (vis[0] && vis[0].nombre) || st.clave;
+    const nom = (sm && sm.nombre) || (todas[0] && todas[0].nombre) || st.clave;
     return `<section class="tend-ficha" aria-label="Consumo del producto">
       <h3 class="tend-tit">${esc(nom)}</h3>
-      <div class="sal-res tend-kpis">${kpi(fmt(res.total), `unidades consumidas en ${res.dias} días`, 'var(--sar-blue)')}${kpi(fmt(res.promedioDiario), 'promedio diario', 'var(--sar-blue)')}${kpi(prom == null ? '—' : fmt(prom) + ' días', 'dura en promedio una reposición', 'var(--sar-orange-strong)')}${kpi(p.cobertura == null ? '—' : fmt(p.cobertura) + ' días', 'alcanza el disponible', p.cobertura != null && p.cobertura < st.seg ? 'var(--sar-red)' : 'var(--sar-green)')}</div>
+      <div class="sal-res tend-kpis">${kpi(fmt(res.total), st.quien === 'SAR' ? `unidades usó el SAR en ${res.dias} días` : `unidades salieron en ${res.dias} días`, 'var(--sar-blue)')}${kpi(fmt(res.promedioDiario), 'promedio diario', 'var(--sar-blue)')}${kpi(prom == null ? '—' : fmt(prom) + ' días', 'dura en promedio una reposición', 'var(--sar-orange-strong)')}${kpi(p.cobertura == null ? '—' : fmt(p.cobertura) + ' días', 'alcanza el disponible', p.cobertura != null && p.cobertura < st.seg ? 'var(--sar-red)' : 'var(--sar-green)')}</div>
       <div class="tend-graf"><canvas id="tend-chart" aria-label="Consumo semanal" role="img"></canvas></div>
       <div class="tend-proy-res"><h4>Proyección de compra (${st.horizonte} días)</h4>
-        <p><b>${fmt(p.sugerido)}</b> unidades sugeridas = ${fmt(r1(res.total / res.dias))} al día × ${st.horizonte} días (${fmt(p.necesidad)}) + seguridad ${st.seg} días (${fmt(p.seguridad)}) − disponible ${fmt(p.disponible)} − en camino ${fmt(p.enCamino)}.</p></div>
+        <p><b>${fmt(p.sugerido)}</b> unidades sugeridas = ${fmt(r1(res.total / res.dias))} al día × ${st.horizonte} días (${fmt(p.necesidad)}) + seguridad ${st.seg} días (${fmt(p.seguridad)}) − disponible ${fmt(p.disponible)} − en camino ${fmt(p.enCamino)}.</p>${notaFuera(fu)}</div>
       <h4>Cuánto dura en cada ubicación</h4>
       ${dur.length ? `<div class="sal-tabla tend-dur"><div class="sal-fila sal-cab"><span>Ubicación</span><span>Reposiciones medidas</span><span>Se agotó</span><span>Dura en promedio</span></div>
         ${dur.map(d => `<div class="sal-fila"><span>${esc(d.ruta)}</span><span>${d.ciclos.length}</span><span>${d.agotados}</span><span><b>${d.promedio == null ? '—' : fmt(d.promedio) + ' días'}</b>${d.abierto ? `<small> · última carga ${esc(ddmm(d.abierto))}</small>` : ''}</span></div>`).join('')}</div>`
@@ -227,17 +233,22 @@
     </section>`;
   }
 
+  /** Qué pasó con lo entregado a otros: siempre a la vista, cuente o no. */
+  function notaFuera(f) {
+    const p = [f.centros > 0 ? `${fmt(f.centros)} a otros centros` : '', f.corpo > 0 ? `${fmt(f.corpo)} a la bodega de la Corporación` : ''].filter(Boolean); if (!p.length) return '';
+    return `<p class="tend-fuera">${st.quien === 'SAR' ? 'Además se entregaron' : 'De esas, se entregaron'} ${p.join(' y ')}${st.quien === 'SAR' ? ', que no cuentan para esta compra' : ''}.</p>`;   /* guardian-ok: números con fmt() */
+  }
   function tablaHtml(desde) {
     const filas = filasTabla(desde), th = (k, t) => `<button type="button" class="tend-ord${st.k === k ? ' on' : ''}" data-k="${k}" aria-label="Ordenar por ${t}">${t}${st.k === k ? (st.asc ? ' ▲' : ' ▼') : ''}</button>`;
     return `<section class="tend-todos" aria-label="Todos los productos"><div class="tend-cab"><h4>Todos los productos (${filas.length})</h4><button type="button" class="btn btn-outline" id="tend-xls"><i class="ph ph-microsoft-excel-logo"></i> Exportar a Excel</button></div>
       ${filas.length ? `<div class="sal-tabla tend-tabla"><div class="sal-fila sal-cab"><span>${th('nombre', 'Producto')}</span><span>${th('consumo', 'Consumo')}</span><span>${th('diario', 'Al día')}</span><span>${th('disponible', 'Disponible')}</span><span>${th('enCamino', 'En camino')}</span><span>${th('cobertura', 'Cobertura')}</span><span>${th('sugerido', 'Sugerido')}</span></div>
-      ${filas.slice(0, 300).map(f => `<div class="sal-fila"><span class="sal-n"><button type="button" class="sal-ver tend-ver" data-k="${esc(f.clave)}">${esc(f.nombre)}</button></span><span data-l="Consumo">${fmt(f.consumo)}</span><span data-l="Al día">${fmt(f.diario)}</span><span data-l="Disponible">${fmt(f.disponible)}</span><span data-l="En camino">${fmt(f.enCamino)}</span><span data-l="Cobertura" class="${f.cobertura != null && f.cobertura < st.seg ? 'act-sin' : ''}">${f.cobertura == null ? 'sin consumo' : fmt(f.cobertura) + ' días'}</span><span data-l="Sugerido"><b>${fmt(f.sugerido)}</b></span></div>`).join('')}</div>${filas.length > 300 ? '<p class="act-hint">Se muestran 300; el Excel trae todos.</p>' : ''}`
+      ${filas.slice(0, 300).map(f => `<div class="sal-fila"><span class="sal-n"><button type="button" class="sal-ver tend-ver" data-k="${esc(f.clave)}">${esc(f.nombre)}</button></span><span data-l="Consumo">${fmt(f.consumo)}${f.fuera > 0 ? `<small class="tend-fuera">${st.quien === 'SAR' ? 'y ' : ''}${fmt(f.fuera)} a otros${st.quien === 'SAR' ? '' : ' centros'}</small>` : ''}</span><span data-l="Al día">${fmt(f.diario)}</span><span data-l="Disponible">${fmt(f.disponible)}</span><span data-l="En camino">${fmt(f.enCamino)}</span><span data-l="Cobertura" class="${f.cobertura != null && f.cobertura < st.seg ? 'act-sin' : ''}">${f.cobertura == null ? 'sin consumo' : fmt(f.cobertura) + ' días'}</span><span data-l="Sugerido"><b>${fmt(f.sugerido)}</b></span></div>`).join('')}</div>${filas.length > 300 ? '<p class="act-hint">Se muestran 300; el Excel trae todos.</p>' : ''}`
       : '<p class="act-hint">Sin consumo ni stock para mostrar con estos filtros.</p>'}</section>`;
   }
 
   function dibujar(desde) {
     const c = document.getElementById('tend-chart'); if (!c || typeof window.Chart !== 'function') return;
-    const res = resumenConsumo(filtrar(movs, { clave: st.clave, bodega: st.bodega, zona: st.zona, ubicacion: st.ubicacion, desde }), { dias: st.dias });
+    const res = resumenConsumo(filtrar(movs, { clave: st.clave, bodega: st.bodega, zona: st.zona, ubicacion: st.ubicacion, desde }).filter(cuenta(st.quien)), { dias: st.dias });
     if (grafico) { try { grafico.destroy(); } catch (e) { /* ya no existe */ } }
     grafico = new window.Chart(c, { type: 'bar', data: { labels: res.semanas.map(s => 'Sem. ' + s.inicio), datasets: [{ label: 'Consumo semanal', data: res.semanas.map(s => s.q), backgroundColor: '#1A3668', borderRadius: 4 }] },
       options: { responsive: true, maintainAspectRatio: false, animation: false, plugins: { legend: { display: false } }, scales: { y: { beginAtZero: true, ticks: { precision: 0 } } } } });
@@ -246,10 +257,10 @@
   function exportar() {
     const XL = window.XLSX; if (!XL) { toast('Excel', 'El generador de Excel aún no carga. Intenta de nuevo en unos segundos.', 'warning'); return; }
     const filas = filasTabla(Date.now() - st.dias * DIA), hoy = new Date().toISOString().slice(0, 10);
-    const aoa = [[`Tendencias de consumo · últimos ${st.dias} días · compra para ${st.horizonte} días + seguridad ${st.seg} días${st.bodega ? ' · ' + st.bodega : ''}${st.zona ? ' · ' + st.zona : ''}${st.ubicacion ? ' · ' + st.ubicacion : ''}`], [],
-      ['Producto', 'ID producto', `Consumo ${st.dias} días`, 'Promedio diario', 'Disponible', 'En camino (OC)', 'Cobertura (días)', 'Sugerido a comprar'],
-      ...filas.map(f => [f.nombre, f.codigo, f.consumo, f.diario, f.disponible, f.enCamino, f.cobertura == null ? 'sin consumo' : f.cobertura, f.sugerido])];
-    const ws = XL.utils.aoa_to_sheet(aoa), wb = XL.utils.book_new(); ws['!cols'] = [{ wch: 44 }, { wch: 14 }, { wch: 14 }, { wch: 14 }, { wch: 12 }, { wch: 14 }, { wch: 16 }, { wch: 18 }];
+    const aoa = [[`Tendencias de consumo · últimos ${st.dias} días · compra para ${st.horizonte} días + seguridad ${st.seg} días${st.bodega ? ' · ' + st.bodega : ''}${st.zona ? ' · ' + st.zona : ''}${st.ubicacion ? ' · ' + st.ubicacion : ''} · ${st.quien === 'SAR' ? 'cuenta solo lo que usa el SAR' : 'cuenta todas las salidas'}`], [],
+      ['Producto', 'ID producto', `Consumo ${st.dias} días`, 'Promedio diario', 'Disponible', 'En camino (OC)', 'Cobertura (días)', 'Sugerido a comprar', 'Entregado a otros centros y Corporación'],
+      ...filas.map(f => [f.nombre, f.codigo, f.consumo, f.diario, f.disponible, f.enCamino, f.cobertura == null ? 'sin consumo' : f.cobertura, f.sugerido, f.fuera])];
+    const ws = XL.utils.aoa_to_sheet(aoa), wb = XL.utils.book_new(); ws['!cols'] = [{ wch: 44 }, { wch: 14 }, { wch: 14 }, { wch: 14 }, { wch: 12 }, { wch: 14 }, { wch: 16 }, { wch: 18 }, { wch: 38 }];
     XL.utils.book_append_sheet(wb, ws, 'Tendencias'); XL.writeFile(wb, `Tendencias_consumo_${hoy}.xlsx`);
   }
 
@@ -258,6 +269,7 @@
     if (q) q.addEventListener('change', () => { const v = norm(q.value); st.clave = v; pintar(); });
     const on = (id, f) => { const e = r.querySelector(id); if (e) e.addEventListener('change', () => f(e.value)); };
     on('#tend-b', (v) => { st.bodega = v; pintar(); });
+    on('#tend-c', (v) => { st.quien = v === 'SAR' ? 'SAR' : 'TODO'; pintar(); });
     on('#tend-z', (v) => { st.zona = v; st.ubicacion = ''; pintar(); });
     on('#tend-u', (v) => { st.ubicacion = v; pintar(); });
     on('#tend-p', (v) => { st.dias = Number(v) || 30; cargar(false); });
@@ -270,7 +282,7 @@
     r.querySelectorAll('.tend-ver').forEach(b => b.addEventListener('click', () => { st.clave = b.dataset.k; pintar(); const t = r.querySelector('.tend-ficha'); if (t && t.scrollIntoView) t.scrollIntoView({ behavior: 'smooth', block: 'start' }); }));
   }
 
-  const api = { abrir, cargar, leerMovs, normalizar, filtrar, resumenConsumo, duraciones, proyeccion, stockMap, enCaminoMap, tabla, ordenar, fechaDe, TIPOS, _st: st, _set: (m, s, c) => { movs = m || []; stock = s || []; camino = c || []; } };
+  const api = { abrir, cargar, leerMovs, normalizar, filtrar, cuenta, fueraDe, resumenConsumo, duraciones, proyeccion, stockMap, enCaminoMap, tabla, ordenar, fechaDe, TIPOS, _st: st, _set: (m, s, c) => { movs = m || []; stock = s || []; camino = c || []; } };
   window.SAR_Tendencias = api;
   if (typeof module !== 'undefined' && module.exports) module.exports = api;
 })(typeof window !== 'undefined' ? window : globalThis, typeof document !== 'undefined' ? document : null);

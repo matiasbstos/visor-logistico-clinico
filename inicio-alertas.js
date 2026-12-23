@@ -20,14 +20,16 @@
   const NO_CLINICO = /aseo|oficina|cocina|escritorio|limpieza/;
   const fechaDe = (v) => { if (!v) return null; const m = String(v).match(/^(\d{4})-(\d{1,2})-(\d{1,2})/); const d = m ? new Date(+m[1], +m[2] - 1, +m[3]) : (window.SAR_Utils && window.SAR_Utils.parseDate ? window.SAR_Utils.parseDate(v) : null); return d && !isNaN(d.getTime()) ? d : null; };
 
-  /** Puro: unidades por día de cada producto según los movimientos con consumo. El historial puede ser más corto que el período. */
-  function consumoDiario(movs, hoy) {
+  /** Puro: unidades por día de cada producto según los movimientos con consumo. El historial puede ser más corto que el período: los días se miden con
+   *  todas las salidas, pero solo suman las que acepta `vale` (p. ej. lo que usó el SAR). */
+  function consumoDiario(movs, hoy, vale) {
     const h = new Date(hoy || Date.now()); h.setHours(0, 0, 0, 0);
     const usados = (movs || []).filter(m => m && m.consumo > 0 && m.clave && m.t >= +h - PERIODO * DIA), desde = usados.reduce((t, m) => Math.min(t, m.t), +h);
     const dias = Math.min(PERIODO, Math.max(14, Math.ceil((+h - desde) / DIA))), total = new Map(), porDia = new Map();
-    usados.forEach(m => total.set(norm(m.clave), (total.get(norm(m.clave)) || 0) + m.consumo)); total.forEach((v, k) => porDia.set(k, v / dias));
+    usados.filter(m => !vale || vale(m)).forEach(m => total.set(norm(m.clave), (total.get(norm(m.clave)) || 0) + m.consumo)); total.forEach((v, k) => porDia.set(k, v / dias));
     return { dias, total, porDia };
   }
+  const delSar = (m) => { const N = window.SAR_NombresParecidos; return N && N.para ? N.para(m) === 'SAR' : !m.para || m.para === 'SAR'; };
   /** Puro. items = fichas de Insumos; movs = movimientos normalizados de SAR_Tendencias (null = sin permiso o aún cargando); rel = nombres que alguien marcó como el mismo producto. */
   function calcular(items, movs, hoy, rel) {
     const NP = window.SAR_NombresParecidos, I = NP ? NP.indice(rel) : { raiz: (k) => k };
@@ -56,17 +58,17 @@
     });
     const out = { sinStock: null, pronto: null, vencidos: [...vencidos.values()].sort((a, b) => a.dias - b.dias), porVencer: [...porVencer.values()].sort((a, b) => a.dias - b.dias), corregir: [...corregir.values()], dias: 0, cerosSinUso: 0 };
     if (!Array.isArray(movs)) return out;
-    const usos = movs.filter(m => !(NP && m && NP.esCorpo(m.destino))).map(m => m && m.clave ? { ...m, clave: I.raiz(norm(m.clave)) } : m), todos = consumoDiario(movs.map(m => m && m.clave ? { ...m, clave: I.raiz(norm(m.clave)) } : m), h);
-    const { dias, total: cons } = consumoDiario(usos, h);   /* lo enviado a la bodega de la Corporación es un traslado, no un uso */
+    const unidos = movs.map(m => m && m.clave ? { ...m, clave: I.raiz(norm(m.clave)) } : m), todos = consumoDiario(unidos, h);
+    const { dias, total: cons } = consumoDiario(unidos, h, delSar);   /* 4.417: lo entregado a otros centros o a la Corporación no es uso del SAR */
     out.dias = dias; out.sinStock = []; out.pronto = [];
     stock.forEach((s, k) => {
       const c = cons.get(k) || 0, diario = c / dias, alcanza = diario > 0 ? s.disp / diario : null;
       const fila = { nombre: s.nombre, codigo: s.codigo, clinico: s.clinico, disp: s.disp, consumo: c, alcanza: alcanza == null ? null : Math.floor(alcanza), minimo: s.minimo, bodegas: [...s.bodegas] };
-      if (s.disp <= 0) { const ct = todos.total.get(k) || 0; if (c > 0 || ct > 0 || s.minimo > 0) out.sinStock.push({ ...fila, consumo: ct || c }); else out.cerosSinUso++; }
+      if (s.disp <= 0) { const ct = todos.total.get(k) || 0; if (c > 0 || ct > 0 || s.minimo > 0) out.sinStock.push({ ...fila, consumo: ct || c, uso: c }); else out.cerosSinUso++; }
       else if ((alcanza != null && alcanza <= PRONTO) || (s.minimo > 0 && s.disp <= s.minimo)) out.pronto.push(fila);
     });
     const primeroClinico = (a, b) => (b.clinico ? 1 : 0) - (a.clinico ? 1 : 0);
-    if (NP) { const g = NP.clasificar(out.sinStock, [...stock.values()].filter(s => s.disp > 0).map(s => ({ nombre: s.nombre, codigo: s.codigo, disp: s.disp, bodegas: [...s.bodegas] })), movs, rel); out.sinStock = g.faltan; out.aclarar = { nombre: g.nombre, sinIngreso: g.sinIngreso, corpo: g.corpo }; Object.values(out.aclarar).forEach(l => l.sort((a, b) => (b.clinico ? 1 : 0) - (a.clinico ? 1 : 0) || b.consumo - a.consumo)); }
+    if (NP) { const g = NP.clasificar(out.sinStock, [...stock.values()].filter(s => s.disp > 0).map(s => ({ nombre: s.nombre, codigo: s.codigo, disp: s.disp, bodegas: [...s.bodegas] })), movs, rel); out.sinStock = g.faltan; out.aclarar = { nombre: g.nombre, sinIngreso: g.sinIngreso, centros: g.centros }; Object.values(out.aclarar).forEach(l => l.sort((a, b) => (b.clinico ? 1 : 0) - (a.clinico ? 1 : 0) || b.consumo - a.consumo)); }
     out.sinStock.sort((a, b) => primeroClinico(a, b) || b.consumo - a.consumo);
     out.pronto.sort((a, b) => primeroClinico(a, b) || (a.alcanza == null ? 999 : a.alcanza) - (b.alcanza == null ? 999 : b.alcanza));
     return out;
@@ -83,7 +85,7 @@
   const plazo = (d) => d < 60 ? `${d} día${d === 1 ? '' : 's'}` : `${Math.round(d / 30)} meses`;
   const fechaCl = (f) => { const d = fechaDe(f); return d ? d.toLocaleDateString('es-CL') : String(f || ''); };
 
-  const GRUPOS = [['faltan', 'Faltan', 'Se ingresaron, se usaron y no queda ninguno.'], ['nombre', 'Con otro nombre', 'Hay stock con un nombre casi igual. Dinos si es el mismo y el Visor los suma. No se une ninguna ficha.'], ['sinIngreso', 'Salieron sin ingreso', 'Se entregaron sin haberse ingresado, así que el Visor no sabe cuánto queda. Cuéntalos e ingrésalos en Regularización.'], ['corpo', 'Pasaron a la Corporación', 'Llegaron y se enviaron completos a la bodega de la Corporación. No son un quiebre del SAR.'], ['decididos', 'Ya decididos', 'Lo que respondiste sobre los nombres. Si te equivocaste, deshazlo aquí.']];
+  const GRUPOS = [['faltan', 'Faltan', 'El SAR los usa y no queda ninguno.'], ['nombre', 'Con otro nombre', 'Hay stock con un nombre casi igual. Dinos si es el mismo y el Visor los suma. No se une ninguna ficha.'], ['sinIngreso', 'Salieron sin ingreso', 'Se entregaron sin haberse ingresado, así que el Visor no sabe cuánto queda. Cuéntalos e ingrésalos en Regularización.'], ['centros', 'Entregados a otros', 'Llegaron y se entregaron completos a otros centros o a la bodega de la Corporación. El SAR no los usó: no son un quiebre.'], ['decididos', 'Ya decididos', 'Lo que respondiste sobre los nombres. Si te equivocaste, deshazlo aquí.']];
   const PALABRA = { marca: 'uno no dice la marca', envase: 'uno no dice el envase' };
   /** «¿Es este?»: el candidato, cuánto hay y dónde, qué cambia y los dos botones. */
   function opcionHtml(x, o) {
@@ -94,7 +96,7 @@
   /** Una fila: producto y dónde | lo que apura (rojo si es ahora) | unidades | abrir la ficha. */
   function filaHtml(k, x) {
     let dato, sub, uni = null, tono = '';
-    if (k === 'sinStock') { const g = st.grupo, sale = g === 'faltan' ? 'Se usaron' : 'Salieron'; dato = { faltan: 'No queda', nombre: 'Por aclarar', sinIngreso: 'Sin ingreso', corpo: 'Enviado' }[g]; tono = g === 'faltan' ? 'rojo' : ''; sub = x.consumo > 0 ? `${sale} ${fmt(x.consumo)} en ${st.r.dias} días${x.sinRespaldo && g !== 'corpo' ? `, ${x.sinRespaldo >= x.consumo ? 'todos' : fmt(x.sinRespaldo)} sin ingreso previo` : ''}` : `Mínimo definido: ${fmt(x.minimo)}`; }
+    if (k === 'sinStock') { const g = st.grupo, sale = g === 'faltan' ? 'Se usaron' : 'Salieron'; dato = { faltan: 'No queda', nombre: 'Por aclarar', sinIngreso: 'Sin ingreso', centros: 'Entregado' }[g]; tono = g === 'faltan' ? 'rojo' : ''; const n = g === 'faltan' ? x.uso : x.consumo, ds = x.destinos || []; sub = g === 'centros' ? `Salieron ${fmt(n)}${ds.length ? ` a ${ds[0]}${ds.length > 1 ? ` y ${ds.length - 1} más` : ''}` : ''}` : n > 0 ? `${sale} ${fmt(n)} en ${st.r.dias} días${x.sinRespaldo ? `, ${x.sinRespaldo >= x.consumo ? 'todos' : fmt(x.sinRespaldo)} sin ingreso previo` : ''}` : `Mínimo definido: ${fmt(x.minimo)}`; }
     else if (k === 'pronto') { dato = x.alcanza != null ? `Alcanza ${x.alcanza} día${x.alcanza === 1 ? '' : 's'}` : 'Bajo el mínimo'; tono = x.alcanza != null && x.alcanza <= 7 ? 'rojo' : ''; uni = x.disp; sub = `Se usaron ${fmt(x.consumo)} en ${st.r.dias} días${x.minimo ? `, mínimo ${fmt(x.minimo)}` : ''}`; }
     else if (k === 'corregir') { dato = `Dice ${(fechaDe(x.fecha) || new Date()).getFullYear()}`; uni = x.unidades; sub = `Lote ${x.lote}, ${x.bodega}`; }
     else { const v = x.dias < 0; dato = v ? `Venció hace ${plazo(-x.dias)}` : (x.dias === 0 ? 'Vence hoy' : `Vence en ${plazo(x.dias)}`); tono = v || x.dias <= 30 ? 'rojo' : ''; uni = x.unidades; sub = `Lote ${x.lote}, ${x.bodega}`; }
@@ -102,7 +104,7 @@
     return `<li class="ia-fila"><span class="ia-prod">${foto /* guardian-ok: SAR_Imagenes.thumb escapa nombre y código */}<span class="ia-txt"><b title="${esc(x.nombre)}">${esc(nom(x.nombre))}</b><small>${esc(sub)}${x.clinico ? '' : ', no clínico'}</small></span></span>
       <span class="ia-dato${tono ? ' ia-dato--' + esc(tono) : ''}">${esc(dato)}</span>
       <span class="ia-uni">${uni == null ? '' : `<b>${fmt(uni)}</b><small>unidades</small>`}</span>
-      <button type="button" class="btn btn-outline btn-sm ia-ver" data-nombre="${esc(x.nombre)}" data-codigo="${esc(x.codigo)}" aria-label="Ver ficha de ${esc(x.nombre)}">Ver ficha</button>${k === 'sinStock' && st.grupo !== 'corpo' ? (x.opciones || []).concat(x.alternativa ? [x.alternativa] : []).slice(0, 2).map(o => opcionHtml(x, o)).join('') : ''}</li>`;   /* guardian-ok: opcionHtml escapa con esc() */
+      <button type="button" class="btn btn-outline btn-sm ia-ver" data-nombre="${esc(x.nombre)}" data-codigo="${esc(x.codigo)}" aria-label="Ver ficha de ${esc(x.nombre)}">Ver ficha</button>${k === 'sinStock' && st.grupo !== 'centros' ? (x.opciones || []).concat(x.alternativa ? [x.alternativa] : []).slice(0, 2).map(o => opcionHtml(x, o)).join('') : ''}</li>`;   /* guardian-ok: opcionHtml escapa con esc() */
   }
   const decididos = () => (st.rel || []).filter(r => r && r.relacion).sort((a, b) => String(b.en).localeCompare(String(a.en)));
   const decididoHtml = (r) => `<li class="ia-op ia-op--dec"><span><b>${esc(nom(r.a))}</b><small>${r.relacion === 'MISMO' ? 'es el mismo que' : 'no es el mismo que'} <b>${esc(nom(r.b))}</b>. ${esc(String(r.por || '').split('@')[0])}, ${esc(fechaCl(String(r.en || '').slice(0, 10)))}</small></span><span class="ia-op-b"><button type="button" class="btn btn-outline btn-sm" data-ia-rel="" data-a="${esc(r.a)}" data-b="${esc(r.b)}">Deshacer</button></span></li>`;
@@ -119,7 +121,7 @@
       return `<button type="button" class="ia-tile ia-tile--${esc(n ? t.c : 'ok')}" data-ia="${esc(t.k)}" aria-pressed="${t.k === st.sel ? 'true' : 'false'}"><b>${n == null ? '…' : Number(n)}</b><span><strong>${esc(t.t)}</strong><small>${esc(t.k === 'sinStock' && nAc ? `y ${nAc} por aclarar` : t.d)}</small></span><span class="et-ico" aria-hidden="true"><i class="ph-bold ${esc(t.i)}"></i></span></button>`; }).join('');
     const cuerpo = !lista ? '<div class="home-empty">Calculando el consumo…</div>' : !lista.length ? '<p class="ia-nada">Nada pendiente aquí.</p>' : `<ul class="ia-lista">${ver.map(x => st.sel === 'sinStock' && st.grupo === 'decididos' ? decididoHtml(x) : filaHtml(st.sel, x)).join('') /* guardian-ok: filaHtml y decididoHtml escapan con esc() */}</ul>`;
     const accion = { sinStock: ['tend', 'Ver proyección de compra'], pronto: ['tend', 'Ver proyección de compra'], vencidos: ['descarte', 'Reporte de descarte'], porVencer: ['rotacion', 'Planificar rotación'] }[st.sel];
-    const nota = (st.sel === 'sinStock' || st.sel === 'pronto') && r.dias ? `Según el consumo de los últimos ${Number(r.dias)} días.${st.sel === 'sinStock' && r.cerosSinUso ? ` Otros ${Number(r.cerosSinUso)} productos están en cero, pero nadie los usó.` : ''}` : (st.sel === 'corregir' ? 'Es un error al escribir la fecha: corrígela en la ficha del producto.' : '');
+    const nota = (st.sel === 'sinStock' || st.sel === 'pronto') && r.dias ? `Según lo que usó el SAR en los últimos ${Number(r.dias)} días.${st.sel === 'sinStock' && r.cerosSinUso ? ` Otros ${Number(r.cerosSinUso)} productos están en cero, pero nadie los usó.` : ''}` : (st.sel === 'corregir' ? 'Es un error al escribir la fecha: corrígela en la ficha del producto.' : '');
     const g = GRUPOS.find(x => x[0] === st.grupo), segm = st.sel === 'sinStock' && ac ? `<div class="ia-seg" role="group" aria-label="Por qué aparecen sin stock">${GRUPOS.filter(x => x[0] !== 'decididos' || listaDe('decididos').length).map(x => `<button type="button" data-ia-g="${esc(x[0])}" aria-pressed="${x[0] === st.grupo ? 'true' : 'false'}">${esc(x[1])} <b>${Number(listaDe(x[0]).length)}</b></button>`).join('')}</div><p class="ia-expl">${esc(g[2])}</p>` : '';
     host.innerHTML = `<div class="ia-tiles" role="group" data-n="${vis.length}" aria-label="Tipos de alerta">${mosaico /* guardian-ok: escapado arriba */}</div><div class="ia-det"><h3 class="ia-tit">${esc(sel.h)}</h3>${segm /* guardian-ok: escapado arriba */}${cuerpo /* guardian-ok: escapado arriba */}
       <div class="ia-pie"><small>${esc(nota)}</small><span>${lista && lista.length > VER ? `<button type="button" class="btn btn-outline btn-sm" data-ia-todas="1">${st.todas ? 'Ver menos' : `Ver las ${Number(lista.length)}`}</button>` : ''}${accion && lista && lista.length ? `<button type="button" class="btn btn-primary btn-sm" data-ia-acc="${esc(accion[0])}">${esc(accion[1])}</button>` : ''}</span></div></div>`;
@@ -156,7 +158,7 @@
     else if (b.classList.contains('ia-ver') && window.SAR_Ficha) window.SAR_Ficha.abrir({ nombre: b.dataset.nombre, codigo: b.dataset.codigo });
   });
 
-  const api = { calcular, consumoDiario, actualizar, pintar };
+  const api = { calcular, consumoDiario, delSar, actualizar, pintar };
   if (typeof module !== 'undefined' && module.exports) module.exports = api;
   window.SAR_InicioAlertas = api;
 })(typeof window !== 'undefined' ? window : globalThis, typeof document !== 'undefined' ? document : undefined);

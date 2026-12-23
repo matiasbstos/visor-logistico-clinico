@@ -61,7 +61,7 @@
 
   async function leerConsumo() {
     if (st.consumo !== undefined) return; st.consumo = null;
-    try { const A = window.SAR_InicioAlertas, T = window.SAR_Tendencias; if (A && A.consumoDiario && T) { st.consumo = A.consumoDiario(await T.leerMovs(60)); pintarAlcance(); } }
+    try { const A = window.SAR_InicioAlertas, T = window.SAR_Tendencias; if (A && A.consumoDiario && T) { st.consumo = A.consumoDiario(await T.leerMovs(60), undefined, A.delSar); pintarAlcance(); } }
     catch (e) { /* sin permiso para el historial (enfermería): la columna queda con «—» */ }
   }
   function pintarAlcance() {

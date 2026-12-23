@@ -1129,7 +1129,7 @@
     }
 
     /** Guarda factura en transacción atómica (bloqueo duplicados + marca factura reemplazada como REEMPLAZADA). */
-    async function guardarFacturaAtomica(datos, archivoOriginal) {
+    async function guardarFacturaAtomica(datos, archivoOriginal, envases) {
         const f = fs(), d = db();
         const val = validarFactura(datos, facturas);
         if (!val.ok) throw new Error(val.errores[0]);
@@ -1165,6 +1165,7 @@
             }
             let prevSnap = null;
             if (prevRef) prevSnap = await tx.get(prevRef);
+            if (envases) await envases.leer(tx);   /* cilindros en la misma transacción: o queda todo, o no queda nada */
 
             const registro = {
                 id,
@@ -1196,6 +1197,7 @@
                 creadoPor: usuario(),
                 creadoEl: f.serverTimestamp()
             };
+            if (envases) { registro.envases = envases.resumen; envases.escribir(tx); }
 
             tx.set(factRef, registro);
             tx.set(f.doc(f.collection(d, 'Historial_Movimientos')), {
@@ -2761,6 +2763,8 @@
 
             <div id="oxf-alerta-cuadre" class="oxf-alert-warn" style="display:none;"></div>
 
+            <div id="oxf-envases"></div>
+
             <div class="oxf-items-sec">
                 <div class="oxf-items-head">
                     <b>Detalle de Ítems / Cilindros (se replicará en la Recepción Conforme)</b>
@@ -2795,6 +2799,7 @@
             </div>`, 'oxf-modal-xl');
 
         const q = (s) => ov.querySelector(s);
+        const envases = window.SAR_OxiEnvases ? window.SAR_OxiEnvases.panel(q('#oxf-envases')) : null;   /* cilindros que llegan y se van con este documento (4.409) */
         let archivoActual = null;
         let canvasBase = null;
         let textoDigitalPdf = '';
@@ -3137,23 +3142,31 @@
             if (!val.ok) { errEl.textContent = val.errores.join(' '); return; }
             if (val.advertencias.length && !window.confirm(val.advertencias.join('\n') + '\n\n¿Deseas guardar igualmente?')) return;
 
+            let env = null;
+            if (envases) {
+                try {
+                    const prov = proveedores.find(p => p.id === provId), d = envases.datos({ proveedor: prov ? prov.razonSocial : '', documento: `${payload.tipoDocumento === 'GUIA_DESPACHO' ? 'Guía' : 'Factura'} ${payload.folio}` });
+                    env = d ? window.SAR_OxiEnvases.preparar(d) : null;
+                } catch (e) { errEl.textContent = e.message || String(e); return; }
+            }
+
             const abrirRCDespues = q('#oxf-f-abrir-rc') && q('#oxf-f-abrir-rc').checked;
             const txtOrig = btn.textContent;
             btn.disabled = true;
             btn.textContent = 'Guardando…';
             try {
-                const res = await guardarFacturaAtomica(payload, archivoActual);
+                const res = await guardarFacturaAtomica(payload, archivoActual, env);
                 await cargarDatos();
                 pintar();
                 ov.remove();
                 const extra = res.reemplazoMarcado ? ` · Folio ${res.reemplazoMarcado} marcado REEMPLAZADA` : '';
                 toast('Documento registrado', `Folio ${payload.folio} guardado (${clp(payload.totalBruto)})${extra}.`, 'success');
-                if (abrirRCDespues) {
-                    const guardada = facturas.find(x => x.id === res.id);
-                    if (guardada) abrirModalRecepcionConforme(guardada);
-                }
+                const guardada = facturas.find(x => x.id === res.id);
+                if (env) window.SAR_OxiEnvases.alTerminar(env, abrirRCDespues && guardada ? { t: 'Recepción conforme', f: () => abrirModalRecepcionConforme(guardada) } : null);
+                else if (abrirRCDespues && guardada) abrirModalRecepcionConforme(guardada);
             } catch (e) {
                 errEl.textContent = e.message || String(e);
+                if (envases && /cambió mientras/.test(errEl.textContent)) envases.recargar();
                 btn.disabled = false;
                 btn.textContent = txtOrig;
             }

@@ -2920,3 +2920,16 @@ Pedido del usuario (12-12): descargar el contable y el disponible en Excel, mand
 - Son reglas escritas, no inteligencia artificial: una frase rara puede no reconocerse. Por eso siempre se ve la frase original y se puede registrar a mano.
 - **Revisión de Amy (8 hallazgos, corregidos):** un «no se acepta» se leía como aceptación y podía dar un «a tiempo» falso. Ahora un «no», una condición («siempre que…») o una frase que no habla del plazo no cambian la fecha; la respuesta debe estar en la misma conversación y manda la última. Con un nuevo plazo sin confirmar no se abre la notificación de multa. La recepción conforme por correo exige adjuntos y que el asunto no sea un reclamo («falta…»).
 - **Antigravity** escribió `tests/plazos-casos.js` (25 frases de proveedores y del equipo) y amplió las reglas: «10 (diez) días», fechas con puntos, «ampliar el plazo», «se otorga», y respuestas ambiguas que no cuentan.
+
+## 4.409 Oxígeno: cilindros que llegan y que se van, junto con la guía o factura (v21.375)
+
+- **Pedido de Matías (23-12-2026)**, con la hoja «Control de envases» del proveedor: al ingresar la guía o factura, anotar ahí mismo los cilindros que llegan y los que se van, con su código y estado, y sacar las etiquetas de los que llegan.
+- **Antes:** el documento y los balones se registraban por separado; cada balón se marcaba uno por uno («Enviado a recarga», «Recarga recibida») y nada los unía a la factura.
+- **Ahora** (`oxigeno-envases.js`): dos listas, «Llegan» (llenos) y «Se van» (vacíos). Se escribe, se escanea o se pegan varios. Cada código dice qué pasará según cómo figura hoy; los vacíos del SAR se agregan con un toque. Al guardar ofrece las etiquetas de los que llegaron (el mismo precinto 100×60, sin cambios) y la recepción conforme.
+- **Una sola transacción:** documento, cilindros e historial. Si alguien movió un cilindro mientras tanto, no se guarda nada y dice cuál.
+- **La misma hoja no entra dos veces:** el N° de control queda en `Contadores/oxi-envases-<proveedor>-<N°>`.
+- **Errores de copia a mano:** «BX-1001» y «bx1001» son el mismo; si se parece a uno existente (O por 0, S por 5) pregunta «¿Será…?». Un cilindro entregado a un centro o fuera de servicio no se puede recibir sin arreglarlo antes.
+- **«Del SAR»:** en la hoja se marcan los propios. Se guarda en el cilindro (`propio`), se ve en la lista y se corrige en «Editar».
+- **Sin factura todavía:** «Llegada de cilindros» en Balones y Préstamos registra solo la hoja.
+- Revisado con Antigravity (flujo actual y riesgos); propuso lo mismo en transacción única, propiedad y etiquetas al terminar. Sin colecciones ni reglas nuevas.
+- **Pendiente:** leer los códigos desde la foto. La letra manuscrita no se lee con seguridad y un código mal leído crea un cilindro que no existe.

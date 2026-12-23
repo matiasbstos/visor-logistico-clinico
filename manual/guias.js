@@ -56,6 +56,20 @@
             ]
         },
         {
+            id: 'oxigeno-cilindros', titulo: 'Cilindros de oxígeno que llegan y se van', categoria: 'Comprar y seguir órdenes', version: '21.375',
+            resumen: 'Anota la hoja del proveedor junto con la guía o factura.',
+            ofrece: ['La factura y los cilindros se guardan de una vez.', 'Cada código te dice si ya existe y cómo figura hoy.', 'Al terminar salen las etiquetas de los que llegaron.'],
+            claves: 'oxígeno balón cilindro recarga control de envases precinto etiqueta vacío lleno guía factura proveedor',
+            vistaPrincipal: 'view-oxigeno', vistas: ['view-oxigeno'],
+            pasos: [
+                { t: 'Ingresa la guía o factura', x: 'En «Facturación y Presupuesto», toca «Ingresar Factura / Guía». Si todavía no tienes el documento, usa «Llegada de cilindros» en «Balones y Préstamos».' },
+                { t: 'Copia los que llegan', x: 'Escribe o escanea cada código y toca «Agregar». También puedes pegar varios. Parten como llenos; cambia el estado si alguno viene vacío.' },
+                { t: 'Copia los que se van', x: 'Los vacíos que ya están en el SAR aparecen como botones: toca los que se lleva el proveedor. Marca «Del SAR» si el cilindro es propio.' },
+                { t: 'Revisa los avisos', x: 'En rojo hay que corregir o quitar. En café, revisa: puede ser un código mal copiado que se parece a otro.' },
+                { t: 'Guarda e imprime', x: 'Se guarda todo junto. Después toca «Imprimir las etiquetas» y, si corresponde, «Recepción conforme».' }
+            ]
+        },
+        {
             id: 'correos-por-atender', titulo: 'Correos por atender', categoria: 'Comprar y seguir órdenes', version: '21.366', roles: ADM,
             resumen: 'La bandeja de compras ordenada por lo que hay que hacer.',
             ofrece: ['Sabes qué te piden y para cuándo, sin abrir cada correo.', 'Te avisa cuando responden algo que preguntaste.', 'Lo informativo queda aparte y no molesta.'],

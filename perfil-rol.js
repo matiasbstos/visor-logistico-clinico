@@ -14,6 +14,7 @@
         let confirmando = false, intentos = 0, resuelto = false, rol = null, resolver, soltar = () => {}, vivo = true;
         const primero = new Promise(r => { resolver = r; });
         const reloj = setTimeout(() => { if (!resuelto) { resuelto = true; resolver(null); } }, ms);
+        const sinNoticias = confirmar ? setTimeout(() => { if (!resuelto) comprobar(); }, Math.min(5000, ms / 2)) : 0;   /* la escucha también puede quedar muda */
         /* «no existe» no se da por bueno hasta confirmarlo; si no se puede confirmar, se reintenta y mientras tanto no se afirma nada */
         const comprobar = () => {
             if (confirmando || !vivo) return; confirmando = true;
@@ -28,12 +29,17 @@
         };
         const mal = (e) => { if (!vivo) return; console.warn('[Perfil] No se pudo leer el perfil:', (e && e.code) || e); if (!resuelto) { resuelto = true; clearTimeout(reloj); resolver(null); } };
         const un = escuchar(ok, mal); if (typeof un === 'function') soltar = un;
-        return { primero, soltar: () => { vivo = false; clearTimeout(reloj); soltar(); } };
+        return { primero, soltar: () => { vivo = false; clearTimeout(reloj); clearTimeout(sinNoticias); soltar(); } };
     }
     /** Lee directo del servidor (sin copia local). Sin conexión, falla: nunca responde «no existe» sin saberlo. */
     const delServidor = (fs, db, ref) => fs.runTransaction(db, (t) => t.get(ref), { maxAttempts: 2 });
-    /** getDoc que confirma con el servidor antes de devolver «no existe». */
-    async function leerDoc(fs, db, ref) { const s = await fs.getDoc(ref); return s.exists() ? s : delServidor(fs, db, ref); }
+    /** getDoc que confirma con el servidor antes de devolver «no existe», y que no se queda esperando: con otra pestaña del Visor detenida,
+        getDoc puede no responder nunca (22-12-2026, «Copiar el código» no hacía nada). Pasado `ms`, se lee directo del servidor. */
+    async function leerDoc(fs, db, ref, ms) {
+        let reloj; const tarde = new Promise(r => { reloj = setTimeout(() => r(null), ms || 2500); });
+        try { const s = await Promise.race([fs.getDoc(ref), tarde]); if (s && s.exists()) return s; } catch (e) { if (e && e.code === 'permission-denied') throw e; } finally { clearTimeout(reloj); }
+        return delServidor(fs, db, ref);
+    }
     const api = { vigilar, sirve, rolDe, leerDoc, delServidor };
     if (typeof module !== 'undefined' && module.exports) module.exports = api;
     root.SAR_PerfilRol = api;

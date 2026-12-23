@@ -35,6 +35,12 @@ async function p(n, f) { try { await f(); ok++; console.log('ok  ' + n); } catch
         assert.strictEqual(P.rolDe(await P.leerDoc(fs(snap('x'), snap('y')), {}, {})), 'x'); assert.strictEqual(n, 0);
         assert.strictEqual(P.rolDe(await P.leerDoc(fs(snap(null), snap('y')), {}, {})), 'y'); await assert.rejects(P.leerDoc(fs(snap(null), null), {}, {}));
     });
+    await p('una lectura que nunca responde no deja esperando: se lee directo del servidor', async () => {
+        const nunca = new Promise(() => {}), fs = { getDoc: () => nunca, runTransaction: async (d, f) => f({ get: async () => snap('y') }) };
+        assert.strictEqual(P.rolDe(await P.leerDoc(fs, {}, {}, 20)), 'y');
+        const v = P.vigilar(() => {}, 60, () => {}, async () => snap('superadmin', false)); assert.strictEqual(P.rolDe(await v.primero), 'superadmin'); v.soltar();
+        await assert.rejects(P.leerDoc({ getDoc: async () => { const e = new Error('x'); e.code = 'permission-denied'; throw e; }, runTransaction: () => assert.fail('no insiste') }, {}, {}), /x/);
+    });
     await p('al soltar deja de escuchar', async () => {
         const c = []; let fuera = false; const v = P.vigilar((o) => { o(snap('admin')); setTimeout(() => o(snap('operador')), 10); return () => { fuera = true; }; }, 500, s => c.push(s));
         await v.primero; v.soltar(); await espera(20); assert.ok(fuera); assert.strictEqual(c.length, 0);

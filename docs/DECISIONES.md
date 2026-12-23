@@ -2986,3 +2986,13 @@ Pedido del usuario (12-12): descargar el contable y el disponible en Excel, mand
 - **Correo de recuperación:** ya no revela si un correo existe.
 - **Avance:** el porcentaje era inventado. Ahora solo aparece si es real.
 - **Tiempos:** abrir en el teléfono baja de 1,8 a 0,9 s; «Guardado» ya no tapa la pantalla.
+
+## 4.416 «Sin stock» separa lo que falta de lo que tiene otro nombre (v21.377)
+
+- **Pedido (23-12-2026):** hay productos «sin stock» que pueden estar ingresados con otro nombre. Investigar cómo lo resuelven otros sistemas y revisar los 34.
+- **Revisión de los 34 en producción:** 7 llegaron y se enviaron completos a la bodega de la Corporación. Casi todos los demás salieron **sin haberse ingresado**, y varios tienen stock con un nombre casi igual («… RM», «Professional», «x10»). El cálculo sumaba por nombre exacto.
+- **Cómo lo hacen otros** (investigación con Gemini, fuentes en la conversación): el stock se suma por código interno; los nombres de proveedor van en una tabla de equivalencias; lo dudoso lo decide una persona y esa decisión se recuerda. Un número distinto nunca se junta solo.
+- **Ahora (`nombres-parecidos.js`):** compara medida, envase, marca y tipo. Medida o talla distinta: otro producto. Otra marca, otro envase o «estéril» en uno solo: alternativa, no el mismo.
+- **La persona decide** en Inicio: «Es el mismo» suma el stock, «No es» no vuelve a preguntar, y se puede deshacer. No une fichas ni mueve stock.
+- **Envíos a la bodega de la Corporación:** en las alertas de Inicio ya no cuentan como uso. La proyección de compra **no** cambió: queda por decidir.
+- **Sin cambios de reglas:** las decisiones van en `Contadores`.

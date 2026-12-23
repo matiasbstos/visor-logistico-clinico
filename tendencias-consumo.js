@@ -44,7 +44,7 @@
     const bodega = String((pb && pb !== '—' ? pb : '') || (consumo < 0 ? m.bodegaDestino : m.bodegaOrigen) || '').trim();
     const ruta = String(m.ubicacionRuta || ub || '').trim(), i = ruta.indexOf(' · ');
     const zona = i > 0 ? ruta.slice(0, i).trim() : (ub ? bodega : '');
-    return { id: m.id || '', t: f ? f.getTime() : 0, tipo: m.type || '', nombre, clave: norm(nombre), bodega, zona, ubicacion: ub, ruta, consumo, carga, conteo };
+    return { id: m.id || '', t: f ? f.getTime() : 0, tipo: m.type || '', nombre, clave: norm(nombre), bodega, zona, ubicacion: ub, ruta, consumo, carga, conteo, destino: String(m.dest || m.destination || m.bodegaDestino || '').trim(), sinRespaldo: num(m.sinRespaldo) || num((/(\d+) u\. sin respaldo/.exec(String(m.observacion || '')) || [])[1]) };
   }
   /** Puro: filtra movimientos normalizados. f = {clave, bodega, zona, ubicacion, desde (ms)}. */
   function filtrar(movs, f) {

@@ -198,14 +198,16 @@
         },
         // ---------------- ENCONTRAR Y ORDENAR ----------------
         {
-            id: 'inicio-que-atender', titulo: 'Qué atender hoy', categoria: 'Encontrar y ordenar', version: '21.354',
+            id: 'inicio-que-atender', titulo: 'Qué atender hoy', categoria: 'Encontrar y ordenar', version: '21.377',
             resumen: 'Los números del Inicio y qué hacer con cada uno.',
             ofrece: ['Lo que falta, lo vencido y lo que se acaba, en una mirada.', 'Lo clínico sale primero.'],
-            claves: 'alertas portada panel quiebre vencidos',
+            claves: 'alertas portada panel quiebre vencidos sin stock otro nombre parecido duplicado mismo producto',
             vistas: ['view-panel'],
             pasos: [
                 { t: 'Mira los números', x: '«Sin stock» son productos que se usaron en los últimos 60 días y ya no quedan. «Se acaba pronto» alcanza para 15 días o menos. «Vencidos» y «Por vencer» se cuentan por lote.' },
                 { t: 'Toca uno', x: 'Se abre la lista. «Ver ficha» muestra el producto y abajo está lo que puedes hacer con esa lista.' },
+                { t: 'Si puede tener otro nombre', x: 'En «Sin stock», abre «Con otro nombre». Compara los dos nombres y lo que cambia. «Es el mismo» suma su stock y «No es» no vuelve a preguntar.' },
+                { t: 'Si salió sin ingreso', x: 'El Visor no sabe cuánto queda, porque nunca se ingresó. Cuéntalo e ingrésalo en Regularización.' },
                 { t: 'Si dice «Fecha por corregir»', x: 'El año de vencimiento es imposible, por ejemplo 1928. Corrígelo en la ficha.' }
             ]
         },

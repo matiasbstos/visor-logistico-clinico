@@ -276,12 +276,15 @@ const SAR_Utils = {
         let qty90 = 0;
 
         logs.forEach(log => {
-            if (log.insumoName !== insumoName || (log.type !== 'salida' && log.type !== 'SALIDA')) return;
+            if (log.insumoName !== insumoName) return;
+            /* v21.371: antes contaba solo el tipo antiguo «salida»; las entregas, solicitudes y bandejas quedaban fuera y todo parecía estable */
+            const usado = window.SAR_Mov && window.SAR_Mov.consumoDe ? window.SAR_Mov.consumoDe(log) : (/^salida$/i.test(log.type || '') ? Number(log.quantity) || 0 : 0);
+            if (!usado) return;
             const d = SAR_Utils.parseDate(log.date);
             if (!d) return;
             const diffDays = Math.floor((hoy - d) / (1000 * 60 * 60 * 24));
 
-            const qty = Number(log.quantity) || 0;
+            const qty = usado;
             // Solo salidas de hasta 90 días
             if (diffDays <= 30) {
                 qty30 += qty;
@@ -2144,7 +2147,7 @@ document.addEventListener('DOMContentLoaded', () => {
             'view-movimientos': 'Ingresos sin OC',
             'view-regularizacion': 'Ingresos sin OC · Regularización',
             'view-historial': 'Historial',
-            'view-informes': 'Informes Logísticos',
+            'view-informes': 'Informes',
             'view-analitico': 'Inteligencia Operativa',
             'view-bodegas': 'Bodegas',
             'view-acceso-bodega': 'Acceso rápido de bodega',
@@ -2180,7 +2183,7 @@ document.addEventListener('DOMContentLoaded', () => {
             'view-transferencias': 'Transferencias',
             'view-ubicar': 'Ubicar',
             'view-punto-uso': 'Contar y reponer',
-            'view-ajustes': 'Ajustes de Stock',
+            'view-ajustes': 'Ajustes de stock',
             'view-bandejas': 'Bandejas de Turno',
             'view-usuarios': 'Usuarios'
         };
@@ -6880,7 +6883,14 @@ document.addEventListener('DOMContentLoaded', () => {
 
         /* v21.354: movimientos antiguos (planilla de Sheets) usan fecha/insumo_nombre/tipo/cantidad/usuario: se leen igual que los nuevos */
         const _fechaMov = (m) => { const r = m.date || m.timestamp || m.fecha; const d = r && r.toDate ? r.toDate() : (r ? new Date(r) : null); return d && !isNaN(d.getTime()) ? d : null; };
-        const _filaMov = (m) => { const d = _fechaMov(m); return { ms: d ? d.getTime() : 0, fechaHora: d ? d.toLocaleString('es-CL') : 'Sin fecha', fecha: d ? d.toLocaleDateString('es-CL') : 'Sin fecha', insumo: m.insumoName || m.item || m.insumo_nombre || 'S/N', tipo: String(m.type || m.tipo || 'mov'), cantidad: Number(m.quantity != null ? m.quantity : m.cantidad) || 0, usuario: m.user || m.usuario || 'Sistema', documento: m.document || m.origin || m.observaciones || 'S/N' }; };
+        /* v21.371: tipo en palabras y signo según el efecto real (mismo cálculo que Historial). Antes toda cantidad salía con «+», también las entregas */
+        const _filaMov = (m) => {
+            const d = _fechaMov(m), K = window.SAR_Kardex, nm = K ? K.normalizarMovimiento(m) : null, ef = nm ? K.efectoSegunFiltro(nm, {}) : null;
+            const bruta = Number(m.quantity != null ? m.quantity : m.cantidad) || 0, delta = ef ? Number(ef.deltaContable) || 0 : bruta, q = Math.abs(delta || (ef ? Number(ef.cantidadMostrada) : 0) || bruta);
+            return { ms: d ? d.getTime() : 0, fechaHora: d ? d.toLocaleString('es-CL') : 'Sin fecha', fecha: d ? d.toLocaleDateString('es-CL') : 'Sin fecha', insumo: m.insumoName || m.item || m.insumo_nombre || 'Sin nombre', tipo: nm ? nm.tipoEtiqueta : String(m.type || m.tipo || 'Movimiento'), clase: nm ? nm.clase : 'blue-badge', delta, cantidad: delta < 0 ? -q : q, cantidadTxt: (delta > 0 ? '+' : delta < 0 ? '−' : '') + q.toLocaleString('es-CL'), usuario: m.user || m.usuario || 'Sistema', documento: (nm && nm.referencia) || m.document || m.origin || m.observaciones || '—' };
+        };
+        /* v21.371: «2027-07-10» se lee como día local; con new Date() directo salía un día antes en Chile */
+        const _vence = (v) => { const p = String(v == null ? '' : v).match(/^(\d{4})-(\d{1,2})-(\d{1,2})/), d = p ? new Date(+p[1], +p[2] - 1, +p[3]) : (v ? new Date(v) : null); return d && !isNaN(d.getTime()) ? d : null; };
 
         window.renderInformesTable = function () {
             const tbody = document.getElementById('report-table-body');
@@ -6891,7 +6901,7 @@ document.addEventListener('DOMContentLoaded', () => {
             const term = document.getElementById('report-search-input')?.value.toLowerCase().trim() || "";
 
             if (currentReportType === 'movimientos') {
-                thead.innerHTML = `<tr><th>FECHA</th><th>INSUMO</th><th>TIPO</th><th>CANTIDAD</th><th>OPERADOR</th><th>DOCUMENTO</th></tr>`;
+                thead.innerHTML = `<tr><th>Fecha</th><th>Producto</th><th>Tipo</th><th>Cantidad</th><th>Quién</th><th>Documento</th></tr>`;
                 
                 const logsSorted = [...globalReportData];
                 logsSorted.sort((a, b) => _filaMov(b).ms - _filaMov(a).ms);
@@ -6910,13 +6920,11 @@ document.addEventListener('DOMContentLoaded', () => {
                 filtered.forEach(m => {
                     const tr = document.createElement('tr');
                     const fm = _filaMov(m), dateStr = fm.fechaHora;
-                    const badgeColor = ['entrada', 'ingreso', 'recepcion'].includes(fm.tipo) ? 'green-badge' : 'orange-badge';
-                    const qn = fm.cantidad;
                     tr.innerHTML = `
                         <td class="text-xs">${window.escapeHTML(dateStr)}</td>
                         <td class="font-bold">${window.escapeHTML(String(fm.insumo))}</td>
-                        <td><span class="action-badge ${badgeColor}">${window.escapeHTML(fm.tipo.toUpperCase())}</span></td>
-                        <td class="font-bold">${Number(qn) > 0 ? '+' : ''}${Number(qn)}</td>
+                        <td><span class="action-badge ${window.escapeHTML(fm.clase)}">${window.escapeHTML(fm.tipo)}</span></td>
+                        <td class="font-bold ${fm.delta > 0 ? 'text-green' : fm.delta < 0 ? 'text-red' : ''}">${window.escapeHTML(fm.cantidadTxt)}</td>
                         <td>${window.escapeHTML(String(fm.usuario))}</td>
                         <td class="text-muted">${window.escapeHTML(String(fm.documento))}</td>
                     `;
@@ -6924,7 +6932,7 @@ document.addEventListener('DOMContentLoaded', () => {
                 });
             } 
             else if (currentReportType === 'valorizado') {
-                thead.innerHTML = `<tr><th>INSUMO</th><th>STOCK</th><th>P. UNITARIO</th><th>VALOR TOTAL</th><th>UBICACIÓN</th></tr>`;
+                thead.innerHTML = `<tr><th>Producto</th><th>Hay</th><th>Precio unidad</th><th>Valor total</th><th>Bodega</th></tr>`;
                 
                 const filtered = globalReportData.filter(i => {
                     const name = (i.name || "").toLowerCase();
@@ -6941,11 +6949,11 @@ document.addEventListener('DOMContentLoaded', () => {
                     const val = (i.quantity || 0) * (i.unitPrice || 0);
                     const tr = document.createElement('tr');
                     tr.innerHTML = `
-                        <td><div class="item-name">${window.escapeHTML(i.name)}</div><div class="item-category" style="font-size:10px;">${window.escapeHTML(i.category || 'General')}</div></td>
+                        <td><div class="item-name">${window.escapeHTML(i.name)}</div><div class="item-category" >${window.escapeHTML(i.category || 'General')}</div></td>
                         <td><strong>${i.quantity || 0}</strong> uds</td>
                         <td>$${(i.unitPrice || 0).toLocaleString('es-CL')}</td>
                         <td class="font-bold text-primary">$${val.toLocaleString('es-CL')}</td>
-                        <td>${window.escapeHTML(i.location || 'B-01')}</td>
+                        <td>${window.escapeHTML(i.location || 'Sin bodega')}</td>
                     `;
                     tbody.appendChild(tr);
                 });
@@ -6997,16 +7005,14 @@ document.addEventListener('DOMContentLoaded', () => {
                 });
             }
             else if (currentReportType === 'vencimientos') {
-                thead.innerHTML = `<tr><th>INSUMO</th><th>LOTE</th><th>STOCK</th><th>VENCIMIENTO</th><th>ESTADO</th></tr>`;
+                thead.innerHTML = `<tr><th>Producto</th><th>Lote</th><th>Hay</th><th>Vence</th><th>Estado</th></tr>`;
                 
                 const filtered = globalReportData.filter(i => {
                     const name = (i.name || "").toLowerCase();
                     return name.includes(term);
                 });
 
-                const hoy = new Date();
-                const limite30d = new Date();
-                limite30d.setDate(hoy.getDate() + 30);
+                const hoy0 = new Date(); hoy0.setHours(0, 0, 0, 0);
 
                 const rowsToRender = [];
                 filtered.forEach(i => {
@@ -7034,93 +7040,23 @@ document.addEventListener('DOMContentLoaded', () => {
                     return;
                 }
 
-                rowsToRender.sort((a, b) => {
-                    const dateA = a.expirationDate ? new Date(a.expirationDate) : new Date(8640000000000000);
-                    const dateB = b.expirationDate ? new Date(b.expirationDate) : new Date(8640000000000000);
-                    return dateA - dateB;
-                });
+                /* Solo lotes con unidades y fecha; mismos plazos que Inicio (por vencer = 6 meses) */
+                const conFecha = rowsToRender.map(x => ({ ...x, f: _vence(x.expirationDate) })).filter(x => x.f && Number(x.quantity) > 0).sort((a, b) => a.f - b.f);
+                if (!conFecha.length) { tbody.innerHTML = '<tr><td colspan="5" style="text-align:center; padding:16px; color:var(--text-muted);">No hay lotes con unidades y fecha de vencimiento.</td></tr>'; return; }
 
-                rowsToRender.forEach(i => {
-                    const date = i.expirationDate ? new Date(i.expirationDate) : null;
-                    if (!date) return;
+                conFecha.forEach(i => {
+                    const date = i.f, dias = Math.ceil((date - hoy0) / 86400000);
                     const tr = document.createElement('tr');
-                    const isCritical = date <= limite30d;
-                    const badgeColor = isCritical ? 'red-badge' : 'green-badge';
-                    const statusText = isCritical ? 'CRÍTICO' : 'SEGURO';
+                    const isCritical = dias <= 30;
+                    const badgeColor = dias < 0 ? 'danger' : dias <= 180 ? 'yellow-badge' : 'green-badge';
+                    const statusText = dias < 0 ? 'Vencido' : dias <= 180 ? 'Por vencer' : 'Vigente';
                     
                     tr.innerHTML = `
                         <td class="font-bold">${window.escapeHTML(i.name)}</td>
-                        <td>${window.escapeHTML(i.batch)}</td>
-                        <td>${i.quantity}</td>
+                        <td>${window.escapeHTML(i.batch || 'S/L')}</td>
+                        <td>${Number(i.quantity) || 0}</td>
                         <td><div class="date-text ${isCritical ? 'danger' : ''}">${date.toLocaleDateString('es-CL')}</div></td>
                         <td><span class="action-badge ${badgeColor}">${statusText}</span></td>
-                    `;
-                    tbody.appendChild(tr);
-                });
-            }
-            else if (currentReportType === 'mitigacion') {
-                thead.innerHTML = `<tr><th>INSUMO</th><th>STOCK ACTUAL</th><th>CONSUMO DIARIO</th><th>ESTIMACIÓN QUIEBRE</th><th>ACCIÓN SUGERIDA (IA)</th></tr>`;
-                
-                const items = globalReportData;
-                const rowsToRender = [];
-
-                items.forEach(i => {
-                    const burn = SAR_Utils.calculateBurnRate(i.name, window.globalMovimientosPredictivos);
-                    const rem = SAR_Utils.predictStockDepletion(i.quantity, burn);
-                    
-                    rowsToRender.push({
-                        name: i.name,
-                        quantity: i.quantity || 0,
-                        burnRate: burn,
-                        remDays: rem,
-                        criticalLimit: i.criticalLimit || 50
-                    });
-                });
-
-                rowsToRender.sort((a, b) => a.remDays - b.remDays);
-
-                if (rowsToRender.length === 0) {
-                    tbody.innerHTML = '<tr><td colspan="5" style="text-align:center; padding:16px; color:var(--text-muted);">No hay estimación predictiva disponible.</td></tr>';
-                    return;
-                }
-
-                rowsToRender.forEach(i => {
-                    const tr = document.createElement('tr');
-                    let estQuiebre = "";
-                    let actionSug = "";
-
-                    if (i.burnRate === 0) {
-                        estQuiebre = '<span class="action-badge green-badge">Estable (> 365 días)</span>';
-                        actionSug = '<span class="text-muted"><i class="ph ph-check-circle"></i> Stock seguro. Ninguna acción requerida.</span>';
-                    } else {
-                        const days = Math.ceil(i.remDays);
-                        if (days < 0) {
-                            estQuiebre = '<span class="action-badge danger">QUIEBRE ACTIVO</span>';
-                            const sugerido = SAR_Utils.calcularOrdenOptima(i.quantity, i.burnRate, 1);
-                            actionSug = `<span class="text-danger fw-bold" style="font-weight:bold;"><i class="ph ph-shopping-cart"></i> COMPRA URGENTE: Solicitar ${sugerido} uds.</span>`;
-                        } else if (days <= 7) {
-                            estQuiebre = `<span class="action-badge danger">Crítico (${days} días)</span>`;
-                            const sugerido = SAR_Utils.calcularOrdenOptima(i.quantity, i.burnRate, 1);
-                            actionSug = `<span class="text-danger fw-bold" style="font-weight:bold;"><i class="ph ph-shopping-cart"></i> COMPRA INMEDIATA: Solicitar ${sugerido} uds.</span>`;
-                        } else if (days <= 15) {
-                            estQuiebre = `<span class="action-badge orange-badge">Riesgo (${days} días)</span>`;
-                            const sugerido = SAR_Utils.calcularOrdenOptima(i.quantity, i.burnRate, 1);
-                            actionSug = `<span class="text-warning fw-bold" style="font-weight:bold; color:orange;"><i class="ph ph-arrows-clockwise"></i> COMPRA PREVENTIVA: Abastecer ${sugerido} uds.</span>`;
-                        } else if (days <= 30) {
-                            estQuiebre = `<span class="action-badge purple-badge">Atención (${days} días)</span>`;
-                            actionSug = `<span><i class="ph ph-eye"></i> MONITORIZACIÓN: Reposición rutinaria en planificación.</span>`;
-                        } else {
-                            estQuiebre = `<span>Estable (${days} días)</span>`;
-                            actionSug = `<span class="text-muted"><i class="ph ph-check"></i> Stock seguro.</span>`;
-                        }
-                    }
-
-                    tr.innerHTML = `
-                        <td class="font-bold">${window.escapeHTML(i.name)}</td>
-                        <td>${i.quantity} uds</td>
-                        <td>${(i.burnRate * 30).toFixed(1)} uds/mes</td>
-                        <td>${estQuiebre}</td>
-                        <td style="font-size:12px;">${actionSug}</td>
                     `;
                     tbody.appendChild(tr);
                 });
@@ -7142,7 +7078,7 @@ document.addEventListener('DOMContentLoaded', () => {
                 
                 window.updateInformesKPIs(items);
                 
-                if (currentReportType === 'valorizado' || currentReportType === 'vencimientos' || currentReportType === 'mitigacion') {
+                if (currentReportType === 'valorizado' || currentReportType === 'vencimientos') {
                     globalReportData = items;
                     window.renderInformesTable();
                 }
@@ -7175,16 +7111,15 @@ document.addEventListener('DOMContentLoaded', () => {
                     currentReportType = newTab.dataset.report;
                     
                     const titles = {
-                        'movimientos': 'Resumen de Movimientos Diarios',
-                        'valorizado': 'Inventario Valorizado Total',
+                        'movimientos': 'Movimientos, del más nuevo al más antiguo',
+                        'valorizado': 'Cuánto vale lo que hay',
                         'rotacion': 'Análisis de Rotación (Eficiencia)',
-                        'vencimientos': 'Control de Vencimientos Próximos',
-                        'mitigacion': 'Plan Predictivo de Mitigación IA'
+                        'vencimientos': 'Lotes por fecha de vencimiento'
                     };
                     const titleText = document.getElementById('report-title-text');
                     if (titleText) titleText.innerText = titles[currentReportType];
                     
-                    if (currentReportType === 'valorizado' || currentReportType === 'vencimientos' || currentReportType === 'mitigacion') {
+                    if (currentReportType === 'valorizado' || currentReportType === 'vencimientos') {
                         getDocs(collection(db, 'Insumos')).then(snapshot => {
                             const items = [];
                             snapshot.forEach(docSnap => items.push({ id: docSnap.id, ...docSnap.data() }));
@@ -7228,7 +7163,7 @@ document.addEventListener('DOMContentLoaded', () => {
                 rows = globalReportData.map(m => { const fm = _filaMov(m); return {
                     "Fecha": fm.fechaHora,
                     "Insumo": fm.insumo,
-                    "Tipo": fm.tipo.toUpperCase(),
+                    "Tipo": fm.tipo,
                     "Cantidad": fm.cantidad,
                     "Operador": fm.usuario,
                     "Documento": fm.documento
@@ -7262,7 +7197,7 @@ document.addEventListener('DOMContentLoaded', () => {
                     const batches = i.batches || [];
                     if (batches.length > 0) {
                         batches.forEach(b => {
-                            const date = b.expirationDate ? new Date(b.expirationDate) : null;
+                            const date = _vence(b.expirationDate);
                             rows.push({
                                 "Insumo": i.name,
                                 "Lote": b.batch,
@@ -7271,7 +7206,7 @@ document.addEventListener('DOMContentLoaded', () => {
                             });
                         });
                     } else if (i.expirationDate) {
-                        const date = new Date(i.expirationDate);
+                        const date = _vence(i.expirationDate);
                         rows.push({
                             "Insumo": i.name,
                             "Lote": i.batch || 'S/L',
@@ -7279,18 +7214,6 @@ document.addEventListener('DOMContentLoaded', () => {
                             "Vencimiento": date ? date.toLocaleDateString('es-CL') : 'S/V'
                         });
                     }
-                });
-            } else if (currentReportType === 'mitigacion') {
-                rows = globalReportData.map(i => {
-                    const burn = SAR_Utils.calculateBurnRate(i.name, window.globalMovimientosPredictivos);
-                    const rem = SAR_Utils.predictStockDepletion(i.quantity, burn);
-                    return {
-                        "Insumo": i.name,
-                        "Stock Actual": i.quantity || 0,
-                        "Consumo Diario": burn.toFixed(2),
-                        "Días Restantes": rem === Infinity ? 'Estable' : Math.ceil(rem),
-                        "Sugerencia de Compra": rem === Infinity ? 'Stock Seguro' : `Comprar ${SAR_Utils.calcularOrdenOptima(i.quantity, burn, 1)} uds`
-                    };
                 });
             }
 
@@ -7327,7 +7250,7 @@ document.addEventListener('DOMContentLoaded', () => {
                 head = [['Fecha', 'Insumo', 'Tipo', 'Cantidad', 'Operador', 'Documento']];
                 body = globalReportData.map(m => {
                     const fm = _filaMov(m);
-                    return [fm.fecha, fm.insumo, fm.tipo.toUpperCase(), fm.cantidad, fm.usuario, fm.documento];
+                    return [fm.fecha, fm.insumo, fm.tipo, fm.cantidad, fm.usuario, fm.documento];
                 });
             } else if (currentReportType === 'valorizado') {
                 head = [['Insumo', 'Stock', 'P. Unit', 'Total', 'Ubicación']];
@@ -7349,26 +7272,13 @@ document.addEventListener('DOMContentLoaded', () => {
                     const batches = i.batches || [];
                     if (batches.length > 0) {
                         batches.forEach(b => {
-                            const date = b.expirationDate ? new Date(b.expirationDate) : null;
+                            const date = _vence(b.expirationDate);
                             body.push([i.name, b.batch, b.quantity, date ? date.toLocaleDateString('es-CL') : 'S/V']);
                         });
                     } else if (i.expirationDate) {
-                        const date = new Date(i.expirationDate);
+                        const date = _vence(i.expirationDate);
                         body.push([i.name, i.batch || 'S/L', i.quantity || 0, date ? date.toLocaleDateString('es-CL') : 'S/V']);
                     }
-                });
-            } else if (currentReportType === 'mitigacion') {
-                head = [['Insumo', 'Stock', 'Consumo Diario', 'Quiebre (Días)', 'Acción Sugerida']];
-                body = globalReportData.map(i => {
-                    const burn = SAR_Utils.calculateBurnRate(i.name, window.globalMovimientosPredictivos);
-                    const rem = SAR_Utils.predictStockDepletion(i.quantity, burn);
-                    return [
-                        i.name,
-                        i.quantity || 0,
-                        (burn * 30).toFixed(1) + " uds/mes",
-                        rem === Infinity ? 'Estable' : Math.ceil(rem),
-                        rem === Infinity ? 'Stock Seguro' : `Comprar ${SAR_Utils.calcularOrdenOptima(i.quantity, burn, 1)} uds`
-                    ];
                 });
             }
 
@@ -7384,14 +7294,8 @@ document.addEventListener('DOMContentLoaded', () => {
             docPdf.save(`Reporte_SAR_${(currentReportType || 'GENERAL').toUpperCase()}.pdf`);
         });
 
-        // REDIRECCIÓN DIRECTA A LA PESTAÑA MITIGACIÓN EN EL MOTOR DE INFORMES IA
-        document.getElementById('btn-plan-mitigacion-ia')?.addEventListener('click', () => {
-            const mitTab = document.querySelector('#informes-tabs .tab-link[data-report="mitigacion"]');
-            if (mitTab) {
-                mitTab.click();
-                showToast("Mitigación IA", "Cargando plan de mitigación en tiempo real...", "success");
-            }
-        });
+        /* v21.371: «Plan de Mitigación IA» repetía Tendencias con un cálculo que no veía las entregas. Hay un solo lugar para saber qué comprar */
+        document.getElementById('btn-informes-comprar')?.addEventListener('click', () => { window.location.hash = 'view-tendencias'; });
 
         /* ----------------------------------------------------
            9n. LOGS DE SISTEMA Y AUDITORÍA DE ERRORES
@@ -7773,14 +7677,6 @@ document.addEventListener('DOMContentLoaded', () => {
                 console.error("Error inicializando módulo compras:", error);
             }
         };
-
-        // IA REPORT DETAIL MODAL (SIMULTATION)
-        const btnIAReport = document.getElementById('btn-ia-report-detail');
-        if (btnIAReport) {
-            btnIAReport.addEventListener('click', () => {
-                window.showAlertCenter("Notificación", "REPORTE DETALLADO IA - VISOR LOGÍSTICO\n\n1. Análisis de Demanda: Se detecta incremento del 22% en Insumos Críticos.\n2. Sugerencia: Aumentar stock de Suero Fisiológico y Adrenalina.\n3. Riesgo: 4% de quiebre en Bodega Central.\n\nInforme generado por el núcleo de Optimización Inteligente.");
-            });
-        }
 
         // window.startRealTimeLogs(); (Movido a onAuthStateChanged)
 

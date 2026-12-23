@@ -484,23 +484,17 @@
     if (!host || host.dataset.rendered === '1') return;
     host.dataset.rendered = '1';
     host.innerHTML = `
-      <div class="reg-mode-band" role="region" aria-label="Modo Regularización">
-        <div class="reg-mode-badge">MODO REGULARIZACIÓN</div>
-        <div class="reg-mode-txt">
-          <strong>Contabilización, ratificación, rectificación y etiquetado de stock físico</strong>
-          <span>Ratifica stock ya registrado sin duplicarlo, rectifica lote/vencimiento/proveedor/categoría/bodega con trazabilidad y genera Caja Principal + Etiquetas Interiores en un solo paso.</span>
-        </div>
-      </div>
+      <p class="reg-ayuda">Para productos que ya están en el Visor y hay que corregir o etiquetar: no se suman dos veces. Puedes cambiar lote, vencimiento, proveedor, categoría o bodega, y quedan listas las etiquetas de la caja y de las unidades.</p>
 
       <div class="card form-card mb-24 reg-form-card">
         <div id="reg-status-panel" class="reg-status-panel" hidden></div>
 
         <form id="form-regularizacion" autocomplete="off">
           <div class="details-section">
-            <label class="section-label"><i class="ph ph-clipboard-text"></i> DETALLES DEL PRODUCTO Y LOTE FÍSICO</label>
+            <label class="section-label"><i class="ph ph-clipboard-text"></i> Producto y lote</label>
 
             <div class="form-group mb-16" style="max-width:520px;">
-              <label class="form-label" for="reg-tipoInsumo">TIPO DE INSUMO</label>
+              <label class="form-label" for="reg-tipoInsumo">Tipo de insumo</label>
               <select class="form-control" id="reg-tipoInsumo" required>
                 <option value="medico" selected>Insumos médicos</option>
                 <option value="aseo">Insumos de aseo</option>
@@ -510,19 +504,19 @@
 
             <div class="grid-3-col">
               <div class="form-group">
-                <label class="form-label" for="reg-insumo">PRODUCTO / INSUMO</label>
+                <label class="form-label" for="reg-insumo">Producto</label>
                 <input type="text" id="reg-insumo" list="lista-insumos" class="form-control" placeholder="Escriba o seleccione un insumo..." required>
                 <div id="reg-sug-prod" class="reg-sug-prod" hidden></div>
               </div>
 
               <div class="form-group">
-                <label class="form-label" for="reg-lote">LOTE FÍSICO</label>
+                <label class="form-label" for="reg-lote">Lote</label>
                 <input type="text" id="reg-lote" class="form-control" placeholder="Ej: L-2451-B">
                 <label class="reg-inline-chk"><input type="checkbox" id="reg-sin-lote"> Producto sin lote (S/L)</label>
               </div>
 
               <div class="form-group">
-                <label class="form-label" for="reg-vence">FECHA DE VENCIMIENTO <span id="reg-badge-vence" class="reg-rect-badge" hidden>Rectificado</span></label>
+                <label class="form-label" for="reg-vence">Fecha de vencimiento <span id="reg-badge-vence" class="reg-rect-badge" hidden>Rectificado</span></label>
                 <input type="date" id="reg-vence" class="form-control">
                 <label class="reg-inline-chk"><input type="checkbox" id="reg-sin-vence"> Sin vencimiento</label>
               </div>
@@ -534,7 +528,7 @@
 
             <div class="grid-2-col-even mb-16" style="max-width:660px;">
               <div class="form-group">
-                <label class="form-label" for="reg-talla">TALLA <small>(opcional, p. ej. guantes)</small></label>
+                <label class="form-label" for="reg-talla">Talla <small>(opcional, p. ej. guantes)</small></label>
                 <select class="form-control" id="reg-talla">
                   <option value="">Sin talla</option>
                   <option value="XS">XS</option><option value="S">S</option><option value="M">M</option><option value="L">L</option><option value="XL">XL</option><option value="XXL">XXL</option>
@@ -543,14 +537,14 @@
                 <input type="text" class="form-control" id="reg-talla-otra" placeholder="Ej: 7.5, 10 FR" maxlength="12" hidden style="margin-top:6px;">
               </div>
               <div class="form-group">
-                <label class="form-label" for="reg-codigoMP">ID MERCADO PÚBLICO <small>(opcional)</small></label>
+                <label class="form-label" for="reg-codigoMP">ID Mercado Público <small>(opcional)</small></label>
                 <input type="text" inputmode="numeric" class="form-control" id="reg-codigoMP" placeholder="Ej. 4538969">
               </div>
             </div>
 
             <div class="reg-cajas-panel">
               <div class="reg-cajas-head">
-                <strong>CONTEO DE CAJA FÍSICA Y DESGLOSE DE ETIQUETAS</strong>
+                <strong>Conteo de la caja y sus etiquetas</strong>
                 <div class="reg-estado-toggle" role="group" aria-label="Estado físico de la caja">
                   <button type="button" class="btn btn-primary btn-sm" id="reg-btn-cerrada" aria-pressed="true">Caja cerrada</button>
                   <button type="button" class="btn btn-outline btn-sm" id="reg-btn-abierta" aria-pressed="false">Caja abierta</button>
@@ -560,7 +554,7 @@
               <div class="grid-3-col">
                 <div class="form-group emp-col">
                   <div id="reg-guia-cant">${/* guardian-ok: SVG estático */ window.SAR_Bultos && window.SAR_Bultos.htmlGuiaEmpaque ? window.SAR_Bultos.htmlGuiaEmpaque('porCaja') : ''}</div>
-                  <label class="form-label" for="reg-cantidad" id="reg-lbl-cantidad">CANTIDAD CONTADA EN LA CAJA (U.)</label>
+                  <label class="form-label" for="reg-cantidad" id="reg-lbl-cantidad">Unidades contadas en la caja</label>
                   <div class="reg-qty-row">
                     <input type="number" id="reg-cantidad" class="form-control" min="1" step="1" placeholder="Ej: 25 (no se autorrellena)" required>
                     <button type="button" class="btn btn-outline btn-sm" id="reg-btn-usar-pend" hidden title="Cargar el saldo pendiente por etiquetar"></button>
@@ -569,7 +563,7 @@
                 </div>
                 <div class="form-group emp-col" id="reg-grupo-uint">
                   <div id="reg-guia-int">${/* guardian-ok: SVG estático */ window.SAR_Bultos && window.SAR_Bultos.htmlGuiaEmpaque ? window.SAR_Bultos.htmlGuiaEmpaque('interior', { id: 'reg-guia-int-svg', valor: 1 }) : ''}</div>
-                  <label class="form-label" for="reg-u-interior">UNIDADES POR ETIQUETA INTERIOR</label>
+                  <label class="form-label" for="reg-u-interior">Unidades por etiqueta interior</label>
                   <input type="number" id="reg-u-interior" class="form-control" min="0" step="1" value="1" required>
                   <div class="emp-quick">
                     <button type="button" class="emp-quick-btn" id="reg-btn-int-0">Solo caja (0)</button>
@@ -581,7 +575,7 @@
                   ${/* guardian-ok: htmlTarjeta3erNivel escapa con esc() */ window.SAR_Bultos && window.SAR_Bultos.htmlTarjeta3erNivel ? window.SAR_Bultos.htmlTarjeta3erNivel({ idWrap: 'reg-etq-u-w', idChk: 'reg-etq-u', oculto: true, unidades: 0 }) : '<label class="bu-chk emp-chk-3n" id="reg-etq-u-w" hidden><input type="checkbox" id="reg-etq-u"> Etiquetar también cada unidad dentro de las subcajas (3er nivel)</label>'}
                 </div>
                 <div class="form-group">
-                  <label class="form-label">ETIQUETAS A GENERAR EN SISTEMA</label>
+                  <label class="form-label">Etiquetas que se van a crear</label>
                   <div id="reg-etq-preview" class="reg-etq-preview">1 Caja Principal + — Interiores</div>
                   <div id="reg-etq-aviso" class="emp-warn-eq" hidden></div>
                   <div id="reg-etq-vol" class="emp-info-vol" hidden></div>
@@ -592,26 +586,26 @@
           </div>
 
           <div class="details-section">
-            <label class="section-label"><i class="ph ph-truck"></i> INFORMACIÓN COMERCIAL, CATEGORÍA Y BODEGA</label>
+            <label class="section-label"><i class="ph ph-truck"></i> Categoría, proveedor y bodega</label>
 
             <div class="form-group mb-16" style="max-width:440px;">
-              <label class="form-label" for="reg-categoria">CATEGORÍA DE INSUMO <span id="reg-badge-categoria" class="reg-rect-badge" hidden>Rectificado</span></label>
+              <label class="form-label" for="reg-categoria">Categoría <span id="reg-badge-categoria" class="reg-rect-badge" hidden>Rectificado</span></label>
               <select class="form-control" id="reg-categoria"></select>
             </div>
 
             <div class="grid-3-col">
               <div class="form-group">
-                <label class="form-label" for="reg-proveedor">PROVEEDOR <small>(opcional)</small> <span id="reg-badge-proveedor" class="reg-rect-badge" hidden>Rectificado</span></label>
+                <label class="form-label" for="reg-proveedor">Proveedor <small>(opcional)</small> <span id="reg-badge-proveedor" class="reg-rect-badge" hidden>Rectificado</span></label>
                 <input type="text" list="list-proveedores" class="form-control" id="reg-proveedor" placeholder="Proveedor de referencia del lote...">
               </div>
 
               <div class="form-group">
-                <label class="form-label" for="reg-tipoCompra">TIPO DE COMPRA <small>(opcional)</small></label>
+                <label class="form-label" for="reg-tipoCompra">Tipo de compra <small>(opcional)</small></label>
                 <input type="text" list="list-compras" class="form-control" id="reg-tipoCompra" placeholder="Ej: Compra Directa (opcional)">
               </div>
 
               <div class="form-group">
-                <label class="form-label" for="reg-bodega">BODEGA FÍSICA <span id="reg-badge-bodega" class="reg-rect-badge" hidden>Rectificado</span></label>
+                <label class="form-label" for="reg-bodega">Bodega <span id="reg-badge-bodega" class="reg-rect-badge" hidden>Rectificado</span></label>
                 <select class="form-control" id="reg-bodega" required></select>
               </div>
             </div>
@@ -621,11 +615,11 @@
 
             <div class="grid-2-col-even mt-16">
               <div class="form-group">
-                <label class="form-label" for="reg-oc">ORDEN DE COMPRA O DOCUMENTO <small>(opcional)</small> <span id="reg-badge-oc" class="reg-rect-badge" hidden>Rectificado</span></label>
+                <label class="form-label" for="reg-oc">Orden de compra o documento <small>(opcional)</small> <span id="reg-badge-oc" class="reg-rect-badge" hidden>Rectificado</span></label>
                 <input type="text" class="form-control" id="reg-oc" maxlength="60" placeholder="Ej.: 1298355-936-CM26 (opcional)">
               </div>
               <div class="form-group">
-                <label class="form-label" for="reg-obs">OBSERVACIONES <small>(opcional)</small></label>
+                <label class="form-label" for="reg-obs">Observaciones <small>(opcional)</small></label>
                 <input type="text" class="form-control" id="reg-obs" placeholder="Notas sobre hallazgo, rectificación o estado de la caja...">
               </div>
             </div>
@@ -635,7 +629,7 @@
 
           <div class="form-actions-footer">
             <p>Se registrará un movimiento exclusivo <b>REGULARIZACION</b> (sin contaminar compras OC) y, en la misma operación, las etiquetas (Caja Principal e Interiores, o etiquetas de unidad si son unidades sueltas).</p>
-            <button type="submit" class="btn btn-primary btn-large" id="reg-btn-submit">GUARDAR REGULARIZACIÓN Y ETIQUETAS <i class="ph ph-check-circle"></i></button>
+            <button type="submit" class="btn btn-primary btn-large" id="reg-btn-submit">Guardar regularización y etiquetas <i class="ph ph-check-circle"></i></button>
           </div>
         </form>
       </div>
@@ -912,7 +906,7 @@
     });
     const suelta = estadoCajaFisica === 'SUELTA';
     if ($('reg-grupo-uint')) $('reg-grupo-uint').hidden = suelta;
-    if ($('reg-lbl-cantidad')) $('reg-lbl-cantidad').textContent = suelta ? 'CANTIDAD DE UNIDADES SUELTAS (U.)' : 'CANTIDAD CONTADA EN LA CAJA (U.)';
+    if ($('reg-lbl-cantidad')) $('reg-lbl-cantidad').textContent = suelta ? 'CANTIDAD DE UNIDADES SUELTAS (U.)' : 'Unidades contadas en la caja';
     if ($('reg-hint-cantidad')) $('reg-hint-cantidad').textContent = suelta ? 'Cuenta las unidades que no tienen caja propia: se imprime una etiqueta de unidad por cada una.' : 'Ingresa las unidades reales contadas en esta caja física.';
   }
 
@@ -1645,7 +1639,7 @@
       toast('Error al regularizar', (err && err.message) || String(err), 'error');
     } finally {
       guardando = false;
-      if (btn) { btn.disabled = false; btn.innerHTML = txtOrig || 'GUARDAR REGULARIZACIÓN Y ETIQUETAS <i class="ph ph-check-circle"></i>'; }
+      if (btn) { btn.disabled = false; btn.innerHTML = txtOrig || 'Guardar regularización y etiquetas <i class="ph ph-check-circle"></i>'; }
     }
   }
 

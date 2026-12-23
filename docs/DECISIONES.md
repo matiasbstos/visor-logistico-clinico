@@ -2857,3 +2857,15 @@ Pedido del usuario (12-12): descargar el contable y el disponible en Excel, mand
 - **No se fusionó ni eliminó ninguna pantalla**, y los enlaces `#view-…` siguen iguales. Usuarios pasó a «Más opciones». «Directorio» (errores y códigos) se llama ahora «Errores y códigos», para no confundirlo con Proveedores.
 - `menu-lateral.js` sigue apagado; este archivo no mueve nada en la página y, si no carga, los grupos quedan abiertos.
 - **Descartado por ahora:** fusionar pantallas parecidas y renombrar opciones (propuestas de Face y Penny); requiere decisión de Matías.
+
+## 4.403 Identidad en las secciones que faltaban e Informes con datos reales (v21.371)
+
+- **Pedido (Matías, 22-12-2026):** recorrer cada sección, terminar la identidad nueva, corregir lo corrido, revisar funciones y dejar un informe de mejoras. Repartido con Antigravity: él toma Bandejas, Oxígeno, Bodegas, Fotos, Tags, Usuarios, Configuración, Equipo de agentes y Catálogo (rama `feat/identidad-antigravity`); el resto va aquí.
+- **Medido:** 45 vistas a 1366 y 390 px. Sin botones corridos; sí letra de 10 a 12 px, mayúsculas forzadas, seis estilos de pestañas, páginas angostas y «¿Cómo se usa?» encima del título.
+- **Ahora:** una sola forma de pestañas (la de Correos), letra de 14 px o más (13,5 en marcas cortas), mismo ancho y margen, y rojo solo para lo que está mal. En teléfono, la ayuda va al lado del título. Todo en `identidad-vistas.css`; las etiquetas impresas no se tocan.
+- **La ayuda no desaparece** al redibujarse una pantalla (`manual.js` vigila la raíz de la vista).
+- **Informes, contenido inventado retirado:** al pie había un «Análisis predictivo» fijo, con un ahorro de $845.000, el lote V-1123 y la OC 2024-91. Nada venía de la bodega.
+- **Informes, movimientos:** toda cantidad salía con «+», también las entregas. Usa el mismo cálculo que Historial, y el tipo va en palabras. Vale también para Excel y PDF.
+- **Informes, vencimientos:** en Chile la fecha salía un día antes. Se muestran solo lotes con unidades: vencido, por vencer (6 meses) o vigente.
+- **«Plan de Mitigación IA» retirado:** contaba solo el tipo antiguo «salida» y podía decir «Stock seguro» de productos que se entregan por acta o solicitud. El botón «Qué comprar» abre Tendencias. `calculateBurnRate` usa ahora `SAR_Mov.consumoDe`.
+- Pruebas: `tests/informes.js`.

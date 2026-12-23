@@ -2994,5 +2994,16 @@ Pedido del usuario (12-12): descargar el contable y el disponible en Excel, mand
 - **Cómo lo hacen otros** (investigación con Gemini, fuentes en la conversación): el stock se suma por código interno; los nombres de proveedor van en una tabla de equivalencias; lo dudoso lo decide una persona y esa decisión se recuerda. Un número distinto nunca se junta solo.
 - **Ahora (`nombres-parecidos.js`):** compara medida, envase, marca y tipo. Medida o talla distinta: otro producto. Otra marca, otro envase o «estéril» en uno solo: alternativa, no el mismo.
 - **La persona decide** en Inicio: «Es el mismo» suma el stock, «No es» no vuelve a preguntar, y se puede deshacer. No une fichas ni mueve stock.
-- **Envíos a la bodega de la Corporación:** en las alertas de Inicio ya no cuentan como uso. La proyección de compra **no** cambió: queda por decidir.
+- **Envíos a la bodega de la Corporación:** en las alertas de Inicio ya no cuentan como uso. La proyección de compra se decidió después: 4.417.
 - **Sin cambios de reglas:** las decisiones van en `Contadores`.
+
+## 4.417 La proyección de compra cuenta solo lo que usa el SAR (v21.378)
+
+- **Pedido (23-12-2026):** «solamente lo que usa el SAR». Lo que se manda a la bodega de la Corporación o a otro centro, de paso o por una emergencia, no es consumo del SAR.
+- **Cómo se reconoce (`movimientos.js`, `paraQuien`):** un acta de entrega es para otro centro (`CENTRO`) o para la bodega de la Corporación (`CORPO`), salvo que diga SAR. Solicitudes, bandejas y conteos de punto de uso son del SAR. Las anulaciones y ediciones de actas siguen al centro del acta.
+- **Dónde cambia:** Tendencias y su Excel, «Se acaban pronto», cuánto alcanza en Existencias y las compras sugeridas en Informes. En Tendencias se puede elegir «Todas las salidas», y lo entregado a otros siempre se ve aparte.
+- **«Sin stock» en Inicio:** lo que se entregó completo a otros centros pasa a «Entregados a otros», salvo que tenga un mínimo definido. En producción, los 3 que quedaban en «Faltan» (mouse, carrete alargador y zapatilla) eran entregas a otros centros.
+- **Corregido:** «CENTRO:BODEGA CENTRAL CORPO», como se escribe hoy, no se reconocía como la Corporación.
+- **A tener en cuenta:** casi todo el historial son actas a otros centros (89 productos con salidas en 90 días, 11 con uso del SAR). La proyección será baja hasta que el uso propio se registre con solicitudes o punto de uso.
+- **Oxígeno:** con mala conexión, la copia local vacía se mostraba como «0 cilindros». Ahora sigue cargando, reintenta y, si no llega, lo dice.
+- El historial, el contable y el disponible no cambian.

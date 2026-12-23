@@ -278,7 +278,7 @@ const SAR_Utils = {
         logs.forEach(log => {
             if (log.insumoName !== insumoName) return;
             /* v21.371: antes contaba solo el tipo antiguo «salida»; las entregas, solicitudes y bandejas quedaban fuera y todo parecía estable */
-            const usado = window.SAR_Mov && window.SAR_Mov.consumoDe ? window.SAR_Mov.consumoDe(log) : (/^salida$/i.test(log.type || '') ? Number(log.quantity) || 0 : 0);
+            const usado = window.SAR_Mov && window.SAR_Mov.consumoSar ? window.SAR_Mov.consumoSar(log) : (/^salida$/i.test(log.type || '') ? Number(log.quantity) || 0 : 0);
             if (!usado) return;
             const d = SAR_Utils.parseDate(log.date);
             if (!d) return;

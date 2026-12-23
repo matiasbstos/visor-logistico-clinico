@@ -151,6 +151,18 @@
     const q = Math.abs(num(m.quantity));
     return CONSUMO_MAS.includes(m.type) ? q : -q;
   }
+  /** 4.417 · ¿Para quién salió? 'SAR' = lo usó el SAR (solicitudes, bandejas, punto de uso, o un acta a nombre del SAR); 'CORPO' = bodega de la
+   *  Corporación; 'CENTRO' = otro centro. Un acta de entrega es para otro centro. La proyección de compra cuenta solo 'SAR'. */
+  const DE_ACTA = ['ENTREGA_ACTA', 'ANULACION_ACTA', 'EDICION_ACTA'], sinPrefijo = (v) => String(v == null ? '' : v).replace(/^CENTRO:/, '').trim();
+  function centroDe(m) {
+    const con = [m.bodegaDestino, m.bodegaOrigen, m.dest, m.destination].find(v => String(v || '').startsWith('CENTRO:'));
+    return sinPrefijo(con || m.centro || (m.type === 'ENTREGA_ACTA' ? m.dest || m.destination || m.bodegaDestino : ''));
+  }
+  function paraQuien(m) {
+    if (!m || !DE_ACTA.includes(m.type)) return 'SAR';
+    const c = centroDe(m); return /^sar\b/i.test(c) ? 'SAR' : /^bodega (?:central )?corpo/i.test(c) ? 'CORPO' : 'CENTRO';
+  }
+  const consumoSar = (m) => paraQuien(m) === 'SAR' ? consumoDe(m) : 0;
   /** Clase del movimiento (ingreso, consumo, traspaso, ajuste, merma, prestamo, info); 'otro' si el tipo no está en el catálogo. */
   function clase(m) { const t = m && m.type; return Object.prototype.hasOwnProperty.call(tipos, t) ? tipos[t].clase : 'otro'; }
   function nombre(m) { const t = m && m.type; return Object.prototype.hasOwnProperty.call(tipos, t) ? tipos[t].nombre : String(t || 'Movimiento'); }
@@ -245,7 +257,7 @@
     return ref;
   }
 
-  const api = { registrar, armar, tipos, deltaDe, esConsumo, consumoDe, clase, nombre, porBodega, extremos, esFicticia, servicio, centro, bandeja, fichasPorNombre, FICTICIAS, PREFIJOS, EFECTOS, MAX_CAMPOS };
+  const api = { registrar, armar, tipos, deltaDe, esConsumo, consumoDe, paraQuien, centroDe, consumoSar, clase, nombre, porBodega, extremos, esFicticia, servicio, centro, bandeja, fichasPorNombre, FICTICIAS, PREFIJOS, EFECTOS, MAX_CAMPOS };
   window.SAR_Mov = api;
   if (typeof module !== 'undefined') module.exports = api;
 })(typeof window !== 'undefined' ? window : globalThis);

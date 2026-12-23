@@ -8562,6 +8562,8 @@ html.eqa-bloq{overflow:hidden}
 .tend-proy-res h4 { margin: 0 0 4px; }
 .tend-proy-res p { margin: 0; font-size: .9rem; }
 .tend-proy-res b { font-size: 1.15rem; color: var(--sar-orange-strong); }
+.tend-fuera { font-size: 14px; color: var(--sar-gray-600, #55617A); }
+small.tend-fuera { display: block; }
 .tend-cab { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 8px; }
 .tend-tabla .sal-fila { grid-template-columns: minmax(200px, 2.6fr) repeat(6, minmax(76px, 1fr)); }
 .tend-dur .sal-fila { grid-template-columns: minmax(200px, 2.4fr) repeat(3, minmax(90px, 1fr)); min-width: 0; }

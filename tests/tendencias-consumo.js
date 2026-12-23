@@ -35,6 +35,15 @@ t('consumo: suma salidas y conteos de ubicación, resta retornos, ignora merma y
   assert.strictEqual(T.filtrar(ms, { bodega: 'Bodega Central' }).filter(m => m.consumo).length, 2);
 });
 
+t('4.417: la proyección cuenta solo lo que usa el SAR; lo entregado a otros centros y a la Corporación queda aparte', () => {
+  const M = window.SAR_Mov, q = (x) => M.paraQuien(x);
+  assert.deepStrictEqual([q({ type: 'ENTREGA_ACTA', dest: 'UAPO' }), q({ type: 'ENTREGA_ACTA', bodegaDestino: 'CENTRO:BODEGA CENTRAL CORPO' }), q({ type: 'ENTREGA_ACTA', bodegaDestino: 'CENTRO:SAR Elsa Romo' }), q({ type: 'SALIDA_SOLICITUD' }), q({ type: 'CONSUMO_UBICACION' }), q({ type: 'ANULACION_ACTA', bodegaOrigen: 'CENTRO:BODEGA CENTRAL CORPO', bodegaDestino: 'Bodega Central' })], ['CENTRO', 'CORPO', 'SAR', 'SAR', 'SAR', 'CORPO']);
+  const g = (type, quantity, x) => mv({ type, insumoName: 'GASA', quantity, date: d(3), bodegaOrigen: 'Bodega Central', ...x });
+  const ms = [g('SALIDA_SOLICITUD', 50, { bodegaDestino: 'SERVICIO:Box' }), g('ENTREGA_ACTA', 450, { bodegaDestino: 'CENTRO:BODEGA CENTRAL CORPO' }), g('ENTREGA_ACTA', 30, { dest: 'UAPO' }), g('ANULACION_ACTA', 10, { bodegaOrigen: 'CENTRO:UAPO', bodegaDestino: 'Bodega Central' })];
+  const o = { dias: 30, horizonte: 30, seguridadDias: 0 }, s = T.tabla(ms, new Map(), new Map(), { ...o, quien: 'SAR' })[0], a = T.tabla(ms, new Map(), new Map(), { ...o, quien: 'TODO' })[0];
+  assert.deepStrictEqual([s.consumo, s.fuera, s.sugerido], [50, 470, 50]); assert.deepStrictEqual([a.consumo, a.fuera, a.sugerido], [520, 470, 520]); assert.deepStrictEqual(T.fueraDe(ms), { centros: 20, corpo: 450 });
+});
+
 t('dura en promedio: carga → conteo en 0 = agotado; carga → carga = repuesto; dos cargas el mismo día cuentan como una', () => {
   const U = { ubicacion: 'ASE-M01', ubicacionRuta: 'Bodega Aseo · Mueble 1', insumoName: 'LIMPIADOR PISO' };
   const ms = [

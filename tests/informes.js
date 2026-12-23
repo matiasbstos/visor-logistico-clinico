@@ -13,10 +13,10 @@ t('una entrega sale con menos y con su nombre en palabras', () => { const f = fi
 t('un ingreso sale con más', () => { const f = fila.fila({ type: 'INGRESO_PROVEEDOR', quantity: 300, bodegaDestino: 'Central', insumoName: 'X' }); assert.strictEqual(f.cantidadTxt, '+300'); });
 t('un traspaso entre bodegas no suma ni resta', () => { const f = fila.fila({ type: 'TRASPASO', quantity: 10, bodegaOrigen: 'Central', bodegaDestino: 'Transitoria', insumoName: 'X' }); assert.strictEqual(f.cantidadTxt, '10'); });
 t('la fecha de vencimiento no se corre un día', () => { assert.strictEqual(fila.vence('2027-07-10').getDate(), 10); assert.strictEqual(fila.vence(''), null); assert.strictEqual(fila.vence('sin fecha'), null); });
-t('el ritmo de uso cuenta las entregas, no solo el tipo antiguo', () => {
+t('el ritmo de uso cuenta las salidas del SAR, no solo el tipo antiguo; lo entregado a otros centros no (4.417)', () => {
   const c = trozo('calculateBurnRate: (', 'predictStockDepletion:').replace(/^calculateBurnRate:/, 'return').replace(/,\s*$/, ';'); const SAR_Utils = { parseDate: (v) => new Date(v) };
   const f = new Function('SAR_Utils', c)(SAR_Utils), hoy = new Date().toISOString(), m = (type) => ({ insumoName: 'GASA', type, quantity: 60, date: hoy });
-  assert.ok(f('GASA', [m('ENTREGA_ACTA')]) > 0, 'ENTREGA_ACTA'); assert.ok(f('GASA', [m('SALIDA_SOLICITUD')]) > 0, 'SALIDA_SOLICITUD'); assert.strictEqual(f('GASA', [m('INGRESO_PROVEEDOR')]), 0); });
+  assert.strictEqual(f('GASA', [m('ENTREGA_ACTA')]), 0, 'ENTREGA_ACTA'); assert.ok(f('GASA', [m('CONSUMO_UBICACION')]) > 0, 'CONSUMO_UBICACION'); assert.ok(f('GASA', [m('SALIDA_SOLICITUD')]) > 0, 'SALIDA_SOLICITUD'); assert.strictEqual(f('GASA', [m('INGRESO_PROVEEDOR')]), 0); });
 t('sin datos de ejemplo en Informes', () => { ['V-1123', '845.000', '2024-91', 'cirugías electivas', 'btn-ia-report-detail'].forEach(x => { assert.ok(!html.includes(x), x); assert.ok(!js.includes(x), 'script.js ' + x); }); assert.ok(html.includes('btn-informes-comprar') && js.includes('btn-informes-comprar')); });
 t('las etiquetas impresas siguen fuera de los estilos nuevos', () => { const b = css.slice(css.indexOf('SECCIONES PENDIENTES (v21.371)')); ['.bu-lp-card', '.am-thermal', '.ubi-etq', '.precinto'].forEach(x => assert.ok(!b.includes(x), x)); });
 console.log(`\n${ok} ok, ${mal} con falla`); process.exit(mal ? 1 : 0);

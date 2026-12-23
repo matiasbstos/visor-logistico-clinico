@@ -358,6 +358,7 @@
             vistaPrincipal: 'view-tendencias', vistas: ['view-tendencias'],
             pasos: [
                 { t: 'Elige el período', x: 'En Consumo e informes → Tendencias de consumo: 30, 60 o 90 días. Puedes filtrar por bodega o lugar.' },
+                { t: 'Qué se cuenta', x: 'Solo lo que usa el SAR. Lo entregado a otros centros o a la Corporación aparece aparte y no aumenta la compra. Para incluirlo, elige «Todas las salidas».' },
                 { t: 'Mira el producto', x: 'Muestra el uso diario, los días que alcanza y cuánto comprar.' },
                 { t: 'Baja el Excel', x: '«Exportar a Excel» trae la tabla completa. En Auditoría → Disponible hay otro con Contable y Disponible.' }
             ]

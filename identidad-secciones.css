@@ -1,0 +1,1230 @@
+/* ==========================================================================
+   IDENTIDAD VISUAL EN 9 SECCIONES (v21.370) — docs/IDENTIDAD_VISUAL.md
+   Secciones cubiertas: Bandejas de turno (#view-bandejas), Oxígeno portátil
+   (#view-oxigeno), Bodegas (#view-bodegas), Fotos de productos (#view-fotos),
+   Tags de conteo (#view-tags-conteo), Usuarios (#view-usuarios), Configuración
+   (#view-configuracion), Equipo de agentes (#view-equipo-agentes) y Catálogo
+   de insumos (#view-erp-adquisiciones).
+   Solo presentación: no modifica lógica de stock ni estilos de etiquetas
+   impresas (.ubi-etq, .bu-lp-card, .am-thermal, .precinto).
+   ========================================================================== */
+
+/* ---------- 0. Base común de las 9 secciones ---------- */
+#view-bandejas,
+#view-oxigeno,
+#view-bodegas,
+#view-fotos,
+#view-tags-conteo,
+#view-usuarios,
+#view-configuracion,
+#view-equipo-agentes,
+#view-erp-adquisiciones {
+  scroll-margin-top: 84px;
+}
+
+#view-bandejas .card,
+#view-oxigeno .card,
+#view-bodegas .card,
+#view-fotos .card,
+#view-tags-conteo .card,
+#view-usuarios .card,
+#view-configuracion .card,
+#view-equipo-agentes .card,
+#view-erp-adquisiciones .card,
+#view-erp-adquisiciones .erp-card,
+#view-erp-adquisiciones .erp-filter-bar {
+  background: #fff;
+  border: var(--et-borde);
+  border-radius: var(--et-forma);
+  box-shadow: var(--et-sombra);
+}
+
+/* Sin mayúsculas forzadas ni letras menores a 14 px (respetando vistas previas de etiquetas impresas) */
+:is(#view-bandejas, #view-oxigeno, #view-bodegas, #view-fotos, #view-tags-conteo, #view-usuarios, #view-configuracion, #view-equipo-agentes, #view-erp-adquisiciones) :is(h1, h2, h3, h4, th, label, .form-label, .card-title, .badge, .erp-kpi-card__label) {
+  text-transform: none !important;
+  letter-spacing: 0 !important;
+}
+
+:is(#view-bandejas, #view-oxigeno, #view-bodegas, #view-fotos, #view-tags-conteo, #view-usuarios, #view-configuracion, #view-equipo-agentes, #view-erp-adquisiciones) :is(p, small, .sub-text, .text-muted, .act-hint, .form-label, td, th):not(.ubi-etq *):not(.ubi-etq) {
+  font-size: max(14px, 1em);
+}
+
+:is(#view-bandejas, #view-oxigeno, #view-bodegas, #view-fotos, #view-tags-conteo, #view-usuarios, #view-configuracion, #view-equipo-agentes, #view-erp-adquisiciones) small:not(.ubi-etq *):not(.ubi-etq),
+:is(#view-bandejas, #view-oxigeno, #view-bodegas, #view-fotos, #view-tags-conteo, #view-usuarios, #view-configuracion, #view-equipo-agentes, #view-erp-adquisiciones) .sub-text,
+:is(#view-bandejas, #view-oxigeno, #view-bodegas, #view-fotos, #view-tags-conteo, #view-usuarios, #view-configuracion, #view-equipo-agentes, #view-erp-adquisiciones) .act-hint {
+  font-size: 14px !important;
+  line-height: 1.45;
+  color: var(--et-gris);
+}
+
+/* ---------- 1. Un solo tipo de pestañas (igual a .cb-tabs de Correos por atender) ---------- */
+#view-bandejas .bandejas-tabs,
+#view-oxigeno .oxi-tabs,
+#view-fotos .fv-tabs,
+#view-configuracion .config-tabs {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 6px;
+  border-bottom: 0 !important;
+  padding: 0 !important;
+  margin: 0 0 16px !important;
+  background: transparent;
+}
+
+#view-bandejas .bandejas-tabs > button,
+#view-oxigeno .oxi-tabs .oxi-tab,
+#view-fotos .fv-tabs > button[data-tab],
+#view-configuracion .config-tabs .config-tab {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 8px;
+  min-height: 44px;
+  padding: 6px 14px !important;
+  border: 1px solid #C3CEE0 !important;
+  border-radius: var(--et-forma-s) !important;
+  background: #fff !important;
+  color: var(--sar-blue) !important;
+  font-size: 15px !important;
+  font-weight: 600 !important;
+  line-height: 1.2;
+  text-transform: none !important;
+  letter-spacing: 0 !important;
+  cursor: pointer;
+  box-shadow: none !important;
+  transform: none !important;
+  transition: background-color .15s, border-color .15s, color .15s;
+}
+
+#view-bandejas .bandejas-tabs > button:hover,
+#view-oxigeno .oxi-tabs .oxi-tab:hover,
+#view-fotos .fv-tabs > button[data-tab]:hover,
+#view-configuracion .config-tabs .config-tab:hover {
+  background: var(--et-celeste) !important;
+  border-color: var(--sar-blue) !important;
+}
+
+#view-bandejas .bandejas-tabs > button.btn-primary,
+#view-bandejas .bandejas-tabs > button.active,
+#view-bandejas .bandejas-tabs > button[aria-selected="true"],
+#view-oxigeno .oxi-tabs .oxi-tab.on,
+#view-oxigeno .oxi-tabs .oxi-tab[aria-selected="true"],
+#view-fotos .fv-tabs > button[data-tab].on,
+#view-fotos .fv-tabs > button[data-tab][aria-selected="true"],
+#view-configuracion .config-tabs .config-tab.active,
+#view-configuracion .config-tabs .config-tab[aria-selected="true"] {
+  background: var(--sar-blue) !important;
+  border-color: var(--sar-blue) !important;
+  color: #fff !important;
+}
+
+#view-fotos .fv-tabs .fv-rec {
+  margin-left: auto;
+  min-height: 44px;
+  font-size: 14.5px;
+}
+
+/* ---------- 2. Bandejas de turno (#view-bandejas) ---------- */
+#view-bandejas .tray-flow-card {
+  padding: 18px 20px !important;
+  margin-bottom: 18px !important;
+}
+
+#view-bandejas .erp-flow-topology__header {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px 16px;
+  margin-bottom: 14px;
+}
+
+#view-bandejas .erp-flow-shield-badge {
+  width: 32px;
+  height: 32px;
+  border-radius: var(--et-forma-s);
+  background: var(--et-celeste) !important;
+  color: var(--sar-blue) !important;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  font-size: 16px;
+  box-shadow: none !important;
+}
+
+#view-bandejas .erp-flow-filter-group {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+}
+
+#view-bandejas .bandeja-flow-filter-btn {
+  min-height: 40px;
+  padding: 6px 14px !important;
+  border: 1px solid #C3CEE0 !important;
+  border-radius: var(--et-forma-s) !important;
+  background: #fff !important;
+  color: var(--sar-blue) !important;
+  font-size: 14.5px !important;
+  font-weight: 600 !important;
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  box-shadow: none !important;
+}
+
+#view-bandejas .bandeja-flow-filter-btn.erp-btn--primary,
+#view-bandejas .bandeja-flow-filter-btn[aria-pressed="true"] {
+  background: var(--sar-blue) !important;
+  border-color: var(--sar-blue) !important;
+  color: #fff !important;
+}
+
+#view-bandejas .bandeja-flow-filter-btn .erp-dot,
+#view-bandejas #bandejas-flow-summary-bar .erp-dot {
+  display: none;
+}
+
+/* Quitar flechas punteadas y colores sueltos de las 4 etapas */
+#view-bandejas .erp-node-flow-canvas {
+  display: grid;
+  grid-template-columns: repeat(4, minmax(0, 1fr));
+  gap: 14px;
+  padding: 4px 0 8px;
+  overflow-x: visible;
+}
+
+#view-bandejas .erp-flow-stage {
+  background: #F8FAFC !important;
+  border: var(--et-borde) !important;
+  border-radius: var(--et-forma) !important;
+  box-shadow: none !important;
+  padding: 14px !important;
+  min-height: 160px;
+}
+
+#view-bandejas .erp-flow-stage::before,
+#view-bandejas .erp-flow-stage::after {
+  display: none !important;
+  content: none !important;
+}
+
+#view-bandejas .erp-flow-stage__header {
+  border-bottom: 1px solid var(--et-linea) !important;
+  padding-bottom: 10px;
+  align-items: flex-start;
+  gap: 8px;
+}
+
+#view-bandejas .erp-flow-stage__pill {
+  font-size: 15px !important;
+  font-weight: 700 !important;
+  color: var(--et-tinta) !important;
+  text-transform: none !important;
+  letter-spacing: 0 !important;
+  align-items: flex-start;
+  gap: 10px;
+}
+
+#view-bandejas .erp-flow-stage__icon {
+  flex: none;
+  width: 32px;
+  height: 32px;
+  border-radius: var(--et-forma-s);
+  background: var(--et-celeste) !important;
+  color: var(--sar-blue) !important;
+  font-size: 16px;
+}
+
+#view-bandejas .erp-flow-stage__sub {
+  font-size: 14px !important;
+  font-weight: 400 !important;
+  color: var(--et-gris) !important;
+  margin-top: 2px;
+}
+
+#view-bandejas .kanban-col__counter {
+  min-width: 28px;
+  height: 28px;
+  padding: 0 8px;
+  border-radius: 5px;
+  background: var(--et-celeste) !important;
+  color: var(--sar-blue) !important;
+  font-family: var(--et-cifra);
+  font-size: 17px !important;
+  font-weight: 700;
+}
+
+#view-bandejas .kanban-empty-slot {
+  font-size: 14px !important;
+  color: var(--et-gris) !important;
+  padding: 16px 8px !important;
+  border-radius: var(--et-forma-s);
+  background: #fff;
+  border: 1px solid var(--et-linea);
+}
+
+#view-bandejas .erp-flow-node-card {
+  background: #fff;
+  border: var(--et-borde);
+  border-left: 3px solid var(--sar-blue);
+  border-radius: var(--et-forma-s);
+  padding: 10px 12px;
+  font-size: 14px;
+}
+
+#view-bandejas .erp-flow-node-card--alert {
+  border-left-color: var(--et-rojo);
+}
+
+#view-bandejas .erp-flow-node-card__code,
+#view-bandejas .erp-flow-node-card__title {
+  font-size: 14.5px !important;
+  color: var(--et-tinta);
+}
+
+#view-bandejas .tray-flow-summary {
+  margin-top: 14px;
+  padding: 12px 14px;
+  border-top: 1px solid var(--et-linea);
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: space-between;
+  align-items: center;
+  gap: 10px 18px;
+  font-size: 14px !important;
+  color: var(--et-gris);
+}
+
+#view-bandejas .tray-flow-summary__stats {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px 18px;
+  color: var(--et-tinta);
+}
+
+#view-bandejas .tray-enf-row {
+  display: flex;
+  gap: 8px;
+  align-items: stretch;
+  flex-wrap: wrap;
+}
+
+#view-bandejas .tray-enf-row select {
+  flex: 1 1 220px;
+  min-height: 44px;
+}
+
+#view-bandejas #btn-crear-reemplazo-modal {
+  min-height: 44px;
+  padding: 6px 14px !important;
+  white-space: nowrap;
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+}
+
+@media (max-width: 1120px) {
+  #view-bandejas .erp-node-flow-canvas {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+}
+
+/* ---------- 3. Oxígeno portátil (#view-oxigeno) ---------- */
+#view-oxigeno .oxi-cards {
+  display: grid;
+  grid-template-columns: repeat(6, minmax(0, 1fr));
+  gap: 10px;
+  margin: 0 0 16px;
+}
+
+#view-oxigeno .oxi-card {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  justify-content: space-between;
+  gap: 6px;
+  min-height: 82px;
+  padding: 12px 14px !important;
+  background: #fff !important;
+  border: var(--et-borde) !important;
+  border-left: var(--et-borde) !important;
+  border-top: var(--et-borde) !important;
+  border-radius: var(--et-forma) !important;
+  box-shadow: var(--et-sombra) !important;
+  color: var(--et-tinta) !important;
+  text-align: left;
+  cursor: pointer;
+  transform: none !important;
+}
+
+#view-oxigeno .oxi-card:hover {
+  border-color: var(--sar-blue) !important;
+  background: #F6F8FC !important;
+}
+
+#view-oxigeno .oxi-card.on,
+#view-oxigeno .oxi-card.oxi-on {
+  background: var(--et-celeste) !important;
+  border-color: var(--sar-blue) !important;
+  color: var(--et-tinta) !important;
+}
+
+#view-oxigeno .oxi-card b {
+  font-family: var(--et-cifra);
+  font-size: 36px !important;
+  font-weight: 700;
+  line-height: 1;
+  color: inherit !important;
+}
+
+#view-oxigeno .oxi-card span {
+  font-size: 14.5px !important;
+  font-weight: 600;
+  line-height: 1.25;
+  color: var(--et-gris) !important;
+}
+
+#view-oxigeno .oxi-card.on span,
+#view-oxigeno .oxi-card.oxi-on span {
+  color: var(--et-tinta) !important;
+}
+
+/* Rojo únicamente cuando hay balones fuera de servicio (> 0) */
+#view-oxigeno .oxi-card.oxi-card--alerta,
+#view-oxigeno .oxi-card.oxi-card--alerta:hover {
+  background: var(--et-rojo) !important;
+  border-color: var(--et-rojo) !important;
+  color: #fff !important;
+}
+
+#view-oxigeno .oxi-card.oxi-card--alerta span,
+#view-oxigeno .oxi-card.oxi-card--alerta b {
+  color: #fff !important;
+}
+
+#view-oxigeno .oxi-barra {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+  align-items: center;
+  margin-bottom: 14px;
+}
+
+#view-oxigeno .oxi-barra input,
+#view-oxigeno .oxi-barra select {
+  min-height: 44px;
+  font-size: 15px;
+}
+
+#view-oxigeno .oxi-cap {
+  min-height: 40px;
+  padding: 6px 12px;
+  border: 1px solid #C3CEE0;
+  border-radius: var(--et-forma-s);
+  background: #fff;
+  color: var(--sar-blue);
+  font-size: 14.5px;
+  font-weight: 600;
+}
+
+#view-oxigeno .oxi-cap.oxi-on {
+  background: var(--sar-blue);
+  border-color: var(--sar-blue);
+  color: #fff;
+}
+
+@media (max-width: 1120px) {
+  #view-oxigeno .oxi-cards {
+    grid-template-columns: repeat(3, minmax(0, 1fr));
+  }
+}
+
+/* ---------- 4. Bodegas (#view-bodegas) ---------- */
+#view-bodegas #ubi-root .ubi-card {
+  padding: 20px 22px !important;
+  border: var(--et-borde);
+  border-radius: var(--et-forma);
+  box-shadow: var(--et-sombra);
+}
+
+#view-bodegas .ubi-cab {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: space-between;
+  align-items: flex-start;
+  gap: 12px 16px;
+  margin-bottom: 16px;
+}
+
+#view-bodegas .ubi-cab h3 {
+  margin: 0 0 4px;
+  font-size: 18px;
+  font-weight: 700;
+  color: var(--et-tinta);
+}
+
+#view-bodegas .ubi-barra {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: flex-end;
+  gap: 12px;
+  margin-bottom: 16px;
+}
+
+#view-bodegas .ubi-barra .ubi-lab {
+  flex: 1 1 280px;
+  max-width: 420px;
+}
+
+#view-bodegas .ubi-lab {
+  display: flex;
+  flex-direction: column;
+  gap: 5px;
+  font-size: 14px !important;
+  font-weight: 600;
+  color: var(--et-tinta);
+  margin: 0;
+}
+
+#view-bodegas .ubi-lab .form-control {
+  min-height: 44px;
+  font-size: 15px;
+}
+
+#view-bodegas .ubi-zona {
+  display: grid;
+  grid-template-columns: minmax(220px, 1.4fr) minmax(200px, 1fr) auto;
+  gap: 10px 14px;
+  align-items: end;
+  padding: 16px 18px !important;
+  margin: 0 0 16px !important;
+  background: #F6F8FC !important;
+  border: 1px solid #D3DCEA !important;
+  border-radius: var(--et-forma) !important;
+}
+
+#view-bodegas .ubi-zona > strong,
+#view-bodegas .ubi-zona > small {
+  grid-column: 1 / -1;
+}
+
+#view-bodegas .ubi-zona > strong {
+  font-size: 15.5px;
+  color: var(--et-tinta);
+}
+
+#view-bodegas .ubi-zona > button {
+  min-height: 44px;
+  white-space: nowrap;
+}
+
+#view-bodegas .ubi-pre {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: flex-end;
+  gap: 10px 14px;
+  padding: 14px 16px;
+  margin-bottom: 14px;
+  background: #F8FAFC;
+  border: 1px solid var(--et-linea);
+  border-radius: var(--et-forma-s);
+}
+
+#view-bodegas .ubi-pre .ubi-lab {
+  flex: 0 1 220px;
+}
+
+#view-bodegas .ubi-pre #ubi-pre-ok {
+  min-height: 44px;
+}
+
+#view-bodegas .ubi-pre > small {
+  flex: 1 0 100%;
+  margin-top: 2px;
+}
+
+#view-bodegas .ubi-nuevo {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(130px, 1fr));
+  gap: 10px 12px;
+  align-items: end;
+  padding: 16px;
+  margin-bottom: 14px;
+  background: #F8FAFC;
+  border: 1px solid var(--et-linea);
+  border-radius: var(--et-forma-s);
+}
+
+#view-bodegas .ubi-nuevo > strong,
+#view-bodegas .ubi-nuevo > small {
+  grid-column: 1 / -1;
+}
+
+#view-bodegas .ubi-herr {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  padding-top: 10px;
+  border-top: 1px solid var(--et-linea);
+  font-size: 14.5px;
+  color: var(--et-gris);
+}
+
+#view-bodegas #bodegas-cards-container {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(260px, 1fr));
+  gap: 14px;
+}
+
+#view-bodegas .bod-card {
+  padding: 16px 18px !important;
+  border: var(--et-borde) !important;
+  border-top: 3px solid var(--sar-blue) !important;
+  border-radius: var(--et-forma) !important;
+  box-shadow: var(--et-sombra) !important;
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+
+#view-bodegas .bod-card--recepcion {
+  border-top-color: #B45309 !important;
+}
+
+#view-bodegas .bod-card--archivada {
+  opacity: .72;
+  border-top-color: #94A3B8 !important;
+}
+
+#view-bodegas .bod-card__tipo {
+  font-size: 14px;
+  font-weight: 600;
+  color: var(--et-gris);
+}
+
+#view-bodegas .bod-card--recepcion .bod-card__tipo {
+  color: #9A3412;
+}
+
+#view-bodegas .bod-card__nombre {
+  font-size: 19px;
+  font-weight: 700;
+  color: var(--et-tinta);
+  line-height: 1.25;
+}
+
+#view-bodegas .bod-card__pie {
+  margin-top: auto;
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  gap: 8px;
+  font-size: 14px;
+  color: var(--et-gris);
+}
+
+#view-bodegas .bod-card-add {
+  min-height: 120px;
+  border: 2px dashed #B9C6DB !important;
+  background: transparent !important;
+  box-shadow: none !important;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  cursor: pointer;
+  color: var(--sar-blue);
+  font-size: 15px;
+  font-weight: 600;
+  gap: 8px;
+}
+
+#view-bodegas .bod-card-add:hover {
+  background: var(--et-celeste) !important;
+  border-color: var(--sar-blue) !important;
+}
+
+/* ---------- 5. Fotos de productos (#view-fotos) ---------- */
+#view-fotos .fv-cab h2 {
+  font-size: 22px;
+  font-weight: 700;
+  color: var(--et-tinta);
+  margin: 0 0 4px;
+}
+
+#view-fotos .fv-h {
+  font-size: 16px !important;
+  font-weight: 700 !important;
+  color: var(--et-tinta) !important;
+  text-transform: none !important;
+  letter-spacing: 0 !important;
+  margin: 18px 0 12px !important;
+}
+
+#view-fotos .fv-links {
+  display: grid !important;
+  grid-template-columns: repeat(auto-fill, minmax(360px, 1fr)) !important;
+  gap: 14px !important;
+  margin-bottom: 22px;
+}
+
+#view-fotos .fv-link {
+  display: grid !important;
+  grid-template-columns: 48px minmax(0, 1fr) !important;
+  grid-template-areas:
+    "ico txt"
+    "acc acc" !important;
+  gap: 12px 14px !important;
+  align-items: start !important;
+  padding: 16px 18px !important;
+  background: #fff !important;
+  border: var(--et-borde) !important;
+  border-radius: var(--et-forma) !important;
+  box-shadow: var(--et-sombra) !important;
+}
+
+#view-fotos .fv-link > img {
+  grid-area: ico;
+  width: 48px;
+  height: 48px;
+  border-radius: var(--et-forma-s);
+}
+
+#view-fotos .fv-link-t {
+  grid-area: txt;
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  min-width: 0;
+}
+
+#view-fotos .fv-link-t b {
+  font-size: 16px;
+  font-weight: 700;
+  color: var(--et-tinta);
+}
+
+#view-fotos .fv-link-t small {
+  font-size: 14px !important;
+  line-height: 1.4;
+  color: var(--et-gris);
+}
+
+#view-fotos .fv-link-t input.form-control {
+  margin-top: 6px;
+  min-height: 40px;
+  font-size: 14px !important;
+  width: 100%;
+  box-sizing: border-box;
+}
+
+#view-fotos .fv-link-b {
+  grid-area: acc;
+  display: flex !important;
+  flex-direction: row !important;
+  gap: 8px !important;
+  justify-content: flex-end;
+  padding-top: 10px;
+  border-top: 1px solid var(--et-linea);
+}
+
+#view-fotos .fv-link-b .btn {
+  flex: 1 1 0;
+  min-height: 42px;
+  justify-content: center;
+  font-size: 14.5px;
+}
+
+#view-fotos .fv-barra {
+  margin-bottom: 12px;
+}
+
+#view-fotos .fv-barra input {
+  min-height: 44px;
+  font-size: 15px;
+  max-width: 460px;
+}
+
+#view-fotos .fv-chips {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+  margin-bottom: 16px;
+}
+
+#view-fotos .fv-chips .ft-chip {
+  min-height: 40px;
+  padding: 6px 12px;
+  border: 1px solid #C3CEE0;
+  border-radius: var(--et-forma-s) !important;
+  background: #fff;
+  color: var(--sar-blue);
+  font-size: 14.5px !important;
+  font-weight: 600;
+  cursor: pointer;
+}
+
+#view-fotos .fv-chips .ft-chip.on {
+  background: var(--sar-blue);
+  border-color: var(--sar-blue);
+  color: #fff;
+}
+
+#view-fotos .fv-grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(290px, 1fr));
+  gap: 14px;
+}
+
+#view-fotos .fv-p {
+  padding: 14px 16px !important;
+  background: #fff;
+  border: var(--et-borde) !important;
+  border-radius: var(--et-forma) !important;
+  box-shadow: var(--et-sombra);
+}
+
+#view-fotos .fv-txt b {
+  font-size: 15px;
+  color: var(--et-tinta);
+}
+
+#view-fotos .fv-txt small,
+#view-fotos .fv-f span,
+#view-fotos .fv-est {
+  font-size: 14px !important;
+}
+
+#view-fotos .fv-p > .btn {
+  min-height: 42px;
+  font-size: 14.5px;
+}
+
+/* ---------- 6. Tags de conteo (#view-tags-conteo) ---------- */
+#view-tags-conteo .dashboard-container {
+  padding: 16px 24px 32px;
+}
+
+#view-tags-conteo .tg {
+  display: flex;
+  flex-direction: column;
+  gap: 16px;
+}
+
+#view-tags-conteo .tg-grid {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 16px;
+  margin: 0 !important;
+}
+
+#view-tags-conteo .tg-res,
+#view-tags-conteo .tg-cred,
+#view-tags-conteo .tg-panel-tabla {
+  background: #fff !important;
+  border: var(--et-borde) !important;
+  border-radius: var(--et-forma) !important;
+  box-shadow: var(--et-sombra) !important;
+  padding: 20px 22px !important;
+  margin: 0 !important;
+}
+
+#view-tags-conteo .tg-res h3,
+#view-tags-conteo .tg-cred h3,
+#view-tags-conteo .tg-panel-tabla h3 {
+  font-size: 17px;
+  font-weight: 700;
+  color: var(--et-tinta);
+  margin: 0 0 8px !important;
+}
+
+#view-tags-conteo .tg-fila,
+#view-tags-conteo .tg-filtros {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: flex-end;
+  gap: 12px 14px !important;
+  margin-top: 12px;
+}
+
+#view-tags-conteo .tg-cred-form {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 12px 14px !important;
+  margin-top: 12px;
+}
+
+#view-tags-conteo .tg-cred-form label,
+#view-tags-conteo .tg-fila label,
+#view-tags-conteo .tg-filtros label {
+  display: flex;
+  flex-direction: column;
+  gap: 5px;
+  font-size: 14px !important;
+  font-weight: 600;
+  color: var(--et-tinta);
+  margin: 0;
+}
+
+#view-tags-conteo input.form-control,
+#view-tags-conteo select.form-control {
+  min-height: 44px;
+  font-size: 15px;
+  box-sizing: border-box;
+}
+
+#view-tags-conteo .btn {
+  min-height: 44px;
+}
+
+#view-tags-conteo #tg-bod-new {
+  height: auto !important;
+  min-height: 44px;
+}
+
+#view-tags-conteo .tg-tabla-wrap,
+#view-tags-conteo .table-responsive {
+  margin-top: 12px;
+  overflow-x: auto;
+}
+
+@media (max-width: 980px) {
+  #view-tags-conteo .tg-grid,
+  #view-tags-conteo .tg-cred-form {
+    grid-template-columns: 1fr;
+  }
+}
+
+/* ---------- 7. Usuarios (#view-usuarios) ---------- */
+#view-usuarios .form-card,
+#view-usuarios .table-card {
+  padding: 20px 22px !important;
+}
+
+#view-usuarios .search-input-wrapper {
+  min-width: 260px;
+}
+
+#view-usuarios .search-input-wrapper input {
+  width: 100%;
+  min-height: 42px;
+}
+
+#view-usuarios .usr-meta {
+  display: block;
+  margin-top: 3px;
+  font-size: 14px !important;
+  color: var(--et-gris);
+}
+
+#view-usuarios .select-editar-rol {
+  min-height: 40px;
+  padding: 6px 10px !important;
+  font-size: 14.5px !important;
+}
+
+#view-usuarios .usr-badge-antiguo {
+  display: inline-block;
+  margin-left: 6px;
+  padding: 2px 8px;
+  border-radius: 5px;
+  background: #FEF3C7;
+  color: #92400E;
+  font-size: 13.5px;
+  font-weight: 600;
+}
+
+/* ---------- 8. Configuración (#view-configuracion) ---------- */
+#view-configuracion .tab-content-item .card {
+  padding: 20px 22px !important;
+}
+
+#view-configuracion .cfg-riesgo-box {
+  background: #FEF2F2;
+  border: 1px solid #FECACA;
+  border-radius: var(--et-forma-s);
+  padding: 16px 18px;
+  margin-bottom: 18px;
+}
+
+#view-configuracion .cfg-riesgo-box h4 {
+  color: var(--et-rojo-t);
+  font-size: 16px;
+  font-weight: 700;
+  margin: 0 0 6px;
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+
+#view-configuracion .cfg-riesgo-box p {
+  margin: 0;
+  font-size: 14.5px;
+  color: #7F1D1D;
+}
+
+/* ---------- 9. Equipo de agentes (#view-equipo-agentes) ---------- */
+#view-equipo-agentes .eqa-wrap {
+  max-width: none;
+  padding: 0 !important;
+  color: var(--et-tinta);
+}
+
+#view-equipo-agentes .eqa-wrap :not(i),
+.eqa-panel,
+.eqa-panel :not(i) {
+  font-family: 'Barlow', system-ui, sans-serif !important;
+}
+
+#view-equipo-agentes .eqa-top {
+  margin-bottom: 16px;
+}
+
+#view-equipo-agentes .eqa-top h2 {
+  font-size: 22px;
+  font-weight: 700;
+  color: var(--et-tinta);
+  margin: 0 0 4px;
+}
+
+#view-equipo-agentes .eqa-sub,
+#view-equipo-agentes .eqa-resumen {
+  font-size: 14.5px !important;
+}
+
+#view-equipo-agentes .eqa-barra-fija {
+  position: sticky;
+  top: 76px;
+  z-index: 4;
+  background: #fff;
+  border: var(--et-borde);
+  border-radius: var(--et-forma);
+  box-shadow: var(--et-sombra);
+  padding: 14px 16px;
+  margin-bottom: 18px;
+}
+
+#view-equipo-agentes .eqa-busca label,
+#view-equipo-agentes .eqa-busca small {
+  font-size: 14.5px !important;
+}
+
+#view-equipo-agentes .eqa-chip {
+  min-height: 44px;
+  padding: 6px 14px;
+  border: 1px solid #C3CEE0;
+  border-radius: var(--et-forma-s) !important;
+  background: #fff;
+  color: var(--sar-blue);
+  font-size: 14.5px !important;
+  font-weight: 600;
+}
+
+#view-equipo-agentes .eqa-chip:hover {
+  background: var(--et-celeste);
+  border-color: var(--sar-blue);
+}
+
+#view-equipo-agentes .eqa-chip[aria-pressed="true"] {
+  background: var(--sar-blue);
+  border-color: var(--sar-blue);
+  color: #fff;
+}
+
+#view-equipo-agentes .eqa-sec h3 {
+  font-size: 17px;
+  color: var(--et-tinta);
+}
+
+#view-equipo-agentes .eqa-card {
+  border: var(--et-borde);
+  border-radius: var(--et-forma);
+  box-shadow: var(--et-sombra);
+  padding: 14px 16px;
+}
+
+#view-equipo-agentes .eqa-c-rol,
+#view-equipo-agentes .eqa-c-pide,
+#view-equipo-agentes .eqa-c-pie,
+#view-equipo-agentes .eqa-c-nom small {
+  font-size: 14px !important;
+}
+
+#view-equipo-agentes .eqa-modelo {
+  border-radius: 5px;
+  font-size: 13.5px;
+  padding: 2px 8px;
+}
+
+/* ---------- 10. Catálogo de insumos (#view-erp-adquisiciones) ---------- */
+body[data-view="view-erp-adquisiciones"] .topbar {
+  flex-wrap: nowrap !important;
+  min-height: 68px;
+}
+
+#view-erp-adquisiciones .erp-content {
+  padding: 16px 24px 32px !important;
+}
+
+#view-erp-adquisiciones .erp-kpi-card {
+  background: #fff !important;
+  border: var(--et-borde) !important;
+  border-radius: var(--et-forma) !important;
+  box-shadow: var(--et-sombra) !important;
+  padding: 16px 18px !important;
+  transform: none !important;
+}
+
+#view-erp-adquisiciones .erp-kpi-card::before,
+#view-erp-adquisiciones .erp-kpi-card__label::before {
+  display: none !important;
+}
+
+#view-erp-adquisiciones .erp-kpi-card__label {
+  font-size: 15px !important;
+  font-weight: 600 !important;
+  color: var(--et-tinta) !important;
+}
+
+#view-erp-adquisiciones .erp-kpi-card__value {
+  font-family: var(--et-cifra);
+  font-size: 40px !important;
+  line-height: 1;
+  color: var(--et-tinta);
+}
+
+#view-erp-adquisiciones .erp-kpi-card__meta {
+  font-size: 14px !important;
+  color: var(--et-gris) !important;
+}
+
+#view-erp-adquisiciones .erp-filter-bar {
+  padding: 12px 16px !important;
+  gap: 10px 14px;
+}
+
+#view-erp-adquisiciones .erp-filter-bar__label {
+  font-size: 14.5px !important;
+  font-weight: 600;
+  color: var(--et-gris);
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  margin-right: 4px;
+}
+
+#view-erp-adquisiciones .erp-kanban-filter-btn,
+#view-erp-adquisiciones .erp-flow-filter-btn {
+  min-height: 44px;
+  padding: 6px 14px !important;
+  border: 1px solid #C3CEE0 !important;
+  border-radius: var(--et-forma-s) !important;
+  background: #fff !important;
+  color: var(--sar-blue) !important;
+  font-size: 15px !important;
+  font-weight: 600 !important;
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  box-shadow: none !important;
+}
+
+#view-erp-adquisiciones .erp-kanban-filter-btn.erp-btn--primary,
+#view-erp-adquisiciones .erp-flow-filter-btn.erp-btn--primary {
+  background: var(--sar-blue) !important;
+  border-color: var(--sar-blue) !important;
+  color: #fff !important;
+}
+
+#view-erp-adquisiciones .kanban-col {
+  border: var(--et-borde) !important;
+  border-radius: var(--et-forma) !important;
+  box-shadow: var(--et-sombra);
+}
+
+#view-erp-adquisiciones .kanban-col__title {
+  font-size: 15px !important;
+  color: var(--et-tinta);
+}
+
+#view-erp-adquisiciones .kanban-card__title {
+  font-size: 14.5px !important;
+}
+
+#view-erp-adquisiciones .kanban-card__meta {
+  font-size: 14px !important;
+}
+
+/* ---------- 11. Teléfono (<= 768 px): 44 px táctil y sin aprietes ---------- */
+@media (max-width: 768px) {
+  :is(#view-bandejas, #view-oxigeno, #view-bodegas, #view-fotos, #view-tags-conteo, #view-usuarios, #view-configuracion, #view-equipo-agentes, #view-erp-adquisiciones) .dashboard-container {
+    padding: 12px 14px 28px !important;
+  }
+
+  :is(#view-bandejas, #view-oxigeno, #view-bodegas, #view-fotos, #view-tags-conteo, #view-usuarios, #view-configuracion, #view-equipo-agentes, #view-erp-adquisiciones) :is(button, .btn, .erp-btn, .ft-chip, .eqa-chip, .oxi-tab, .config-tab):not(.ubi-etq *) {
+    min-height: 44px !important;
+  }
+
+  #view-bandejas .bandejas-tabs,
+  #view-oxigeno .oxi-tabs,
+  #view-configuracion .config-tabs {
+    display: grid;
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    gap: 6px;
+  }
+
+  #view-fotos .fv-tabs {
+    display: grid;
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    gap: 6px;
+  }
+
+  #view-fotos .fv-tabs .fv-rec {
+    grid-column: 1 / -1;
+    margin-left: 0;
+    width: 100%;
+    justify-content: center;
+  }
+
+  #view-bandejas .erp-node-flow-canvas {
+    grid-template-columns: 1fr;
+  }
+
+  #view-oxigeno .oxi-cards {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+
+  #view-bodegas .ubi-zona {
+    grid-template-columns: 1fr;
+  }
+
+  #view-fotos .fv-links,
+  #view-fotos .fv-grid {
+    grid-template-columns: 1fr !important;
+  }
+
+  #view-equipo-agentes .eqa-barra-fija {
+    position: static;
+  }
+
+  #view-usuarios .search-input-wrapper {
+    min-width: 0;
+    width: 100%;
+  }
+}
+
+/* ---------- Oxígeno: cilindros que llegan y que se van (4.409) ---------- */
+.oxe { margin: 14px 0; padding: 16px 18px 18px; border-radius: var(--et-forma); background: var(--et-celeste); color: var(--et-tinta); } .oxe-cab { display: flex; flex-wrap: wrap; align-items: flex-start; justify-content: space-between; gap: 4px 16px; } .oxe-cab h4 { margin: 0; font-size: 18px; font-weight: 700; } .oxe-cab p { margin: 1px 0 0; font-size: 15px; color: var(--et-gris); } .oxe-tot { font-size: 17px; font-weight: 700; color: var(--sar-blue); }
+.oxe-datos { display: grid; grid-template-columns: repeat(auto-fit, minmax(180px, 1fr)); gap: 10px 14px; margin: 12px 0; } .oxe-datos :is(input, select) { min-height: 42px; }
+.oxe-cols { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 320px), 1fr)); gap: 14px; } .oxe-col { min-width: 0; padding: 12px 14px 4px; border-radius: var(--et-forma); background: #fff; } .oxe-col h5 { display: flex; align-items: center; gap: 7px; margin: 0 0 8px; font-size: 16.5px; font-weight: 700; } .oxe-col h5 i { color: var(--sar-blue); } .oxe-col h5 b { font-family: var(--et-cifra); font-size: 20px; color: var(--sar-blue); }
+.oxe-add { display: flex; gap: 8px; } .oxe-add input { flex: 1; min-width: 0; min-height: 46px; padding: 8px 12px; border: 1px solid #B9C6DB; border-radius: var(--et-forma-s); font-size: 17px; font-weight: 600; text-transform: uppercase; } .oxe-add input::placeholder { font-weight: 400; font-size: 15.5px; text-transform: none; } .oxe-add .btn { flex: none; min-height: 46px; margin: 0; }
+.oxe-rap { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; margin-top: 10px; font-size: 14.5px; color: var(--et-gris); } .oxe-rap button { min-height: 40px; padding: 4px 12px; border: 1px dashed #8FA3C4; border-radius: var(--et-forma-s); background: #fff; font: inherit; font-size: 15px; font-weight: 600; color: var(--sar-blue); cursor: pointer; } .oxe-rap button:hover { background: var(--et-celeste); }
+.oxe-col ul { list-style: none; margin: 8px 0 0; padding: 0; } .oxe-f { padding: 8px 0; border-top: 1px solid var(--et-linea); } .oxe-f1 { display: flex; flex-wrap: wrap; align-items: center; gap: 4px 10px; } .oxe-f1 b { flex: 1 1 110px; min-width: 0; font-size: 17px; letter-spacing: .2px; overflow-wrap: anywhere; } .oxe-f1 select { min-height: 40px; width: auto; padding: 4px 8px; font-size: 15px; border: 1px solid #B9C6DB; border-radius: var(--et-forma-s); background: #fff; } .cierre-box .oxe .oxe-f1 label { display: inline-flex; flex-direction: row; align-items: center; gap: 6px; min-height: 40px; margin: 0; font-size: 15px; font-weight: 500; } .cierre-box .oxe .oxe-f1 label input { flex: none; width: 20px; height: 20px; margin: 0; } .oxe-f1 button { width: 40px; height: 40px; border: 0; background: none; font-size: 22px; line-height: 1; color: var(--et-gris); cursor: pointer; }
+.oxe-f small { display: block; font-size: 14.5px; line-height: 1.3; color: var(--et-gris); } .oxe-f--nuevo small { color: var(--sar-blue); } .oxe-f--aviso small { color: #7A4F00; font-weight: 600; } .oxe-f--error small { color: var(--et-rojo-t); font-weight: 600; } .oxe-f--error b { color: var(--et-rojo-t); } .oxe-fin { margin: 4px 0 14px; font-size: 18px; } .oxe :is(input, select, button):focus-visible { outline: 3px solid var(--sar-green); outline-offset: 1px; }
+.oxe-corta { max-width: 560px; } @media (max-width: 600px) { .oxe { margin: 12px -6px; padding: 14px 12px; } .oxe-datos { grid-template-columns: repeat(2, minmax(0, 1fr)); } .oxe-datos label { min-width: 0; } .oxe-col { padding: 12px 10px 4px; } }
+.oxe-env { display: grid; grid-template-columns: auto minmax(160px, 1fr) minmax(140px, 1fr); align-items: end; gap: 6px 14px; margin: 0 0 14px; } .oxe-env > b { align-self: center; font-size: 16px; } .oxe-env :is(input, select) { min-height: 42px; } .oxe-env p { grid-column: 1 / -1; margin: 0; font-size: 14.5px; color: var(--et-gris); }
+.cierre-box .oxe .oxe-col h5 label { display: inline-flex; flex-direction: row; align-items: center; gap: 8px; margin: 0 0 0 auto; font-size: 14.5px; font-weight: 500; color: var(--et-gris); } .cierre-box .oxe .oxe-col h5 label input { width: 72px; min-height: 40px; margin: 0; padding: 4px 8px; font-size: 17px; font-weight: 700; text-align: center; } .oxe-cuadra { margin: 0 0 8px; font-size: 14.5px; font-weight: 600; } .oxe-cuadra:empty { display: none; } .oxe-cuadra--ok { color: #3F6B12; } .oxe-cuadra--mal { color: #7A4F00; }
+.oxe-e { display: flex; flex-wrap: wrap; gap: 6px; font-size: 14.5px; color: var(--et-tinta); } .oxe-e select { flex: 1 1 110px; width: auto; min-height: 40px; padding: 4px 8px; font-size: 15px; border: 1px solid #B9C6DB; border-radius: var(--et-forma-s); background: #fff; } @media (max-width: 600px) { .oxe-env { grid-template-columns: repeat(2, minmax(0, 1fr)); } .oxe-env > b { grid-column: 1 / -1; } .oxe-env label { min-width: 0; } }

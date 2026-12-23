@@ -184,7 +184,7 @@
         const v = vistaActual(), res = resolverPorVista(v), g = res.principal || res.relacionadas[0];
         const s = v && d.getElementById(v);
         if (!g || !s || s.querySelector('.man-btn')) return;
-        const b = d.createElement('button'); b.type = 'button'; b.className = 'man-btn';
+        const b = d.createElement('button'); b.type = 'button'; b.className = 'man-btn'; b.setAttribute('aria-label', '¿Cómo se usa?');
         b.title = res.principal ? ('Abre la guía: ' + res.principal.titulo) : 'Abre las guías de esta pantalla';
         b.innerHTML = '<i class="ph-bold ph-question"></i>¿Cómo se usa?';
         b.addEventListener('click', () => {
@@ -193,9 +193,20 @@
             else abrir(g.id, { vistaFiltro: v });
         });
         const f = d.createElement('div'); f.className = 'man-btnfila'; f.appendChild(b);
-        const t = s.querySelector('h1,h2,.page-title,.view-title');
-        const cab = s.classList.contains('idv') && t && t.closest ? t.closest('.page-header') : s.id === 'view-correos' && t && t.closest ? t.closest('.cb-cab') : null;   /* en el encabezado va al final: dentro del título lo empujaba al centro */
+        const t = s.querySelector('h1,h2,.page-title,.view-title'), idv = s.classList.contains('idv');
+        let cab = idv && t && t.closest ? t.closest('.page-header,.si-cab') : s.id === 'view-correos' && t && t.closest ? t.closest('.cb-cab') : null;   /* en el encabezado va al final: dentro del título lo empujaba al centro */
+        if (!cab && idv && t && t.closest && /^H[12]$/.test(t.tagName) && !t.closest('details,dialog,.modal')) {   /* título suelto: se arma el encabezado, para que el botón no quede encima */
+            const bajada = t.nextElementSibling, caja = d.createElement('div'); cab = d.createElement('div'); cab.className = 'page-header'; caja.className = 'page-title';
+            t.parentNode.insertBefore(cab, t); cab.appendChild(caja); caja.appendChild(t); if (bajada && bajada.tagName === 'P') caja.appendChild(bajada);
+        }
         if (cab) cab.appendChild(f); else if (t && t.parentNode) t.parentNode.insertBefore(f, t); else s.insertBefore(f, s.firstChild);
+        vigilar(s);
+    }
+    /* Las pantallas que se vuelven a dibujar borraban el botón hasta salir y entrar */
+    const vigiladas = new Set();
+    function vigilar(s) {
+        const raiz = s.querySelector('[id$="-root"],#si-bandeja,#si-pide'); if (!raiz || vigiladas.has(raiz) || typeof MutationObserver === 'undefined') return;
+        vigiladas.add(raiz); let t = null; new MutationObserver(() => { clearTimeout(t); t = setTimeout(botones, 60); }).observe(raiz, { childList: true });
     }
     function iniciar() {
         const q = d && d.getElementById ? d.getElementById('btn-ayuda') : null;

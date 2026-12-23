@@ -34,7 +34,10 @@
         'view-bandejas': 'bandeja turno carro',
         'view-oxigeno': 'oxigeno balon cilindro',
         'view-auditoria': 'auditoria registro cambios gobernanza',
-        'view-errores': 'directorio nomenclaturas codigos errores contactos',
+        'view-proveedores': 'proveedor contacto directorio telefono correo ejecutivo rut',
+        'view-correos': 'correo mail responder pendientes compras',
+        'view-bitacora-oc': 'bitacora correos orden configurar script',
+        'view-errores': 'nomenclaturas codigos errores',
         'view-donde-esta': 'donde esta ubicar encontrar estante'
     };
     const visible = (el) => { if (!el) return false; const cs = window.getComputedStyle(el); if (cs.display === 'none') return false;   /* solo display: el menú lateral pliega grupos con visibility */ let p = el.parentElement; while (p && p !== document.body) { if (window.getComputedStyle(p).display === 'none') return false; p = p.parentElement; } return true; };

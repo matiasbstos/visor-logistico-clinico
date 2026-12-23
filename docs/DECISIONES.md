@@ -2846,3 +2846,106 @@ Pedido del usuario (12-12): descargar el contable y el disponible en Excel, mand
 - **Cómo:** `contactosAtras_` recorre los correos que citan una orden, hasta 2 años atrás, de a 25 conversaciones y hasta 2 minutos en cada revisión de 15 min. Guarda dónde quedó (`CONTACTOS_ATRAS`) y al terminar no vuelve a leer. Los datos recientes mandan; las órdenes antiguas se agregan al final.
 - **Instalación:** basta pegar y guardar. Los disparadores usan el código guardado, y lo que entrega la aplicación web no cambió (`SCRIPT_VERSION` sigue en 5): no hay que ejecutar `instalar` ni publicar una nueva versión.
 - Lo encontrado queda **sin confirmar** en Proveedores, como hasta ahora.
+
+## 4.402 Menú lateral por tarea (v21.370)
+
+- **Pedido (Matías, 22-12-2026):** hay demasiadas opciones en la barra; agruparlas bien y que lo que está en «Accesos» esté también en la barra.
+- **Medido antes:** 36 opciones visibles para superadministrador, 17 en «Movimientos», 1.629 px de alto en una pantalla de 729 (2,2 pantallas). «Accesos» era otra lista, con otros nombres y dos cosas que no estaban en la barra.
+- **Equipo:** Face (agrupación), Penny (terreno) y Murdock (referencias: NN/g y Microsoft). Los tres pidieron grupos por tarea y sin cajones de sastre.
+- **Ahora:** ocho grupos, los seis del Manual más «Turno clínico» y «Consumo e informes». Se abre uno a la vez, el de la pantalla actual se abre solo y el título suma los avisos. Cerrado cabe entero sin bajar; abierto, a lo más 7 opciones. Plegada: un ícono por grupo. Enfermería ve sus opciones directas.
+- **«Accesos» se arma desde la barra** (`menu-grupos.js`): mismo nombre, ícono y permiso. Se agregaron a la barra «Ingresar orden (PDF)» y «Abrir en el teléfono».
+- **No se fusionó ni eliminó ninguna pantalla**, y los enlaces `#view-…` siguen iguales. Usuarios pasó a «Más opciones». «Directorio» (errores y códigos) se llama ahora «Errores y códigos», para no confundirlo con Proveedores.
+- `menu-lateral.js` sigue apagado; este archivo no mueve nada en la página y, si no carga, los grupos quedan abiertos.
+- **Descartado por ahora:** fusionar pantallas parecidas y renombrar opciones (propuestas de Face y Penny); requiere decisión de Matías.
+
+## 4.403 Identidad en las secciones que faltaban e Informes con datos reales (v21.371)
+
+- **Pedido (Matías, 22-12-2026):** recorrer cada sección, terminar la identidad nueva, corregir lo corrido, revisar funciones y dejar un informe de mejoras. Repartido con Antigravity: él toma Bandejas, Oxígeno, Bodegas, Fotos, Tags, Usuarios, Configuración, Equipo de agentes y Catálogo (rama `feat/identidad-antigravity`); el resto va aquí.
+- **Medido:** 45 vistas a 1366 y 390 px. Sin botones corridos; sí letra de 10 a 12 px, mayúsculas forzadas, seis estilos de pestañas, páginas angostas y «¿Cómo se usa?» encima del título.
+- **Ahora:** una sola forma de pestañas (la de Correos), letra de 14 px o más (13,5 en marcas cortas), mismo ancho y margen, y rojo solo para lo que está mal. En teléfono, la ayuda va al lado del título. Todo en `identidad-vistas.css`; las etiquetas impresas no se tocan.
+- **La ayuda no desaparece** al redibujarse una pantalla (`manual.js` vigila la raíz de la vista).
+- **Informes, contenido inventado retirado:** al pie había un «Análisis predictivo» fijo, con un ahorro de $845.000, el lote V-1123 y la OC 2024-91. Nada venía de la bodega.
+- **Informes, movimientos:** toda cantidad salía con «+», también las entregas. Usa el mismo cálculo que Historial, y el tipo va en palabras. Vale también para Excel y PDF.
+- **Informes, vencimientos:** en Chile la fecha salía un día antes. Se muestran solo lotes con unidades: vencido, por vencer (6 meses) o vigente.
+- **«Plan de Mitigación IA» retirado:** contaba solo el tipo antiguo «salida» y podía decir «Stock seguro» de productos que se entregan por acta o solicitud. El botón «Qué comprar» abre Tendencias. `calculateBurnRate` usa ahora `SAR_Mov.consumoDe`.
+- **Entrada más liviana:** Informes se carga al abrirlo. Antes, cada ingreso al Visor leía el historial completo aunque nadie entrara ahí.
+- Pruebas: `tests/informes.js`.
+
+## 4.404 Nueve secciones de Antigravity y Catálogo sin contenido de ejemplo (v21.372)
+
+- **Hecho por Antigravity** (rama `feat/identidad-antigravity`, detalle en `docs/REVISION_IDENTIDAD_ANTIGRAVITY.md`): Bandejas, Oxígeno, Bodegas, Fotos, Tags, Usuarios, Configuración, Equipo de agentes y Catálogo. Estilos en `identidad-secciones.css`. Revisado e integrado por Claude; sin cambios en stock, reglas ni etiquetas.
+- **Lo más visible:** Oxígeno usa rojo solo si hay balones fuera de servicio; los tipos de bodega van en palabras; el botón sin texto de Bandejas dice «Enfermero temporal»; cada sección abre desde arriba.
+- **Fallas que encontró, corregidas aquí:**
+  - «Nueva SDC» creaba una solicitud inventada, sin formulario. Se retiró, junto con su buscador; las compras se siguen en Seguimiento de OC.
+  - El módulo traía tarjetas, alertas y cifras de ejemplo escritas en la página. Se quitaron; los contadores parten en «…».
+  - Al entrar por enlace, Catálogo abría un tablero en pausa. Abre el catálogo.
+  - En Configuración, «Guardar cambios» se oculta en «Script y correo», donde no guardaba nada.
+- **Pendiente de decisión:** «Tiempo de expiración de sesión» y «Validación dual» en Configuración no tienen efecto; la sesión siempre se cierra a los 30 minutos.
+
+## 4.405 Sesión de 2 horas y resumen de correos con el diseño del Visor (v21.373)
+
+- **Sesión (pedido de Matías, 23-12-2026):** se cierra tras 2 horas sin uso, para todos los roles; antes 30 minutos. Se mira el último uso en cualquier pestaña, para que una olvidada no cierre la que se está usando. Sin conexión o con trabajo pendiente no se cierra, igual que antes.
+- **Configuración:** se retiraron «Tiempo de cierre de sesión» y «Pedir doble confirmación al eliminar»: ninguno tenía efecto. La configuración global solo la lee un administrador, así que el plazo va fijo en el código.
+- **Resumen diario:** una sola idea arriba («Hoy: 6 correos de 4 personas»), un renglón por persona con la frase del correo y su plazo, 5 personas como tope y el resto solo contado. Con logo, colores y formas del Visor y versión en texto simple. La primera propuesta (tres contadores y lista completa) se descartó: Face, Penny y Murdock coincidieron en que la lista larga pesaba más que lo urgente y los contadores parecían sumarse. Referencias de Pinterest: listas de tareas con una sola marca por fila.
+- **Historial en la ficha de la orden** (pedido de Matías): bajo las novedades va «Todo lo que ha pasado», con todos los correos y lo registrado en el Visor en una línea de tiempo; cada correo se abre ahí mismo. Referencia: línea de actividad de Attio.
+- **Falla encontrada con la OC 1039:** la ficha decía «sin avisos» y sí avisaron que el chofer encontró cerrado. Era un reenvío y el script antiguo guardó solo la frase de quien lo reenvió. El script 6 guarda el correo original y relee una vez los de los últimos 10 días (`v: 2` en cada correo).
+- **Seguridad:** todo lo que viene de un correo pasa por `escHtml_`. No se agregan enlaces de los remitentes.
+- **`probarResumen`:** envía una prueba solo a compras.sar, cualquier día, sin gastar el envío de la mañana.
+- **Versión del script: 6.** La 5.1 se veía igual que la 5 desde el Visor, y por eso nadie notó que faltaba pegarla: los contactos antiguos siguieron en cero. Desde ahora sube con cada cambio, y Bitácora avisa si el código de Google quedó atrás.
+
+## 4.406 Ficha de la orden: la acción arriba, el resultado a la vista y una sola bitácora (v21.374)
+
+- **Pedido de Matías (23-12-2026):** botones al lado del número de la orden, que cambien con el estado; saber de inmediato si va dentro de fecha o hay multa; y arreglar la bitácora, que no seguía la identidad.
+- **Cabecera:** número a la izquierda; a la derecha, un solo botón principal según el paso (`pasoActual`: Recibir mercadería → Recibir lo que falta → Recepción conforme → Ir a Actas → Cerrar la orden) y «Más» con lo demás. Se retiró la franja celeste «Siguiente paso».
+- **Resultado** (`SAR_PlazosOC.veredicto`): una frase con ícono y color suave: dentro de plazo, vence hoy, atrasada, llegó a tiempo, llegó con atraso, multa en trámite, todo en orden. Si falta la fecha de aceptación no afirma nada: lo dice y calcula desde el último día que tenía para aceptar, lo más favorable al proveedor.
+- **Bitácora:** se une con «Todo lo que ha pasado». Caja de comentario con Adjuntar, etapa y aviso por correo en una barra; filtros Todo, Correos y Comentarios; las recepciones largas se abren. Los comentarios se guardan igual que antes. Si el correo no está conectado, la lista se ve igual.
+- **Referencias:** Face y Murdock (línea de tiempo de Dynamics 365: registros y notas en una lista, lo último arriba, adjuntos en la nota). Pinterest: fichas de pedido con el estado y su fecha al lado.
+- «Discrepancias» solo aparece si hay algo que revisar.
+
+## 4.407 Recepción conforme enviada desde Gmail (v21.374)
+
+- **Problema:** Compras manda muchas recepciones conformes a mano desde Gmail y el Visor las seguía pidiendo.
+- **Ahora:** se reconoce el correo enviado por su asunto («RECEPCION CONFORME …» o «RC…»; las respuestas no cuentan, salvo que lleven el acta). Arriba dice «Recepción conforme enviada el …», el recorrido avanza y cambia el botón principal. Cubre solo las recepciones hechas hasta el día del correo.
+- **«Anotar en la orden»** la deja guardada con un toque, para que tampoco la pidan la lista ni la campana. No se guarda sola: leer un correo no cambia datos.
+
+## 4.408 Fechas que debe cumplir la orden, con lo que dicen los correos (v21.374)
+
+- **Pedido de Matías:** calcular los plazos con los términos y los correos, aunque la orden se ingrese días después, y considerar los casos en que piden más tiempo y se les acepta.
+- **Fechas** bajo el recorrido (`fechasClave`): aceptación, plazo de entrega o estimado, nuevo plazo, llegada y multa; cada una dice de dónde sale. Si está atrasada muestra la multa si llegara hoy.
+- **Nuevo plazo** (`prorrogaDe`): busca el pedido del proveedor y la respuesta del equipo. Aceptado: el atraso y la multa se cuentan desde esa fecha, con los dos correos a la vista. Sin respuesta o rechazado: sigue el plazo original y lo dice.
+- **Lo registrado por una persona siempre manda.** «Confirmar nuevo plazo» lo guarda en la orden (`prorroga`, con la fecha original y los respaldos) y mueve `fechaLimite`, así lo usan la lista, la campana y los textos de multa. También se puede registrar a mano desde «Más», con motivo obligatorio.
+- **Entrega fallida:** si avisaron que encontraron cerrado antes de vencer, no propone multar sin revisar.
+- **Caso que lo motivó:** OC 1039. El plazo era de 2 días; el proveedor pidió 15 días hábiles y Contabilidad respondió que se podía aceptar el 22-12. Contando el feriado del 8, los 15 días dan el 23-12: se muestran las dos fechas y elige la persona.
+- **Script 6:** al completar contactos antiguos también relee los correos guardados sin el texto reenviado, porque ahí van estos pedidos. Se separa lo escrito por quien reenvía de lo reenviado.
+- Son reglas escritas, no inteligencia artificial: una frase rara puede no reconocerse. Por eso siempre se ve la frase original y se puede registrar a mano.
+- **Revisión de Amy (8 hallazgos, corregidos):** un «no se acepta» se leía como aceptación y podía dar un «a tiempo» falso. Ahora un «no», una condición («siempre que…») o una frase que no habla del plazo no cambian la fecha; la respuesta debe estar en la misma conversación y manda la última. Con un nuevo plazo sin confirmar no se abre la notificación de multa. La recepción conforme por correo exige adjuntos y que el asunto no sea un reclamo («falta…»).
+- **Antigravity** escribió `tests/plazos-casos.js` (25 frases de proveedores y del equipo) y amplió las reglas: «10 (diez) días», fechas con puntos, «ampliar el plazo», «se otorga», y respuestas ambiguas que no cuentan.
+
+## 4.409 Oxígeno: cilindros que llegan y que se van, junto con la guía o factura (v21.375)
+
+- **Pedido de Matías (23-12-2026)**, con la hoja «Control de envases» del proveedor: al ingresar la guía o factura, anotar ahí mismo los cilindros que llegan y los que se van, con su código y estado, y sacar las etiquetas de los que llegan.
+- **Antes:** el documento y los balones se registraban por separado; cada balón se marcaba uno por uno («Enviado a recarga», «Recarga recibida») y nada los unía a la factura.
+- **Ahora** (`oxigeno-envases.js`): dos listas, «Llegan» (llenos) y «Se van» (vacíos). Se escribe, se escanea o se pegan varios. Cada código dice qué pasará según cómo figura hoy; los vacíos del SAR se agregan con un toque. Al guardar ofrece las etiquetas de los que llegaron (el mismo precinto 100×60, sin cambios) y la recepción conforme.
+- **Una sola transacción:** documento, cilindros e historial. Si alguien movió un cilindro mientras tanto, no se guarda nada y dice cuál.
+- **La misma hoja no entra dos veces:** el N° de control queda en `Contadores/oxi-envases-<proveedor>-<N°>`.
+- **Errores de copia a mano:** «BX-1001» y «bx1001» son el mismo; si se parece a uno existente (O por 0, S por 5) pregunta «¿Será…?». Un cilindro entregado a un centro o fuera de servicio no se puede recibir sin arreglarlo antes.
+- **«Del SAR»:** en la hoja se marcan los propios. Se guarda en el cilindro (`propio`), se ve en la lista y se corrige en «Editar».
+- **Sin factura todavía:** «Llegada de cilindros» en Balones y Préstamos registra solo la hoja.
+- Revisado con Antigravity (flujo actual y riesgos); propuso lo mismo en transacción única, propiedad y etiquetas al terminar. Sin colecciones ni reglas nuevas.
+- **Cantidad y envase (pedido de Matías al ver la pantalla):** cada lista lleva la cantidad que dice la hoja y no deja guardar si no cuadra. «¿Qué envase es?» pide gas y capacidad para todos los nuevos, y cada cilindro se puede cambiar en su línea.
+- **Revisión de Antigravity (12 casos en `tests/oxigeno-casos.js`):** un cilindro antiguo con el código corregido podía sobrescribirse; corregido. La misma factura sin N° de control tampoco duplica recargas.
+- **Pendiente:** leer los códigos desde la foto. La letra manuscrita no se lee con seguridad y un código mal leído crea un cilindro que no existe.
+
+## 4.410 Al ingresar una orden, lo leído en los correos y el TDR se completa solo (v21.375)
+
+- **Pregunta de Matías (23-12-2026):** si esos datos se llenaban y los archivos se buscaban solos. Comprobado: los correos sí se buscan solos; cada dato pedía «Confirmar y aplicar» (4.390) y los archivos se eligen a mano.
+- **Ahora** los datos se completan solos si el campo está vacío o con el valor de fábrica (48 horas, 2 días). Nunca pisa lo que trae el PDF ni lo escrito a mano; cada uno muestra de dónde sale y se puede deshacer. Reemplaza la confirmación uno por uno de 4.390: la revisión es una sola, antes de «Ingresar orden», que es cuando se guarda.
+- El horario de recepción ya no arrastra la despedida («Saludos cordiales, Atte»).
+
+## 4.411 Los archivos de la orden se buscan solos en el correo (v21.375)
+
+- **Pedido de Matías (23-12-2026):** al subir un archivo, buscar los demás en los correos, ponerlos en su recuadro, avisar, y poder hacerlo a mano.
+- **Cómo:** con el N° de orden (leído del PDF o escrito) se revisan los adjuntos de sus correos. Por el nombre se reconocen orden, cuadro de distribución, términos de referencia, guía y factura. Los tres primeros se cargan solos si el recuadro está vacío y se leen igual que si se subieran a mano. Guías y facturas quedan con «Cargar», porque reemplazan productos.
+- **A la vista:** arriba dice qué se cargó, de qué correo y qué no se pudo leer, con «Quitar», «Cargar» o «Usar este». Un archivo que nombra otra orden no se toma.
+- **Script 6, acción `adjunto`:** entrega solo PDF, Excel o imagen, hasta 12 MB, de un correo que ya está en la bitácora y con el nombre exacto. Con el script antiguo avisa qué falta y todo sigue a mano.
+- Los términos de referencia en Word no se leen: hay que guardarlos como PDF.

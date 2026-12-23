@@ -290,22 +290,26 @@
             return;
         }
         const caps = capacidades(), gases = [...new Set(equipos.map(e => normGas(e.gas)))].sort(), rs = resumen(equipos.filter(e => (capFiltro === 'TODAS' || (e.capacidad || 'Sin capacidad') === capFiltro) && (gasFiltro === 'TODOS' || normGas(e.gas) === gasFiltro))), lista = filtrados();
-        const chip = (k, t, n, c) => `<button type="button" class="oxi-card${filtro === k ? ' oxi-on' : ''}" data-f="${k}" style="--c:${c}"><b>${n}</b><span>${t}</span></button>`;
+        const chip = (k, t, n) => {
+            const alerta = k === 'FUERA_SERVICIO' && Number(n) > 0;
+            return `<button type="button" class="oxi-card${filtro === k ? ' oxi-on' : ''}${alerta ? ' oxi-card--alerta' : ''}" data-f="${esc(k)}"><b>${num(n)}</b><span>${esc(t)}</span></button>`;
+        };
         r.innerHTML = `
-        <div class="page-header mb-24"><div class="page-title"><h2>Oxígeno portátil</h2><p>Balones con N° de serie: estado, recargas, entregas a centros e incidencias.</p></div></div>
+        <div class="page-header mb-24"><div class="page-title"><h1>Oxígeno portátil</h1><p>Balones con N° de serie: estado, recargas, entregas a centros e incidencias.</p></div></div>
         ${tabsHTML()}
-        <div class="oxi-cards">${chip('TODOS', 'Total', rs.total, '#334155')}${Object.entries(ESTADOS).map(([k, v]) => chip(k, v.txt, rs[k], v.color)).join('')}</div>
+        <div class="oxi-cards">${chip('TODOS', 'Total', rs.total)}${Object.entries(ESTADOS).map(([k, v]) => chip(k, v.txt, rs[k])).join('')}</div><!-- guardian-ok: chip() escapa k y t con esc() y n con num() -->
         ${gases.length > 1 ? `<div class="oxi-caps" role="group" aria-label="Tipo de gas"><span>Gas:</span><button type="button" class="oxi-cap oxi-gas${gasFiltro === 'TODOS' ? ' oxi-on' : ''}" data-gas="TODOS">Todos</button>${gases.map(g => `<button type="button" class="oxi-cap oxi-gas${gasFiltro === g ? ' oxi-on' : ''}" data-gas="${esc(g)}">${esc(g)} (${equipos.filter(e => normGas(e.gas) === g).length})</button>`).join('')}</div>` : ''}
         ${caps.length > 1 ? `<div class="oxi-caps" role="group" aria-label="Capacidad"><span>Capacidad:</span><button type="button" class="oxi-cap${capFiltro === 'TODAS' ? ' oxi-on' : ''}" data-cap="TODAS">Todas (${equipos.length})</button>${caps.map(([k, n]) => `<button type="button" class="oxi-cap${capFiltro === k ? ' oxi-on' : ''}" data-cap="${esc(k)}">${esc(k)} (${n})</button>`).join('')}</div>` : ''}
         <div class="oxi-barra"><input id="oxi-buscar" type="search" placeholder="Buscar serie, capacidad, lugar o centro…" value="${esc(busca)}" autocomplete="off">
             <button type="button" class="btn btn-outline" id="oxi-prec-todos"${lista.length ? '' : ' disabled'}>Precintos (${lista.length})</button>
             <button type="button" class="btn btn-outline" id="oxi-alta">+ Agregar balones</button>
+            <button type="button" class="btn btn-outline" id="oxi-llegada">Llegada de cilindros</button>
             <button type="button" class="btn btn-primary" id="oxi-entrega"${sel.size ? '' : ' disabled'}>Acta de entrega (${sel.size})</button></div>
         <div id="oxi-seg">${busca.trim().length >= 3 ? segHtml : ''}</div>
         <div class="oxi-lista">${lista.length ? lista.map(e => {
             const st = ESTADOS[e.estado] || { txt: e.estado, color: '#64748b' };
             return `<div class="oxi-fila"><div class="oxi-chk">${e.estado === 'LLENO' ? `<input type="checkbox" class="oxi-sel" data-id="${esc(e.id)}"${sel.has(e.id) ? ' checked' : ''} aria-label="Seleccionar ${esc(e.serie)}">` : ''}</div>
-              <div class="oxi-info"><strong>N° ${esc(e.serie)}</strong> <small>${esc(e.capacidad || '')} · ${esc(normGas(e.gas))}${e.proveedor ? ' · ' + esc(e.proveedor) : ''}</small>
+              <div class="oxi-info"><strong>N° ${esc(e.serie)}</strong> <small>${esc(e.capacidad || '')} · ${esc(normGas(e.gas))}${e.proveedor ? ' · ' + esc(e.proveedor) : ''}${e.propio ? ' · del SAR' : ''}</small>
                 <span class="oxi-est" style="background:${st.color}">${esc(st.txt)}</span>
                 <small>${esc(e.ubicacion || '')}${e.estado === 'PRESTADO' && e.ultimaEntregaActa ? ' · acta ' + esc(e.ultimaEntregaActa) : ''} · ${num(e.recargas)} recarga(s)${e.ultimaRecarga ? ' · última ' + esc(e.ultimaRecarga) : ''}</small></div>
               <select class="oxi-acc" data-id="${esc(e.id)}"><option value="">Acción…</option>${accionesPara(e.estado).map(a => `<option value="${a.k}">${esc(a.txt)}</option>`).join('')}</select>
@@ -365,6 +369,7 @@
         $$('.oxi-acc').forEach(s => s.addEventListener('change', () => { if (s.value) dialogoAccion(s.dataset.id, s.value); else return; s.value = ''; }));
         $$('.oxi-edit').forEach(b => b.addEventListener('click', () => dialogoEditar(b.dataset.id)));
         r.querySelector('#oxi-alta').addEventListener('click', dialogoAlta);
+        r.querySelector('#oxi-llegada').addEventListener('click', () => { if (window.SAR_OxiEnvases) window.SAR_OxiEnvases.abrir(); else toast('Oxígeno', 'Aún está cargando. Inténtalo de nuevo.', 'warning'); });
         r.querySelector('#oxi-entrega').addEventListener('click', dialogoEntrega);
     }
 
@@ -394,8 +399,8 @@
         return f.runTransaction(db(), async (tx) => {
             const sn = await tx.get(ref); if (!sn.exists()) throw new Error('El equipo ya no existe.');
             const e = sn.data(), cambios = {}, det = [];
-            const rot = { serie: 'N° de serie', gas: 'Gas', capacidad: 'Capacidad', proveedor: 'Proveedor', ultimaRecarga: 'Fecha de carga', recargas: 'N° de recargas' };
-            Object.keys(nuevos).forEach(k => { const a = k === 'gas' ? normGas(e.gas) : (e[k] == null ? '' : e[k]), b = nuevos[k]; if (String(a) !== String(b)) { cambios[k] = k === 'recargas' ? num(b) : b; det.push(rot[k] + ': ' + (a === '' ? '—' : a) + ' → ' + (b === '' ? '—' : b)); } });
+            const rot = { serie: 'N° de serie', gas: 'Gas', capacidad: 'Capacidad', proveedor: 'Proveedor', ultimaRecarga: 'Fecha de carga', recargas: 'N° de recargas', propio: 'Del SAR' };
+            Object.keys(nuevos).forEach(k => { const a = k === 'propio' ? !!e.propio : k === 'gas' ? normGas(e.gas) : (e[k] == null ? '' : e[k]), b = nuevos[k]; if (String(a) !== String(b)) { cambios[k] = k === 'recargas' ? num(b) : b; det.push(k === 'propio' ? (b ? 'pasa a ser del SAR' : 'pasa a ser del proveedor') : rot[k] + ': ' + (a === '' ? '—' : a) + ' → ' + (b === '' ? '—' : b)); } });
             if (!det.length) throw new Error('No cambiaste ningún dato.');
             tx.update(ref, { ...cambios, updatedAt: f.serverTimestamp() });
             tx.set(evRef, { tipo: 'EDICION_DATOS', fecha: hoy(), detalle: (codigo ? codigo + ' · ' : '') + motivo + (nota ? ' (' + nota + ')' : '') + ' — ' + det.join('; '), codigo: codigo || '', motivo, estadoAnterior: e.estado, estadoNuevo: e.estado, ubicacion: e.ubicacion || '', usuario: usuario(), creadoEn: f.serverTimestamp() });
@@ -412,6 +417,7 @@
             <label class="act-l">Proveedor<input id="oxi-e-prov" list="oxi-provs2" value="${esc(e.proveedor || '')}" autocomplete="off"><datalist id="oxi-provs2">${[...new Set(equipos.map(x => x.proveedor).filter(Boolean))].map(p => `<option value="${esc(p)}">`).join('')}</datalist></label>
             <label class="act-l">Fecha de la última carga<input id="oxi-e-fc" type="date" value="${esc(String(e.ultimaRecarga || '').slice(0, 10))}"></label>
             <label class="act-l">N° de recargas<input id="oxi-e-rec" type="number" min="0" step="1" value="${num(e.recargas)}"></label>
+            <label class="act-l">¿De quién es?<select id="oxi-e-propio"><option value="">Del proveedor</option><option value="1"${e.propio ? ' selected' : ''}>Del SAR</option></select></label>
             <p class="act-hint" style="margin:6px 0;">El estado (lleno, vacío, en recarga…) se cambia con «Acción…».</p>
             <label class="act-l">Motivo de la corrección<select id="oxi-e-mot"><option value="">Selecciona un motivo…</option>${motivos.map(m => `<option>${esc(m)}</option>`).join('')}</select></label>
             <label class="act-l">Detalle (opcional)<input id="oxi-e-nota" maxlength="160"></label>`, async (q) => {
@@ -419,7 +425,7 @@
             const serie = q('#oxi-e-serie').value.trim(); if (!serie) throw new Error('El N° de serie no puede quedar vacío.');
             const rec = q('#oxi-e-rec').value; if (rec === '' || !(Number(rec) >= 0) || Math.floor(Number(rec)) !== Number(rec)) throw new Error('Las recargas deben ser un número entero, 0 o mayor.');
             const cap = normCap(valLista(q, 'oxi-e-cap')) || e.capacidad || '1 m³', gas = normGas(valLista(q, 'oxi-e-gas'));
-            const r = await window.SAR_Progreso.correr('Guardando los datos del balón…', () => editarEquipo(id, { serie, capacidad: cap, gas, proveedor: q('#oxi-e-prov').value.trim(), ultimaRecarga: q('#oxi-e-fc').value || '', recargas: rec }, mot, q('#oxi-e-nota').value.trim()), (x) => x.codigo ? 'Código de seguimiento ' + x.codigo : 'Datos guardados');
+            const r = await window.SAR_Progreso.correr('Guardando los datos del balón…', () => editarEquipo(id, { serie, capacidad: cap, gas, proveedor: q('#oxi-e-prov').value.trim(), ultimaRecarga: q('#oxi-e-fc').value || '', recargas: rec, ...((q('#oxi-e-propio').value === '1') !== !!e.propio ? { propio: !e.propio } : {}) }, mot, q('#oxi-e-nota').value.trim()), (x) => x.codigo ? 'Código de seguimiento ' + x.codigo : 'Datos guardados');
             await guardarOpciones(gas, cap);
             toast('Balón actualizado', 'Datos corregidos' + (r && r.codigo ? ' · ' + r.codigo : '') + '.', 'success'); delete eventosAbiertos[id]; await cargar(); pintar();
         }, 'Guardar cambios');
@@ -466,6 +472,6 @@
         pintar();
     }
 
-    window.SAR_Oxigeno = { firmaActual: () => ({ ...firma }), fijarFirma: (x) => { firma = { nombre: x.nombre, cargo: x.cargo }; }, _quitar: quitarOpcion, normGas, GASES, fechaCL, normCap, capacidades, editarActa, listarLlenos, abrir, resumen, accionesPara, aplicarAccion, parsearSeries, validarEntrega, nombreEnActa, registrarAccion, crearEquipos, entregar, ESTADOS, ACCIONES };
+    window.SAR_Oxigeno = { recargar: async () => { try { await cargar(); if (tabActiva === 'balones') pintar(); } catch (e) { /* se verá al volver a entrar */ } }, firmaActual: () => ({ ...firma }), fijarFirma: (x) => { firma = { nombre: x.nombre, cargo: x.cargo }; }, _quitar: quitarOpcion, normGas, GASES, fechaCL, normCap, capacidades, editarActa, listarLlenos, abrir, resumen, accionesPara, aplicarAccion, parsearSeries, validarEntrega, nombreEnActa, registrarAccion, crearEquipos, entregar, ESTADOS, ACCIONES };
     if (typeof module !== 'undefined') module.exports = window.SAR_Oxigeno;
 })(typeof window !== 'undefined' ? window : globalThis, typeof document !== 'undefined' ? document : { body: { dataset: {} } });

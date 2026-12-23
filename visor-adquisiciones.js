@@ -3137,7 +3137,7 @@
         const erpSection = document.getElementById('view-erp-adquisiciones');
         if (!erpSection || erpSection.dataset.erpInitialized === 'true') return;
         erpSection.dataset.erpInitialized = 'true';
-        estadoMemoria.panelERPActivo = estadoMemoria.panelERPActivo || 'erp-panel-tablero';
+        estadoMemoria.panelERPActivo = estadoMemoria.panelERPActivo || 'erp-panel-catalogo';
 
         // 1. Navegación Global Sidebar Unificada + Sub-navegación rápida
         document.querySelectorAll('.erp-sidebar__item[data-erp-panel]').forEach(btn => {
@@ -3152,7 +3152,7 @@
         window.addEventListener('hashchange', () => {
             const hash = window.location.hash.substring(1) || 'view-panel';
             if (hash === 'view-erp-adquisiciones') {
-                const panelToOpen = estadoMemoria.panelERPActivo || 'erp-panel-tablero';
+                const panelToOpen = estadoMemoria.panelERPActivo || 'erp-panel-catalogo';
                 setTimeout(() => sincronizarEstadoSidebarUnificado(panelToOpen), 20);
             } else {
                 document.querySelectorAll('#app-sidebar .erp-sidebar__item').forEach(btn => {
@@ -3238,15 +3238,7 @@
             });
         }
 
-        // 8. Botón "+ Nueva SDC" Global y "Actualizar Datos"
-        const btnNuevaSdc = document.getElementById('btn-erp-nueva-sdc');
-        if (btnNuevaSdc) {
-            btnNuevaSdc.addEventListener('click', () => {
-                activarPanelERP('erp-panel-tablero');
-                crearNuevaSDCDesdeCatalogo(null);
-            });
-        }
-
+        // 8. «Actualizar datos» (v21.372: se retiró «Nueva SDC»: creaba una solicitud inventada, sin formulario)
         const btnRefreshDash = document.getElementById('btn-erp-refresh-dashboard');
         if (btnRefreshDash) {
             btnRefreshDash.addEventListener('click', () => {
@@ -4194,31 +4186,27 @@
 
         const etapasBandeja = [
             {
-                titulo: '1. Salida de Bodega',
-                subtitulo: 'Armada y Asignada a Turno',
+                titulo: '1. Salida de bodega',
+                subtitulo: 'Armada y asignada a turno',
                 icon: 'ph-package',
-                colorClass: '',
                 items: filtradas.filter(b => b.estado === 'CREADA')
             },
             {
-                titulo: '2. En Turno Clínico',
-                subtitulo: 'Dispensación, Recortes y Mermas',
+                titulo: '2. En turno clínico',
+                subtitulo: 'Dispensación, recortes y mermas',
                 icon: 'ph-stethoscope',
-                colorClass: 'erp-flow-stage--orange',
                 items: filtradas.filter(b => b.estado === 'EN_USO')
             },
             {
-                titulo: '3. En Retorno / Cruce',
-                subtitulo: 'Cuadratura RAYEN & Devolución',
+                titulo: '3. En retorno / cruce',
+                subtitulo: 'Cuadratura RAYEN y devolución',
                 icon: 'ph-scales',
-                colorClass: '',
                 items: filtradas.filter(b => ['EN_RECEPCION', 'CERRADA_ENFERMERIA'].includes(b.estado))
             },
             {
-                titulo: '4. Reintegrada a Bodega',
-                subtitulo: 'Stock Devuelto y Ciclo Cerrado',
+                titulo: '4. Reintegrada a bodega',
+                subtitulo: 'Stock devuelto y ciclo cerrado',
                 icon: 'ph-check-circle',
-                colorClass: 'erp-flow-stage--green',
                 items: filtradas.filter(b => ['CERRADA_FINAL', 'CERRADA_BODEGA', 'ANULADA'].includes(b.estado))
             }
         ];
@@ -4233,61 +4221,61 @@
 
                     const tagsAnomalia = [];
                     if (info.recortesEntrega.length > 0) {
-                        tagsAnomalia.push(`<span class="badge badge-sar-orange" style="font-size:9px; padding:2px 5px;">✂️ Recorte (-${info.totalAsignado - info.totalRecibido} u.)</span>`);
+                        tagsAnomalia.push(`<span class="badge badge-sar-orange">Recorte (-${Number(info.totalAsignado - info.totalRecibido)} u.)</span>`);
                     }
                     if (info.mermasYDesmedros.length > 0) {
-                        tagsAnomalia.push(`<span class="badge badge-sar-red" style="font-size:9px; padding:2px 5px;">⚠️ Desmedro / Anomalía</span>`);
+                        tagsAnomalia.push(`<span class="badge badge-sar-red">Desmedro / anomalía</span>`);
                     }
                     if (info.diferenciasRayen.length > 0) {
-                        tagsAnomalia.push(`<span class="badge badge-sar-red" style="font-size:9px; padding:2px 5px;">📊 Dif. RAYEN</span>`);
+                        tagsAnomalia.push(`<span class="badge badge-sar-red">Dif. RAYEN</span>`);
                     }
                     if (tagsAnomalia.length === 0) {
-                        tagsAnomalia.push(`<span class="badge badge-sar-green" style="font-size:9px; padding:2px 5px;">✓ Sin Anomalías</span>`);
+                        tagsAnomalia.push(`<span class="badge badge-sar-green">Sin novedades</span>`);
                     }
 
-                    const turnoText = b.turnoAsignado || 'Turno Clínico Activo';
-                    const enfText = b.enfermeroAsignado || 'Sin Asignar';
+                    const turnoText = b.turnoAsignado || 'Turno clínico activo';
+                    const enfText = b.enfermeroAsignado || 'Sin asignar';
 
                     return `
-                        <article class="erp-flow-node-card ${cardClass}" data-inspect-tray-id="${b.id}">
+                        <article class="erp-flow-node-card ${cardClass}" data-inspect-tray-id="${__esc(b.id)}">
                             <div class="erp-flow-node-card__top">
                                 <span class="erp-flow-node-card__code">${__esc(b.tracking || b.identificador || b.id)}</span>
-                                <span style="font-size:10px; font-weight:800; color:var(--sar-blue);">${b.numeroBandeja || 'Bandeja'}</span>
+                                <span style="font-size:14px; font-weight:700; color:var(--sar-blue);">${__esc(b.numeroBandeja || 'Bandeja')}</span>
                             </div>
-                            <div class="erp-flow-node-card__title">${__esc(b.identificador || b.plantillaBase || 'Kit Clínico')}</div>
-                            <div style="font-size:11px; color:#334155; font-weight:700;">
-                                <i class="ph-fill ph-user-circle" style="color:var(--sar-blue);"></i> ${enfText}
+                            <div class="erp-flow-node-card__title">${__esc(b.identificador || b.plantillaBase || 'Kit clínico')}</div>
+                            <div style="font-size:14px; color:var(--et-tinta); font-weight:600;">
+                                <i class="ph-fill ph-user-circle" style="color:var(--sar-blue);" aria-hidden="true"></i> ${__esc(enfText)}
                             </div>
-                            <div style="font-size:10.5px; color:#64748B;">
-                                <i class="ph ph-clock"></i> ${turnoText}
+                            <div style="font-size:14px; color:var(--et-gris);">
+                                <i class="ph ph-clock" aria-hidden="true"></i> ${__esc(turnoText)}
                             </div>
-                            <div style="display:flex; justify-content:space-between; align-items:center; background:#F8FAFC; padding:5px 8px; border-radius:4px; border:1px solid #E2E8F0; font-size:10.5px; margin-top:2px;">
-                                <span>Entregado: <strong>${info.totalAsignado}</strong></span>
-                                <span>Usado: <strong style="color:var(--sar-red);">-${info.totalConsumido + info.totalMerma}</strong></span>
-                                <span>Saldo: <strong style="color:var(--sar-green);">${info.saldoActual}</strong></span>
+                            <div style="display:flex; justify-content:space-between; align-items:center; background:#F8FAFC; padding:6px 8px; border-radius:4px; border:1px solid #E2E8F0; font-size:14px; margin-top:4px;">
+                                <span>Entregado: <strong>${Number(info.totalAsignado)}</strong></span>
+                                <span>Usado: <strong style="color:var(--et-rojo-t);">-${Number(info.totalConsumido + info.totalMerma)}</strong></span>
+                                <span>Saldo: <strong style="color:var(--et-tinta);">${Number(info.saldoActual)}</strong></span>
                             </div>
-                            <div style="display:flex; gap:4px; flex-wrap:wrap; margin-top:2px;">
-                                ${tagsAnomalia.join('')}
+                            <div style="display:flex; gap:6px; flex-wrap:wrap; margin-top:4px;">
+                                ${tagsAnomalia.join('')}<!-- guardian-ok: tagsAnomalia con cadenas fijas y Number() -->
                             </div>
                         </article>
                     `;
                 }).join('')
-                : `<div class="kanban-empty-slot" style="padding:18px 10px; font-size:11.5px; color:#94A3B8; text-align:center;"><i class="ph ph-tray"></i> Sin bandejas en esta etapa</div>`;
+                : `<div class="kanban-empty-slot">Sin bandejas en esta etapa</div>`;
 
             return `
-                <div class="erp-flow-stage ${etapa.colorClass}">
+                <div class="erp-flow-stage">
                     <div class="erp-flow-stage__header">
                         <div class="erp-flow-stage__pill">
-                            <span class="erp-flow-stage__icon"><i class="ph-bold ${etapa.icon}"></i></span>
+                            <span class="erp-flow-stage__icon"><i class="ph-bold ${etapa.icon}" aria-hidden="true"></i></span>
                             <div>
-                                <div>${etapa.titulo}</div>
-                                <div style="font-size:10px; color:#64748B; font-weight:600; text-transform:none;">${etapa.subtitulo}</div>
+                                <div>${__esc(etapa.titulo)}</div>
+                                <div class="erp-flow-stage__sub">${__esc(etapa.subtitulo)}</div>
                             </div>
                         </div>
-                        <span class="kanban-col__counter">${etapa.items.length}</span>
+                        <span class="kanban-col__counter">${Number(etapa.items.length)}</span>
                     </div>
                     <div style="display:flex; flex-direction:column; gap:8px;">
-                        ${cardsHTML}
+                        ${cardsHTML}<!-- guardian-ok: cardsHTML escapado con __esc y Number -->
                     </div>
                 </div>
             `;

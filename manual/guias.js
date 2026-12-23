@@ -41,17 +41,32 @@
     const GUIAS = [
         // ---------------- COMPRAR Y SEGUIR ÓRDENES ----------------
         {
-            id: 'seguimiento-oc', titulo: 'Seguir una orden de compra', categoria: 'Comprar y seguir órdenes', version: '21.366',
+            id: 'seguimiento-oc', titulo: 'Seguir una orden de compra', categoria: 'Comprar y seguir órdenes', version: '21.374',
             resumen: 'En qué va cada orden y qué toca hacer ahora.',
-            ofrece: ['Lo atrasado aparece primero.', 'Cada orden muestra su recorrido completo, con fechas.', 'Lo que avisó el proveedor por correo está en la misma orden.'],
-            claves: 'OC seguimiento estado plazo recepción conforme PDF discrepancia incidencia',
+            ofrece: ['Lo atrasado aparece primero.', 'Cada orden muestra su recorrido completo, con fechas.', 'Las fechas y la multa se calculan con la orden y los correos.'],
+            claves: 'OC adjuntos archivos correo seguimiento estado plazo prórroga nuevo plazo multa atraso fecha estimada bitácora comentario recepción conforme PDF discrepancia incidencia',
             vistaPrincipal: 'view-seguimiento-oc', vistas: ['view-seguimiento-oc'],
             pasos: [
-                { t: 'Ingresa la orden', x: 'Con «Ingresar desde PDF» el Visor lee la orden y tú revisas los datos antes de guardar. En «Otras formas» están las demás opciones.' },
-                { t: 'Mira qué requiere atención', x: 'Los tres números de arriba filtran la lista. Las pestañas separan lo que falta aceptar, lo que viene en camino y lo recibido.' },
-                { t: 'Abre una orden', x: 'En el computador la ficha se abre al lado de la lista; en el teléfono ocupa la pantalla. Arriba está el recorrido: enviada, aceptada, recibida, recepción conforme y cerrada.', img: 'seguimiento-oc-1.webp' },
-                { t: 'Revisa lo último del proveedor', x: 'Debajo del recorrido aparece si despachó, si se atrasa o si no tiene stock. «Ver correo» muestra la conversación y «Actualizar» busca en el momento.' },
-                { t: 'Haz lo que toca', x: 'El recuadro celeste dice el siguiente paso y trae el botón: recibir lo que falta o enviar la recepción conforme.' }
+                { t: 'Ingresa la orden', x: 'Con «Ingresar desde PDF» el Visor lee la orden, busca los demás archivos en el correo y completa plazos y aceptación. Revisa, cambia o quita lo que no corresponda antes de guardar.' },
+                { t: 'Abre una orden', x: 'Los números y las pestañas de arriba filtran la lista. Al abrir una orden, al lado de su número está el botón de lo que toca ahora; «Más» tiene lo demás.', img: 'seguimiento-oc-1.webp' },
+                { t: 'Mira el resultado y las fechas', x: 'La primera frase dice si va a tiempo, si está atrasada o si hay multa que ver. Bajo el recorrido están las fechas que debe cumplir y de dónde salen.' },
+                { t: 'Si pidieron más tiempo', x: 'El Visor busca el pedido y la respuesta en los correos. Si se aceptó, cuenta el atraso desde la nueva fecha: revisa los respaldos y toca «Confirmar nuevo plazo». Si nadie respondió, sigue el plazo original. También puedes registrarlo en «Más».' },
+                { t: 'Recepción conforme por Gmail', x: 'Si la mandaste desde Gmail, aparece arriba con su fecha. «Anotar en la orden» la deja guardada para que no se vuelva a pedir.' },
+                { t: 'Comenta y revisa lo que ha pasado', x: '«Todo lo que ha pasado» reúne correos, registros y comentarios, por fecha. Escribe el tuyo ahí mismo, con archivos o aviso por correo. «Actualizar» busca correos en el momento.' }
+            ]
+        },
+        {
+            id: 'oxigeno-cilindros', titulo: 'Cilindros de oxígeno que llegan y se van', categoria: 'Comprar y seguir órdenes', version: '21.375',
+            resumen: 'Anota la hoja del proveedor junto con la guía o factura.',
+            ofrece: ['La factura y los cilindros se guardan de una vez.', 'Cada código te dice si ya existe y cómo figura hoy.', 'Al terminar salen las etiquetas de los que llegaron.'],
+            claves: 'oxígeno balón cilindro recarga control de envases precinto etiqueta vacío lleno guía factura proveedor',
+            vistaPrincipal: 'view-oxigeno', vistas: ['view-oxigeno'],
+            pasos: [
+                { t: 'Ingresa la guía o factura', x: 'En «Facturación y Presupuesto», toca «Ingresar Factura / Guía». Si todavía no tienes el documento, usa «Llegada de cilindros» en «Balones y Préstamos».' },
+                { t: 'Copia los que llegan', x: 'Pon la cantidad de la hoja y qué envase es. Después escribe o escanea cada código, o pega varios. Parten como llenos; cambia el estado si alguno viene vacío.' },
+                { t: 'Copia los que se van', x: 'Los vacíos que ya están en el SAR aparecen como botones: toca los que se lleva el proveedor. Marca «Del SAR» si el cilindro es propio.' },
+                { t: 'Revisa los avisos', x: 'En rojo hay que corregir o quitar. En café, revisa: puede ser un código mal copiado que se parece a otro.' },
+                { t: 'Guarda e imprime', x: 'Se guarda todo junto. Después toca «Imprimir las etiquetas» y, si corresponde, «Recepción conforme».' }
             ]
         },
         {
@@ -65,8 +80,8 @@
                 { t: 'Abre el correo', x: 'Al lado ves qué piden y la conversación. «Responder en Gmail» abre esa misma conversación; el Visor no envía la respuesta.' },
                 { t: 'Marca cómo quedó', x: '«Resuelto» lo saca de la lista, «Espero a otro» lo deja en seguimiento y «Recordar mañana» lo trae de vuelta. Si llega un correo nuevo, vuelve solo.' },
                 { t: 'Corrige o busca', x: 'La prioridad es una sugerencia: puedes cambiarla, poner otra fecha o dejar una nota. Para encontrar uno, escribe la orden, el proveedor o una palabra. «Buscar ahora» no espera los 15 minutos.' },
-                { t: 'Activa el aviso en tu computador', x: 'Toca «Avisarme en este equipo» y acepta el permiso. Suena y aparece aunque Chrome esté minimizado, mientras el Visor siga abierto en una pestaña. Se activa en cada computador.' },
-                { t: 'Recibe el resumen de la mañana', x: 'A las 08:30 de los días hábiles llega un correo con lo que falta responder. Si no hay nada pendiente, no llega.' }
+                { t: 'Activa el aviso en tu computador', x: 'Toca «Avisarme en este equipo» y acepta el permiso. Suena y aparece aunque Chrome esté minimizado, mientras el Visor siga abierto en una pestaña. La sesión se cierra tras 2 horas sin uso y ahí dejan de llegar. Se activa en cada computador.' },
+                { t: 'Recibe el resumen de la mañana', x: 'Cerca de las 08:30 de los días hábiles llega un correo corto: cuántos son para hoy, de quién y qué piden. Lo demás va solo contado y se revisa en el Visor. Si no hay nada pendiente, no llega.' }
             ]
         },
         {
@@ -76,7 +91,7 @@
             claves: 'directorio RUT ejecutivo teléfono Gmail',
             vistaPrincipal: 'view-proveedores', vistas: ['view-proveedores', 'view-seguimiento-oc'],
             pasos: [
-                { t: 'Busca el proveedor', x: 'En Compras → Proveedores, por nombre, RUT, correo, teléfono o número de orden.' },
+                { t: 'Busca el proveedor', x: 'En Comprar y seguir órdenes → Proveedores, por nombre, RUT, correo, teléfono o número de orden.' },
                 { t: 'Confirma los datos nuevos', x: 'Lo encontrado en un correo dice de dónde salió y cuándo. Confírmalo, corrígelo o descártalo. Lo descartado no vuelve a aparecer y lo escrito a mano no se reemplaza.' },
                 { t: 'Úsalo desde la orden', x: 'Al abrir una orden, «Contacto del proveedor» muestra sus datos y el enlace a su ficha.' }
             ]
@@ -88,10 +103,11 @@
             claves: 'script Apps Script bitácora clave token instalar implementar configurar',
             vistaPrincipal: 'view-bitacora-oc', vistas: ['view-bitacora-oc'],
             pasos: [
-                { t: 'Copia el código', x: 'En Movimientos → Bitácora de órdenes toca «Configurar» y después «Copiar el código del script». Ya trae las claves puestas: no lo compartas.' },
+                { t: 'Copia el código', x: 'En Comprar y seguir órdenes → Bitácora de órdenes toca «Configurar» y después «Copiar el código del script». Ya trae las claves puestas: no lo compartas.' },
                 { t: 'Pégalo en la cuenta de compras', x: 'Con la cuenta compras.sar abre script.google.com, entra al proyecto y reemplaza todo el código por el nuevo.' },
                 { t: 'Ejecuta «instalar»', x: 'Google pide permisos la primera vez. Acéptalos con la cuenta de compras.' },
                 { t: 'Publica la versión', x: 'Implementar → Administrar implementaciones → Editar → Nueva versión → Implementar. La dirección no cambia. Después vuelve a «Configurar» en el Visor y toca «Guardar y revisar».' },
+                { t: 'Mira cómo llega el resumen', x: 'En el script elige «probarResumen» y toca «Ejecutar». Llega una prueba solo a compras.sar, sin esperar a mañana.' },
                 { t: 'Comprueba', x: 'Vuelve a Correos por atender y toca «Buscar ahora». Arriba debe decir que se revisó recién.' }
             ]
         },
@@ -144,7 +160,7 @@
             claves: 'regularización ratificar stock antiguo',
             vistaPrincipal: 'view-regularizacion', vistas: ['view-regularizacion'],
             pasos: [
-                { t: 'Abre Regularización', x: 'Está en Movimientos → Regularización de stock, o como pestaña en Ingresos sin OC.', img: 'regularizacion-1.webp' },
+                { t: 'Abre Regularización', x: 'Está en Recibir productos → Regularización, o como pestaña en Ingresos sin OC.', img: 'regularizacion-1.webp' },
                 { t: 'Busca el producto', x: 'Por nombre, lote o código. Verás lo ya etiquetado y lo que falta en esa bodega.', img: 'regularizacion-2.webp' },
                 { t: 'Di cómo está la caja', x: 'Cerrada, abierta o unidades sueltas. Marca «Sin lote (S/L)» o «Sin vencimiento» si corresponde.', img: 'regularizacion-3.webp' },
                 { t: 'Cuenta, guarda e imprime', x: 'Escribe lo que contaste. Si te equivocas, en las recientes puedes reimprimir o anular.', img: 'regularizacion-4.webp' },
@@ -198,7 +214,7 @@
             claves: 'ubicación BUL UNI estante repisa',
             vistaPrincipal: 'view-ubicar', vistas: ['view-ubicar'],
             pasos: [
-                { t: 'Lee el mueble', x: 'En Movimientos → Ubicar, pistolea la etiqueta del mueble, repisa o bandeja.', img: 'ubicar-1.webp', img390: 'ubicar-1-m.webp' },
+                { t: 'Lee el mueble', x: 'En Encontrar y ordenar → Ubicar, pistolea la etiqueta del mueble, repisa o bandeja.', img: 'ubicar-1.webp', img390: 'ubicar-1-m.webp' },
                 { t: 'Lee la caja o el producto', x: 'Pistolea su etiqueta.', img: 'ubicar-3.webp', img390: 'ubicar-3-m.webp' },
                 { t: 'Pon la cantidad y confirma', x: 'Toca «Ubicar». Existencias muestra el lugar de inmediato.', img: 'ubicar-5.webp', img390: 'ubicar-5-m.webp' }
             ]
@@ -311,7 +327,7 @@
             claves: 'punto de uso reposición consumo estación',
             vistaPrincipal: 'view-punto-uso', vistas: ['view-punto-uso'],
             pasos: [
-                { t: 'Lee el mueble', x: 'En Movimientos → «Contar y reponer», pistolea su etiqueta.', img: 'contar-reponer-1.webp', img390: 'contar-reponer-1-m.webp' },
+                { t: 'Lee el mueble', x: 'En Contar y cuadrar → «Contar y reponer», pistolea su etiqueta.', img: 'contar-reponer-1.webp', img390: 'contar-reponer-1-m.webp' },
                 { t: 'Cuenta todo', x: 'Pistolea cada producto o escribe la cantidad. Si no queda, escribe 0.', img: 'contar-reponer-2.webp', img390: 'contar-reponer-2-m.webp' },
                 { t: 'Revisa y confirma', x: 'Compara lo esperado con lo contado. Al confirmar se descuenta y se crea la solicitud.', img: 'contar-reponer-4.webp', img390: 'contar-reponer-4-m.webp' },
                 { t: 'Repón cuando llegue', x: 'En la pestaña «Reponer» lee el mueble y el producto.' }
@@ -324,7 +340,7 @@
             claves: 'tendencias consumo proyección cobertura Excel stock de seguridad',
             vistaPrincipal: 'view-tendencias', vistas: ['view-tendencias'],
             pasos: [
-                { t: 'Elige el período', x: 'En Inventario → Tendencias de consumo: 30, 60 o 90 días. Puedes filtrar por bodega o lugar.' },
+                { t: 'Elige el período', x: 'En Consumo e informes → Tendencias de consumo: 30, 60 o 90 días. Puedes filtrar por bodega o lugar.' },
                 { t: 'Mira el producto', x: 'Muestra el uso diario, los días que alcanza y cuánto comprar.' },
                 { t: 'Baja el Excel', x: '«Exportar a Excel» trae la tabla completa. En Auditoría → Disponible hay otro con Contable y Disponible.' }
             ]

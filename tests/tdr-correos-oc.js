@@ -214,5 +214,12 @@ p('TDR con el formato de la Corporación: tabla de multas, topes, plazos y conta
   assert.ok(/^1% de la contratación, por cada día hábil de atraso, con tope 20 días/.test(r.multas), r.multas);
 });
 
+p('archivos del correo: reconoce cada uno por su nombre y no toma los de otra orden (4.411)', () => {
+  const C = B.clasificarAdjunto; assert.deepStrictEqual(['1298355-901-AG26 (5).pdf', 'DISTRIBUCIÓN 1298355-901-AG26.xlsx', 'TÉRMINOS DE REFERENCIA - INSUMOS.pdf', 'Guía 51.pdf', 'Factura 20744.pdf', 'RC1298355-901-AG26.pdf', 'firma.png', 'virus.exe', 'acta recepcion conforme.pdf'].map(C), ['OC', 'DIST', 'TDR', 'GUIA', 'FACTURA', '', '', '', '']);
+  const ev = (id, fecha, ...adjuntos) => ({ id, fecha, adjuntos }), l = [ev('a1', '2026-12-01', '1298355-901-AG26.pdf', 'TDR gasas.pdf'), ev('a2', '2026-12-03', '1298355-901-AG26 (5).pdf', 'Guía 51.pdf'), ev('a3', '2026-12-04', '1298355-902-LE26.pdf', 'Guía 51 (1).pdf')], r = B.elegirAdjuntos(l, '1298355-901-AG26');
+  assert.deepStrictEqual([r.OC.id, r.TDR.nombre, r.DIST, r.detalle.length], ['a2', 'TDR gasas.pdf', null, 1]);
+  assert.strictEqual(B.elegirAdjuntos(l, '').OC, null, 'con dos órdenes posibles no adivina'); assert.strictEqual(B.elegirAdjuntos(l.slice(0, 2), '').OC.id, 'a2'); assert.deepStrictEqual(B.elegirAdjuntos([], 'x').detalle, []);
+});
+
 console.log(`\n${ok} ok, ${mal} con falla`);
 process.exit(mal ? 1 : 0);

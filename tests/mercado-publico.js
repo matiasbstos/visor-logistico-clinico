@@ -83,7 +83,7 @@ function crearEntornoGAS({ correoAvisos = '', ticket = 'TICKET-PRUEBA-NO-PUBLICA
       formatDate: (d) => new Date(d).toISOString().slice(0, 10).replace(/-/g, '/')
     },
     MailApp: {
-      sendEmail: (to, subject, body) => { enviados.push({ to, subject, body }); }
+      sendEmail: (to, subject, body, op) => { enviados.push({ to, subject, body, html: (op && op.htmlBody) || "" }); }
     },
     GmailApp: {
       search: () => [],
@@ -167,10 +167,10 @@ function respuestaMPRaw(oc, codEst, estTxt, opts) {
 }
 
 (async () => {
-  await p('SCRIPT_BITACORA v5: sintaxis válida, constantes obligatorias, sin ticket embebido y disparadores 07/12/17 + 08:30', () => {
+  await p('SCRIPT_BITACORA v6: sintaxis válida, constantes obligatorias, sin ticket embebido y disparadores 07/12/17 + 08:30', () => {
     const src = B.SCRIPT_BITACORA;
     assert.doesNotThrow(() => new Function(src), 'SCRIPT_BITACORA tiene error de sintaxis');
-    assert.ok(/const SCRIPT_VERSION = 5;/.test(src), 'SCRIPT_VERSION debe ser 5');
+    assert.ok(/const SCRIPT_VERSION = 6;/.test(src), "SCRIPT_VERSION debe ser 6");
     assert.ok(/const CORREO_AVISOS = 'matias\.bustos@cormumel\.cl,compras\.sar@cormumel\.cl,mariel\.quintanilla@cormumel\.cl';/.test(src), 'CORREO_AVISOS: las tres direcciones que pidió Matías (22-12-2026)');
     assert.ok(/const ARCHIVO_MERCADO = 'visor_mercado_v1\.json';/.test(src), 'archivo visor_mercado_v1.json');
     assert.ok(/RE_OC_MP = \/\^1298355-\\d\{1,5\}-\[A-Z\]\{2\}\\d\{2\}\$\//.test(src), 'regex estricta de OC');
@@ -182,6 +182,13 @@ function respuestaMPRaw(oc, codEst, estTxt, opts) {
     assert.deepStrictEqual(mpHours, [7, 12, 17], 'disparadores de Mercado Público deben ser 07, 12 y 17');
     const av = fns.find(x => x.fn === 'enviarResumenPendientes');
     assert.ok(av && av.meta.atHour === 8 && av.meta.nearMinute === 30, 'disparador de avisos debe ser 08:30');
+  });
+
+  await p('acción adjunto: solo entrega archivos permitidos de correos que ya están en la bitácora', () => {
+    const ID = 'abcdef1234567890', env = crearEntornoGAS({ ocsBitacora: { '1298355-901-AG26': { eventos: [{ id: ID, adjuntos: ['orden.pdf', 'grande.pdf', 'macro.exe'] }] } } }); let pedidos = 0;
+    const a = (n, peso) => ({ getName: () => n, getSize: () => peso, getContentType: () => 'application/pdf', getBytes: () => [1, 2, 3] }); env.sandbox.GmailApp.getMessageById = (id) => { pedidos++; return { getAttachments: () => [a('otro.pdf', 5), a('orden.pdf', 5), a('grande.pdf', 13 * 1024 * 1024)] }; }; env.sandbox.Utilities.base64Encode = (b) => 'B64:' + b.length;
+    const A = env.sandbox.adjunto_; assert.deepStrictEqual([A(ID, 'orden.pdf').ok, A(ID, 'orden.pdf').datos], [true, 'B64:3']); const antes = pedidos;
+    ['otro.pdf', 'macro.exe', '../x.pdf'].forEach(n => assert.strictEqual(A(ID, n).ok, false, n)); assert.strictEqual(A('ffffffffffff', 'orden.pdf').ok, false); assert.strictEqual(A("x' OR 1", 'orden.pdf').ok, false); assert.strictEqual(pedidos, antes, 'no abre correos que no corresponden'); assert.ok(/12 MB/.test(A(ID, 'grande.pdf').error));
   });
 
   await p('acción mercado: valida OC estricta, proyecta solo campos permitidos, mapea 8 estados y registra historialEstados', () => {
@@ -441,11 +448,27 @@ function respuestaMPRaw(oc, codEst, estTxt, opts) {
     assert.strictEqual(envOk.enviados.length, 1);
     const mail = envOk.enviados[0];
     assert.strictEqual(mail.to, 'matias.bustos@cormumel.cl');
-    assert.ok(mail.body.includes('De: Coordinacion Demo'), 'debe incluir remitente');
-    assert.ok(mail.body.includes('Plazo: 2026-12-23'), 'debe incluir plazo');
-    assert.ok(mail.body.includes('Qué piden:'), 'debe incluir qué piden');
+    assert.ok(mail.body.includes("Coordinacion Demo"), 'debe incluir remitente');
+    assert.ok(mail.body.includes("Vence mañana"), 'debe incluir plazo');
+    assert.ok(mail.body.includes('confirmar horario'), 'debe incluir qué piden');
     assert.ok(mail.body.includes('https://sarinventario.web.app/#view-correos'), 'debe incluir enlace a Correos por atender');
     assert.ok(!mail.body.includes('DETALLE_INTERNO_LARGO_QUE_NO_DEBE_COPIARSE_ENTERO_EN_EL_AVISO'), 'no debe incluir cuerpo completo');
+
+    // 5a) Con el diseño del Visor, sin ejecutar ni dibujar lo que venga dentro de un correo, y una prueba que va solo a compras.sar
+    assert.ok(/^<!DOCTYPE html>/.test(mail.html) && mail.html.includes('assets/logo-acta.png') && mail.html.includes('Vence mañana') && mail.html.includes('Abrir en el Visor'), 'correo con diseño');
+    assert.ok(/^Visor SAR · Hoy: 1 correo de 1 persona$/.test(mail.subject), mail.subject);
+    assert.ok(mail.html.length < 100000, 'Gmail corta los correos de más de 102 KB');
+    const raro = crearEntornoGAS({ correoAvisos: null, hilosBandeja: [{ hilo: 'h-raro', asunto: 'Multa urgente <img src=x onerror=alert(1)>', mensajes: [{ ...hiloPendiente.mensajes[0], id: 'm-raro', texto: '¿Pueden confirmar <script>alert(1)</script> la entrega?' }] }] });
+    assert.strictEqual(raro.sandbox.resumenPendientes_('2026-12-22T11:30:00Z').enviado, true);
+    assert.ok(!/<script|<img src=x/i.test(raro.enviados[0].html) && /&lt;(img|script)/.test(raro.enviados[0].html), 'el contenido del correo va escapado');
+    /* Una persona ocupa un renglón aunque haya escrito varias veces; más de 5 personas no alargan el correo */
+    const mucho = crearEntornoGAS({ correoAvisos: null, hilosBandeja: Array.from({ length: 16 }, (_, i) => ({ hilo: 'h-m' + i, asunto: 'Multa ' + i, mensajes: [{ ...hiloPendiente.mensajes[0], id: 'm-m' + i, de: `Persona ${i % 8} <p${i % 8}@x.cl>`, texto: 'Le pido responder a la brevedad los descargos por la multa.' }] })) });
+    mucho.sandbox.resumenPendientes_('2026-12-22T11:30:00Z'); const mm = mucho.enviados[0];
+    assert.ok(/Hoy: 16 correos de 8 personas/.test(mm.subject), mm.subject); assert.strictEqual((mm.html.match(/2 correos<\/span>/g) || []).length, 5); assert.ok(/También hoy: Persona \d, Persona \d, Persona \d\./.test(mm.html));
+    const prueba = crearEntornoGAS({ correoAvisos: null, hilosBandeja: [hiloPendiente] });
+    assert.strictEqual(prueba.sandbox.resumenPendientes_('2026-12-26T11:30:00Z', true).enviado, true, 'la prueba sale cualquier día');
+    assert.strictEqual(prueba.enviados[0].to, 'compras.sar@cormumel.cl');
+    assert.strictEqual(prueba.sandbox.resumenPendientes_('2026-12-28T11:30:00Z').enviado, true, 'la prueba no gasta el envío del día');
 
     // 5b) Tal como se entrega: va a las tres direcciones, y no repite lo ya resuelto en el Visor ni sale en feriado
     const tres = crearEntornoGAS({ correoAvisos: null, hilosBandeja: [hiloPendiente] });
@@ -479,6 +502,11 @@ function respuestaMPRaw(oc, codEst, estTxt, opts) {
     env.props.CONTACTOS_ATRAS = JSON.stringify({ antes: '2026/12/23', ini: 0, listo: false }); env.sandbox.contactosAtras_(60000);
     const c = JSON.parse(env.archivos['visor_bitacora_oc_v2.json']).contactos; assert.deepStrictEqual(Object.keys(c), ['ana@proveedor-demo.cl'], 'los correos propios no son contactos');
     const x = c['ana@proveedor-demo.cl']; assert.strictEqual(x.ordenes[0], '1298355-900-AG26'); assert.strictEqual(x.ordenes.length, 40); assert.deepStrictEqual(x.telefonos, ['+56 9 1234 5678']); assert.strictEqual(x.cargo, 'Ejecutiva de Ventas'); assert.strictEqual(x.ultimaFecha, '2026-12-01T00:00:00Z');
+    /* v6: de paso completa los correos antiguos guardados sin el texto reenviado, sin tocar los ya completos */
+    const d0 = JSON.parse(env.archivos['visor_bitacora_oc_v2.json']); d0.ocs['1298355-901-AG26'] = { eventos: [{ id: 'viejo', resumen: 'Consulta' }, { id: 'nuevo', v: 2, resumen: 'igual' }] }; env.archivos['visor_bitacora_oc_v2.json'] = JSON.stringify(d0);
+    const m1 = msj('Conta <c@cormumel.cl>', '2026-12-01T10:00:00Z', 'Consulta\n---------- Forwarded message ---------\nDe: P <p@p.cl>\n\nOC 1298355-901-AG26: tardan 15 días hábiles'), m2 = msj('Conta <c@cormumel.cl>', '2026-12-01T10:00:00Z', 'otro'); m1.getId = () => 'viejo'; m2.getId = () => 'nuevo'; G.search = (q, ini) => ini ? [] : [{ getFirstMessageSubject: () => 'Fwd', msgs: [m1, m2] }];
+    env.props.CONTACTOS_ATRAS = JSON.stringify({ antes: '2026/12/23', ini: 0, listo: false }); env.sandbox.contactosAtras_(60000); const ev = JSON.parse(env.archivos['visor_bitacora_oc_v2.json']).ocs['1298355-901-AG26'].eventos;
+    assert.ok(/REENVIADO[\s\S]*tardan 15 días hábiles/.test(ev[0].resumen), ev[0].resumen); assert.strictEqual(ev[0].v, 2); assert.strictEqual(ev[1].resumen, 'igual');
     const n = pedidas.length; env.sandbox.contactosAtras_(60000); assert.strictEqual(pedidas.length, n, 'terminado, no vuelve a leer');
   });
 

@@ -283,7 +283,7 @@
     const bodega = ctx && ctx.bodega ? ctx.bodega() : '';
     if (c.clase === 'ubicacion') {
       if (ctx && ctx.alUbicacion) { sonar('leido'); await ctx.alUbicacion(c); return null; }
-      sonar('error'); toast('Etiqueta de ubicación', `${c.codigo} es la etiqueta de un mueble o estante, no de un producto. Para dejar productos ahí usa Movimientos → Ubicar.`, 'warning'); return null;
+      sonar('error'); toast('Etiqueta de ubicación', `${c.codigo} es la etiqueta de un mueble o estante, no de un producto. Para dejar productos ahí usa Encontrar y ordenar → Ubicar.`, 'warning'); return null;
     }
     if (c.clase === 'folio') {
       if (!B() || !B().leerLeido) { toast('Lector', 'El módulo de etiquetas aún no carga. Intenta de nuevo.', 'warning'); return null; }

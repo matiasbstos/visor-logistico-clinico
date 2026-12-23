@@ -71,7 +71,7 @@ p('novedades de la orden: despachada supera al atraso anterior; una pregunta pro
 const B = (() => { globalThis.window = globalThis; globalThis.document = { body: { dataset: {} }, readyState: 'complete', addEventListener() {}, getElementById: () => null, querySelectorAll: () => [] }; return require('../bitacora-oc.js'); })(), S = new Function(B.SCRIPT_BITACORA + ';return { textoBandeja_, limpiar_, bandejaActiva_, CONSULTA_BANDEJA };')();
 p('script: el reenvío conserva la pregunta original, corta las citas y borra los enlaces con claves', () => {
     const t = S.textoBandeja_('Estimado, esta consulta es para Uds.\n\n---------- Forwarded message ---------\nDe: PROV <p@p.cl>\nDate: mar, 22 dic 2026 a las 11:17\nSubject: Re: consulta\n larga\nTo: Mabel <m@c.cl>\n\nEstá cerrado, ¿dónde despachamos? <https://x.cl/f?access_token=abc123>\n\nEl mar, 1 dic 2026 a la(s) 6:29 p.m., Mabel (\nm@c.cl) escribió:\n\n> cita vieja');
-    assert.ok(/\[\[REENVIADO\]\]\nEstá cerrado, ¿dónde despachamos\?/.test(t), t); assert.ok(!/http|access_token|cita vieja|Subject|larga/.test(t), t); assert.ok(!/REENVIADO/.test(S.limpiar_('a\n---------- Forwarded message ---------\nDe: x\n\nhola')));
+    assert.ok(/\[\[REENVIADO\]\]\nEstá cerrado, ¿dónde despachamos\?/.test(t), t); assert.ok(!/http|access_token|cita vieja|Subject|larga/.test(t), t); assert.ok(/^a\n\[\[REENVIADO\]\]\nhola$/.test(S.limpiar_('a\n---------- Forwarded message ---------\nDe: x\n\nhola')));
 });
 p('script: la bandeja nace apagada y las claves solo se ponen si son seguras', () => {
     assert.strictEqual(S.bandejaActiva_(), false); assert.ok(/newer_than:30d/.test(S.CONSULTA_BANDEJA));
@@ -85,5 +85,46 @@ const N = require('../novedades-oc.js');
 p('tablero de la orden: principal, pregunta sin respuesta y orden completa sin alarmas viejas', () => {
     const e = (id, f, dir, t) => ({ id, fecha: f, dir, de: 'V <v@p.cl>', asunto: 'Re: OC', resumen: t, hilo: 'h' + id }), ev = [e('1', '2026-12-10T12:00:00Z', 'RECIBIDO', 'Informamos un atraso en la entrega por quiebre de importación.'), e('2', '2026-12-18T12:00:00Z', 'ENVIADO', '¿Nos pueden confirmar la fecha de entrega?')];
     const r = N.resumen(ev, false, '2026-12-22T12:00:00Z'); assert.ok(r.principal && r.principal.nivel === 'alto'); assert.strictEqual(r.pregunta.dias, 4); const c = N.resumen(ev, true); assert.deepStrictEqual([c.principal, c.pregunta, c.total], [null, null, 2]);
+});
+p('historia de la orden: correos y registros en una línea, del más nuevo al más antiguo, con la frase útil', () => {
+    const e = (id, f, dir, t, x) => ({ id, fecha: f, dir, de: 'Ana <a@p.cl>', para: 'Beto <b@p.cl>, C <c@c.cl>', asunto: 'Re: OC', resumen: t, hilo: 'h' + id, ...x });
+    const h = N.historia([e('1', '2026-12-01T12:00:00Z', 'ENVIADO', 'Estimados: Buenas tardes, adjunto orden de compra generada hoy.'), e('2', '2026-12-22T12:00:00Z', 'RECIBIDO', 'Esta consulta es para Uds.\n\nTenemos al chofer en la dirección y nos informa que está cerrado, ¿dónde podemos despachar?')], [{ id: 'k', tipo: 'RECEPCION', titulo: 'Recepción', texto: 'Llegaron 10', autor: 'M', fecha: '2026-12-10T12:00:00Z' }, { id: 'z', tipo: 'NOTA', fecha: '' }]);
+    assert.deepStrictEqual(h.map(x => x.id), ['2', 'k', '1']); assert.strictEqual(h[0].titulo, 'No pudieron entregar'); assert.strictEqual(h[0].nivel, 'alto'); assert.strictEqual(h[2].quien, 'Para Beto'); assert.strictEqual(h[2].frase, 'Adjunto orden de compra generada hoy.');
+});
+p('script v6: un reenvío guarda el correo original y los guardados antes se releen una sola vez', () => {
+    const largo = 'Estimado centro, esta consulta es para Uds. ' + 'relleno '.repeat(120), t = S.limpiar_(largo + '\n\n---------- Forwarded message ---------\nDe: P <p@p.cl>\nSubject: Re\n\nTenemos al chofer y está cerrado, ¿dónde despachamos?');
+    assert.ok(/está cerrado, ¿dónde despachamos\?/.test(t), t); assert.ok(t.length <= 905); assert.ok(/porReleer\[id\]\.forEach/.test(B.SCRIPT_BITACORA));
+});
+p('encuentra el correo con que se envió la recepción conforme, aunque se escriba a mano en Gmail', () => {
+    const e = (f, dir, asunto, adjuntos) => ({ id: f, fecha: f, dir, asunto, adjuntos: adjuntos || [], hilo: 'h' + f }), C = (...l) => N.conformeEnviada(l), A = ['x.pdf'];
+    assert.strictEqual(C(e('2026-12-21T18:02:00Z', 'ENVIADO', 'RECEPCION CONFORME 1298355-901-AG26', A)).fecha, '2026-12-21'); assert.ok(C(e('2026-12-21T18:02:00Z', 'ENVIADO', 'RC1298355-901-AG26_02', A)));
+    assert.strictEqual(C(e('2026-12-21T18:02:00Z', 'RECIBIDO', 'RECEPCION CONFORME 1298355-901-AG26')), null); assert.strictEqual(C(e('2026-12-21T18:02:00Z', 'ENVIADO', 'Re: Recepción conforme 1298355-901-AG26', A)), null);
+    assert.ok(C(e('2026-12-21T18:02:00Z', 'ENVIADO', 'Re: Consulta OC 901', ['x.pdf']), e('2026-12-22T18:02:00Z', 'ENVIADO', 'Re: Recepción conforme', ['RC1298355-901-AG26.pdf']))); assert.strictEqual(C(e('2026-12-21T18:02:00Z', 'ENVIADO', 'Orden de compra', A)), null); ['Falta recepción conforme 1298355-901-AG26', 'Consulta por recepción conforme pendiente'].forEach(x => assert.strictEqual(C(e('2026-12-21T18:02:00Z', 'ENVIADO', x, A)), null, x)); assert.strictEqual(C(e('2026-12-21T18:02:00Z', 'ENVIADO', 'RECEPCION CONFORME 1298355-901-AG26')), null, 'sin adjuntos no es el acta');
+});
+globalThis.window = globalThis; if (!globalThis.document) globalThis.document = { body: { dataset: {} }, readyState: 'complete', addEventListener() {}, getElementById: () => null, querySelectorAll: () => [], querySelector: () => null }; const SH = require('../seguimiento-oc.js').sumarHabiles;
+p('fechas de entrega que dice un correo: días hábiles con feriado, fecha escrita, día de la semana; nunca una pasada', () => {
+    const F = (t, f) => L.fechaAnunciada(t, f || '2026-12-01T14:58:00Z', SH);
+    assert.strictEqual(F('son productos de fabricación y los mismos, tardan 15 días hábiles, favor confirmar si pueden esperar.'), '2026-12-23', 'cuenta el feriado del 8');
+    assert.strictEqual(F('la compra estaría siendo entregada el 22 de diciembre, se podría aceptar en esa fecha.'), '2026-12-22'); assert.strictEqual(F('Nueva fecha de entrega 05/01'), '2027-01-05'); assert.strictEqual(F('El despacho llega el jueves.'), '2026-12-03'); assert.strictEqual(F('Despachamos en 10-12 días hábiles'), SH('2026-12-01', 12)); assert.strictEqual(F('El despacho demora 10-12 días hábiles'), SH('2026-12-01', 12));
+    ['adjunto la guía de los productos entregados el lunes 30 de noviembre', 'El plazo de entrega es de 2 días hábiles', 'Factura con pago a 30 días', 'Muchas gracias por su ayuda', 'Consulta por la entrega de la OC 1298355-901-AG26', 'El pedido fue despachado el lunes', 'Garantía de 30 días desde la entrega', 'El despacho llega el 30 de febrero'].forEach(x => assert.strictEqual(F(x), '', x));
+});
+p('prórroga: se pide, se acepta o se rechaza, con sus respaldos (caso real sin nombres)', () => {
+    const e = (id, f, de, texto, x) => ({ id, fecha: f, dir: 'RECIBIDO', de, texto, hilo: 'h1', ...x }), pide = e('1', '2026-12-01T15:19:00Z', 'Marta <m@cormumel.cl>', 'Estimada:\n\n¿Se podría esperar el despacho?\n[[REENVIADO]]\nEstimada\n\nEl set son productos de fabricación y tardan 15 días hábiles, favor confirmar si pueden esperar.');
+    const si = e('2', '2026-12-01T21:32:00Z', 'Conta <c@cormumel.cl>', 'Si se consideran 15 días hábiles la compra estaría siendo entregada el 22 de diciembre, se podría aceptar en esa fecha.'), no = e('3', '2026-12-02T12:00:00Z', 'Conta <c@cormumel.cl>', 'No podemos esperar, se necesita con urgencia.');
+    let r = L.prorrogaDe([si, pide], SH); assert.deepStrictEqual([r.aceptada.fecha, r.aceptada.otra], ['2026-12-22', '2026-12-23']); assert.ok(/tardan 15/.test(r.aceptada.pedido.frase)); assert.ok(/se podría aceptar/.test(r.aceptada.respuesta.frase)); assert.strictEqual(r.pendiente, null);
+    r = L.prorrogaDe([pide], SH); assert.strictEqual(r.aceptada, null); assert.deepStrictEqual([r.pendiente.fecha, r.pendiente.rechazada], ['2026-12-23', false]);
+    r = L.prorrogaDe([pide, no], SH); assert.strictEqual(r.aceptada, null); assert.strictEqual(r.pendiente.rechazada, true);
+    const R = (t, x) => L.prorrogaDe([pide, e('9', '2026-12-02T12:00:00Z', 'Conta <c@cormumel.cl>', t, x)], SH);
+    ['No estamos de acuerdo con la nueva fecha de entrega.', 'Tampoco se acepta la fecha propuesta.', 'No fue autorizada la extensión de plazo.', 'Se rechaza la prórroga solicitada.'].forEach(t => { const x = R(t); assert.strictEqual(x.aceptada, null, t); assert.strictEqual(x.pendiente.rechazada, true, t); });
+    ['No hay problema con la factura.', 'Se podría aceptar siempre que lo autorice Dirección.', 'De acuerdo, gracias.', '¿Se puede aceptar esa fecha?'].forEach(t => { const x = R(t); assert.strictEqual(x.aceptada, null, t); assert.strictEqual(x.pendiente.rechazada, false, t); });
+    ['No hay problema, podemos esperar el despacho.', 'Se autoriza el nuevo plazo de entrega.', 'La prórroga fue aprobada.'].forEach(t => assert.ok(R(t).aceptada, t));
+    assert.strictEqual(R('Se autoriza el nuevo plazo de entrega.', { hilo: 'otro' }).aceptada, null, 'otra conversación no responde esta');
+    assert.strictEqual(L.prorrogaDe([pide, si, e('5', '2026-12-03T12:00:00Z', 'Conta <c@cormumel.cl>', 'Finalmente no se acepta la nueva fecha.')], SH).aceptada, null, 'manda la última respuesta');
+    /* un segundo pedido sin respuesta no borra lo ya aceptado */
+    r = L.prorrogaDe([pide, si, e('4', '2026-12-21T12:00:00Z', 'Prov <v@p.cl>', 'Lamentamos el atraso, el despacho llega el 29 de diciembre.')], SH); assert.strictEqual(r.aceptada.fecha, '2026-12-22'); assert.strictEqual(r.pendiente.fecha, '2026-12-29');
+});
+p('script: la cita de Outlook no pasa por respuesta nuestra; en un reenvío sí se separa', () => {
+    const t = 'Estimados, lo revisamos.\n\nDe: Proveedor <v@p.cl>\nEnviado: martes, 1 de diciembre de 2026 10:00\nPara: Compras\nAsunto: OC\n\nSe acepta el nuevo plazo de entrega';
+    assert.strictEqual(S.limpiar_(t, false), 'Estimados, lo revisamos.'); assert.ok(/\[\[REENVIADO\]\]\nSe acepta el nuevo plazo/.test(S.limpiar_(t, true)));
 });
 console.log(`\n${ok} ok, ${mal} con falla`); process.exit(mal ? 1 : 0);

@@ -77,14 +77,14 @@
     // Datos
     // ---------------------------------------------------------------
     let verMas = false, cfg = { url: '', token: '' }, ordenes = [], correos = null, casos = [], filtro = 'TODOS', texto = '', abierto = null, cargando = false, error = '', scriptAntiguo = false;
-    const SCRIPT_VERSION_ACTUAL = 5;
+    const SCRIPT_VERSION_ACTUAL = 6;   /* v21.373: sube con cada cambio del código de Google; así el Visor avisa si falta pegar el nuevo */
     const marcarVersionScript = (res) => { if (res && res.ok) scriptAntiguo = !(Number(res.scriptVersion) >= SCRIPT_VERSION_ACTUAL); return res; };
     const refCfg = () => fs().doc(fs().collection(db(), 'Contadores'), 'config-bitacora');
     async function cargarCfg() { try { const s = await (window.SAR_PerfilRol ? window.SAR_PerfilRol.leerDoc(fs(), db(), refCfg()) : fs().getDoc(refCfg())); cfg = s.exists() ? { url: s.data().url || '', token: s.data().token || '' } : { url: '', token: '' }; } catch (e) { /* sin config */ } }
     async function cargarOrdenes() { const sn = await fs().getDocs(fs().query(fs().collection(db(), 'Seguimiento_OC'), fs().limit(500))); ordenes = []; sn.forEach(d => ordenes.push({ id: d.id, ...d.data() })); }
-    async function llamar(accion) {
+    async function llamar(accion, extra) {
         if (!cfg.url || !cfg.token) throw new Error('Falta configurar el script de la bitácora.');
-        const r = await fetch(cfg.url, { method: 'POST', headers: { 'Content-Type': 'text/plain;charset=utf-8' }, body: JSON.stringify({ token: cfg.token, accion }) });
+        const r = await fetch(cfg.url, { method: 'POST', headers: { 'Content-Type': 'text/plain;charset=utf-8' }, body: JSON.stringify({ ...(extra || {}), token: cfg.token, accion }) });
         const j = await r.json(); if (!j || !j.ok) throw new Error((j && j.error) === 'token' ? 'El token no coincide con el del script.' : ((j && j.error) || 'El script no respondió bien.'));
         return j;
     }
@@ -241,7 +241,7 @@
           <div class="bit-evc"><div class="bit-evh"><b>${cl[1]}</b>${ev.declara ? `<span class="bit-tag">declara ${esc(ev.declara)}</span>` : ''}<span class="bit-dir ${ev.dir === 'ENVIADO' ? 'env' : 'rec'}">${ev.dir === 'ENVIADO' ? (ev.reenviado ? 'Reenviado' : 'Enviado') : 'Recibido'}</span>${etapaTxt ? `<span class="bit-etp">${esc(etapaTxt)}</span>` : ''}<small>${esc(fechaHora(ev.fecha))}</small></div>
           <div class="bit-asunto">${esc(ev.asunto)}</div><small class="bit-qs">${ev.dir === 'ENVIADO' ? 'Para: ' + esc(ev.para) : 'De: ' + esc(ev.de)}</small>
           ${(ch.length || ev.vinculo || ev.porHilo || (ev.centros || []).length || marca) ? `<div class="bit-adj">${ch.map(x => `<span>${esc(x)}</span>`).join('')}${ev.vinculo ? `<span class="bit-vin">vinculado por ${esc(ev.vinculo)}</span>` : ''}${ev.porHilo ? '<span class="bit-vin">del mismo hilo</span>' : ''}${(ev.centros || []).map(x => `<span class="bit-cen">menciona: ${esc(x)}</span>`).join('')}${marca ? '<span class="bit-cen">habla de repartir/destinar</span>' : ''}</div>` : ''}
-          ${ev.resumen ? `<details class="bit-res"><summary>Ver extracto</summary><p>${esc(ev.resumen)}</p></details>` : ''}
+          ${ev.resumen ? `<details class="bit-res"><summary>Ver extracto</summary><p>${esc(sinMarca(ev.resumen))}</p></details>` : ''}
           ${(ev.adjuntos || []).length ? `<div class="bit-adj">${ev.adjuntos.map(a => `<span><i class="ph-bold ph-paperclip"></i> ${esc(a)}</span>`).join('')}</div>` : ''}
           ${ev.hilo ? `<a class="bit-gm" target="_blank" rel="noopener" href="https://mail.google.com/mail/?authuser=${encodeURIComponent(CUENTA)}#all/${encodeURIComponent(ev.hilo)}">Abrir en Gmail</a>` : ''}</div></li>`;
     }
@@ -294,20 +294,22 @@
     // ---------------------------------------------------------------
     // Configuración + código del script
     // ---------------------------------------------------------------
-    const SCRIPT_BITACORA = String.raw`// Bitácora de órdenes de compra, contactos, Mercado Público y avisos · Visor Logístico SAR (v5.1)
+    const SCRIPT_BITACORA = String.raw`// Bitácora de órdenes de compra, contactos, Mercado Público y avisos · Visor Logístico SAR (v6)
 // 1) Entra a script.google.com CON LA CUENTA compras.sar@cormumel.cl y abre (o crea) el proyecto.
 // 2) Pega este código, deja el mismo TOKEN largo que pusiste en el Visor.
 // 3) (Opcional Mercado Público) Configuración del proyecto > Propiedades de la secuencia de comandos > agrega MP_TICKET con tu ticket (NUNCA lo pegues en el código).
 // 4) Resumen diario de correos pendientes (08:30, días hábiles): sale desde compras.sar a las direcciones de CORREO_AVISOS. Para apagarlo, déjalo vacío: ''.
 // 5) Ejecuta la función "instalar" y acepta los permisos. Borra disparadores antiguos y programa: correo cada 15 min, pasada 10d a las 03:00, Mercado Público 07/12/17 h y avisos 08:30 días hábiles.
-// 6) Implementar > Administrar implementaciones > Editar > Nueva versión > Implementar (mantiene la misma URL).
+// 6) Para ver cómo llega el resumen, ejecuta "probarResumen": lo envía solo a compras.sar, sin esperar a mañana.
+// 7) Implementar > Administrar implementaciones > Editar > Nueva versión > Implementar (mantiene la misma URL).
 const TOKEN = 'CAMBIA-ESTE-TOKEN-POR-UNA-CLAVE-LARGA';
 const TOKEN_BANDEJA = 'SIN-ACTIVAR';     // clave aparte de «Correos por atender»: solo la conoce el administrador del Visor
 const CORREO_AVISOS = 'matias.bustos@cormumel.cl,compras.sar@cormumel.cl,mariel.quintanilla@cormumel.cl';   // vacío = apagado
 const CORREOS_AVISOS_PERMITIDOS = ['compras.sar@cormumel.cl', 'matias.bustos@cormumel.cl', 'mariel.quintanilla@cormumel.cl'];   // cualquier otra dirección detiene el envío
 const FERIADOS_CL = [];                  // el Visor los pone al copiar el código
 const URL_CORREOS_VISOR = 'https://sarinventario.web.app/#view-correos';
-const SCRIPT_VERSION = 5;
+const URL_LOGO = 'https://sarinventario.web.app/assets/logo-acta.png';
+const SCRIPT_VERSION = 6;
 const UNIDAD = '1298355';                 // unidad de compra: las órdenes son 1298355-NNN-XX26
 const DIAS_PRIMERA_VEZ = 150;             // cuánto hacia atrás mira la primera vez
 const DIAS_PASADA_DIARIA = 10;            // pasada completa de madrugada
@@ -350,6 +352,7 @@ function instalar() {
     ScriptApp.newTrigger('revisarMercado').timeBased().everyDays(1).atHour(h).inTimezone(ZONA).create();
   });
   ScriptApp.newTrigger('enviarResumenPendientes').timeBased().everyDays(1).atHour(8).nearMinute(30).inTimezone(ZONA).create();
+  revisarDiario();   // relee los últimos 10 días: completa los correos reenviados
   revisar();
 }
 function revisar() {
@@ -403,7 +406,11 @@ function lineasSinCita_(c) {
   }
   return out;
 }
-function limpiar_(c) { return textoBandeja_(c).replace('[[REENVIADO]]', '\n').slice(0, 700); }   // conserva los párrafos y el correo reenviado; sin enlaces
+function esReenvio_(asunto) { return /^\s*(fwd?|rv|reenv)\s*:/i.test(String(asunto || '')); }
+function limpiar_(c, reenvio) {   // conserva los párrafos y, en un reenvío, deja lugar al correo original: ahí suele venir lo importante. Sin enlaces
+  const p = textoBandeja_(c, reenvio).split('[[REENVIADO]]');
+  return p.length > 1 && p[1].trim() ? (p[0].trim().slice(0, 250) + '\n[[REENVIADO]]\n' + p[1].trim().slice(0, 650)).trim() : p[0].trim().slice(0, 700);
+}
 function correoExcluido_(email) {
   const e = String(email || '').trim().toLowerCase();
   const p = e.split('@'); if (p.length !== 2 || !p[0] || !p[1]) return true;
@@ -504,9 +511,10 @@ function revisar_(opts) {
     const d = leer_(), yo = Session.getEffectiveUser().getEmail().toLowerCase();
     const consulta = consultaIncremental_(d, !!opts.completo10d);
     let corto = false, huboCambios = false;
-    const vistos = {};
-    Object.keys(d.ocs).forEach(function (k) { d.ocs[k].eventos.forEach(function (e) { vistos[e.id] = 1; }); });
-    d.sueltos.forEach(function (e) { vistos[e.id] = 1; });
+    const vistos = {}, porReleer = {};   // v6: los correos guardados antes perdían el texto reenviado; se releen una vez si la búsqueda los alcanza
+    const anotar = function (e) { if (e.v >= 2) vistos[e.id] = 1; else (porReleer[e.id] = porReleer[e.id] || []).push(e); };
+    Object.keys(d.ocs).forEach(function (k) { d.ocs[k].eventos.forEach(anotar); });
+    d.sueltos.forEach(anotar);
     for (let ini = 0; ini < 2000; ini += 100) {
       if (Date.now() - t0 > maxMs) { corto = true; break; }
       const hilos = GmailApp.search(consulta, ini, 100);
@@ -528,8 +536,9 @@ function revisar_(opts) {
           const m = x.m, id = m.getId();
           if (registrarContacto_(d, m, x.cuerpo, listaClaves)) huboCambios = true;
           if (vistos[id]) return;
+          if (porReleer[id]) { const nuevo = limpiar_(x.cuerpo, esReenvio_(x.asunto)); porReleer[id].forEach(function (e) { e.resumen = nuevo; e.v = 2; }); vistos[id] = 1; huboCambios = true; return; }
           const de = m.getFrom() || '', clase = clasificar_(x.asunto, x.cuerpo), tx = sinAcentos_(x.asunto + ' ' + x.cuerpo.slice(0, 3000));
-          const ev = { id: id, fecha: m.getDate().toISOString(), dir: sinAcentos_(de).indexOf(yo) >= 0 ? 'ENVIADO' : 'RECIBIDO', reenviado: /^\s*(fwd?|rv|reenv)\s*:/i.test(x.asunto), de: de, para: m.getTo() || '', cc: m.getCc() || '', asunto: x.asunto.slice(0, 200), resumen: limpiar_(x.cuerpo), adjuntos: x.adj.slice(0, 8), hilo: hilos[i].getId(), clase: clase, refs: refs, porHilo: clavesEn_(x.texto).length === 0 && listaClaves.length > 0, declara: clase === 'recepcion_conforme' ? (/parcial/.test(tx) ? 'PARCIAL' : (/total|completa|integra/.test(tx) ? 'TOTAL' : '')) : '' };
+          const ev = { id: id, v: 2, fecha: m.getDate().toISOString(), dir: sinAcentos_(de).indexOf(yo) >= 0 ? 'ENVIADO' : 'RECIBIDO', reenviado: esReenvio_(x.asunto), de: de, para: m.getTo() || '', cc: m.getCc() || '', asunto: x.asunto.slice(0, 200), resumen: limpiar_(x.cuerpo, esReenvio_(x.asunto)), adjuntos: x.adj.slice(0, 8), hilo: hilos[i].getId(), clase: clase, refs: refs, porHilo: clavesEn_(x.texto).length === 0 && listaClaves.length > 0, declara: clase === 'recepcion_conforme' ? (/parcial/.test(tx) ? 'PARCIAL' : (/total|completa|integra/.test(tx) ? 'TOTAL' : '')) : '' };
           if (listaClaves.length) listaClaves.forEach(function (k) { (d.ocs[k] = d.ocs[k] || { eventos: [] }).eventos.push(ev); });
           else { d.sueltos.push(ev); if (d.sueltos.length > 4000) d.sueltos.shift(); }
           vistos[id] = 1; huboCambios = true;
@@ -556,11 +565,14 @@ function contactosAtras_(maxMs) {
     const t0 = Date.now();
     if (!c.antes) c = { antes: Utilities.formatDate(new Date(t0 + 86400000), ZONA, 'yyyy/MM/dd'), ini: 0, listo: false };   // fecha fija: los correos nuevos no corren la cuenta
     const d = leer_(), consulta = UNIDAD + ' newer_than:' + DIAS_CONTACTOS_ATRAS + 'd before:' + c.antes;
+    const viejos = {}, juntar = function (e) { if (!(e.v >= 2)) (viejos[e.id] = viejos[e.id] || []).push(e); };   // v6: de paso completa los correos guardados sin el texto reenviado (ahí van los plazos que pide el proveedor)
+    Object.keys(d.ocs).forEach(function (k) { d.ocs[k].eventos.forEach(juntar); }); d.sueltos.forEach(juntar);
     while (Date.now() - t0 < maxMs) {
       const hilos = GmailApp.search(consulta, c.ini, POR_VUELTA); let cambio = false;
       GmailApp.getMessagesForThreads(hilos).forEach(function (msgs, i) {
         const asunto = hilos[i].getFirstMessageSubject() || '', claves = {}, info = msgs.map(function (m) { return { m: m, cuerpo: (m.getPlainBody() || '').slice(0, 20000) }; });
         info.forEach(function (x) { clavesEn_(asunto + '\n' + x.cuerpo).forEach(function (k) { claves[k] = 1; }); });
+        info.forEach(function (x) { let id = '', rv = false; try { id = x.m.getId(); if (viejos[id]) rv = esReenvio_(x.m.getSubject ? x.m.getSubject() : ''); } catch (e) { return; } if (viejos[id]) { const nuevo = limpiar_(x.cuerpo, rv); viejos[id].forEach(function (e) { e.resumen = nuevo; e.v = 2; }); delete viejos[id]; cambio = true; } });
         const l = Object.keys(claves); if (!l.length) return;
         info.reverse().forEach(function (x) { try { if (registrarContacto_(d, x.m, x.cuerpo, l, true)) cambio = true; } catch (e) { console.error(e); } });   // un correo raro no detiene el resto
       });
@@ -579,15 +591,16 @@ function bandejaActiva_() { return TOKEN_BANDEJA.length >= 24; }
 function archivoBandeja_() { const it = DriveApp.getFilesByName(ARCHIVO_BANDEJA); return it.hasNext() ? it.next() : DriveApp.createFile(ARCHIVO_BANDEJA, '{"ms":0,"hilos":[]}', 'application/json'); }
 function leerBandeja_() { try { const d = JSON.parse(archivoBandeja_().getBlob().getDataAsString()); return { ms: Number(d.ms) || 0, hilos: d.hilos || [] }; } catch (e) { return { ms: 0, hilos: [] }; } }
 // Texto propio del correo (sin las citas) y, si es un reenvío, también el correo reenviado: ahí suele venir la pregunta. Sin enlaces: pueden traer claves de acceso.
-function textoBandeja_(cuerpo) {
+function textoBandeja_(cuerpo, reenvio) {
   const cita = function (l) { return /^>/.test(l) || /^(el|on) .+(escribi|wrote)/i.test(l) || /^(el|on) (lun|mar|mi[eé]|jue|vie|s[aá]b|dom|mon|tue|wed|thu|fri|sat|sun)[a-z.]*,? .*\d{4}/i.test(l); };
+  const outlook = function (n) { return /^\*?(de|from):/i.test(lineas[n].trim()) && /^\*?(enviado|enviada|fecha|sent|date)\b.*:/im.test(lineas.slice(n + 1, n + 4).map(function (x) { return x.trim(); }).join('\n')); };   // Outlook no pone guiones: «De: … Enviado: …»
   const corte = /^-{2,}\s*(mensaje|forwarded|original)/i, lineas = String(cuerpo || '').split(/\r?\n/), propio = [], reenv = [];
   let i = 0;
-  for (; i < lineas.length; i++) { const l = lineas[i].trim(); if (corte.test(l) || cita(l)) break; propio.push(l); }
-  if (i < lineas.length && corte.test(lineas[i].trim())) {
+  for (; i < lineas.length; i++) { const l = lineas[i].trim(); if (corte.test(l) || cita(l) || outlook(i)) break; propio.push(l); }
+  if (i < lineas.length && (corte.test(lineas[i].trim()) || (reenvio && outlook(i)))) {   // en una respuesta, lo citado no es un reenvío
     for (i++; i < lineas.length && !lineas[i].trim(); i++) { /* líneas en blanco */ }
     for (; i < lineas.length && lineas[i].trim(); i++) { /* encabezado del reenvío: De, Fecha, Asunto, Para */ }
-    for (; i < lineas.length; i++) { const l = lineas[i].trim(); if (corte.test(l) || cita(l)) break; reenv.push(l); }
+    for (; i < lineas.length; i++) { const l = lineas[i].trim(); if (corte.test(l) || cita(l) || outlook(i)) break; reenv.push(l); }
   }
   const limpio = function (a) { return a.join('\n').replace(/<?https?:\/\/\S+/gi, '').replace(/\[(image|cid)[^\]]*\]/gi, '').replace(/[ \t]+/g, ' ').replace(/\n{3,}/g, '\n\n').trim(); };
   const r = limpio(reenv);
@@ -616,7 +629,7 @@ function bandeja_() {
         if (Date.now() - t0 > 120000) { if (a) out.push(a); continue; }   // lo que no alcanzó se lee en la próxima pasada
         out.push({ hilo: id, n: n, f: f, asunto: (t.getFirstMessageSubject() || '').slice(0, 200), mensajes: t.getMessages().slice(-MAX_MSJ_BANDEJA).map(function (m) {
           const de = m.getFrom() || '';
-          return { id: m.getId(), fecha: m.getDate().toISOString(), dir: sinAcentos_(de).indexOf(yo) >= 0 ? 'ENVIADO' : 'RECIBIDO', de: de.slice(0, 160), para: (m.getTo() || '').slice(0, 400), cc: (m.getCc() || '').slice(0, 400), texto: textoBandeja_((m.getPlainBody() || '').slice(0, 30000)), adjuntos: m.getAttachments({ includeInlineImages: false }).slice(0, 10).map(function (x) { return x.getName(); }) };
+          return { id: m.getId(), fecha: m.getDate().toISOString(), dir: sinAcentos_(de).indexOf(yo) >= 0 ? 'ENVIADO' : 'RECIBIDO', de: de.slice(0, 160), para: (m.getTo() || '').slice(0, 400), cc: (m.getCc() || '').slice(0, 400), texto: textoBandeja_((m.getPlainBody() || '').slice(0, 30000), esReenvio_(m.getSubject())), adjuntos: m.getAttachments({ includeInlineImages: false }).slice(0, 10).map(function (x) { return x.getName(); }) };
         }) });
       }
       if (lote.length < 50) break;
@@ -809,56 +822,130 @@ function diaSemanaCL_(fecha) {
 function diaIsoCL_(fecha) {
   return new Intl.DateTimeFormat('en-CA', { timeZone: ZONA, year: 'numeric', month: '2-digit', day: '2-digit' }).format(fecha);
 }
-function resumenPendientes_(ahoraOpt) {
-  const rawDest = String(CORREO_AVISOS || '').trim();
+function escHtml_(t) { return String(t == null ? '' : t).replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;').replace(/"/g, '&quot;').replace(/'/g, '&#39;'); }
+function unaLinea_(t, n) { const x = String(t || '').replace(/\s+/g, ' ').trim(); return x.length > n ? x.slice(0, n - 1).replace(/\s\S*$/, '') + '…' : x; }
+function fechaTexto_(iso, conDia) {   // 2026-12-23 -> miércoles 23 de diciembre
+  const m = /^(\d{4})-(\d{2})-(\d{2})$/.exec(String(iso || '')); if (!m) return '';
+  const meses = ['enero', 'febrero', 'marzo', 'abril', 'mayo', 'junio', 'julio', 'agosto', 'septiembre', 'octubre', 'noviembre', 'diciembre'];
+  const dias = ['domingo', 'lunes', 'martes', 'miércoles', 'jueves', 'viernes', 'sábado'];
+  return (conDia ? dias[new Date(Date.UTC(+m[1], +m[2] - 1, +m[3])).getUTCDay()] + ' ' : '') + Number(m[3]) + ' de ' + meses[Number(m[2]) - 1];
+}
+function plazoTexto_(c, hoy) {
+  if (!c.plazo) return null;
+  const man = new Date(hoy + 'T12:00:00Z'); man.setUTCDate(man.getUTCDate() + 1);
+  if (c.vencido) return { t: 'Venció el ' + fechaTexto_(c.plazo), nivel: 'mal' };
+  if (c.plazo === hoy) return { t: 'Vence hoy', nivel: 'mal' };
+  if (c.plazo === man.toISOString().slice(0, 10)) return { t: 'Vence mañana', nivel: 'ojo' };
+  return { t: 'Vence el ' + fechaTexto_(c.plazo), nivel: 'normal' };
+}
+/** Arma el resumen en dos formas: con el diseño del Visor (html) y en texto simple. Una idea por correo: qué es para hoy y por quién empezar.
+    Un renglón por persona, 5 como tope; lo demás es solo un número y se revisa en el Visor. Todo lo que viene de un correo pasa por escHtml_. */
+function armarResumen_(pend, insistir, hoy) {
+  const TOPE = 5, una = function (n, a, b) { return n + ' ' + (n === 1 ? a : b); };
+  const man = new Date(hoy + 'T12:00:00Z'); man.setUTCDate(man.getUTCDate() + 1);
+  const manana = man.toISOString().slice(0, 10), esHoy = function (c) { return c.prioridad === 1 || !!(c.plazo && c.plazo <= manana); };   // lo que vence mañana se contesta hoy
+  const paraHoy = pend.filter(esHoy), otros = pend.filter(function (c) { return !esHoy(c); });
+  const limpia = function (t) { return unaLinea_(String(t || '').replace(/^\s*(?:(?:estimad[oa]s?|hola)[^:,.]{0,60}[:,.]\s*)?(?:buen(?:os|as) (?:d[ií]as|tardes)[,.:]?\s*)?(?:junto con saludar(?:l[eo]s?|la)?[,.:]?\s*)?/i, ''), 130); };
+  const mayus = function (t) { return t.charAt(0).toUpperCase() + t.slice(1); };
+  const grupos = [], porDe = {};
+  paraHoy.forEach(function (c) {
+    const de = unaLinea_(c.de || 'Sin remitente', 60), k = sinAcentos_(de);
+    if (!porDe[k]) { porDe[k] = { de: de, casos: [] }; grupos.push(porDe[k]); }
+    porDe[k].casos.push(c);
+  });
+  grupos.forEach(function (g) {
+    const conPlazo = g.casos.filter(function (c) { return c.plazo; }).sort(function (x, y) { return x.plazo < y.plazo ? -1 : 1; });
+    const guia = conPlazo[0] || g.casos.filter(function (c) { return c.pide; })[0] || g.casos[0];
+    g.orden = conPlazo.length ? conPlazo[0].plazo : '9999'; g.dias = Math.max.apply(null, g.casos.map(function (c) { return Number(c.dias) || 0; }));
+    g.plazo = conPlazo.length ? plazoTexto_(conPlazo[0], hoy) : null;
+    g.linea = guia.pide ? '«' + mayus(limpia(guia.pide)) + '»' : unaLinea_(String(guia.asunto || '').replace(/^((re|rv|fw|fwd)\s*:\s*)+/i, ''), 110) || 'Sin asunto';
+  });
+  grupos.sort(function (x, y) { return x.orden < y.orden ? -1 : x.orden > y.orden ? 1 : y.dias - x.dias; });
+  const visibles = grupos.slice(0, TOPE), ocultos = grupos.slice(TOPE), n = paraHoy.length;
+  const titular = n ? 'Hoy: ' + una(n, 'correo', 'correos') + ' de ' + una(grupos.length, 'persona', 'personas') : 'Hoy no hay nada urgente';
+  const bajada = !otros.length ? (n ? 'Es todo lo que falta responder.' : '') : n ? 'Y ' + una(otros.length, 'correo más', 'correos más') + ' por responder.' : (otros.length === 1 ? 'Queda 1 correo' : 'Quedan ' + otros.length + ' correos') + ' por responder.';
+  const lim = new Date(hoy + 'T12:00:00Z'); lim.setUTCDate(lim.getUTCDate() + 7);
+  const en7 = lim.toISOString().slice(0, 10), cuenta = { atrasado: 0, corta: 0, plazo: 0, resto: 0 };   // cada correo cuenta una sola vez, en lo más apremiante
+  otros.forEach(function (c) { cuenta[c.atrasado ? 'atrasado' : c.prioridad === 3 ? 'corta' : c.plazo && c.plazo <= en7 ? 'plazo' : 'resto']++; });
+  const pie = [['Atrasados', cuenta.atrasado], ['Respuesta corta, hoy o mañana', cuenta.corta], ['Con plazo en los próximos 7 días', cuenta.plazo], ['Pueden esperar', cuenta.resto], ['No nos han respondido', insistir.length]].filter(function (x) { return x[1] > 0; });
+
+  const F = 'font-family:Barlow,Arial,Helvetica,sans-serif;', TINTA = '#10244A', GRIS = '#45536D', AZUL = '#1A3668', LINEA = '#DCE3EF';
+  const chip = { mal: 'background:#CC1B23;color:#FFFFFF;', ojo: 'background:#FFF3C4;color:#6B4E00;', normal: 'background:#E8EEF8;color:#1A3668;' };
+  const fila = function (g) {
+    return '<tr><td style="padding:14px 0;border-top:1px solid ' + LINEA + ';' + F + 'color:' + TINTA + ';">'
+      + '<div style="font-size:17px;line-height:24px;"><b>' + escHtml_(g.de) + '</b>' + (g.casos.length > 1 ? ' <span style="font-size:15px;color:' + GRIS + ';">' + g.casos.length + ' correos</span>' : '')
+      + (g.plazo ? ' &nbsp;<span style="' + chip[g.plazo.nivel] + 'padding:2px 8px;border-radius:5px;font-size:14px;font-weight:700;white-space:nowrap;">' + escHtml_(g.plazo.t) + '</span>' : '') + '</div>'
+      + '<div style="font-size:16px;line-height:22px;color:' + GRIS + ';">' + escHtml_(g.linea) + '</div></td></tr>';
+  };
+  const mas = ocultos.length ? '<tr><td style="padding:12px 0;border-top:1px solid ' + LINEA + ';' + F + 'font-size:15px;line-height:21px;color:' + GRIS + ';">También hoy: ' + escHtml_(ocultos.slice(0, 4).map(function (g) { return g.de; }).join(', ')) + (ocultos.length > 4 ? ' y ' + (ocultos.length - 4) + ' más' : '') + '.</td></tr>' : '';
+  const renglonPie = function (x) { return '<tr><td style="padding:7px 0;' + F + 'font-size:15px;line-height:20px;color:' + GRIS + ';">' + escHtml_(x[0]) + '</td><td align="right" style="padding:7px 0;' + F + 'font-size:15px;line-height:20px;font-weight:700;color:' + TINTA + ';">' + Number(x[1]) + '</td></tr>'; };
+  const primero = visibles[0], avance = primero ? 'Empieza por ' + primero.de + (primero.plazo ? ': ' + primero.plazo.t.toLowerCase() : '') + '. ' + bajada : bajada;
+  const html = '<!DOCTYPE html><html lang="es"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><meta name="color-scheme" content="light"></head><body style="margin:0;padding:0;background:#F1F4F9;">'
+    + '<div style="display:none;max-height:0;overflow:hidden;">' + escHtml_(avance) + '</div>'
+    + '<table role="presentation" width="100%" cellpadding="0" cellspacing="0" style="background:#F1F4F9;"><tr><td align="center" style="padding:20px 10px;">'
+    + '<table role="presentation" width="100%" cellpadding="0" cellspacing="0" style="max-width:560px;background:#FFFFFF;border:1px solid #D3DCEA;border-radius:16px 16px 16px 0;">'
+    + '<tr><td style="padding:14px 24px;border-bottom:1px solid ' + LINEA + ';"><table role="presentation" width="100%" cellpadding="0" cellspacing="0"><tr>'
+    + '<td width="84" valign="middle"><img src="' + URL_LOGO + '" width="72" alt="SAR Elsa Romo" style="display:block;border:0;width:72px;height:auto;' + F + 'font-size:14px;color:' + AZUL + ';"></td>'
+    + '<td valign="middle" style="' + F + 'font-size:15px;line-height:20px;color:' + GRIS + ';"><b style="color:' + TINTA + ';">Correos por atender</b><br>' + escHtml_(mayus(fechaTexto_(hoy, true))) + '</td></tr></table></td></tr>'
+    + '<tr><td style="padding:22px 24px 16px;' + F + '"><div style="font-size:26px;line-height:32px;font-weight:700;color:' + TINTA + ';">' + escHtml_(titular) + '</div>' + (bajada ? '<div style="font-size:16px;line-height:22px;color:' + GRIS + ';">' + escHtml_(bajada) + '</div>' : '') + '</td></tr>'
+    + (visibles.length ? '<tr><td style="padding:0 24px;"><table role="presentation" width="100%" cellpadding="0" cellspacing="0">' + visibles.map(fila).join('') + mas + '</table></td></tr>' : '')
+    + '<tr><td style="padding:8px 24px 22px;"><table role="presentation" width="100%" cellpadding="0" cellspacing="0"><tr><td align="center" style="background:' + AZUL + ';border-radius:10px 10px 10px 0;"><a href="' + URL_CORREOS_VISOR + '" style="display:block;padding:14px 20px;' + F + 'font-size:17px;line-height:22px;font-weight:700;color:#FFFFFF;text-decoration:none;">Abrir en el Visor</a></td></tr></table></td></tr>'
+    + (pie.length ? '<tr><td style="padding:10px 24px 14px;background:#F6F8FC;border-top:1px solid ' + LINEA + ';border-radius:0 0 16px 0;"><table role="presentation" width="100%" cellpadding="0" cellspacing="0">' + pie.map(renglonPie).join('') + '</table></td></tr>' : '')
+    + '</table></td></tr></table></body></html>';
+  const texto = [mayus(fechaTexto_(hoy, true)), '', titular, bajada, ''];
+  visibles.forEach(function (g) { texto.push('- ' + g.de + (g.casos.length > 1 ? ' (' + g.casos.length + ' correos)' : '') + (g.plazo ? '. ' + g.plazo.t : ''), '  ' + g.linea); });
+  if (ocultos.length) texto.push('- También hoy: ' + ocultos.map(function (g) { return g.de; }).join(', '));
+  if (pie.length) { texto.push(''); pie.forEach(function (x) { texto.push(x[0] + ': ' + x[1]); }); }
+  texto.push('', 'Abrir en el Visor:', URL_CORREOS_VISOR);
+  return { asunto: 'Visor SAR · ' + titular, texto: texto.join('\n'), html: html, urgentes: n };
+}
+function resumenPendientes_(ahoraOpt, prueba) {   // prueba: solo a compras.sar, cualquier día y sin gastar el envío de hoy
+  const rawDest = prueba ? 'compras.sar@cormumel.cl' : String(CORREO_AVISOS || '').trim();
   const destino = destinoAvisosValido_(rawDest);
   if (!destino) return { enviado: false, motivo: rawDest ? 'destinatario_no_permitido' : 'apagado' };
   const ahora = ahoraOpt ? new Date(ahoraOpt) : new Date();
   const wd = diaSemanaCL_(ahora);
-  if (wd === 'Sat' || wd === 'Sun') return { enviado: false, motivo: 'fin_de_semana' };
+  if (!prueba && (wd === 'Sat' || wd === 'Sun')) return { enviado: false, motivo: 'fin_de_semana' };
   const hoyCL = diaIsoCL_(ahora);
   const props = PropertiesService.getScriptProperties();
-  if (FERIADOS_CL.indexOf(hoyCL) >= 0) return { enviado: false, motivo: 'feriado' };
-  if (props.getProperty('AVISO_ULTIMO_DIA') === hoyCL) return { enviado: false, motivo: 'ya_enviado_hoy' };
+  if (!prueba && FERIADOS_CL.indexOf(hoyCL) >= 0) return { enviado: false, motivo: 'feriado' };
+  if (!prueba && props.getProperty('AVISO_ULTIMO_DIA') === hoyCL) return { enviado: false, motivo: 'ya_enviado_hoy' };
   const L = (typeof SAR_CorreoLectura !== 'undefined' && SAR_CorreoLectura) || (typeof globalThis !== 'undefined' && globalThis.SAR_CorreoLectura) || null;
   if (!L || !L.analizarHilo || !L.ordenar) return { enviado: false, motivo: 'sin_clasificador' };
   const b = bandeja_();
   const lock = LockService.getScriptLock();
   if (!lock.tryLock(5000)) return { enviado: false, motivo: 'ocupado' };
   try {
-    if (props.getProperty('AVISO_ULTIMO_DIA') === hoyCL) return { enviado: false, motivo: 'ya_enviado_hoy' };
+    if (!prueba && props.getProperty('AVISO_ULTIMO_DIA') === hoyCL) return { enviado: false, motivo: 'ya_enviado_hoy' };
     const ahoraIso = ahora.toISOString();
     const hilos = (b && Array.isArray(b.hilos)) ? b.hilos : [];
     const marcas = leerMarcas_();   // lo que ya resolvieron o dejaron en espera en el Visor no se repite
     const casos = L.ordenar(hilos.filter(function (h) { return h && Array.isArray(h.mensajes) && h.mensajes.length; }).map(function (h) { return L.analizarHilo(h, ahoraIso, marcas[h.hilo]); }));
     const pend = casos.filter(function (c) { return c.estado === 'RESPONDER'; }), insistir = casos.filter(function (c) { return c.estado === 'ESPERANDO' && c.insistir; });
     if (!pend.length && !insistir.length) return { enviado: false, motivo: 'sin_pendientes', total: 0 };
-    const urg = pend.filter(function (c) { return c.prioridad === 1; }).length;
-    const asunto = 'Visor SAR · ' + pend.length + ' correo' + (pend.length === 1 ? '' : 's') + ' por responder' + (urg ? ' (' + urg + ' para ahora)' : '');
-    const lineas = [
-      'Correos por atender (compras.sar) · ' + hoyCL,
-      'Por responder: ' + pend.length + (urg ? ' (' + urg + ' para ahora)' : ''),
-      ''
-    ];
-    pend.slice(0, 15).forEach(function (c, i) {
-      const pide = String(c.pide || c.porque || c.asunto || '').replace(/\s+/g, ' ').trim().slice(0, 180);
-      const de = String(c.de || 'Sin remitente').replace(/\s+/g, ' ').trim().slice(0, 80);
-      const plazo = c.plazo ? (c.vencido ? c.plazo + ' (vencido)' : c.plazo) : 'Sin plazo';
-      lineas.push((i + 1) + '. ' + (c.prioridad === 1 ? '[AHORA] ' : '') + 'De: ' + de + ' | Plazo: ' + plazo);
-      lineas.push('   Qué piden: ' + pide);
-    });
-    if (pend.length > 15) lineas.push('', '... y ' + (pend.length - 15) + ' correo(s) más en el Visor.');
-    if (insistir.length) { lineas.push('', 'No nos han respondido, conviene insistir: ' + insistir.length); insistir.slice(0, 5).forEach(function (c) { lineas.push('- ' + String(c.asunto).replace(/\s+/g, ' ').slice(0, 110) + ' (' + c.dias + ' días hábiles)'); }); }
-    lineas.push('', 'Abrir Correos por atender:', URL_CORREOS_VISOR);
-    MailApp.sendEmail(destino, asunto, lineas.join('\n'));
-    props.setProperty('AVISO_ULTIMO_DIA', hoyCL);
-    return { enviado: true, destino: destino, total: pend.length, urgentes: urg };
+    const m = armarResumen_(pend, insistir, hoyCL);
+    MailApp.sendEmail(destino, (prueba ? 'Prueba · ' : '') + m.asunto, m.texto, { htmlBody: m.html, name: 'Visor SAR' });
+    if (!prueba) props.setProperty('AVISO_ULTIMO_DIA', hoyCL);
+    return { enviado: true, destino: destino, total: pend.length, urgentes: m.urgentes };
   } finally { lock.releaseLock(); }
 }
 function enviarResumenPendientes() { return resumenPendientes_(); }
+function probarResumen() { const r = resumenPendientes_(null, true); console.log(r.enviado ? 'Prueba enviada a ' + r.destino : 'No se envió: ' + r.motivo); return r; }
 
 function salida_(o) { return ContentService.createTextOutput(JSON.stringify(o)).setMimeType(ContentService.MimeType.JSON); }
 function doGet() { return salida_({ ok: true, servicio: 'bitacora', scriptVersion: SCRIPT_VERSION }); }
+// Entrega un archivo adjunto de un correo que ya está en la bitácora. Solo PDF, Excel o imagen, de un mensaje conocido y con el nombre exacto: no permite leer cualquier correo.
+const MAX_ADJUNTO = 12 * 1024 * 1024;
+function adjunto_(id, nombre) {
+  id = String(id || ''); nombre = String(nombre || '');
+  if (!/^[0-9a-f]{8,32}$/i.test(id) || !/\.(pdf|xlsx?|jpe?g|png)$/i.test(nombre)) return { ok: false, error: 'archivo no permitido' };
+  const d = leer_(), es = function (e) { return e.id === id && (e.adjuntos || []).indexOf(nombre) >= 0; };
+  if (!d.sueltos.some(es) && !Object.keys(d.ocs).some(function (k) { return d.ocs[k].eventos.some(es); })) return { ok: false, error: 'ese archivo no está en la bitácora' };
+  const m = GmailApp.getMessageById(id), a = m ? m.getAttachments({ includeInlineImages: false }).filter(function (x) { return x.getName() === nombre; })[0] : null;
+  if (!a) return { ok: false, error: 'el correo ya no tiene ese archivo' };
+  if (a.getSize() > MAX_ADJUNTO) return { ok: false, error: 'el archivo pesa más de 12 MB' };
+  return { ok: true, scriptVersion: SCRIPT_VERSION, nombre: nombre, mime: a.getContentType() || '', datos: Utilities.base64Encode(a.getBytes()) };
+}
 function doPost(e) {
   try {
     const p = JSON.parse(e.postData.contents);
@@ -872,6 +959,7 @@ function doPost(e) {
     if (p.accion === 'mercado') {
       return salida_(consultarMercado_(p.oc, !!p.forzar));
     }
+    if (p.accion === 'adjunto') return salida_(adjunto_(p.id, p.nombre));
     const props = PropertiesService.getScriptProperties();
     let d;
     if (p.accion === 'revisar') {
@@ -1138,6 +1226,28 @@ function doPost(e) {
         };
     }
 
+    /** Puro. Qué documento es, por su nombre: OC, DIST (cuadro de distribución), TDR, GUIA, FACTURA o ''. El acta de recepción conforme no se usa al ingresar. */
+    function clasificarAdjunto(nombre) {
+        const n = String(nombre || '').normalize('NFD').replace(/[\u0300-\u036f]/g, '').toLowerCase(); if (!/\.(pdf|xlsx?|jpe?g|png)$/.test(n) || /^rc[\s_-]?\d{5}|recepcion/.test(n)) return '';
+        if (/distribuci|\bcuadro\b/.test(n)) return 'DIST'; if (/terminos|\btdr\b|referencia/.test(n)) return 'TDR'; if (/factura|^fact?[\s_-]?\d/.test(n)) return 'FACTURA'; if (/guia|\bgde\b/.test(n)) return 'GUIA';
+        return /\d{4}\d{3}\s?-\s?\d{1,5}\s?-\s?[a-z]{2}\d{2}/.test(n) || /orden.{0,4}compra|^oc[\s_-]?\d/.test(n) ? 'OC' : '';
+    }
+    /** Puro. De los correos de la orden, el archivo más nuevo de cada tipo y las guías o facturas. Un archivo que nombra otra orden no se toma. */
+    function elegirAdjuntos(eventos, numeroOC) {
+        const deNombre = (t) => { const m = /(\d{7})\s?-\s?(\d{1,5})\s?-\s?([a-z]{2}\d{2})/i.exec(String(t || '')); return m ? claveOC(`${m[1]}-${m[2]}-${m[3]}`) : ''; }, out = { OC: null, DIST: null, TDR: null, detalle: [] }, l = [], vistos = new Set();
+        (eventos || []).slice().sort((a, b) => String(b.fecha).localeCompare(String(a.fecha))).forEach(e => (e.adjuntos || []).forEach(nombre => { const tipo = clasificarAdjunto(nombre); if (tipo && !(tipo === 'TDR' && /\.xlsx?$/i.test(nombre))) l.push({ id: e.id, nombre, tipo, fecha: e.fecha || '', clave: deNombre(nombre) }); }));
+        let k = claveOC(numeroOC || ''); if (!k) { const u = [...new Set(l.map(x => x.clave).filter(Boolean))]; if (u.length === 1) k = u[0]; else if (u.length > 1) return out; }
+        l.forEach(x => { if (x.clave && k && x.clave !== k) return; if (x.tipo === 'OC' && !x.clave) return; const v = x.nombre.replace(/\s*\(\d+\)(?=\.\w+$)/, '').toLowerCase(); if (x.tipo === 'GUIA' || x.tipo === 'FACTURA') { if (!vistos.has(v)) { vistos.add(v); out.detalle.push(x); } } else if (!out[x.tipo]) out[x.tipo] = x; });
+        out.detalle = out.detalle.slice(0, 6); return out;
+    }
+    /** Trae un adjunto del correo como archivo. Con un script antiguo la respuesta no trae el archivo: se avisa qué falta. */
+    async function traerAdjunto(id, nombre) {
+        if (!cfg.url || !cfg.token) await cargarCfg(); const r = await Promise.race([llamar('adjunto', { id, nombre }), new Promise((_, rej) => setTimeout(() => rej(new Error('El correo tardó demasiado en responder.')), 45000))]);
+        if (!r.datos) { const e = new Error('Falta pegar en Google el código nuevo del script (Bitácora → Configurar).'); e.antiguo = true; throw e; }
+        const b = atob(r.datos), u = new Uint8Array(b.length); for (let i = 0; i < b.length; i++) u[i] = b.charCodeAt(i); const ext = nombre.split('.').pop().toLowerCase();
+        return new File([u], nombre, { type: { pdf: 'application/pdf', xlsx: 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet', xls: 'application/vnd.ms-excel', png: 'image/png' }[ext] || 'image/jpeg' });
+    }
+    const sinMarca = (t) => String(t || '').replace(/\s*\[\[REENVIADO\]\]\s*/g, '\n\n');
     /** Puro: extrae propuestas (plazos, aceptación, multas) desde correos previos ya filtrados, siempre con texto de origen. */
     function extraerPropuestasDeCorreos(eventos, extraerFn) {
         const fn = typeof extraerFn === 'function' ? extraerFn : (window.SAR_Lector && window.SAR_Lector.extraerCorreo);
@@ -1147,20 +1257,20 @@ function doPost(e) {
             const k = `${campo}|${String(valor)}`;
             if (vistos.has(k)) return;
             vistos.add(k);
-            out.push({ campo, valor, origen: origen || ev.resumen || ev.asunto || '', fuente: 'Correo previo', fecha: ev.fecha || '', asunto: ev.asunto || '', gmailUrl: ev.gmailUrl || '', nota: nota || '' });
+            out.push({ campo, valor, origen: origen || sinMarca(ev.resumen) || ev.asunto || '', fuente: 'Correo previo', fecha: ev.fecha || '', asunto: ev.asunto || '', gmailUrl: ev.gmailUrl || '', nota: nota || '' });
         };
         /* Solo frases afirmativas: «solicito aceptación», «no ha sido aceptada» o «¿fue aceptada?» no confirman nada. */
         const reConfirmaAcep = /\b(?:orden(?:\s+de\s+compra)?\s+aceptada|aceptada\s+por\s+el\s+proveedor|oc\s+aceptada|(?:ha\s+sido|fue)\s+aceptada|(?:hemos|he)\s+aceptado\s+(?:la\s+)?(?:orden|oc))\b/i;
         const reNoConfirma = /\b(?:para\s+aceptar|por\s+aceptar|pendiente\s+de\s+aceptaci[oó]n|debe\s+aceptar|plazo\s+(?:de|para)\s+aceptar|rechazad[ao])\b|\b(?:no|sin|a[uú]n|todav[ií]a|tampoco|si|cuando|una\s+vez)\b[^.\n]{0,60}acept|acept[^.\n]{0,60}\?/i;
         eventos.forEach(ev => {
-            const txt = [ev.asunto || '', ev.resumen || ''].filter(Boolean).join('\n');
+            const res = sinMarca(ev.resumen), txt = [ev.asunto || '', res].filter(Boolean).join('\n');
             const ex = fn(txt) || {}, org = ex.origenes || {};
             if (ex.aceptarHoras) add('aceptarHoras', ex.aceptarHoras, org.aceptarHoras, ev);
             if (ex.entregaDias) add('entregaDias', ex.entregaDias, org.entregaDias, ev);
             if (ex.aceptada) add('aceptada', ex.aceptada, org.aceptada, ev);
             else if (ev.fecha && reConfirmaAcep.test(txt) && !reNoConfirma.test(txt)) {
                 const iso = diaChile(ev.fecha);
-                if (/^\d{4}-\d{2}-\d{2}$/.test(iso)) add('aceptada', iso, `${ev.asunto || ''}${ev.resumen ? ' — ' + ev.resumen : ''}`.slice(0, 240), ev, 'Fecha del correo que confirma la aceptación');
+                if (/^\d{4}-\d{2}-\d{2}$/.test(iso)) add('aceptada', iso, `${ev.asunto || ''}${res ? ' — ' + res : ''}`.slice(0, 240), ev, 'Fecha del correo que confirma la aceptación');
             }
             if (ex.multas) add('multas', ex.multas, org.multas, ev);
             if (ex.contraparte) add('contraparte', ex.contraparte, org.contraparte, ev);
@@ -1194,6 +1304,6 @@ function doPost(e) {
         } catch (e) { error = 'No se pudo leer el correo: ' + (e.message || e); }
         armarCasos(); pintar();
     }
-    window.SAR_Bitacora = { abrir, codigoConClaves, cargarCorreoLectura, configurar, urlScript: async () => { if (!cfg.url) await cargarCfg(); return cfg.url; }, calcularCaso, analizar, claveOC, buscarCorreosPrevios, extraerPropuestasDeCorreos, leerDatosCache, actualizarDatosCache, extraerContactoCorreo, correoExcluido, normalizarTelefonoCL, esScriptAntiguo: () => scriptAntiguo, SCRIPT_VERSION: SCRIPT_VERSION_ACTUAL, SCRIPT_BITACORA };
+    window.SAR_Bitacora = { abrir, codigoConClaves, cargarCorreoLectura, configurar, urlScript: async () => { if (!cfg.url) await cargarCfg(); return cfg.url; }, calcularCaso, analizar, claveOC, buscarCorreosPrevios, extraerPropuestasDeCorreos, clasificarAdjunto, elegirAdjuntos, traerAdjunto, leerDatosCache, actualizarDatosCache, extraerContactoCorreo, correoExcluido, normalizarTelefonoCL, esScriptAntiguo: () => scriptAntiguo, SCRIPT_VERSION: SCRIPT_VERSION_ACTUAL, SCRIPT_BITACORA };
     if (typeof module !== 'undefined') module.exports = window.SAR_Bitacora;
 })(typeof window !== 'undefined' ? window : globalThis, typeof document !== 'undefined' ? document : {});

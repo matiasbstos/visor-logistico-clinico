@@ -3007,3 +3007,13 @@ Pedido del usuario (12-12): descargar el contable y el disponible en Excel, mand
 - **A tener en cuenta:** casi todo el historial son actas a otros centros (89 productos con salidas en 90 días, 11 con uso del SAR). La proyección será baja hasta que el uso propio se registre con solicitudes o punto de uso.
 - **Oxígeno:** con mala conexión, la copia local vacía se mostraba como «0 cilindros». Ahora sigue cargando, reintenta y, si no llega, lo dice.
 - El historial, el contable y el disponible no cambian.
+
+## 4.418 La pantalla abierta va primero: descarga local por páginas y sin repetir copias recientes (v21.379)
+
+- **Problema medido en producción:** al entrar al Visor, pantallas como Tendencias y Oxígeno quedaban más de 20 s en el esqueleto de carga, mientras que minutos después Tendencias abría en 0,4 s.
+- **Causa confirmada:** `sync-local.js` lanzaba `sincronizar({ forzar: true })` 15 s después de entrar, bajando las 11 colecciones de `PARTES_STAFF` de una sola vez (consultas de 3.000 a 5.000 documentos) más todas las cajas (`consultarTodosBultos`, en páginas de 3.000), saturando la misma conexión de Firestore que usa la pantalla abierta.
+- **Prioridad a la pantalla (`sync-local.js`):** antes de cada colección y de cada página, la sincronización espera mientras haya un esqueleto visible (`.sar-cargando` / `.sp-carga` en pantalla activa) o la persona haya cambiado de vista hace menos de 4 s (`hashchange` o `data-view`), con un tope de 20 s por espera para que la copia nunca quede detenida.
+- **Paginación liviana (`sync-local.js`, `bultos.js`):** la descarga en segundo plano baja por páginas de 500 documentos con `startAfter` y una pausa corta entre páginas (sin cambiar los límites totales por colección ni el comportamiento de `listar()`). En `consultarTodosBultos` se subió el tope de `maxPaginas` de 50 a 120 (con default proporcional a 36.000 cajas, `72 × 500 = 36.000`) y se añadió el gancho opcional `antesDePagina`.
+- **Reutilizar copia reciente del mismo usuario:** se guarda el correo junto a la marca de la última descarga completa (`sar-sync-ult` + `sar-sync-usr`). Al abrir (`alAbrir: true`), si la copia completa del mismo usuario tiene menos de 30 minutos, no vuelve a bajar todo: solo sube la cola `SAR_Cola` (siempre inmediata, sin esperar) y enciende los oyentes en vivo (`vivo`). Si cambió el usuario, no hay copia o se toca el botón de la nube (`forzar: true`), baja completo.
+- **Sin cambios** en el trabajo sin internet, la cola `SAR_Cola`, los límites por colección, IndexedDB, `firestore.rules` ni el diseño de etiquetas. Pruebas sin red en `tests/sync-local.js`.
+

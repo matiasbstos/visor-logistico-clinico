@@ -465,6 +465,23 @@ function respuestaMPRaw(oc, codEst, estTxt, opts) {
     assert.strictEqual(envOk.enviados.length, 1);
   });
 
+  await p('contactos antiguos: recorre hacia atrás por partes, retoma donde quedó, no repite y no desplaza lo reciente', async () => {
+    const env = crearEntornoGAS({}), G = env.sandbox.GmailApp, pedidas = [];
+    const msj = (de, dia, cuerpo) => ({ getFrom: () => de, getDate: () => new Date(dia), getPlainBody: () => cuerpo });
+    const hilo = (n) => ({ getFirstMessageSubject: () => `OC 1298355-${n}-AG25`, msgs: n === 7 ? [{ getFrom: () => { throw new Error('correo raro'); }, getPlainBody: () => '' }]
+      : [msj('Compras <compras.sar@cormumel.cl>', '2025-05-01T10:00:00Z', 'Consulta'), msj('Ana Demo <ana@proveedor-demo.cl>', '2025-05-02T10:00:00Z', 'Hola\nSaludos\nAna Demo\nEjecutiva de Ventas\nFono: +56 9 1234 5678')] });
+    const todos = Array.from({ length: 60 }, (_, i) => hilo(i + 1));
+    G.search = (q, ini, n) => { pedidas.push([q, ini]); return todos.slice(ini, ini + n); }; G.getMessagesForThreads = (h) => h.map(x => x.msgs);
+    assert.deepStrictEqual(JSON.parse(JSON.stringify(env.sandbox.contactosAtras_(1000))), {}); assert.strictEqual(pedidas.length, 0, 'sin tiempo no empieza');
+    const antes = JSON.parse(env.archivos['visor_bitacora_oc_v2.json']); antes.contactos = { 'ana@proveedor-demo.cl': { correo: 'ana@proveedor-demo.cl', nombre: 'Ana Demo', cargo: '', telefonos: [], ordenes: ['1298355-900-AG26'], primeraFecha: '2026-12-01T00:00:00Z', ultimaFecha: '2026-12-01T00:00:00Z' } }; env.archivos['visor_bitacora_oc_v2.json'] = JSON.stringify(antes);
+    env.props.CONTACTOS_ATRAS = JSON.stringify({ antes: '2026/12/23', ini: 25, listo: false });   // una corrida anterior se cortó después de la primera parte
+    const r = env.sandbox.contactosAtras_(60000); assert.strictEqual(r.listo, true); assert.deepStrictEqual(pedidas.map(x => x[1]), [25, 50]); assert.ok(/before:2026\/12\/23$/.test(pedidas[0][0]));
+    env.props.CONTACTOS_ATRAS = JSON.stringify({ antes: '2026/12/23', ini: 0, listo: false }); env.sandbox.contactosAtras_(60000);
+    const c = JSON.parse(env.archivos['visor_bitacora_oc_v2.json']).contactos; assert.deepStrictEqual(Object.keys(c), ['ana@proveedor-demo.cl'], 'los correos propios no son contactos');
+    const x = c['ana@proveedor-demo.cl']; assert.strictEqual(x.ordenes[0], '1298355-900-AG26'); assert.strictEqual(x.ordenes.length, 40); assert.deepStrictEqual(x.telefonos, ['+56 9 1234 5678']); assert.strictEqual(x.cargo, 'Ejecutiva de Ventas'); assert.strictEqual(x.ultimaFecha, '2026-12-01T00:00:00Z');
+    const n = pedidas.length; env.sandbox.contactosAtras_(60000); assert.strictEqual(pedidas.length, n, 'terminado, no vuelve a leer');
+  });
+
   console.log(`\n${ok} ok, ${mal} con falla`);
   process.exit(mal ? 1 : 0);
 })();

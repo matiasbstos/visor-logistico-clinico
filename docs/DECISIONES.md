@@ -2839,3 +2839,10 @@ Pedido del usuario (12-12): descargar el contable y el disponible en Excel, mand
 - **Riesgo que se cierra:** con ese falso «no existe», «Copiar el código» habría creado otra clave de la bandeja y cortado la conexión con el script.
 - **Ahora:** `SAR_PerfilRol.leerDoc` y el rol confirman el «no existe» con una transacción, que siempre lee del servidor. Sin poder confirmar, no se afirma: el rol queda «Permisos sin confirmar» y el código no se copia.
 - **Mismo origen, otro síntoma (22:32):** «Copiar el código del script» no hacía nada. En ese Chrome `getDoc` no respondía nunca, mientras que una transacción respondió en 1,2 s. `leerDoc` espera 2,5 s y luego lee directo del servidor; el rol hace lo mismo. El botón muestra «Copiando…» y siempre termina con un aviso.
+
+## 4.401 Contactos de proveedores en correos antiguos (v21.369, script v5.1)
+
+- **Pedido (Matías, 22-12-2026):** que los contactos se recuperen también hacia atrás. El script solo los tomaba de correos que no había leído antes, así que partía en cero.
+- **Cómo:** `contactosAtras_` recorre los correos que citan una orden, hasta 2 años atrás, de a 25 conversaciones y hasta 2 minutos en cada revisión de 15 min. Guarda dónde quedó (`CONTACTOS_ATRAS`) y al terminar no vuelve a leer. Los datos recientes mandan; las órdenes antiguas se agregan al final.
+- **Instalación:** basta pegar y guardar. Los disparadores usan el código guardado, y lo que entrega la aplicación web no cambió (`SCRIPT_VERSION` sigue en 5): no hay que ejecutar `instalar` ni publicar una nueva versión.
+- Lo encontrado queda **sin confirmar** en Proveedores, como hasta ahora.

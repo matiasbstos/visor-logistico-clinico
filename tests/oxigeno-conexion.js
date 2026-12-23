@@ -2,6 +2,7 @@
 'use strict';
 const assert = require('assert'); globalThis.window = globalThis;
 globalThis.document = { readyState: 'complete', addEventListener() {}, getElementById: () => caja, querySelector: () => null, querySelectorAll: () => [], createElement: () => ({ style: {}, classList: { add() {} }, appendChild() {} }), body: { dataset: {}, appendChild() {} }, head: { appendChild() {} } };
+Object.defineProperty(globalThis, 'navigator', { value: { onLine: true }, configurable: true });   /* Node 20 no lo trae */
 const caja = { innerHTML: '', querySelector: () => null, querySelectorAll: () => [], addEventListener() {} }; let respuestas = [], pedidos = 0;
 const real = setTimeout; globalThis.setTimeout = (f, ms) => real(f, ms > 1000 ? 0 : ms);
 const snap = (fromCache, l) => ({ metadata: { fromCache }, forEach: (f) => l.forEach(x => f({ id: x.serie, data: () => x })) });

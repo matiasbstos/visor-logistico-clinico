@@ -2870,3 +2870,14 @@ Pedido del usuario (12-12): descargar el contable y el disponible en Excel, mand
 - **«Plan de Mitigación IA» retirado:** contaba solo el tipo antiguo «salida» y podía decir «Stock seguro» de productos que se entregan por acta o solicitud. El botón «Qué comprar» abre Tendencias. `calculateBurnRate` usa ahora `SAR_Mov.consumoDe`.
 - **Entrada más liviana:** Informes se carga al abrirlo. Antes, cada ingreso al Visor leía el historial completo aunque nadie entrara ahí.
 - Pruebas: `tests/informes.js`.
+
+## 4.404 Nueve secciones de Antigravity y Catálogo sin contenido de ejemplo (v21.372)
+
+- **Hecho por Antigravity** (rama `feat/identidad-antigravity`, detalle en `docs/REVISION_IDENTIDAD_ANTIGRAVITY.md`): Bandejas, Oxígeno, Bodegas, Fotos, Tags, Usuarios, Configuración, Equipo de agentes y Catálogo. Estilos en `identidad-secciones.css`. Revisado e integrado por Claude; sin cambios en stock, reglas ni etiquetas.
+- **Lo más visible:** Oxígeno usa rojo solo si hay balones fuera de servicio; los tipos de bodega van en palabras; el botón sin texto de Bandejas dice «Enfermero temporal»; cada sección abre desde arriba.
+- **Fallas que encontró, corregidas aquí:**
+  - «Nueva SDC» creaba una solicitud inventada, sin formulario. Se retiró, junto con su buscador; las compras se siguen en Seguimiento de OC.
+  - El módulo traía tarjetas, alertas y cifras de ejemplo escritas en la página. Se quitaron; los contadores parten en «…».
+  - Al entrar por enlace, Catálogo abría un tablero en pausa. Abre el catálogo.
+  - En Configuración, «Guardar cambios» se oculta en «Script y correo», donde no guardaba nada.
+- **Pendiente de decisión:** «Tiempo de expiración de sesión» y «Validación dual» en Configuración no tienen efecto; la sesión siempre se cierra a los 30 minutos.

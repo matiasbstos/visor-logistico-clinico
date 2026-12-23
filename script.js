@@ -2264,6 +2264,8 @@ document.addEventListener('DOMContentLoaded', () => {
             if (activeView) {
                 activeView.style.display = 'block';
                 activeView.classList.add('active');
+                const mcEl = document.querySelector('.main-content');
+                if (mcEl) mcEl.scrollTop = 0;
 
                 if (hash === 'view-regularizacion') {
                     if (window.SAR_Regularizacion) window.SAR_Regularizacion.activarModo('regularizacion');
@@ -6066,6 +6068,28 @@ document.addEventListener('DOMContentLoaded', () => {
             if (prev && principales.some(b => b.name === prev)) sel.value = prev;
         }
 
+        function etiquetaTipoBodega(tipo, esRec) {
+            if (esRec) return 'Recepción transitoria';
+            const k = String(tipo || '').trim().toLowerCase();
+            const MAPA = {
+                principal: 'Bodega central',
+                central: 'Bodega central',
+                despacho: 'Farmacia / despacho',
+                satelite: 'Bodega satélite',
+                transitoria: 'Bodega transitoria',
+                farmacia_transitoria: 'Farmacia transitoria',
+                recepcion_transitoria: 'Recepción transitoria',
+                bandeja: 'Bandeja',
+                carro_paro: 'Carro de paro',
+                externa: 'Otro centro',
+                uso: 'Zona de uso'
+            };
+            if (MAPA[k]) return MAPA[k];
+            if (!k) return 'Sin tipo';
+            const txt = k.replace(/_/g, ' ');
+            return txt.charAt(0).toUpperCase() + txt.slice(1);
+        }
+
         function renderBodegaCards(bodegas) {
             const container = document.getElementById('bodegas-cards-container');
             const addCardHtml = container.querySelector('.card[onclick]')?.outerHTML || '';
@@ -6078,13 +6102,10 @@ document.addEventListener('DOMContentLoaded', () => {
                 const esRec = !!(BR && BR.esRecepcionTransitoria(b));
                 const archivada = b.archivada === true || b.isActive === false;
                 const card = document.createElement('div');
-                card.className = 'card clickable-card';
+                card.className = 'card clickable-card bod-card' + (esRec ? ' bod-card--recepcion' : '') + (archivada ? ' bod-card--archivada' : '');
                 card.dataset.id = b.id;
-                const colorTop = esRec ? '#b45309' : (b.type === 'principal' ? 'var(--primary)' : 'var(--purple)');
-                card.style.borderTop = `4px solid ${colorTop}`;
-                if (archivada) card.style.opacity = '0.72';
 
-                const tipoLbl = esRec ? 'RECEPCIÓN TRANSITORIA' : String(b.type || 'S/I').toUpperCase();
+                const tipoLbl = etiquetaTipoBodega(b.type, esRec);
                 const avisoTxt = esRec ? ((b.avisoOperativo || (BR && BR.textoAvisoDefecto(b.bodegaDestino))) || '') : '';
                 const destMeta = esRec && b.bodegaDestino
                     ? `<div class="brt-card-aviso"><b>Destino: ${window.escapeHTML(b.bodegaDestino)}</b><br>${window.escapeHTML(avisoTxt)}</div>`
@@ -6094,10 +6115,10 @@ document.addEventListener('DOMContentLoaded', () => {
                     : '';
 
                 card.innerHTML = `
-                <div class="card-title" style="color:${colorTop}">${window.escapeHTML(tipoLbl)}</div>
-                <div class="card-value" style="font-size:20px; margin: 8px 0;">${window.escapeHTML(b.name || 'Sin nombre (ábrela y ponle nombre)')}</div>
+                <div class="bod-card__tipo">${window.escapeHTML(tipoLbl)}</div>
+                <div class="bod-card__nombre">${window.escapeHTML(b.name || 'Sin nombre (ábrela y ponle nombre)')}</div>
                 ${destMeta}<!-- guardian-ok: destMeta escapado con window.escapeHTML -->
-                <div class="flex-bet text-sm text-muted"><span>Cap: ${window.escapeHTML(b.capacityMetrics || 'S/I')}</span><span class="${archivada ? 'badge-gray' : 'badge-green'}">${archivada ? 'Archivada' : 'Activa'}</span></div>
+                <div class="bod-card__pie"><span>Capacidad: ${window.escapeHTML(b.capacityMetrics || 'Sin registrar')}</span><span class="${archivada ? 'badge-gray' : 'badge-green'}">${archivada ? 'Archivada' : 'Activa'}</span></div>
                 ${btnConsHtml}<!-- guardian-ok: btnConsHtml escapado con window.escapeHTML -->
             `;
 
@@ -7748,23 +7769,25 @@ document.addEventListener('DOMContentLoaded', () => {
                 }
             });
 
-            // Manejo de Pestañas (General, Logística, Seguridad)
+            // Manejo de Pestañas (General, Logística, Seguridad, Script y correo)
             const configTabs = document.querySelectorAll('.config-tab');
             configTabs.forEach(tab => {
                 tab.addEventListener('click', () => {
                     configTabs.forEach(t => {
                         t.classList.remove('active');
-                        t.style.borderBottom = 'none';
-                        t.style.color = 'var(--text-muted)';
+                        t.setAttribute('aria-selected', 'false');
+                        t.style.borderBottom = '';
+                        t.style.color = '';
                     });
                     tab.classList.add('active');
-                    tab.style.borderBottom = '2px solid var(--primary)';
-                    tab.style.color = 'var(--primary)';
+                    tab.setAttribute('aria-selected', 'true');
 
                     const target = tab.dataset.tab;
                     document.querySelectorAll('.tab-content-item').forEach(c => c.style.display = 'none');
                     const targetEl = document.getElementById(`tab-${target}`);
                     if (targetEl) targetEl.style.display = 'block';
+                    const bGuardar = document.getElementById('btn-save-config');   /* «Script y correo» tiene sus propios botones: este no guarda nada de ahí */
+                    if (bGuardar) bGuardar.parentElement.style.display = target === 'script' ? 'none' : 'flex';
                 });
             });
         };
@@ -10103,7 +10126,8 @@ document.addEventListener('DOMContentLoaded', () => {
                 const data = { ...crudo, nombre: crudo.nombre || crudo.fullName, rol: crudo.rol || crudo.role || '' };
                 const tr = document.createElement('tr');
 
-                const fUsr = fechaUsr(crudo), fechaStr = fUsr ? fUsr.toLocaleString() : 'fecha sin registrar';
+                const fUsr = fechaUsr(crudo);
+                const fechaTexto = fUsr ? `Agregado el ${fUsr.toLocaleDateString('es-CL')}` : 'Sin fecha de registro';
 
                 let opcionesRol = '';
                 if (!ROLES_SISTEMA.some(r => r.id === data.rol)) opcionesRol += `<option value="" selected disabled>${window.escapeHTML(data.rol ? 'Rol antiguo: ' + data.rol : 'Sin rol')}</option>`;
@@ -10111,15 +10135,15 @@ document.addEventListener('DOMContentLoaded', () => {
                     const seleccionado = (r.id === data.rol) ? 'selected' : '';
                     opcionesRol += `<option value="${r.id}" ${seleccionado}>${r.label}</option>`;
                 });
-                const selectHtml = `<select class="form-control select-editar-rol" data-email="${window.escapeHTML(docSnap.id)}" style="padding: 4px; font-size: 13px;">${opcionesRol}</select>`;
+                const selectHtml = `<select class="form-control select-editar-rol" data-email="${window.escapeHTML(docSnap.id)}" aria-label="Rol de ${window.escapeHTML(data.nombre || docSnap.id)}">${opcionesRol}</select>`;
 
                 tr.innerHTML = `
-                    <td><strong>${window.escapeHTML(data.nombre || 'No registrado')}</strong>${antiguo ? ' <span class="action-badge orange-badge">PERFIL ANTIGUO</span>' : ''}<br><small class="text-muted" style="font-size:11px;">Agregado el ${fechaStr}</small></td>
+                    <td><strong>${window.escapeHTML(data.nombre || 'No registrado')}</strong>${antiguo ? ' <span class="usr-badge-antiguo">Perfil antiguo</span>' : ''}<span class="usr-meta">${window.escapeHTML(fechaTexto)}</span></td>
                     <td>${window.escapeHTML(data.email || docSnap.id)}</td>
-                    <td>${selectHtml}</td>
+                    <td>${selectHtml}<!-- guardian-ok: selectHtml escapado con window.escapeHTML --></td>
                     <td>
-                        <button class="btn btn-sm btn-outline-danger btn-eliminar-usuario" data-id="${window.escapeHTML(docSnap.id)}" title="Eliminar Acceso">
-                            <i class="ph ph-trash"></i> Eliminar
+                        <button type="button" class="btn btn-sm btn-outline-danger btn-eliminar-usuario" data-id="${window.escapeHTML(docSnap.id)}" title="Eliminar acceso">
+                            <i class="ph ph-trash" aria-hidden="true"></i> Eliminar
                         </button>
                     </td>
                 `;

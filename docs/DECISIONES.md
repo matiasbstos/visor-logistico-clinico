@@ -2892,3 +2892,29 @@ Pedido del usuario (12-12): descargar el contable y el disponible en Excel, mand
 - **Seguridad:** todo lo que viene de un correo pasa por `escHtml_`. No se agregan enlaces de los remitentes.
 - **`probarResumen`:** envía una prueba solo a compras.sar, cualquier día, sin gastar el envío de la mañana.
 - **Versión del script: 6.** La 5.1 se veía igual que la 5 desde el Visor, y por eso nadie notó que faltaba pegarla: los contactos antiguos siguieron en cero. Desde ahora sube con cada cambio, y Bitácora avisa si el código de Google quedó atrás.
+
+## 4.406 Ficha de la orden: la acción arriba, el resultado a la vista y una sola bitácora (v21.374)
+
+- **Pedido de Matías (23-12-2026):** botones al lado del número de la orden, que cambien con el estado; saber de inmediato si va dentro de fecha o hay multa; y arreglar la bitácora, que no seguía la identidad.
+- **Cabecera:** número a la izquierda; a la derecha, un solo botón principal según el paso (`pasoActual`: Recibir mercadería → Recibir lo que falta → Recepción conforme → Ir a Actas → Cerrar la orden) y «Más» con lo demás. Se retiró la franja celeste «Siguiente paso».
+- **Resultado** (`SAR_PlazosOC.veredicto`): una frase con ícono y color suave: dentro de plazo, vence hoy, atrasada, llegó a tiempo, llegó con atraso, multa en trámite, todo en orden. Si falta la fecha de aceptación no afirma nada: lo dice y calcula desde el último día que tenía para aceptar, lo más favorable al proveedor.
+- **Bitácora:** se une con «Todo lo que ha pasado». Caja de comentario con Adjuntar, etapa y aviso por correo en una barra; filtros Todo, Correos y Comentarios; las recepciones largas se abren. Los comentarios se guardan igual que antes. Si el correo no está conectado, la lista se ve igual.
+- **Referencias:** Face y Murdock (línea de tiempo de Dynamics 365: registros y notas en una lista, lo último arriba, adjuntos en la nota). Pinterest: fichas de pedido con el estado y su fecha al lado.
+- «Discrepancias» solo aparece si hay algo que revisar.
+
+## 4.407 Recepción conforme enviada desde Gmail (v21.374)
+
+- **Problema:** Compras manda muchas recepciones conformes a mano desde Gmail y el Visor las seguía pidiendo.
+- **Ahora:** se reconoce el correo enviado por su asunto («RECEPCION CONFORME …» o «RC…»; las respuestas no cuentan, salvo que lleven el acta). Arriba dice «Recepción conforme enviada el …», el recorrido avanza y cambia el botón principal. Cubre solo las recepciones hechas hasta el día del correo.
+- **«Anotar en la orden»** la deja guardada con un toque, para que tampoco la pidan la lista ni la campana. No se guarda sola: leer un correo no cambia datos.
+
+## 4.408 Fechas que debe cumplir la orden, con lo que dicen los correos (v21.374)
+
+- **Pedido de Matías:** calcular los plazos con los términos y los correos, aunque la orden se ingrese días después, y considerar los casos en que piden más tiempo y se les acepta.
+- **Fechas** bajo el recorrido (`fechasClave`): aceptación, plazo de entrega o estimado, nuevo plazo, llegada y multa; cada una dice de dónde sale. Si está atrasada muestra la multa si llegara hoy.
+- **Nuevo plazo** (`prorrogaDe`): busca el pedido del proveedor y la respuesta del equipo. Aceptado: el atraso y la multa se cuentan desde esa fecha, con los dos correos a la vista. Sin respuesta o rechazado: sigue el plazo original y lo dice.
+- **Lo registrado por una persona siempre manda.** «Confirmar nuevo plazo» lo guarda en la orden (`prorroga`, con la fecha original y los respaldos) y mueve `fechaLimite`, así lo usan la lista, la campana y los textos de multa. También se puede registrar a mano desde «Más», con motivo obligatorio.
+- **Entrega fallida:** si avisaron que encontraron cerrado antes de vencer, no propone multar sin revisar.
+- **Caso que lo motivó:** OC 1039. El plazo era de 2 días; el proveedor pidió 15 días hábiles y Contabilidad respondió que se podía aceptar el 22-12. Contando el feriado del 8, los 15 días dan el 23-12: se muestran las dos fechas y elige la persona.
+- **Script 6:** al completar contactos antiguos también relee los correos guardados sin el texto reenviado, porque ahí van estos pedidos. Se separa lo escrito por quien reenvía de lo reenviado.
+- Son reglas escritas, no inteligencia artificial: una frase rara puede no reconocerse. Por eso siempre se ve la frase original y se puede registrar a mano.

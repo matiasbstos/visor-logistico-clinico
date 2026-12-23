@@ -41,17 +41,18 @@
     const GUIAS = [
         // ---------------- COMPRAR Y SEGUIR ÓRDENES ----------------
         {
-            id: 'seguimiento-oc', titulo: 'Seguir una orden de compra', categoria: 'Comprar y seguir órdenes', version: '21.366',
+            id: 'seguimiento-oc', titulo: 'Seguir una orden de compra', categoria: 'Comprar y seguir órdenes', version: '21.374',
             resumen: 'En qué va cada orden y qué toca hacer ahora.',
-            ofrece: ['Lo atrasado aparece primero.', 'Cada orden muestra su recorrido completo, con fechas.', 'Lo que avisó el proveedor por correo está en la misma orden.'],
-            claves: 'OC seguimiento estado plazo recepción conforme PDF discrepancia incidencia',
+            ofrece: ['Lo atrasado aparece primero.', 'Cada orden muestra su recorrido completo, con fechas.', 'Las fechas y la multa se calculan con la orden y los correos.'],
+            claves: 'OC seguimiento estado plazo prórroga nuevo plazo multa atraso fecha estimada bitácora comentario recepción conforme PDF discrepancia incidencia',
             vistaPrincipal: 'view-seguimiento-oc', vistas: ['view-seguimiento-oc'],
             pasos: [
                 { t: 'Ingresa la orden', x: 'Con «Ingresar desde PDF» el Visor lee la orden y tú revisas los datos antes de guardar. En «Otras formas» están las demás opciones.' },
-                { t: 'Mira qué requiere atención', x: 'Los tres números de arriba filtran la lista. Las pestañas separan lo que falta aceptar, lo que viene en camino y lo recibido.' },
-                { t: 'Abre una orden', x: 'En el computador la ficha se abre al lado de la lista; en el teléfono ocupa la pantalla. Arriba está el recorrido: enviada, aceptada, recibida, recepción conforme y cerrada.', img: 'seguimiento-oc-1.webp' },
-                { t: 'Revisa lo último del proveedor', x: 'Debajo del recorrido aparece si despachó, si se atrasa o si no tiene stock. Más abajo, «Todo lo que ha pasado» reúne los correos y lo registrado, por fecha: toca uno para leerlo. «Actualizar» busca en el momento.' },
-                { t: 'Haz lo que toca', x: 'El recuadro celeste dice el siguiente paso y trae el botón: recibir lo que falta o enviar la recepción conforme.' }
+                { t: 'Abre una orden', x: 'Los números y las pestañas de arriba filtran la lista. Al abrir una orden, al lado de su número está el botón de lo que toca ahora; «Más» tiene lo demás.', img: 'seguimiento-oc-1.webp' },
+                { t: 'Mira el resultado y las fechas', x: 'La primera frase dice si va a tiempo, si está atrasada o si hay multa que ver. Bajo el recorrido están las fechas que debe cumplir y de dónde salen.' },
+                { t: 'Si pidieron más tiempo', x: 'El Visor busca el pedido y la respuesta en los correos. Si se aceptó, cuenta el atraso desde la nueva fecha: revisa los respaldos y toca «Confirmar nuevo plazo». Si nadie respondió, sigue el plazo original. También puedes registrarlo en «Más».' },
+                { t: 'Recepción conforme por Gmail', x: 'Si la mandaste desde Gmail, aparece arriba con su fecha. «Anotar en la orden» la deja guardada para que no se vuelva a pedir.' },
+                { t: 'Comenta y revisa lo que ha pasado', x: '«Todo lo que ha pasado» reúne correos, registros y comentarios, por fecha. Escribe el tuyo ahí mismo, con archivos o aviso por correo. «Actualizar» busca correos en el momento.' }
             ]
         },
         {

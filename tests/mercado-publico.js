@@ -495,6 +495,11 @@ function respuestaMPRaw(oc, codEst, estTxt, opts) {
     env.props.CONTACTOS_ATRAS = JSON.stringify({ antes: '2026/12/23', ini: 0, listo: false }); env.sandbox.contactosAtras_(60000);
     const c = JSON.parse(env.archivos['visor_bitacora_oc_v2.json']).contactos; assert.deepStrictEqual(Object.keys(c), ['ana@proveedor-demo.cl'], 'los correos propios no son contactos');
     const x = c['ana@proveedor-demo.cl']; assert.strictEqual(x.ordenes[0], '1298355-900-AG26'); assert.strictEqual(x.ordenes.length, 40); assert.deepStrictEqual(x.telefonos, ['+56 9 1234 5678']); assert.strictEqual(x.cargo, 'Ejecutiva de Ventas'); assert.strictEqual(x.ultimaFecha, '2026-12-01T00:00:00Z');
+    /* v6: de paso completa los correos antiguos guardados sin el texto reenviado, sin tocar los ya completos */
+    const d0 = JSON.parse(env.archivos['visor_bitacora_oc_v2.json']); d0.ocs['1298355-901-AG26'] = { eventos: [{ id: 'viejo', resumen: 'Consulta' }, { id: 'nuevo', v: 2, resumen: 'igual' }] }; env.archivos['visor_bitacora_oc_v2.json'] = JSON.stringify(d0);
+    const m1 = msj('Conta <c@cormumel.cl>', '2026-12-01T10:00:00Z', 'Consulta\n---------- Forwarded message ---------\nDe: P <p@p.cl>\n\nOC 1298355-901-AG26: tardan 15 días hábiles'), m2 = msj('Conta <c@cormumel.cl>', '2026-12-01T10:00:00Z', 'otro'); m1.getId = () => 'viejo'; m2.getId = () => 'nuevo'; G.search = (q, ini) => ini ? [] : [{ getFirstMessageSubject: () => 'Fwd', msgs: [m1, m2] }];
+    env.props.CONTACTOS_ATRAS = JSON.stringify({ antes: '2026/12/23', ini: 0, listo: false }); env.sandbox.contactosAtras_(60000); const ev = JSON.parse(env.archivos['visor_bitacora_oc_v2.json']).ocs['1298355-901-AG26'].eventos;
+    assert.ok(/REENVIADO[\s\S]*tardan 15 días hábiles/.test(ev[0].resumen), ev[0].resumen); assert.strictEqual(ev[0].v, 2); assert.strictEqual(ev[1].resumen, 'igual');
     const n = pedidas.length; env.sandbox.contactosAtras_(60000); assert.strictEqual(pedidas.length, n, 'terminado, no vuelve a leer');
   });
 

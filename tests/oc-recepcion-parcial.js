@@ -119,9 +119,9 @@ async function t(nombre, fn) {
     // Banner y pendientes de conforme antes de emitir RC-1
     const pendConf = SO.recsPendientesDeConforme(oc);
     assert.deepStrictEqual(pendConf.map(r => r.recId), ['REC-2026-00032']);
-    const banner = SO.bannerSiguiente(oc, SO.estadoPlazo(oc, '2026-12-15'));
-    assert.ok(banner.includes('id="soc-conforme"'), 'Debe mostrar botón de recepción conforme parcial');
-    assert.ok(banner.includes('id="soc-recep"'), 'Debe mostrar botón Recibir lo que falta');
+    const banner = JSON.stringify(SO.pasoActual(oc));
+    assert.ok(banner.includes('"soc-conforme"'), 'Debe mostrar botón de recepción conforme parcial');
+    assert.ok(banner.includes('"soc-recep"'), 'Debe mostrar botón Recibir lo que falta');
 
     // Correo 1 declara PARCIAL y archivo es RC<OC>.pdf
     const rec1 = oc.recepciones[0];
@@ -157,9 +157,9 @@ async function t(nombre, fn) {
     assert.strictEqual(oc.incidencias.filter(i => i.estado === 'ABIERTA' && i.tipo === 'FALTANTE').length, 1);
     assert.deepStrictEqual(SO.recsPendientesDeConforme(oc), []);
 
-    const banner = SO.bannerSiguiente(oc, SO.estadoPlazo(oc, '2026-12-16'));
-    assert.ok(banner.includes('id="soc-recep"'), 'Debe mantener Recibir lo que falta');
-    assert.ok(!banner.includes('id="soc-conforme"'), 'No debe pedir reenviar REC-1 ya conformada');
+    const banner = JSON.stringify(SO.pasoActual(oc));
+    assert.ok(banner.includes('"soc-recep"'), 'Debe mantener Recibir lo que falta');
+    assert.ok(!banner.includes('"soc-conforme"'), 'No debe pedir reenviar REC-1 ya conformada');
 
     // Bitácora tras REC-1 + correo parcial: estado PARCIAL sin discrepancia
     const caso1 = BIT.calcularCaso(oc, [
@@ -203,8 +203,8 @@ async function t(nombre, fn) {
     // Solo REC-2 queda pendiente de conformidad -> banner vuelve a mostrar #soc-conforme
     const pendConf = SO.recsPendientesDeConforme(oc);
     assert.deepStrictEqual(pendConf.map(r => r.recId), ['REC-2026-00033']);
-    const banner = SO.bannerSiguiente(oc, SO.estadoPlazo(oc, '2026-12-21'));
-    assert.ok(banner.includes('id="soc-conforme"'), 'Debe habilitar botón de Recepción conforme para REC-2');
+    const banner = JSON.stringify(SO.pasoActual(oc));
+    assert.ok(banner.includes('"soc-conforme"'), 'Debe habilitar botón de Recepción conforme para REC-2');
     assert.ok(banner.includes('REC-2026-00033'));
 
     // Alcance aislado para REC-2 en recepcion-conforme.js (guía, ítems, nombre _02, correo TOTAL)
@@ -239,7 +239,7 @@ async function t(nombre, fn) {
 
     const ocFin = await leerOC();
     assert.deepStrictEqual(SO.recsPendientesDeConforme(ocFin), []);
-    const bannerFin = SO.bannerSiguiente(ocFin, SO.estadoPlazo(ocFin, '2026-12-21'));
+    const bannerFin = JSON.stringify(SO.pasoActual(ocFin));
     assert.ok(bannerFin.includes('Recepción conforme lista'), 'Al conformar REC-2 pasa a Recepción conforme lista');
 
     const caso2 = BIT.calcularCaso(ocFin, [

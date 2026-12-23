@@ -2,7 +2,7 @@
    Lectura de correos de compras (v21.362): qué piden, para cuándo y a quién le toca responder. Todo puro, sin red ni pantalla.
    La usan «Correos por atender» (correos-bandeja.js) y las novedades de la ficha de la orden (novedades-oc.js).
    Son reglas escritas, no inteligencia artificial: por eso cada resultado muestra la frase original del correo y nunca un resumen inventado.
-   window.SAR_CorreoLectura = { pedidoDe, plazoDe, temaDe, analizarHilo, ordenar, novedades, claves, coincide }
+   window.SAR_CorreoLectura = { pedidoDe, plazoDe, temaDe, analizarHilo, ordenar, novedades, claves, coincide, fechaAnunciada, prorrogaDe }
    ========================================================================== */
 (function (window) {
     'use strict';
@@ -130,6 +130,36 @@
         const l = [...out.values()], des = out.get('DESPACHADA');
         return l.map(x => ({ ...x, superada: !!(des && x.fecha < des.fecha && ['ATRASO', 'SIN_STOCK', 'EN_GESTION'].includes(x.tipo)) })).filter(x => !x.superada || x.tipo !== 'EN_GESTION').sort((a, b) => String(b.fecha).localeCompare(String(a.fecha)));
     }
-    const api = { PRIORIDADES, avisosDe, pedidoDe, plazoDe, temaDe, analizarHilo, ordenar, novedades, claves, coincide, frases, dia, sumaDia, nombreDe };
+    /* ---- Fechas que se mueven por correo (4.408) ----
+       Un proveedor pide más tiempo («tardan 15 días hábiles, ¿pueden esperar?») y alguien del equipo lo acepta o no. Reglas escritas: cada resultado lleva la frase y el correo de respaldo. */
+    const RE_ENTREGA = /entreg|despach|llega|arrib|tarda|demora|fabricacion|esper(ar|en)|prorrog|nuev[ao] (fecha|plazo)|reprogram|disponible/;
+    /** Fecha de entrega que dice una frase (AAAA-MM-DD) o ''. Cuenta desde el día del correo. Nunca devuelve una fecha pasada: «entregados el 30 de noviembre» no es un anuncio. */
+    function fechaAnunciada(frase, fechaCorreo, habiles) {
+        const n = norm(frase), base = dia(fechaCorreo); if (!base || !RE_ENTREGA.test(n) || /plazo (maximo )?(de|para) (la )?(entrega|despacho|aceptacion)|terminos de referencia|\btdr\b|horario/.test(n) || (/\b(pago|factura(cion)?)\b/.test(n) && !/entreg|despach|llega|tarda/.test(n))) return '';
+        const tope = sumaDia(base, 150), vale = (f) => f >= base && f <= tope ? f : '', anio = Number(base.slice(0, 4)), arma = (a, m, d) => { m = Number(m); d = Number(d); if (!(m >= 1 && m <= 12 && d >= 1 && d <= 31)) return ''; let y = a ? Number(a) : anio; if (y < 100) y += 2000; const x = (z) => `${z}-${String(m).padStart(2, '0')}-${String(d).padStart(2, '0')}`; return !a && x(y) < base && Number(base.slice(5, 7)) - m > 6 ? x(y + 1) : x(y); };
+        let m = new RegExp('\\b(\\d{1,2}) de (' + MESES.join('|') + ')(?: (?:de|del) (\\d{4}))?').exec(n); if (m) return vale(arma(m[3], MESES.indexOf(m[2]) + 1, m[1]));
+        m = /\b(\d{1,2})[/-](\d{1,2})(?:[/-](\d{2,4}))?\b(?![/-]?\d)/.exec(n.replace(/\d{4,}[\d-]*-[a-z]{2}\d{2}/g, ' ')); if (m) return vale(arma(m[3], m[2], m[1]));
+        m = /(?<!hace )(?<!hace unos )\b(\d{1,2})(?:\s?\)?\s?(?:a|o|y|-)\s?(\d{1,2}))?\)? dias?( habiles| corridos)?/.exec(n); if (m) { const d = Number(m[2] || m[1]); return d >= 1 && d <= 90 ? vale(/habiles/.test(m[3] || '') && habiles ? habiles(base, d) : sumaDia(base, d)) : ''; }
+        m = /\b(?:el|este|proximo|dia) (?:dia )?(lunes|martes|miercoles|jueves|viernes)\b/.exec(n); if (m) { const q = ['lunes', 'martes', 'miercoles', 'jueves', 'viernes'].indexOf(m[1]) + 1, h = new Date(base + 'T12:00:00Z').getUTCDay(); return sumaDia(base, ((q - h + 7) % 7) || 7); }
+        return /(entreg|despach|llega)[^.]{0,40}(?<!la )\bmanana\b/.test(n) ? sumaDia(base, 1) : '';
+    }
+    const RE_SI = /\bse (?:podria|puede|podra) (?:aceptar|esperar|recibir)|\bpodemos (?:esperar|recibir)|\b(?:se acepta|aceptamos|se autoriza|autorizamos|autorizad[oa]|aprobad[oa])\b.{0,60}(?:plazo|fecha|prorroga|entrega|despacho|extension)|\bno hay (?:problema|inconveniente)|\bde acuerdo con (?:la|el) (?:nueva|nuevo|fecha|plazo)|\bpueden? (?:entregar|despachar) (?:el|en esa|ese)/;
+    const RE_NO = /\bno (?:es posible|sera posible|se acepta|se puede|se podria|podemos|aceptamos|se autoriza|corresponde) ?(?:aceptar|esperar|extender|recibir|la|el|una|mas)?/;
+    /** Puro. ¿Pidieron más tiempo y qué se respondió? Devuelve { aceptada, pendiente }: la última prórroga aceptada y el último pedido sin respuesta (o rechazado), cada uno con sus respaldos.
+        Lo que va después de «[[REENVIADO]]» lo escribió otra persona: así un reenvío interno no se confunde con la respuesta. */
+    function prorrogaDe(eventos, habiles) {
+        const partes = []; (eventos || []).filter(e => e && e.fecha && e.clase !== 'oc_enviada').slice().sort((a, b) => String(a.fecha).localeCompare(String(b.fecha))).forEach(e => {
+            const t = String(e.texto || e.resumen || '').split('[[REENVIADO]]'), interno = e.dir === 'ENVIADO' || /@cormumel\.cl/i.test(e.de || '');
+            t.forEach((x, i) => frases(x).forEach(f => partes.push({ interno: i === 0 && interno, frase: f, fecha: e.fecha, hilo: e.hilo || '', de: i === 0 ? nombreDe(e.de) : 'Proveedor', n: norm(f) })));
+        });
+        const resp = partes.filter(p => p.interno && !/\?/.test(p.frase)), corta = (p) => ({ frase: p.frase.length > 240 ? p.frase.slice(0, 237).replace(/\s\S*$/, '') + '…' : p.frase, fecha: dia(p.fecha), de: p.de, hilo: p.hilo }); let aceptada = null, pendiente = null;
+        partes.filter(p => !p.interno).forEach(p => {
+            const nueva = fechaAnunciada(p.frase, p.fecha, habiles); if (!nueva) return; const r = resp.find(x => String(x.fecha) >= String(p.fecha) && (RE_NO.test(x.n) || RE_SI.test(x.n)));
+            if (r && !RE_NO.test(r.n)) { const dicha = fechaAnunciada(r.frase, r.fecha, habiles); aceptada = { fecha: dicha || nueva, otra: dicha && dicha !== nueva ? nueva : '', pedido: corta(p), respuesta: corta(r) }; pendiente = null; }
+            else if (!aceptada || nueva !== aceptada.fecha) pendiente = { fecha: nueva, pedido: corta(p), respuesta: r ? corta(r) : null, rechazada: !!r };
+        });
+        return { aceptada, pendiente };
+    }
+    const api = { fechaAnunciada, prorrogaDe, PRIORIDADES, avisosDe, pedidoDe, plazoDe, temaDe, analizarHilo, ordenar, novedades, claves, coincide, frases, dia, sumaDia, nombreDe };
     window.SAR_CorreoLectura = api; if (typeof module !== 'undefined' && module.exports) module.exports = api;
 })(typeof window !== 'undefined' ? window : globalThis);

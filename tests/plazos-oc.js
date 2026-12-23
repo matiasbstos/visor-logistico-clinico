@@ -55,4 +55,35 @@ p('textos: lo que falta sale «[completar]», nunca inventado', () => {
     const i = P.textoInforme(oc({ rutProveedor: '1-9', recepciones: rec([['1', '2026-08-10']]), datos: { totalNeto: 100000, multaRegla: { ...R, texto: '1% por cada día hábil' } }, multaProceso: { notificada: '2026-12-10', descargos: 'sin' } }), '2026-12-22');
     ['1. Antecedentes', '2. Incumplimiento', '3. Cláusula', '4. Notificación', '5. Cálculo', '6. Solicitud', '7. Firma', 'no presentó descargos', '$2.000'].forEach(x => assert.ok(i.includes(x), x));
 });
+p('resultado de la orden en una frase, antes y después de recibir (4.406)', () => {
+    const h = '2026-12-22', v = (x, d) => { const r = P.veredicto(oc(x), d || h); return [r.nivel, r.titulo, r.texto]; }, nada = { lineas: linea(100, 0) }, R1 = (f) => ({ recepciones: rec([['1', f]]) });
+    assert.strictEqual(v({ ...nada, aceptada: '', fechaLimite: '', aceptarLimite: '2026-12-24' })[1], 'Esperando que acepte');
+    assert.deepStrictEqual(v({ ...nada, aceptada: '', fechaLimite: '', aceptarLimite: '2026-12-18' }).slice(0, 2), ['mal', 'No ha aceptado la orden']);
+    assert.deepStrictEqual(v({ ...nada, fechaLimite: '2027-01-20' }).slice(0, 2), ['bien', 'Dentro de plazo']);
+    assert.deepStrictEqual(v({ ...nada, fechaLimite: h }).slice(0, 2), ['ojo', 'Vence hoy']);
+    assert.deepStrictEqual(v({ ...nada, fechaLimite: '2026-12-16' }).slice(0, 2), ['mal', 'Atrasada 4 días hábiles']);
+    const bien = v(R1('2026-08-06')); assert.deepStrictEqual(bien.slice(0, 2), ['bien', 'Llegó a tiempo']); assert.ok(/Falta la recepción conforme/.test(bien[2]));
+    assert.strictEqual(v({ ...R1('2026-08-06'), recepcionConforme: { fecha: '2026-08-07' } })[1], 'Todo en orden');
+    const tarde = v({ ...R1('2026-08-10'), datos: { totalNeto: 100000, multaRegla: R } }); assert.deepStrictEqual(tarde.slice(0, 2), ['mal', 'Llegó con 2 días hábiles de atraso']); assert.ok(tarde[2].includes('Multa estimada: $2.000'), tarde[2]);
+    assert.ok(/falta la cláusula/.test(v(R1('2026-08-10'))[2]));
+    /* sin la fecha de aceptación no se afirma que llegó a tiempo ni tarde */
+    const sin = v({ ...R1('2026-12-22'), aceptada: '', fechaLimite: '', emitida: '2026-11-30', aceptarLimite: '2026-12-02' }); assert.strictEqual(sin[0], 'ojo'); assert.ok(/sin saber si llegó a tiempo/.test(sin[1])); assert.ok(/Si aceptó el último día posible, son 12 días hábiles/.test(sin[2]), sin[2]);
+    assert.strictEqual(v({ ...R1('2026-08-10'), multaProceso: { notificada: '2026-12-21' } })[1], 'Multa en trámite');
+    assert.strictEqual(v({ ...R1('2026-08-10'), multa: { estado: 'no_se_cursa' } })[1], 'Sin multa');
+    const c = v({ lineas: linea(100, 60), ...R1('2026-08-06'), cerrada: true }); assert.strictEqual(c[1], 'Cerrada con productos sin recibir'); assert.ok(/Quedaron 40 unidades/.test(c[2]));
+    const mas = v({ lineas: linea(100, 110), ...R1('2026-08-06'), recepcionConforme: { fecha: '2026-08-07' } }); assert.strictEqual(mas[0], 'ojo'); assert.ok(/1 diferencia por revisar/.test(mas[2]), mas[2]);
+});
+p('fechas clave y nuevo plazo aceptado (4.408): el atraso se cuenta desde la fecha vigente', () => {
+    const h = '2026-12-23', R1 = (x) => ({ recepciones: rec([['1', x]]) }), pr = { fecha: '2026-12-22', original: '2026-12-03', otra: '2026-12-23', porConfirmar: true }, base = { aceptada: '2026-12-02', plazoDiasHabiles: 1, fechaLimite: '2026-12-22', prorroga: pr };
+    const l = P.fechasClave(oc({ ...base, ...R1('2026-12-23') }), h); assert.deepStrictEqual(l.map(x => x.t), ['Aceptó la orden', 'Plazo original', 'Nuevo plazo, según correos', 'Llegó']); assert.strictEqual(l[1].fecha, '2026-12-03'); assert.ok(/23-12-2026/.test(l[2].nota)); assert.ok(/1 día hábil después/.test(l[3].nota));
+    assert.strictEqual(P.veredicto(oc({ ...base, ...R1('2026-12-21') }), h).titulo, 'Llegó a tiempo'); assert.ok(/nuevo plazo aceptado/.test(P.veredicto(oc({ ...base, ...R1('2026-12-23') }), h).texto));
+    const v = P.veredicto(oc({ ...base, ...R1('2026-12-23'), entregaFallida: '2026-12-22' }), h); assert.strictEqual(v.nivel, 'ojo'); assert.ok(/revísalo antes de notificar una multa/.test(v.texto));
+    /* pedido sin respuesta: sigue el plazo original y lo dice */
+    const q = oc({ lineas: linea(100, 0), aceptada: '2026-12-02', plazoDiasHabiles: 1, fechaLimite: '2026-12-03', prorrogaPedida: { fecha: '2026-12-29' } }); assert.ok(/falta responder/.test(P.veredicto(q, h).texto)); assert.strictEqual(P.veredicto(q, h).nivel, 'mal');
+    /* sin aceptación: estimada desde el último día para aceptar */
+    const e = P.fechasClave(oc({ lineas: linea(100, 0), aceptada: '', fechaLimite: '', aceptarLimite: '2026-12-24', plazoDiasHabiles: 2 }), h); assert.deepStrictEqual(e.map(x => [x.t, x.fecha]), [['Debe aceptar hasta', '2026-12-24'], ['Entrega estimada', '2026-12-29']]);
+    /* atrasada y sin llegar: multa si llegara hoy, sobre lo pendiente (14 días hábiles al 1% de $100) */
+    const m = P.fechasClave(oc({ lineas: linea(100, 0), aceptada: '2026-12-02', plazoDiasHabiles: 1, fechaLimite: '2026-12-03', datos: { totalNeto: 100, multaRegla: R } }), h).pop(); assert.strictEqual(m.t, 'Multa si llegara hoy'); assert.strictEqual(m.monto, 13);
+    assert.ok(/nuevo plazo hasta el 22-12-2026/.test(P.textoNotificacion(oc({ ...base, ...R1('2026-12-23') }), h).cuerpo));
+});
 console.log(`\n${ok} ok, ${mal} con falla`); process.exit(mal ? 1 : 0);

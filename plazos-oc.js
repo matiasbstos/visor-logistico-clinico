@@ -59,6 +59,60 @@
         if (!max) return { paso: 'SIN_ATRASO', texto: `Sin atraso. El plazo ${hoy > lim ? 'venció' : 'vence'} el ${f(lim)}.` };
         return { paso: 'NOTIFICAR', dias: max, texto: `${pl(max, 'día hábil', 'días hábiles')} de atraso: falta notificar la multa al proveedor.` };
     }
+    /** Cuándo debería llegar si aún no se sabe la fecha de aceptación: se cuenta desde el último día que tenía para aceptar, que es lo más favorable al proveedor. */
+    const estimadaDe = (oc) => { const d = oc.aceptarLimite || oc.emitida || '', n = num(oc.plazoDiasHabiles); return d && n ? S().sumarHabiles(d, n) : ''; };
+    /** Puro. Las fechas que debe cumplir la orden, en el orden en que ocurren: { t, fecha | monto, nota, tono }. Solo lo que se sabe o se puede calcular, y dice de dónde sale (4.408). */
+    function fechasClave(oc, hoy) {
+        hoy = hoy || hoyISO(); const out = [], pz = S().estadoPlazo(oc, hoy), lim = limiteDe(oc), ent = entregasDe(oc), llego = ent.map(x => x.fecha).sort().pop() || '', pend = S().totalesPorCentro(oc).some(x => num(x.pendiente) > 0), n = num(oc.plazoDiasHabiles), hab = (x) => pl(x, 'día hábil', 'días hábiles');
+        if (oc.historica) return out;
+        if (oc.aceptada) out.push({ t: 'Aceptó la orden', fecha: oc.aceptada, nota: oc.aceptadaCorreo ? 'Según el correo del proveedor' : '' });
+        else if (oc.aceptarLimite) out.push({ t: hoy > oc.aceptarLimite || llego ? 'Debía aceptar hasta' : 'Debe aceptar hasta', fecha: oc.aceptarLimite, nota: hoy > oc.aceptarLimite || llego ? 'Falta registrar cuándo aceptó' : '' });
+        const orig = oc.prorroga ? oc.prorroga.original || '' : lim, est = !orig ? estimadaDe(oc) : '';
+        if (orig || est) out.push({ t: est ? 'Entrega estimada' : oc.prorroga ? 'Plazo original' : 'Plazo de entrega', fecha: orig || est, nota: est ? `${hab(n)} desde el último día para aceptar` : n ? `${hab(n)} desde que aceptó` : '', tono: !oc.prorroga && orig && (pend ? hoy > orig : llego > orig) ? 'mal' : '' });
+        if (oc.prorroga) out.push({ t: oc.prorroga.porConfirmar ? 'Nuevo plazo, según correos' : 'Nuevo plazo aceptado', fecha: oc.prorroga.fecha, nota: oc.prorroga.otra ? `Contando los días hábiles sería el ${f(oc.prorroga.otra)}` : oc.prorroga.porConfirmar ? 'Falta confirmarlo' : '', tono: (pend ? hoy > oc.prorroga.fecha : llego > oc.prorroga.fecha) ? 'mal' : '' });
+        const q = oc.prorrogaPedida; if (q && pend) out.push(q.fecha > (lim || est || '') ? { t: 'Piden plazo hasta', fecha: q.fecha, nota: q.rechazada ? 'Se respondió que no' : 'Falta responder', tono: 'ojo' } : { t: 'Avisaron que llega', fecha: q.fecha, nota: 'Según el correo del proveedor' });
+        const tope = lim || est;
+        if (llego) { const d = tope && llego > tope ? S().habilesEntre(tope, llego) : 0; out.push({ t: pend ? 'Llegó una parte' : 'Llegó', fecha: llego, nota: !tope ? '' : d ? `${hab(d)} después${lim ? '' : ' de lo estimado'}` : 'A tiempo' }); }
+        const r = reglaDe(oc), mc = oc.multaCalculo || {}, ab = !oc.cerrada && !['CERRADA'].includes(estadoMulta(oc, hoy).paso);
+        if (r && lim && ab) {
+            const atr = pz.codigo === 'ATRASADA' ? S().habilesEntre(lim, hoy) : 0, netoPend = S().totalesPorCentro(oc).reduce((t, x) => t + num(x.netoPend), 0), filas = ent.concat(atr && netoPend ? [{ id: '_pend', dias: atr, neto: netoPend }] : []);
+            const c = calcular({ entregas: filas, regla: r, base: mc.base || 'entrega', netoTotal: netoOrden(oc), parcial: mc.parcial });
+            if (filas.some(x => x.dias > 0) && !c.falta && c.total > 0) out.push({ t: atr ? 'Multa si llegara hoy' : 'Multa estimada', monto: c.total, nota: `${num(r.pct).toLocaleString('es-CL')}% por día${c.topada ? ', con el tope aplicado' : ''}`, tono: 'mal' });
+            else if (!filas.some(x => x.dias > 0)) out.push({ t: 'Multa por atraso', texto: `${num(r.pct).toLocaleString('es-CL')}% por día`, nota: num(r.topePct) ? `Tope ${num(r.topePct).toLocaleString('es-CL')}%` : '' });
+        }
+        return out;
+    }
+    /** Puro. Resultado de la orden en una frase, antes y después de recibir: ¿va o llegó a tiempo?, ¿hay multa que ver? nivel: bien | ojo | mal | info.
+        Nunca afirma un plazo que no se conoce: sin aceptación registrada lo dice y, como referencia, cuenta desde el último día que tenía para aceptar. */
+    function veredicto(oc, hoy) {
+        hoy = hoy || hoyISO(); const p = S().estadoPlazo(oc, hoy), m = estadoMulta(oc, hoy), lim = limiteDe(oc), ent = entregasDe(oc), dias = (n) => pl(n, 'día hábil', 'días hábiles');
+        const completa = p.codigo === 'COMPLETA' || (p.codigo === 'CERRADA' && ent.length > 0 && !S().totalesPorCentro(oc).some(x => num(x.pendiente) > 0)), ult = ent.map(x => x.fecha).sort().pop() || '', regla = reglaDe(oc), mc = oc.multaCalculo || {}, base = { limite: lim, dias: 0, monto: null };
+        const abiertas = (S().discrepancias ? S().discrepancias(oc, hoy) : []).filter(d => d.nivel === 'alto' && !['atraso', 'aceptacion'].includes(d.tipo)).length, inc = abiertas ? ` Hay ${pl(abiertas, 'diferencia', 'diferencias')} por revisar.` : '';
+        const falta = S().totalesPorCentro(oc).reduce((t, x) => t + num(x.pendiente), 0), rcs = Array.isArray(oc.recepcionesConformes) && oc.recepcionesConformes.length ? oc.recepcionesConformes : [oc.recepcionConforme].filter(Boolean), conforme = rcs.length > 0 && !rcs[rcs.length - 1].parcial;
+        const multa = () => { if (!regla) return { t: 'Multa por revisar: falta la cláusula del TDR.', monto: null }; const c = calcular({ entregas: ent, regla, base: mc.base || 'entrega', netoTotal: netoOrden(oc), parcial: mc.parcial }); return c.falta || !ent.length ? { t: 'Multa por calcular.', monto: null } : { t: `Multa estimada: ${peso(c.total)}.`, monto: c.total }; };
+        if (oc.historica) return { ...base, nivel: 'info', titulo: 'Orden histórica', texto: 'Se cargó para tener el registro. No se evalúa su plazo.' };
+        if (['DESCARGOS', 'INFORME', 'RESOLUCION', 'PAGO'].includes(m.paso)) return { ...base, nivel: m.vence && hoy > m.vence ? 'mal' : 'ojo', titulo: 'Multa en trámite', texto: m.texto };
+        if (m.paso === 'CERRADA') return { ...base, nivel: abiertas ? 'ojo' : 'bien', titulo: (oc.multa && oc.multa.estado) === 'no_se_cursa' || (oc.multaProceso || {}).resultado === 'desestima' ? 'Sin multa' : 'Multa resuelta', texto: `${m.texto}${oc.multa && num(oc.multa.monto) ? ` Monto: ${peso(oc.multa.monto)}.` : ''}${inc}` };
+        if (p.codigo === 'ACEPT_VENCIDA') return { ...base, limite: p.limite, nivel: 'mal', titulo: 'No ha aceptado la orden', texto: `Tenía hasta el ${f(p.limite)}. Reclama al proveedor; si ya aceptó, registra la fecha.` };
+        if (p.codigo === 'POR_ACEPTAR') return { ...base, limite: p.limite, nivel: 'info', titulo: 'Esperando que acepte', texto: p.limite ? `Tiene hasta el ${f(p.limite)}. Desde ahí corren ${dias(num(oc.plazoDiasHabiles) || 5)} para entregar.` : 'El plazo de entrega corre desde que acepta.' };
+        const nuevo = oc.prorroga ? ', el nuevo plazo aceptado' : '', piden = oc.prorrogaPedida && !oc.prorrogaPedida.rechazada && oc.prorrogaPedida.fecha > (lim || '') ? ` Piden hasta el ${f(oc.prorrogaPedida.fecha)} y falta responder.` : '';
+        const cerrado = oc.entregaFallida && ult && oc.entregaFallida <= ult ? oc.entregaFallida : '';   /* avisaron que no pudieron entregar: pesa antes de multar */
+        if (!lim) {
+            const ref = estimadaDe(oc), d = ref && ult && ult > ref ? S().habilesEntre(ref, ult) : 0;
+            return { ...base, nivel: 'ojo', titulo: completa ? 'Recibida, sin saber si llegó a tiempo' : 'Plazo sin confirmar', texto: `Falta la fecha en que el proveedor aceptó.${ref && ult ? ` Si aceptó el último día posible, ${d ? `son ${dias(d)} de atraso` : 'llegó a tiempo'}.` : ''}${cerrado ? ` El ${f(cerrado)} avisaron que no pudieron entregar.` : ''}${piden}${inc}`, falta: 'aceptacion' };
+        }
+        const max = Math.max(0, ...ent.map(x => x.dias));
+        if (completa) {
+            if (max && cerrado && cerrado <= lim) return { ...base, dias: max, nivel: 'ojo', titulo: `Llegó con ${dias(max)} de atraso, pero vinieron antes`, texto: `Debía llegar el ${f(lim)}${nuevo}. El ${f(cerrado)} avisaron que no pudieron entregar: revísalo antes de notificar una multa.${inc}` };
+            if (max) { const x = multa(); return { ...base, dias: max, monto: x.monto, nivel: 'mal', titulo: `Llegó con ${dias(max)} de atraso`, texto: `Debía llegar el ${f(lim)}${nuevo}. ${x.t} Falta notificar al proveedor.${inc}` }; }
+            return { ...base, nivel: abiertas ? 'ojo' : 'bien', titulo: conforme && !abiertas ? 'Todo en orden' : 'Llegó a tiempo', texto: `Vencía el ${f(lim)}${nuevo}${ult ? ` y se completó el ${f(ult)}` : ''}. No corresponde multa por atraso.${conforme ? '' : ' Falta la recepción conforme.'}${inc}` };
+        }
+        if (p.codigo === 'CERRADA') return { ...base, dias: max, nivel: 'ojo', titulo: 'Cerrada con productos sin recibir', texto: `${falta === 1 ? 'Quedó 1 unidad' : `Quedaron ${falta.toLocaleString('es-CL')} unidades`} sin llegar.${max ? ` Lo recibido llegó con ${dias(max)} de atraso.` : ''}${inc}` };
+        const parte = ent.length ? ' Ya llegó una parte.' : '';
+        if (hoy > lim) { const d = S().habilesEntre(lim, hoy); return { ...base, dias: d, nivel: 'mal', titulo: `Atrasada ${dias(d)}`, texto: `Debía llegar el ${f(lim)}${nuevo}.${parte}${piden || ' Puede corresponder multa: notifica al proveedor.'}${inc}` }; }
+        const r = S().habilesEntre(hoy, lim);
+        return { ...base, nivel: r <= 1 || max || abiertas ? 'ojo' : 'bien', titulo: r === 0 ? 'Vence hoy' : 'Dentro de plazo', texto: `${r === 0 ? 'Debe llegar hoy.' : `Debe llegar hasta el ${f(lim)}${nuevo}: ${r === 1 ? 'queda' : 'quedan'} ${dias(r)}.`}${parte}${piden}${inc}` };
+    }
     /** Avisos de todas las órdenes, lo más urgente primero. n: 1 fuera de plazo o detenido, 2 vence hoy o mañana. */
     function avisos(ocs, hoy) {
         hoy = hoy || hoyISO(); const out = [];
@@ -89,15 +143,15 @@
     function textoNotificacion(oc, hoy) {
         hoy = hoy || hoyISO(); const d = datosTexto(oc, hoy), lim = limiteDe(oc);
         return { asunto: `Notificación de Multa — OC N° ${o(oc.numeroOC, 'N° de orden')} — ${o(oc.proveedor, 'proveedor')}`,
-            cuerpo: `Estimado proveedor:\n\nJunto con saludar, la Corporación Municipal de Melipilla, a través del centro SAR, notifica el incumplimiento de la Orden de Compra N° ${o(oc.numeroOC, 'N° de orden')}, por un monto neto de ${d.neto ? peso(d.neto) : '[completar: monto neto]'}, aceptada por su empresa el ${o(f(oc.aceptada), 'fecha de aceptación')}.\n\n1. Obligación incumplida\nEl plazo de entrega era de ${o(oc.plazoDiasHabiles, 'plazo')} días hábiles desde la aceptación, por lo que vencía el ${o(f(lim), 'fecha de vencimiento')}.\n\n2. Hechos constatados\n${d.lista}\n\n3. Cláusula aplicable\n«${d.clausula}»\n\n4. Multa estimada\n${d.monto}\nCálculo: ${d.calculo}\n\n5. Descargos\nTiene ${d.dd} días hábiles desde la recepción de este correo para presentar sus descargos, respondiendo a este mismo correo y adjuntando los antecedentes que estime necesarios. Vencido el plazo, con o sin descargos, la Corporación resolverá mediante resolución fundada.\n\nSaludos cordiales,\n${o(oc.datos && oc.datos.contraparte, 'nombre y cargo de la contraparte técnica')}` };
+            cuerpo: `Estimado proveedor:\n\nJunto con saludar, la Corporación Municipal de Melipilla, a través del centro SAR, notifica el incumplimiento de la Orden de Compra N° ${o(oc.numeroOC, 'N° de orden')}, por un monto neto de ${d.neto ? peso(d.neto) : '[completar: monto neto]'}, aceptada por su empresa el ${o(f(oc.aceptada), 'fecha de aceptación')}.\n\n1. Obligación incumplida\nEl plazo de entrega era de ${o(oc.plazoDiasHabiles, 'plazo')} días hábiles desde la aceptación, por lo que vencía el ${o(f(oc.prorroga && oc.prorroga.original ? oc.prorroga.original : lim), 'fecha de vencimiento')}.${oc.prorroga ? ` A solicitud de su empresa se aceptó un nuevo plazo hasta el ${f(oc.prorroga.fecha)}.` : ''}\n\n2. Hechos constatados\n${d.lista}\n\n3. Cláusula aplicable\n«${d.clausula}»\n\n4. Multa estimada\n${d.monto}\nCálculo: ${d.calculo}\n\n5. Descargos\nTiene ${d.dd} días hábiles desde la recepción de este correo para presentar sus descargos, respondiendo a este mismo correo y adjuntando los antecedentes que estime necesarios. Vencido el plazo, con o sin descargos, la Corporación resolverá mediante resolución fundada.\n\nSaludos cordiales,\n${o(oc.datos && oc.datos.contraparte, 'nombre y cargo de la contraparte técnica')}` };
     }
     function textoInforme(oc, hoy) {
         hoy = hoy || hoyISO(); const d = datosTexto(oc, hoy), p = oc.multaProceso || {};
         const desc = p.descargos === 'con' ? '[completar: resumen de los descargos y su evaluación]' : p.descargos === 'sin' ? 'El proveedor no presentó descargos dentro del plazo.' : '[completar: si hubo o no descargos]';
-        return `INFORME TÉCNICO DE MULTA\nOrden de Compra N° ${o(oc.numeroOC, 'N° de orden')}\nFecha del informe: ${f(hoy)}\n\n1. Antecedentes de la orden\nProveedor: ${o(oc.proveedor, 'proveedor')}, RUT ${o(oc.rutProveedor, 'RUT')}\nObjeto: ${o(oc.descripcion, 'objeto de la compra')}\nMonto neto: ${d.neto ? peso(d.neto) : '[completar: monto neto]'}\nFecha de aceptación: ${o(f(oc.aceptada), 'fecha de aceptación')}\nPlazo comprometido: ${o(oc.plazoDiasHabiles, 'plazo')} días hábiles, con vencimiento el ${o(f(limiteDe(oc)), 'fecha de vencimiento')}\n\n2. Incumplimiento constatado\n${d.lista}\nLos días se cuentan desde el día siguiente al vencimiento hasta el de recepción, ambos incluidos.\n\n3. Cláusula de multa aplicada\n«${d.clausula}»\n\n4. Notificación y descargos\n${p.notificada ? `Notificado por correo electrónico el ${f(p.notificada)}.` : 'Aún no se ha notificado al proveedor.'} ${p.notificada ? desc : ''}\n\n5. Cálculo de la multa\n${d.calculo}\nMonto propuesto: ${d.monto}\n\n6. Solicitud\nSe solicita al Secretario General dictar el acto administrativo que resuelva la aplicación de la multa.\n\n7. Firma\n${o(oc.datos && oc.datos.contraparte, 'nombre completo')}, contraparte técnica\n[firma y timbre]`;
+        return `INFORME TÉCNICO DE MULTA\nOrden de Compra N° ${o(oc.numeroOC, 'N° de orden')}\nFecha del informe: ${f(hoy)}\n\n1. Antecedentes de la orden\nProveedor: ${o(oc.proveedor, 'proveedor')}, RUT ${o(oc.rutProveedor, 'RUT')}\nObjeto: ${o(oc.descripcion, 'objeto de la compra')}\nMonto neto: ${d.neto ? peso(d.neto) : '[completar: monto neto]'}\nFecha de aceptación: ${o(f(oc.aceptada), 'fecha de aceptación')}\nPlazo comprometido: ${o(oc.plazoDiasHabiles, 'plazo')} días hábiles, con vencimiento el ${o(f(oc.prorroga && oc.prorroga.original ? oc.prorroga.original : limiteDe(oc)), 'fecha de vencimiento')}${oc.prorroga ? `\nNuevo plazo aceptado: ${f(oc.prorroga.fecha)}${oc.prorroga.motivo ? ` (${oc.prorroga.motivo})` : ''}` : ''}\n\n2. Incumplimiento constatado\n${d.lista}\nLos días se cuentan desde el día siguiente al vencimiento hasta el de recepción, ambos incluidos.\n\n3. Cláusula de multa aplicada\n«${d.clausula}»\n\n4. Notificación y descargos\n${p.notificada ? `Notificado por correo electrónico el ${f(p.notificada)}.` : 'Aún no se ha notificado al proveedor.'} ${p.notificada ? desc : ''}\n\n5. Cálculo de la multa\n${d.calculo}\nMonto propuesto: ${d.monto}\n\n6. Solicitud\nSe solicita al Secretario General dictar el acto administrativo que resuelva la aplicación de la multa.\n\n7. Firma\n${o(oc.datos && oc.datos.contraparte, 'nombre completo')}, contraparte técnica\n[firma y timbre]`;
     }
 
-    const api = { calcular, entregasDe, estadoMulta, avisos, limiteDe, netoOrden, reglaDe, textoNotificacion, textoInforme };
+    const api = { calcular, entregasDe, estadoMulta, veredicto, fechasClave, estimadaDe, avisos, limiteDe, netoOrden, reglaDe, textoNotificacion, textoInforme };
     if (typeof module !== 'undefined' && module.exports) module.exports = api;
     window.SAR_PlazosOC = api;
     if (!document || !document.createElement) return;
@@ -107,7 +161,7 @@
     /** ctx: { admin, registrar(cambios, texto) → Promise, toast } */
     api.montar = function (host, oc, ctx) {
         if (!host) return; const hoy = hoyISO(), m = estadoMulta(oc, hoy), hay = !['SIN_ATRASO', 'SIN_PLAZO', 'CERRADA'].includes(m.paso);
-        if (!hay && m.paso !== 'CERRADA') { host.innerHTML = m.paso === 'SIN_PLAZO' ? `<p class="plz-nota"><i class="ph-bold ph-info" aria-hidden="true"></i> ${esc(m.texto)}</p>` : ''; return; }
+        if (!hay && m.paso !== 'CERRADA') { host.innerHTML = ''; return; }   /* el resultado (sin plazo, sin atraso) ya lo dice la cabecera de la ficha: veredicto() */
         const mc = oc.multaCalculo || {}, regla = reglaDe(oc) || {}, ent = entregasDe(oc), neto = netoOrden(oc), c = calcular({ entregas: ent, regla, base: mc.base || 'entrega', netoTotal: neto, parcial: mc.parcial }), i = PASOS.findIndex(x => x[0] === m.paso), p = oc.multaProceso || {}, dis = ctx.admin ? '' : ' disabled';
         const fechas = { NOTIFICAR: p.notificada, DESCARGOS: p.descargos ? (p.descargos === 'con' ? 'con descargos' : 'sin descargos') : '', INFORME: p.informe, RESOLUCION: p.resolucion, PAGO: p.pago };
         const campo = (id, et, v, paso) => `<label>${esc(et)}<input type="number" id="${esc(id)}" min="0" step="${esc(paso || 'any')}" value="${esc(v == null || v === 0 ? '' : v)}"${esc(dis)}></label>`;

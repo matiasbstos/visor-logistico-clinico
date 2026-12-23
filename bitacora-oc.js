@@ -241,7 +241,7 @@
           <div class="bit-evc"><div class="bit-evh"><b>${cl[1]}</b>${ev.declara ? `<span class="bit-tag">declara ${esc(ev.declara)}</span>` : ''}<span class="bit-dir ${ev.dir === 'ENVIADO' ? 'env' : 'rec'}">${ev.dir === 'ENVIADO' ? (ev.reenviado ? 'Reenviado' : 'Enviado') : 'Recibido'}</span>${etapaTxt ? `<span class="bit-etp">${esc(etapaTxt)}</span>` : ''}<small>${esc(fechaHora(ev.fecha))}</small></div>
           <div class="bit-asunto">${esc(ev.asunto)}</div><small class="bit-qs">${ev.dir === 'ENVIADO' ? 'Para: ' + esc(ev.para) : 'De: ' + esc(ev.de)}</small>
           ${(ch.length || ev.vinculo || ev.porHilo || (ev.centros || []).length || marca) ? `<div class="bit-adj">${ch.map(x => `<span>${esc(x)}</span>`).join('')}${ev.vinculo ? `<span class="bit-vin">vinculado por ${esc(ev.vinculo)}</span>` : ''}${ev.porHilo ? '<span class="bit-vin">del mismo hilo</span>' : ''}${(ev.centros || []).map(x => `<span class="bit-cen">menciona: ${esc(x)}</span>`).join('')}${marca ? '<span class="bit-cen">habla de repartir/destinar</span>' : ''}</div>` : ''}
-          ${ev.resumen ? `<details class="bit-res"><summary>Ver extracto</summary><p>${esc(ev.resumen)}</p></details>` : ''}
+          ${ev.resumen ? `<details class="bit-res"><summary>Ver extracto</summary><p>${esc(sinMarca(ev.resumen))}</p></details>` : ''}
           ${(ev.adjuntos || []).length ? `<div class="bit-adj">${ev.adjuntos.map(a => `<span><i class="ph-bold ph-paperclip"></i> ${esc(a)}</span>`).join('')}</div>` : ''}
           ${ev.hilo ? `<a class="bit-gm" target="_blank" rel="noopener" href="https://mail.google.com/mail/?authuser=${encodeURIComponent(CUENTA)}#all/${encodeURIComponent(ev.hilo)}">Abrir en Gmail</a>` : ''}</div></li>`;
     }
@@ -408,7 +408,7 @@ function lineasSinCita_(c) {
 }
 function limpiar_(c) {   // conserva los párrafos y, en un reenvío, deja lugar al correo original: ahí suele venir lo importante. Sin enlaces
   const p = textoBandeja_(c).split('[[REENVIADO]]');
-  return p.length > 1 && p[1].trim() ? (p[0].trim().slice(0, 250) + '\n\n' + p[1].trim().slice(0, 650)).trim() : p[0].trim().slice(0, 700);
+  return p.length > 1 && p[1].trim() ? (p[0].trim().slice(0, 250) + '\n[[REENVIADO]]\n' + p[1].trim().slice(0, 650)).trim() : p[0].trim().slice(0, 700);
 }
 function correoExcluido_(email) {
   const e = String(email || '').trim().toLowerCase();
@@ -564,11 +564,14 @@ function contactosAtras_(maxMs) {
     const t0 = Date.now();
     if (!c.antes) c = { antes: Utilities.formatDate(new Date(t0 + 86400000), ZONA, 'yyyy/MM/dd'), ini: 0, listo: false };   // fecha fija: los correos nuevos no corren la cuenta
     const d = leer_(), consulta = UNIDAD + ' newer_than:' + DIAS_CONTACTOS_ATRAS + 'd before:' + c.antes;
+    const viejos = {}, juntar = function (e) { if (!(e.v >= 2)) (viejos[e.id] = viejos[e.id] || []).push(e); };   // v6: de paso completa los correos guardados sin el texto reenviado (ahí van los plazos que pide el proveedor)
+    Object.keys(d.ocs).forEach(function (k) { d.ocs[k].eventos.forEach(juntar); }); d.sueltos.forEach(juntar);
     while (Date.now() - t0 < maxMs) {
       const hilos = GmailApp.search(consulta, c.ini, POR_VUELTA); let cambio = false;
       GmailApp.getMessagesForThreads(hilos).forEach(function (msgs, i) {
         const asunto = hilos[i].getFirstMessageSubject() || '', claves = {}, info = msgs.map(function (m) { return { m: m, cuerpo: (m.getPlainBody() || '').slice(0, 20000) }; });
         info.forEach(function (x) { clavesEn_(asunto + '\n' + x.cuerpo).forEach(function (k) { claves[k] = 1; }); });
+        info.forEach(function (x) { let id = ''; try { id = x.m.getId(); } catch (e) { return; } if (viejos[id]) { const nuevo = limpiar_(x.cuerpo); viejos[id].forEach(function (e) { e.resumen = nuevo; e.v = 2; }); delete viejos[id]; cambio = true; } });
         const l = Object.keys(claves); if (!l.length) return;
         info.reverse().forEach(function (x) { try { if (registrarContacto_(d, x.m, x.cuerpo, l, true)) cambio = true; } catch (e) { console.error(e); } });   // un correo raro no detiene el resto
       });
@@ -1208,6 +1211,7 @@ function doPost(e) {
         };
     }
 
+    const sinMarca = (t) => String(t || '').replace(/\s*\[\[REENVIADO\]\]\s*/g, '\n\n');
     /** Puro: extrae propuestas (plazos, aceptación, multas) desde correos previos ya filtrados, siempre con texto de origen. */
     function extraerPropuestasDeCorreos(eventos, extraerFn) {
         const fn = typeof extraerFn === 'function' ? extraerFn : (window.SAR_Lector && window.SAR_Lector.extraerCorreo);
@@ -1217,20 +1221,20 @@ function doPost(e) {
             const k = `${campo}|${String(valor)}`;
             if (vistos.has(k)) return;
             vistos.add(k);
-            out.push({ campo, valor, origen: origen || ev.resumen || ev.asunto || '', fuente: 'Correo previo', fecha: ev.fecha || '', asunto: ev.asunto || '', gmailUrl: ev.gmailUrl || '', nota: nota || '' });
+            out.push({ campo, valor, origen: origen || sinMarca(ev.resumen) || ev.asunto || '', fuente: 'Correo previo', fecha: ev.fecha || '', asunto: ev.asunto || '', gmailUrl: ev.gmailUrl || '', nota: nota || '' });
         };
         /* Solo frases afirmativas: «solicito aceptación», «no ha sido aceptada» o «¿fue aceptada?» no confirman nada. */
         const reConfirmaAcep = /\b(?:orden(?:\s+de\s+compra)?\s+aceptada|aceptada\s+por\s+el\s+proveedor|oc\s+aceptada|(?:ha\s+sido|fue)\s+aceptada|(?:hemos|he)\s+aceptado\s+(?:la\s+)?(?:orden|oc))\b/i;
         const reNoConfirma = /\b(?:para\s+aceptar|por\s+aceptar|pendiente\s+de\s+aceptaci[oó]n|debe\s+aceptar|plazo\s+(?:de|para)\s+aceptar|rechazad[ao])\b|\b(?:no|sin|a[uú]n|todav[ií]a|tampoco|si|cuando|una\s+vez)\b[^.\n]{0,60}acept|acept[^.\n]{0,60}\?/i;
         eventos.forEach(ev => {
-            const txt = [ev.asunto || '', ev.resumen || ''].filter(Boolean).join('\n');
+            const res = sinMarca(ev.resumen), txt = [ev.asunto || '', res].filter(Boolean).join('\n');
             const ex = fn(txt) || {}, org = ex.origenes || {};
             if (ex.aceptarHoras) add('aceptarHoras', ex.aceptarHoras, org.aceptarHoras, ev);
             if (ex.entregaDias) add('entregaDias', ex.entregaDias, org.entregaDias, ev);
             if (ex.aceptada) add('aceptada', ex.aceptada, org.aceptada, ev);
             else if (ev.fecha && reConfirmaAcep.test(txt) && !reNoConfirma.test(txt)) {
                 const iso = diaChile(ev.fecha);
-                if (/^\d{4}-\d{2}-\d{2}$/.test(iso)) add('aceptada', iso, `${ev.asunto || ''}${ev.resumen ? ' — ' + ev.resumen : ''}`.slice(0, 240), ev, 'Fecha del correo que confirma la aceptación');
+                if (/^\d{4}-\d{2}-\d{2}$/.test(iso)) add('aceptada', iso, `${ev.asunto || ''}${res ? ' — ' + res : ''}`.slice(0, 240), ev, 'Fecha del correo que confirma la aceptación');
             }
             if (ex.multas) add('multas', ex.multas, org.multas, ev);
             if (ex.contraparte) add('contraparte', ex.contraparte, org.contraparte, ev);

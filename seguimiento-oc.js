@@ -914,7 +914,12 @@
 
     /** Puro. La orden tal como queda contando la recepción conforme que se envió desde Gmail (4.407): cubre las recepciones sin acta hechas hasta el día del correo. Devuelve la misma orden si no hay nada que sumar. */
     function conConformeDeCorreo(oc, m) {
-        if (!oc || !m || !m.fecha) return oc; const cubre = recsPendientesDeConforme(oc).filter(r => r.recId && r.fecha && String(r.fecha) <= m.fecha); if (!cubre.length) return oc;
+        if (!oc || !m || !m.fecha) return oc; const cubre = recsPendientesDeConforme(oc).filter(r => r.recId && r.fecha && String(r.fecha) <= m.fecha);
+        if (!cubre.length) {   /* el acta ya está registrada, pero sin correo enviado desde el Visor: si se mandó desde Gmail, queda como enviada (4.412) */
+            const h = Array.isArray(oc.recepcionesConformes) && oc.recepcionesConformes.length ? oc.recepcionesConformes : (oc.recepcionConforme ? [oc.recepcionConforme] : []), u = h[h.length - 1]; if (!u || (u.correo || {}).estado === 'enviado' || String(u.fecha || '') > m.fecha) return oc;
+            const c = { ...(u.correo || {}), estado: 'enviado', origen: 'gmail', fecha: m.fecha, cuando: m.cuando || '', hilo: m.hilo || '' }, n = { ...u, correo: c }, ids = new Set(u.recIds || []);
+            return { ...oc, recepcionConforme: n, ...(Array.isArray(oc.recepcionesConformes) && oc.recepcionesConformes.length ? { recepcionesConformes: [...h.slice(0, -1), n] } : { recepcionesConformes: [n] }), recepciones: (oc.recepciones || []).map(r => r && ids.has(r.recId) && r.conforme ? { ...r, conforme: { ...r.conforme, correo: c } } : r) };
+        }
         const ids = new Set(cubre.map(r => r.recId)), parcial = pendientesDe(oc).some(x => x.pendiente > 0), guias = [...new Set(cubre.map(r => String(r.guia || '').trim()).filter(Boolean))], correo = { estado: 'enviado', origen: 'gmail', fecha: m.fecha, cuando: m.cuando || '', hilo: m.hilo || '' };
         const entrada = { id: `rc-gmail-${m.hilo || m.fecha}`, recIds: [...ids], fecha: m.fecha, parcial, tipoDoc: 'GUIA', numeroDoc: guias[0] || '', documentos: guias.map(n => ({ tipo: 'GUIA', numero: n })), correo };
         const prev = Array.isArray(oc.recepcionesConformes) && oc.recepcionesConformes.length ? oc.recepcionesConformes : (oc.recepcionConforme ? [{ id: 'rc-prev', ...oc.recepcionConforme }] : []);

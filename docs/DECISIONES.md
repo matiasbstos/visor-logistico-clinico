@@ -2949,3 +2949,22 @@ Pedido del usuario (12-12): descargar el contable y el disponible en Excel, mand
 - **A la vista:** arriba dice qué se cargó, de qué correo y qué no se pudo leer, con «Quitar», «Cargar» o «Usar este». Un archivo que nombra otra orden no se toma.
 - **Script 6, acción `adjunto`:** entrega solo PDF, Excel o imagen, hasta 12 MB, de un correo que ya está en la bitácora y con el nombre exacto. Con el script antiguo avisa qué falta y todo sigue a mano.
 - Los términos de referencia en Word no se leen: hay que guardarlos como PDF.
+
+## 4.412 Aceptación leída de los correos y acta mandada desde Gmail: dos correcciones con datos reales (v21.376)
+
+- **Encontrado al comprobar la 21.375 en producción con la OC 1039.** La nota estándar de Compras, «Orden de Compra deberá ser aceptada por el proveedor…», se leía como aceptación y fijaba la fecha del correo. De 25 órdenes con una aceptación leída, unas 16 eran esa nota; otras hablaban de la factura.
+- **Regla nueva:** «deberá ser», «una vez aceptada», «la factura fue aceptada» y similares no confirman. Si la frase trae fecha («fue aceptada el 05.10.2026»), vale esa. Sin fecha, solo cuenta si lo escribe el proveedor.
+- **Antes de hablar de multa:** con una aceptación sacada de un correo, la ficha dice «Habría llegado con…» y pide confirmar la fecha.
+- **Acta sin correo:** si se registró en el Visor sin enviar y después se mandó desde Gmail, ahora dice «Recepción conforme enviada el …». «Anotar en la orden» lo deja guardado.
+- **Por qué no lo vieron las pruebas:** usaban frases inventadas. Se agregaron frases con la forma de las reales.
+
+## 4.413 Etiquetas de los cilindros de oxígeno: anular, cambiar y reimprimir (v21.376)
+
+- **Pedido (23-12-2026):** que el precinto de oxígeno funcione como las etiquetas normales: poder anularlas y crear nuevas.
+- **Antes:** solo se podía imprimir. Si se desmarcaba «mismo folio», salía otra etiqueta y la anterior seguía valiendo, sin aviso.
+- **Ahora (`oxigeno-precintos.js`, pestaña «Etiquetas» en Oxígeno):** crear, reimprimir con el mismo folio, anular con motivo y cambiar por una nueva. Filtros: Vigentes, Por revisar, Sin etiqueta y Anuladas.
+- **Una sola transacción por grupo de 40:** sube el contador, anula la anterior (`reemplazadoPor`), crea la nueva (`reemplazaA`, `equipoId`) y deja el evento en el cilindro. `Equipos_Oxigeno.precintoFolio` guarda el folio vigente, para que dos personas a la vez no creen dos.
+- **Un folio anulado nunca se reutiliza.** Si no se pueden leer las etiquetas, no se crea ninguna; antes ese error se ignoraba y se podían duplicar.
+- **Por revisar:** cilindro con dos etiquetas vigentes, etiqueta con otro N° de serie y etiqueta sin cilindro. Las anteriores a esta versión se cruzan por N° de serie.
+- **El diseño impreso no cambia.** El código de barras lleva el N° de serie, no el folio: al leer una etiqueta anulada se sigue encontrando el cilindro. Por eso hay que despegarla.
+- **Reglas de Firestore:** no cambian.

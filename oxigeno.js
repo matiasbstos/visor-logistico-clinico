@@ -144,6 +144,7 @@
         const f = fs();
         try { const os = await f.getDoc(f.doc(f.collection(db(), 'Contadores'), 'oxigeno-opciones')); if (os.exists()) { const d = os.data(); opciones = { gases: d.gases || [], capacidades: d.capacidades || [] }; } } catch (e) {}
         const snap = await f.getDocs(f.collection(db(), 'Equipos_Oxigeno'));
+        if (window.SAR_OxiPrecintos) window.SAR_OxiPrecintos.olvidar();
         equipos = []; snap.forEach(d => equipos.push({ id: d.id, ...d.data() }));
         equipos.sort((a, b) => String(a.serie).localeCompare(String(b.serie), 'es', { numeric: true }));
         sel = new Set([...sel].filter(id => equipos.some(e => e.id === id && e.estado === 'LLENO')));
@@ -262,6 +263,7 @@
     function tabsHTML() {
         return `<div class="oxi-tabs" role="tablist" aria-label="Secciones de Oxígeno">
             <button type="button" role="tab" aria-selected="${tabActiva === 'balones'}" class="oxi-tab${tabActiva === 'balones' ? ' on' : ''}" data-tab="balones">Balones y Préstamos</button>
+            <button type="button" role="tab" aria-selected="${tabActiva === 'etiquetas'}" class="oxi-tab${tabActiva === 'etiquetas' ? ' on' : ''}" data-tab="etiquetas">Etiquetas</button>
             <button type="button" role="tab" aria-selected="${tabActiva === 'facturacion'}" class="oxi-tab${tabActiva === 'facturacion' ? ' on' : ''}" data-tab="facturacion">Facturación y Presupuesto</button>
         </div>`;
     }
@@ -273,6 +275,12 @@
             pintar();
         }));
     }
+    function pintarEtiquetas() {
+        const c = document.getElementById('oxi-etq-root'), E = window.SAR_OxiPrecintos; if (!c) return;
+        if (!E) { c.innerHTML = '<p class="act-err">El módulo de etiquetas aún no carga. Vuelve a abrir esta pestaña.</p>'; return; }
+        E.montar(c, equipos, async () => { await cargar(); pintarEtiquetas(); });
+    }
+    document.addEventListener('sar-oxi-etiquetas', () => { if (!root()) return; if (tabActiva === 'etiquetas') pintarEtiquetas(); else if (tabActiva === 'balones' && window.SAR_OxiPrecintos) window.SAR_OxiPrecintos.marcar(root(), equipos); });
     function pintar() {
         const r = root(); if (!r) return;
         if (tabActiva === 'facturacion') {
@@ -288,6 +296,13 @@
                 cont.innerHTML = '<p class="act-err" style="padding:20px;">El módulo de facturación de oxígeno aún no ha cargado.</p>';
             }
             return;
+        }
+        if (tabActiva === 'etiquetas') {
+            r.innerHTML = `
+            <div class="page-header mb-24"><div class="page-title"><h1>Etiquetas de los cilindros</h1><p>Crea, reimprime, anula o cambia el precinto de cada cilindro.</p></div></div>
+            ${tabsHTML()}
+            <div id="oxi-etq-root"></div>`;
+            enlazarTabs(r); pintarEtiquetas(); return;
         }
         const caps = capacidades(), gases = [...new Set(equipos.map(e => normGas(e.gas)))].sort(), rs = resumen(equipos.filter(e => (capFiltro === 'TODAS' || (e.capacidad || 'Sin capacidad') === capFiltro) && (gasFiltro === 'TODOS' || normGas(e.gas) === gasFiltro))), lista = filtrados();
         const chip = (k, t, n) => {
@@ -311,7 +326,7 @@
             return `<div class="oxi-fila"><div class="oxi-chk">${e.estado === 'LLENO' ? `<input type="checkbox" class="oxi-sel" data-id="${esc(e.id)}"${sel.has(e.id) ? ' checked' : ''} aria-label="Seleccionar ${esc(e.serie)}">` : ''}</div>
               <div class="oxi-info"><strong>N° ${esc(e.serie)}</strong> <small>${esc(e.capacidad || '')} · ${esc(normGas(e.gas))}${e.proveedor ? ' · ' + esc(e.proveedor) : ''}${e.propio ? ' · del SAR' : ''}</small>
                 <span class="oxi-est" style="background:${st.color}">${esc(st.txt)}</span>
-                <small>${esc(e.ubicacion || '')}${e.estado === 'PRESTADO' && e.ultimaEntregaActa ? ' · acta ' + esc(e.ultimaEntregaActa) : ''} · ${num(e.recargas)} recarga(s)${e.ultimaRecarga ? ' · última ' + esc(e.ultimaRecarga) : ''}</small></div>
+                <small>${esc(e.ubicacion || '')}${e.estado === 'PRESTADO' && e.ultimaEntregaActa ? ' · acta ' + esc(e.ultimaEntregaActa) : ''} · ${num(e.recargas)} recarga(s)${e.ultimaRecarga ? ' · última ' + esc(e.ultimaRecarga) : ''}<span data-precinto="${esc(e.id)}"></span></small></div>
               <select class="oxi-acc" data-id="${esc(e.id)}"><option value="">Acción…</option>${accionesPara(e.estado).map(a => `<option value="${a.k}">${esc(a.txt)}</option>`).join('')}</select>
               <button type="button" class="btn btn-outline oxi-prec" data-id="${esc(e.id)}" title="Imprimir precinto con N° de serie">Precinto</button>
               <button type="button" class="btn btn-outline oxi-edit" data-id="${esc(e.id)}" title="Corregir los datos de este balón">Editar</button>
@@ -320,11 +335,12 @@
         }).join('') : '<p class="act-hint">Sin equipos con ese filtro. Usa "+ Agregar balones".</p>'}</div>`;
         enlazarTabs(r);
         enlazar();
+        if (window.SAR_OxiPrecintos) window.SAR_OxiPrecintos.marcar(r, equipos);
         try { if (window.SAR_OxiPrestamos) window.SAR_OxiPrestamos.pintar(r, equipos, { refrescar: async () => { await cargar(); pintar(); } }); } catch (e) { console.warn('[Oxígeno] préstamos', e); }
     }
     function eventosHTML(evs) {
         if (!evs.length) return '<p class="act-hint">Sin movimientos.</p>';
-        return '<ul>' + evs.map(v => `<li><b>${esc(v.fecha)}</b> · ${esc((ACCIONES[v.tipo] || { txt: v.tipo === 'ALTA' ? 'Alta' : v.tipo === 'EDICION_DATOS' ? 'Datos corregidos' : v.tipo === 'ENTREGA_ACTA' ? 'Entrega con acta' : v.tipo }).txt)}${v.detalle ? ' — ' + esc(v.detalle) : ''}${v.proveedor ? ' · ' + esc(v.proveedor) : ''}${v.documento ? ' · doc ' + esc(v.documento) : ''} <small>(${esc(v.usuario)})</small></li>`).join('') + '</ul>';
+        return '<ul>' + evs.map(v => `<li><b>${esc(v.fecha)}</b> · ${esc((ACCIONES[v.tipo] || { txt: v.tipo === 'ALTA' ? 'Alta' : v.tipo === 'EDICION_DATOS' ? 'Datos corregidos' : v.tipo === 'PRECINTO_NUEVO' ? 'Etiqueta nueva' : v.tipo === 'PRECINTO_ANULADO' ? 'Etiqueta anulada' : v.tipo === 'ENTREGA_ACTA' ? 'Entrega con acta' : v.tipo }).txt)}${v.detalle ? ' — ' + esc(v.detalle) : ''}${v.proveedor ? ' · ' + esc(v.proveedor) : ''}${v.documento ? ' · doc ' + esc(v.documento) : ''} <small>(${esc(v.usuario)})</small></li>`).join('') + '</ul>';
     }
     function modal(titulo, html, alAceptar, textoOk) {
         const ov = document.createElement('div'); ov.className = 'cierre-overlay';

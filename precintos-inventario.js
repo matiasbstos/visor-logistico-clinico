@@ -100,35 +100,6 @@
     const f = fs(), ref = f.doc(f.collection(db(), 'Contadores'), 'precinto-' + anio);
     return f.runTransaction(db(), async (tx) => { const s = await tx.get(ref); const ult = s.exists() ? Number(s.data().ultimo) || 0 : 0; tx.set(ref, { ultimo: ult + n, tipo: 'contador-precinto', updatedAt: f.serverTimestamp() }, { merge: true }); return ult + 1; });
   }
-  /** Folios PO-AAAA-NNNN para precintos de oxígeno; cada etiqueta física lleva su correlativo. */
-  async function foliosOxiExistentes() {
-    const f = fs(), m = {};
-    try { const q = await f.getDocs(f.query(f.collection(db(), 'Contadores'), f.where('tipo', '==', 'precinto-oxigeno'))); q.forEach(x => { const v = x.data(); if (v.serie && v.folio && (!m[v.serie] || v.folio > m[v.serie])) m[v.serie] = v.folio; }); } catch (e) { console.warn('[Precintos] sin historial de folios', e); }
-    return m;
-  }
-  async function reservarOxi(equipos, reutilizar) {
-    const f0 = fs(), prev = reutilizar ? await foliosOxiExistentes() : {}, nuevos = equipos.filter(e => !prev[e.serie]);
-    const base = nuevos.length ? await reservarOxiNuevos(nuevos) : [];
-    const porSerie = {}; base.forEach(b => { porSerie[b.serie] = b; });
-    const out = [];
-    for (const e of equipos) {
-      if (porSerie[e.serie]) { out.push(porSerie[e.serie]); continue; }
-      const folioOxi = prev[e.serie]; out.push(Object.assign({}, e, { folio: folioOxi }));
-      await f0.setDoc(f0.doc(f0.collection(db(), 'Contadores'), 'pin-' + folioOxi), { tipo: 'precinto-oxigeno', folio: folioOxi, serie: e.serie || '', gas: e.gas || 'Oxígeno medicinal', capacidad: e.capacidad || '', proveedor: e.proveedor || '', fechaCarga: e.ultimaRecarga || '', creadoPor: usuario(), updatedAt: f0.serverTimestamp() });
-    }
-    return out;
-  }
-  async function reservarOxiNuevos(equipos) {
-    const anio = new Date().getFullYear(), f = fs(), n = equipos.length, ref = f.doc(f.collection(db(), 'Contadores'), 'precinto-oxi-' + anio);
-    const primero = await f.runTransaction(db(), async (tx) => { const s = await tx.get(ref); const ult = s.exists() ? Number(s.data().ultimo) || 0 : 0; tx.set(ref, { ultimo: ult + n, tipo: 'contador-precinto-oxigeno', updatedAt: f.serverTimestamp() }, { merge: true }); return ult + 1; });
-    const out = [];
-    for (let i = 0; i < n; i++) {
-      const e = equipos[i], folioOxi = window.SAR_Folio ? window.SAR_Folio.formato('PO', anio, primero + i) : 'PO-' + anio + '-' + String(primero + i).padStart(4, '0');
-      out.push(Object.assign({}, e, { folio: folioOxi }));
-      await f.setDoc(f.doc(f.collection(db(), 'Contadores'), 'pin-' + folioOxi), { tipo: 'precinto-oxigeno', folio: folioOxi, serie: e.serie || '', gas: e.gas || 'Oxígeno medicinal', capacidad: e.capacidad || '', proveedor: e.proveedor || '', fechaCarga: e.ultimaRecarga || '', creadoPor: usuario(), updatedAt: f.serverTimestamp() });
-    }
-    return out;
-  }
   async function generar(datos, copias) {
     const anio = new Date().getFullYear(), f = fs();
     const primero = await reservar(copias, anio);
@@ -210,16 +181,18 @@
     });
     d.save('precintos-oxigeno-' + (equipos.length === 1 ? String(equipos[0].serie).replace(/[^\w-]+/g, '_') : equipos.length + '-balones') + '.pdf');
   }
-  function abrirOxigeno(equipos) {
+  /** Ventana para imprimir etiquetas de oxígeno. o.marcadas: parten todas elegidas. o.listas: ya traen folio (recién cambiadas). Los folios los da oxigeno-precintos.js. */
+  function abrirOxigeno(equipos, o) {
+    o = o || {};
     if (!equipos || !equipos.length) { toast('Precinto', 'No hay balones para imprimir.', 'error'); return; }
-    const unico = equipos.length === 1, marc = new Set(unico ? [equipos[0].id] : []), asig = new Map();
+    const unico = equipos.length === 1, marc = new Set(unico || o.marcadas || o.listas ? equipos.map(e => e.id) : []), asig = new Map(o.listas ? equipos.map(e => [e.id, e]) : []);
     let m = document.getElementById('modal-precinto'); if (!m) { m = document.createElement('div'); m.id = 'modal-precinto'; m.className = 'modal-overlay'; document.body.appendChild(m); }
     const elegidos = () => equipos.filter(e => marc.has(e.id));
     m.innerHTML = '<div class="modal-content pr-modal"><div class="modal-header"><div><span class="text-primary font-bold text-sm">OXÍGENO PORTÁTIL</span><h2>Precinto de control</h2></div><button type="button" class="btn btn-icon close-modal-btn" data-pr="cerrar"><i class="ph ph-x"></i></button></div>' +
-      '<div class="modal-body"><p class="sub-text"><b>Elige qué balones imprimir.</b> El N° de serie sale solo; el folio correlativo se asigna al imprimir o descargar. Formato 100×60 mm para la Zebra.</p>' +
+      '<div class="modal-body"><p class="sub-text">' + (o.listas ? '<b>Etiqueta nueva lista.</b> Ya tiene su folio; si la cierras sin imprimir, puedes reimprimirla después.' : '<b>Elige qué cilindros imprimir.</b> El N° de serie sale solo; el folio se asigna al imprimir o descargar.') + ' Formato 100×60 mm para la Zebra.</p>' +
       (unico ? '' : '<div class="pr-sel-barra"><button type="button" class="btn btn-outline" data-pr="todos">Marcar todos</button><button type="button" class="btn btn-outline" data-pr="ninguno">Quitar todos</button><span id="pr-cuenta"></span></div>') +
       '<div class="pr-sel-lista">' + equipos.map(e => '<label class="pr-sel"><input type="checkbox" class="pr-ck" data-id="' + esc(e.id) + '"' + (marc.has(e.id) ? ' checked' : '') + '> <b>N° ' + esc(e.serie) + '</b> <small>' + esc(gasTxt(e)) + (e.capacidad ? ' · ' + esc(e.capacidad) : '') + (e.proveedor ? ' · ' + esc(e.proveedor) : '') + '</small></label>').join('') + '</div>' +
-      '<label class="pr-reuso"><input type="checkbox" id="pr-reuso" checked> Si el balón ya tiene precinto, reimprimirlo con su mismo folio y el diseño actual</label><div class="pr-vista" id="pr-vista-oxi"></div></div>' +
+      (o.listas ? '' : '<label class="pr-reuso"><input type="checkbox" id="pr-reuso" checked> <span>Si el cilindro ya tiene etiqueta, imprimirla con su mismo folio. Si lo desmarcas, la anterior queda anulada y sale una nueva.</span></label>') + '<div class="pr-vista" id="pr-vista-oxi"></div></div>' +
       '<div class="modal-footer pr-pie-m"><button type="button" class="btn btn-outline" data-pr="cerrar">Cerrar</button><button type="button" class="btn btn-outline" data-pr="pdf"><i class="ph-bold ph-file-pdf"></i> Descargar PDF</button><button type="button" class="btn btn-primary" data-pr="imprimir"><i class="ph-bold ph-printer"></i> Imprimir</button></div></div>';
     m.classList.add('active');
     const refrescar = () => {
@@ -232,7 +205,13 @@
     refrescar();
     const asignar = async () => {
       const l = elegidos(), faltan = l.filter(e => !asig.has(e.id)); const ch = m.querySelector('#pr-reuso');
-      if (faltan.length) { const nuevos = await reservarOxi(faltan, !ch || ch.checked); nuevos.forEach((x, i) => asig.set(faltan[i].id, x)); }
+      if (faltan.length) {
+        const E = window.SAR_OxiPrecintos; if (!E) throw new Error('Falta el módulo de etiquetas de oxígeno.');
+        const nueva = !!ch && !ch.checked; let motivo = '';
+        if (nueva) { motivo = await window.SAR_Progreso.pedir({ titulo: 'Motivo del cambio', texto: 'Las etiquetas anteriores de estos cilindros quedan anuladas.', placeholder: 'Ej. Se despegó, quedó mal impresa', si: 'Crear las nuevas', no: 'Volver' }); if (!motivo) return null; }
+        await E.preparar(faltan, { nueva, motivo, alGuardar: (r) => r.forEach(x => asig.set(x.id, x)) });
+        document.dispatchEvent(new CustomEvent('sar-oxi-etiquetas'));
+      }
       return l.map(e => asig.get(e.id));
     };
     m.onchange = (e) => { const c = e.target.closest && e.target.closest('.pr-ck'); if (!c) return; c.checked ? marc.add(c.dataset.id) : marc.delete(c.dataset.id); refrescar(); };
@@ -242,8 +221,8 @@
       if (a === 'todos' || a === 'ninguno') { equipos.forEach(x => a === 'todos' ? marc.add(x.id) : marc.delete(x.id)); m.querySelectorAll('.pr-ck').forEach(c => { c.checked = marc.has(c.dataset.id); }); refrescar(); return; }
       if (b.disabled || !elegidos().length) return;
       b.disabled = true;
-      try { const L = await asignar(); if (a === 'imprimir') imprimirHtml(L.map(etiquetaOxiHTML)); else if (a === 'pdf') await pdfOxigeno(L); refrescar(); }
-      catch (err) { console.error('[Precintos]', err); toast('Precinto', 'No se pudo reservar el folio (código PI-02). Revisa la conexión.', 'error'); b.disabled = false; }
+      try { const L = await asignar(); if (!L) { b.disabled = false; return; } if (a === 'imprimir') imprimirHtml(L.map(etiquetaOxiHTML)); else if (a === 'pdf') await pdfOxigeno(L); refrescar(); }
+      catch (err) { console.error('[Precintos]', err); toast('Precinto', 'No se pudo preparar la etiqueta (código PI-02). Revisa la conexión.', 'error'); b.disabled = false; }
     };
   }
 

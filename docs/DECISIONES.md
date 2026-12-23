@@ -2817,3 +2817,18 @@ Pedido del usuario (12-12): descargar el contable y el disponible en Excel, mand
   - **Enfermería:** el menú, «Accesos» y el Inicio ofrecían secciones que después se bloqueaban. `VISTAS_BLOQUEADAS` es ahora la única lista: bloquea la vista y también oculta sus accesos. En Existencias ve el stock, pero no mover ni editar.
   - **Ventanas:** las casillas quedaban apiladas sobre su texto.
   - Queda anotado: tras publicar, un administrador debe abrir «Configurar» en la Bitácora y guardar una vez, para que Correos por atender conozca la dirección del script. El caso de prueba `ingresos-sin-oc.json` tiene dos selectores antiguos.
+
+## 4.398 La clave de la Bitácora se copia siempre, aunque tenga símbolos (v21.367)
+
+- **Qué pasó (22-12-2026):** al instalar el script v5, la Bitácora respondió «El token no coincide». La clave guardada tenía símbolos y `codigoConClaves` solo aceptaba letras, números y guiones: la omitía sin avisar y el script quedaba con la clave de fábrica. Correos por atender usa otra clave y funcionó desde el primer momento.
+- **Ahora:** la clave se escribe con `JSON.stringify`, sirve cualquiera de 8 a 300 caracteres sin saltos de línea y no puede salirse de las comillas. Sin token, el botón avisa y no copia.
+- El manual decía que la Bitácora está en Compras; está en Movimientos.
+
+## 4.399 Correos en el Inicio y aviso en el computador (v21.367)
+
+- **Pedido (Matías, 22-12-2026):** ver los correos como indicador en la página inicial y recibir aviso con sonido aunque Chrome esté minimizado.
+- **Inicio:** columna «Correos de compras» (para responder hoy, te respondieron, total), solo administradores. Cada número abre su pestaña. Sin datos se ve «…».
+- **Aviso del sistema** (`avisos-pc.js`): se activa por equipo con «Avisarme en este equipo». Avisa respuestas y correos que piden algo; lo informativo no. Junta varios en uno, avisa cada correo una sola vez y muestra solo quién y el asunto.
+- **Un solo sonido:** la campanilla del Visor, o la del sistema si la página no puede sonar. Respeta el botón de sonidos.
+- **Límite:** lo dispara la página, así que el Visor debe seguir abierto en una pestaña. Con Chrome cerrado haría falta un servidor de avisos (Cloud Functions + FCM); no se hizo. Demora: hasta 15 min del script más 5 del Visor.
+- **Minimizado:** solo consulta si el aviso está activado, y no lee Firestore cuando el correo no cambió. Un error pasajero ya no detiene la revisión automática.

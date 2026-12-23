@@ -2241,7 +2241,7 @@
                                 </td>
                                 <td class="num"><b>${clp(fac.totalBruto)}</b><small class="oxf-sub">Neto ${clp(fac.neto)} · IVA ${clp(fac.iva)}</small></td>
                                 <td>${rc.emitida
-                                    ? `<span class="oxf-badge oxf-b-ok">RC ${esc(rc.tipoRecepcion === 'TOTAL' ? 'Total' : 'Parcial')} · ${esc(rc.numeroActa || '')}</span><small class="oxf-sub">${esc(fechaCL(rc.fecha))} · ${esc(rc.contraparte || rc.receptorNombre || '')}</small>${correoRC(rc)}`
+                                    ? `<span class="oxf-badge oxf-b-ok">RC ${esc(rc.tipoRecepcion === 'TOTAL' ? 'Total' : 'Parcial')} · ${esc(rc.numeroActa || '')}</span><small class="oxf-sub">${esc(fechaCL(rc.fecha))} · ${esc(rc.contraparte || rc.receptorNombre || '')}</small>${correoRC(rc)}` /* guardian-ok: correoRC() escapa con esc() */
                                     : `<span class="oxf-badge oxf-b-pend">Pendiente RC</span>`}</td>
                                 <td class="oxf-cell-acc">
                                     ${fac.archivoUrl ? `<a class="btn btn-outline btn-sm" href="${esc(fac.archivoUrl)}" target="_blank" rel="noopener">Respaldo</a>` : ''}

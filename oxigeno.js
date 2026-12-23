@@ -300,9 +300,9 @@
         if (tabActiva === 'etiquetas') {
             r.innerHTML = `
             <div class="page-header mb-24"><div class="page-title"><h1>Etiquetas de los cilindros</h1><p>Crea, reimprime, anula o cambia el precinto de cada cilindro.</p></div></div>
-            ${tabsHTML()}
+            ${tabsHTML()}<!-- guardian-ok: tabsHTML() es texto fijo -->
             <div id="oxi-etq-root"></div>`;
-            enlazarTabs(r); pintarEtiquetas(); return;   /* guardian-ok: tabsHTML() es texto fijo */
+            enlazarTabs(r); pintarEtiquetas(); return;
         }
         const caps = capacidades(), gases = [...new Set(equipos.map(e => normGas(e.gas)))].sort(), rs = resumen(equipos.filter(e => (capFiltro === 'TODAS' || (e.capacidad || 'Sin capacidad') === capFiltro) && (gasFiltro === 'TODOS' || normGas(e.gas) === gasFiltro))), lista = filtrados();
         const chip = (k, t, n) => {

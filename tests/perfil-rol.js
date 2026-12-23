@@ -22,6 +22,19 @@ async function p(n, f) { try { await f(); ok++; console.log('ok  ' + n); } catch
     });
     await p('el servidor confirma que no existe', async () => { const s = await P.vigilar((o) => { o(snap(null, false)); }, 500, () => {}).primero; assert.strictEqual(s.exists(), false); });
     await p('error de permisos: null', async () => { assert.strictEqual(await P.vigilar((o, m) => { m({ code: 'permission-denied' }); }, 500, () => {}).primero, null); });
+    await p('v21.368: un «no existe» falso del servidor se confirma y vale el rol real', async () => {
+        const v = P.vigilar((o) => { o(snap(null, false)); }, 500, () => assert.fail('no debía avisar'), async () => snap('superadmin', false));
+        assert.strictEqual(P.rolDe(await v.primero), 'superadmin');
+    });
+    await p('si se confirma que no existe, se acepta; si no se puede confirmar, no se afirma nada', async () => {
+        assert.strictEqual((await P.vigilar((o) => o(snap(null, false)), 500, () => {}, async () => snap(null, false)).primero).exists(), false);
+        const v = P.vigilar((o) => o(snap(null, false)), 40, () => {}, async () => { throw new Error('sin conexión'); }); assert.strictEqual(await v.primero, null); v.soltar();
+    });
+    await p('leerDoc: solo va al servidor si parece que no existe, y sin conexión falla', async () => {
+        let n = 0; const fs = (a, b) => ({ getDoc: async () => a, runTransaction: async (d, f) => { n++; if (!b) throw new Error('sin conexión'); return f({ get: async () => b }); } });
+        assert.strictEqual(P.rolDe(await P.leerDoc(fs(snap('x'), snap('y')), {}, {})), 'x'); assert.strictEqual(n, 0);
+        assert.strictEqual(P.rolDe(await P.leerDoc(fs(snap(null), snap('y')), {}, {})), 'y'); await assert.rejects(P.leerDoc(fs(snap(null), null), {}, {}));
+    });
     await p('al soltar deja de escuchar', async () => {
         const c = []; let fuera = false; const v = P.vigilar((o) => { o(snap('admin')); setTimeout(() => o(snap('operador')), 10); return () => { fuera = true; }; }, 500, s => c.push(s));
         await v.primero; v.soltar(); await espera(20); assert.ok(fuera); assert.strictEqual(c.length, 0);

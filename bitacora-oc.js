@@ -80,7 +80,7 @@
     const SCRIPT_VERSION_ACTUAL = 5;
     const marcarVersionScript = (res) => { if (res && res.ok) scriptAntiguo = !(Number(res.scriptVersion) >= SCRIPT_VERSION_ACTUAL); return res; };
     const refCfg = () => fs().doc(fs().collection(db(), 'Contadores'), 'config-bitacora');
-    async function cargarCfg() { try { const s = await fs().getDoc(refCfg()); cfg = s.exists() ? { url: s.data().url || '', token: s.data().token || '' } : { url: '', token: '' }; } catch (e) { /* sin config */ } }
+    async function cargarCfg() { try { const s = await (window.SAR_PerfilRol ? window.SAR_PerfilRol.leerDoc(fs(), db(), refCfg()) : fs().getDoc(refCfg())); cfg = s.exists() ? { url: s.data().url || '', token: s.data().token || '' } : { url: '', token: '' }; } catch (e) { /* sin config */ } }
     async function cargarOrdenes() { const sn = await fs().getDocs(fs().query(fs().collection(db(), 'Seguimiento_OC'), fs().limit(500))); ordenes = []; sn.forEach(d => ordenes.push({ id: d.id, ...d.data() })); }
     async function llamar(accion) {
         if (!cfg.url || !cfg.token) throw new Error('Falta configurar el script de la bitácora.');
@@ -900,7 +900,7 @@ function doPost(e) {
         o.querySelector('#bit-no').addEventListener('click', cerrar);
         o.addEventListener('keydown', (e) => { if (e.key === 'Escape') cerrar(); });
         cargarCorreoLectura();
-        o.querySelector('#bit-copy').addEventListener('click', async () => { const tk = o.querySelector('#bit-tok').value.trim(); if (tk.length < 12) { toast('Falta el token', 'Escríbelo antes de copiar (al menos 12 caracteres): el código lo lleva adentro.', 'warning'); return; } try { const [tb, srcL] = await Promise.all([window.SAR_CorreosBandeja ? window.SAR_CorreosBandeja.claveParaScript() : Promise.resolve(''), cargarCorreoLectura()]); await navigator.clipboard.writeText(codigoConClaves(tk, tb, srcL)); toast('Código copiado', 'Pégalo en el proyecto de Apps Script.', 'success'); } catch (e) { toast('No se pudo copiar', 'Copia el código manualmente desde el repositorio (bitacora-oc.js).', 'warning'); } });
+        o.querySelector('#bit-copy').addEventListener('click', async () => { const tk = o.querySelector('#bit-tok').value.trim(); if (tk.length < 12) { toast('Falta el token', 'Escríbelo antes de copiar (al menos 12 caracteres): el código lo lleva adentro.', 'warning'); return; } try { const [tb, srcL] = await Promise.all([window.SAR_CorreosBandeja ? window.SAR_CorreosBandeja.claveParaScript() : Promise.resolve(''), cargarCorreoLectura()]); if (window.SAR_CorreosBandeja && !tb) { toast('No se copió', 'No se pudo leer la clave de Correos por atender. Recarga la página y vuelve a intentarlo.', 'warning'); return; } await navigator.clipboard.writeText(codigoConClaves(tk, tb, srcL)); toast('Código copiado', 'Pégalo en el proyecto de Apps Script.', 'success'); } catch (e) { toast('No se pudo copiar', 'Copia el código manualmente desde el repositorio (bitacora-oc.js).', 'warning'); } });
         o.querySelector('#bit-ok').addEventListener('click', async () => {
             const url = o.querySelector('#bit-url').value.trim(), token = o.querySelector('#bit-tok').value.trim();
             if (!/^https:\/\/script\.google\.com\//.test(url) || token.length < 12) { toast('Revisa los datos', 'La URL debe ser de script.google.com y el token de al menos 12 caracteres.', 'warning'); return; }

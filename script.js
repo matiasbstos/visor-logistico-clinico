@@ -8071,7 +8071,8 @@ document.addEventListener('DOMContentLoaded', () => {
                 if (rotuloRol) rotuloRol.textContent = 'Verificando permisos…';
                 window.__sarPerfil = window.SAR_PerfilRol.vigilar(
                     (ok, mal) => _onSnapshot(userDocRef, { includeMetadataChanges: true }, ok, mal), navigator.onLine === false ? 4000 : 20000,
-                    (s) => { if (auth.currentUser && auth.currentUser.email === userAuth.email) window.enforceRBACLogic(userAuth, s); });
+                    (s) => { if (auth.currentUser && auth.currentUser.email === userAuth.email) window.enforceRBACLogic(userAuth, s); },
+                    () => window.SAR_PerfilRol.delServidor({ runTransaction }, db, userDocRef));
                 userSnap = await window.__sarPerfil.primero;
                 if (!userSnap) {
                     console.warn('RBAC: el perfil aún no llega. Se muestra como operador hasta confirmarlo.');

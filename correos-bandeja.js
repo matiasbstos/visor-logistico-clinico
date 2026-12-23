@@ -25,7 +25,8 @@
     const gmail = (h) => `https://mail.google.com/mail/?authuser=${encodeURIComponent(CUENTA)}#all/${encodeURIComponent(h)}`;
     const nuevaClave = () => { const a = new Uint8Array(24); window.crypto.getRandomValues(a); return [...a].map(x => x.toString(16).padStart(2, '0')).join(''); };
 
-    async function leerConfig() { const s = await fs().getDoc(fs().doc(db(), COL, 'config')); const d = (s.exists() && s.data()) || {}; token = d.token || ''; dir = esScript(d.url) ? d.url : ''; return token; }
+    /* confirma con el servidor: un «no existe» falso haría crear otra clave y cortaría la conexión con el script */
+    async function leerConfig() { const ref = fs().doc(db(), COL, 'config'), s = await (window.SAR_PerfilRol ? window.SAR_PerfilRol.leerDoc(fs(), db(), ref) : fs().getDoc(ref)); const d = (s.exists() && s.data()) || {}; token = d.token || ''; dir = esScript(d.url) ? d.url : ''; return token; }
     const esScript = (u) => /^https:\/\/script\.google\.com\//.test(String(u || ''));
     /** La dirección a la que viaja la clave se guarda junto a ella, donde solo escribe un administrador. */
     async function guardarUrl(url) { if (!esAdmin() || !esScript(url)) return; try { await fs().setDoc(fs().doc(db(), COL, 'config'), { url }, { merge: true }); dir = url; } catch (e) { /* sin regla publicada: la bandeja lo avisa */ } }

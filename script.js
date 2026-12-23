@@ -2166,7 +2166,7 @@ document.addEventListener('DOMContentLoaded', () => {
             'view-proveedores': 'Proveedores',
             'view-correos': 'Correos por atender',
             'view-duplicados': 'Revisar productos parecidos',
-            'view-errores': 'Directorio',
+            'view-errores': 'Errores y códigos',
             'view-manual': 'Manual del Visor',
             'view-equipo-agentes': 'Equipo de agentes',
             'view-actas-entrega': 'Actas de entrega',
@@ -2430,6 +2430,7 @@ document.addEventListener('DOMContentLoaded', () => {
                 e.preventDefault();
                 const targetId = item.getAttribute('data-target');
 
+                if (item.dataset.ocAccion || item.dataset.telAccesos) return;   // los atienden seguimiento-oc.js y fotos-telefono.js
                 // Tratamiento de botones sin routing (Logout, Config)
                 if (!targetId) {
                     if (item.classList.contains('danger')) {

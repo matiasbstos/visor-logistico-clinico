@@ -76,7 +76,7 @@
             claves: 'directorio RUT ejecutivo teléfono Gmail',
             vistaPrincipal: 'view-proveedores', vistas: ['view-proveedores', 'view-seguimiento-oc'],
             pasos: [
-                { t: 'Busca el proveedor', x: 'En Compras → Proveedores, por nombre, RUT, correo, teléfono o número de orden.' },
+                { t: 'Busca el proveedor', x: 'En Comprar y seguir órdenes → Proveedores, por nombre, RUT, correo, teléfono o número de orden.' },
                 { t: 'Confirma los datos nuevos', x: 'Lo encontrado en un correo dice de dónde salió y cuándo. Confírmalo, corrígelo o descártalo. Lo descartado no vuelve a aparecer y lo escrito a mano no se reemplaza.' },
                 { t: 'Úsalo desde la orden', x: 'Al abrir una orden, «Contacto del proveedor» muestra sus datos y el enlace a su ficha.' }
             ]
@@ -88,7 +88,7 @@
             claves: 'script Apps Script bitácora clave token instalar implementar configurar',
             vistaPrincipal: 'view-bitacora-oc', vistas: ['view-bitacora-oc'],
             pasos: [
-                { t: 'Copia el código', x: 'En Movimientos → Bitácora de órdenes toca «Configurar» y después «Copiar el código del script». Ya trae las claves puestas: no lo compartas.' },
+                { t: 'Copia el código', x: 'En Comprar y seguir órdenes → Bitácora de órdenes toca «Configurar» y después «Copiar el código del script». Ya trae las claves puestas: no lo compartas.' },
                 { t: 'Pégalo en la cuenta de compras', x: 'Con la cuenta compras.sar abre script.google.com, entra al proyecto y reemplaza todo el código por el nuevo.' },
                 { t: 'Ejecuta «instalar»', x: 'Google pide permisos la primera vez. Acéptalos con la cuenta de compras.' },
                 { t: 'Publica la versión', x: 'Implementar → Administrar implementaciones → Editar → Nueva versión → Implementar. La dirección no cambia. Después vuelve a «Configurar» en el Visor y toca «Guardar y revisar».' },
@@ -144,7 +144,7 @@
             claves: 'regularización ratificar stock antiguo',
             vistaPrincipal: 'view-regularizacion', vistas: ['view-regularizacion'],
             pasos: [
-                { t: 'Abre Regularización', x: 'Está en Movimientos → Regularización de stock, o como pestaña en Ingresos sin OC.', img: 'regularizacion-1.webp' },
+                { t: 'Abre Regularización', x: 'Está en Recibir productos → Regularización, o como pestaña en Ingresos sin OC.', img: 'regularizacion-1.webp' },
                 { t: 'Busca el producto', x: 'Por nombre, lote o código. Verás lo ya etiquetado y lo que falta en esa bodega.', img: 'regularizacion-2.webp' },
                 { t: 'Di cómo está la caja', x: 'Cerrada, abierta o unidades sueltas. Marca «Sin lote (S/L)» o «Sin vencimiento» si corresponde.', img: 'regularizacion-3.webp' },
                 { t: 'Cuenta, guarda e imprime', x: 'Escribe lo que contaste. Si te equivocas, en las recientes puedes reimprimir o anular.', img: 'regularizacion-4.webp' },
@@ -198,7 +198,7 @@
             claves: 'ubicación BUL UNI estante repisa',
             vistaPrincipal: 'view-ubicar', vistas: ['view-ubicar'],
             pasos: [
-                { t: 'Lee el mueble', x: 'En Movimientos → Ubicar, pistolea la etiqueta del mueble, repisa o bandeja.', img: 'ubicar-1.webp', img390: 'ubicar-1-m.webp' },
+                { t: 'Lee el mueble', x: 'En Encontrar y ordenar → Ubicar, pistolea la etiqueta del mueble, repisa o bandeja.', img: 'ubicar-1.webp', img390: 'ubicar-1-m.webp' },
                 { t: 'Lee la caja o el producto', x: 'Pistolea su etiqueta.', img: 'ubicar-3.webp', img390: 'ubicar-3-m.webp' },
                 { t: 'Pon la cantidad y confirma', x: 'Toca «Ubicar». Existencias muestra el lugar de inmediato.', img: 'ubicar-5.webp', img390: 'ubicar-5-m.webp' }
             ]
@@ -311,7 +311,7 @@
             claves: 'punto de uso reposición consumo estación',
             vistaPrincipal: 'view-punto-uso', vistas: ['view-punto-uso'],
             pasos: [
-                { t: 'Lee el mueble', x: 'En Movimientos → «Contar y reponer», pistolea su etiqueta.', img: 'contar-reponer-1.webp', img390: 'contar-reponer-1-m.webp' },
+                { t: 'Lee el mueble', x: 'En Contar y cuadrar → «Contar y reponer», pistolea su etiqueta.', img: 'contar-reponer-1.webp', img390: 'contar-reponer-1-m.webp' },
                 { t: 'Cuenta todo', x: 'Pistolea cada producto o escribe la cantidad. Si no queda, escribe 0.', img: 'contar-reponer-2.webp', img390: 'contar-reponer-2-m.webp' },
                 { t: 'Revisa y confirma', x: 'Compara lo esperado con lo contado. Al confirmar se descuenta y se crea la solicitud.', img: 'contar-reponer-4.webp', img390: 'contar-reponer-4-m.webp' },
                 { t: 'Repón cuando llegue', x: 'En la pestaña «Reponer» lee el mueble y el producto.' }
@@ -324,7 +324,7 @@
             claves: 'tendencias consumo proyección cobertura Excel stock de seguridad',
             vistaPrincipal: 'view-tendencias', vistas: ['view-tendencias'],
             pasos: [
-                { t: 'Elige el período', x: 'En Inventario → Tendencias de consumo: 30, 60 o 90 días. Puedes filtrar por bodega o lugar.' },
+                { t: 'Elige el período', x: 'En Consumo e informes → Tendencias de consumo: 30, 60 o 90 días. Puedes filtrar por bodega o lugar.' },
                 { t: 'Mira el producto', x: 'Muestra el uso diario, los días que alcanza y cuánto comprar.' },
                 { t: 'Baja el Excel', x: '«Exportar a Excel» trae la tabla completa. En Auditoría → Disponible hay otro con Contable y Disponible.' }
             ]

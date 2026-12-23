@@ -5,8 +5,8 @@
     <script type="importmap">
         {
             "imports": {
-                "./script.js": "./script.js?v=21.369",
-                "./excelUtils.js": "./excelUtils.js?v=21.369"
+                "./script.js": "./script.js?v=21.370",
+                "./excelUtils.js": "./excelUtils.js?v=21.370"
             }
         }
     </script>
@@ -35,7 +35,7 @@
         })();
     </script>
     <script>
-        const APP_VERSION = '21.369';
+        const APP_VERSION = '21.370';
         if (localStorage.getItem('APP_VERSION') !== APP_VERSION) {
             localStorage.setItem('APP_VERSION', APP_VERSION);
             const cleanupPromises = [];
@@ -87,10 +87,10 @@
     <link rel="icon" type="image/png" sizes="32x32" href="assets/favicon-32.png">
     <link rel="apple-touch-icon" href="assets/apple-touch-icon.png">
     <meta name="theme-color" content="#1A3668">
-    <link rel="stylesheet" href="style.css?v=21.369">
-    <link rel="stylesheet" href="identidad.css?v=21.369">
-    <link rel="stylesheet" href="manual/manual.css?v=21.369">
-    <link rel="stylesheet" href="identidad-vistas.css?v=21.369">
+    <link rel="stylesheet" href="style.css?v=21.370">
+    <link rel="stylesheet" href="identidad.css?v=21.370">
+    <link rel="stylesheet" href="manual/manual.css?v=21.370">
+    <link rel="stylesheet" href="identidad-vistas.css?v=21.370">
     <link href="https://fonts.googleapis.com/css2?family=Outfit:wght@300;400;500;600;700&display=swap" rel="stylesheet">
     <link rel="manifest" href="manifest.json">
     <script>window.addEventListener('load', function () { setTimeout(function () { window.SAR_SplashFin && window.SAR_SplashFin(); }, 600); });</script>
@@ -230,146 +230,42 @@
             </div>
 
             <div class="sidebar-menu-wrapper">
-                <!-- MENÚ ÚNICO: cada pantalla aparece una sola vez (sin subbarras que repitan el menú) -->
+                <!-- MENÚ ÚNICO: cada pantalla aparece una sola vez. v21.370 (4.402): 8 grupos por tarea, los mismos del Manual; se abre uno a la vez (menu-grupos.js).
+                     «Accesos» se arma desde aquí: mismo nombre, ícono y permiso. Una opción nueva va en el grupo de su tarea. -->
                 <div class="sidebar-box">
                     <a href="#" class="menu-item active" data-target="view-panel" data-title="Inicio">
                         <i class="ph-bold ph-house-line"></i><span class="menu-label">Inicio</span>
                     </a>
                 </div>
 
-                <div class="sidebar-box">
-                    <div class="sidebar-group-title">
-                        <i class="ph-bold ph-archive-box"></i>
-                        <span class="menu-label">Inventario</span>
-                    </div>
-                    <a href="#" class="menu-item normal" data-target="view-inventario" data-title="Existencias">
-                        <i class="ph-bold ph-archive-box"></i><span class="menu-label">Existencias</span>
-                    </a>
-                    <a href="#" class="menu-item normal admin-only menu-sub" data-target="view-salud-inventario" data-title="Repetidos y salud del inventario">
-                        <i class="ph-bold ph-git-merge"></i><span class="menu-label">Repetidos y salud <span id="sal-badge" class="home-badge" style="display:none"></span></span>
-                    </a>
-                    <a href="#" class="menu-item normal" data-target="view-toma-inventario" data-title="Toma de inventario">
-                        <i class="ph-bold ph-clipboard-text"></i><span class="menu-label">Toma de inventario</span>
-                    </a>
-                    <a href="#" class="menu-item normal" data-target="view-tendencias" data-title="Tendencias de consumo">
-                        <i class="ph-bold ph-chart-line-up"></i><span class="menu-label">Tendencias de consumo</span>
-                    </a>
-                    <a href="#" class="menu-item normal" data-target="view-donde-esta" data-title="¿Dónde está?">
-                        <i class="ph-bold ph-map-pin-line"></i><span class="menu-label">¿Dónde está?</span>
-                    </a>
-                    <a data-pausa="Un solo borrador, de agosto. Hoy se usa Toma de inventario." style="display:none;" href="#" class="menu-item normal" data-target="view-inventario-semanal" data-title="Inventario Semanal">
-                        <i class="ph-bold ph-calendar-check"></i><span class="menu-label">Inventario Semanal</span>
-                    </a>
-                    <a href="#" class="menu-item normal" data-target="view-bultos" data-title="Bultos y etiquetas">
-                        <i class="ph-bold ph-barcode"></i><span class="menu-label">Bultos y etiquetas</span>
-                    </a>
-                    <a href="#" class="menu-item normal solo-superadmin" data-target="view-fotos" data-title="Fotos de productos">
-                        <i class="ph-bold ph-images"></i><span class="menu-label">Fotos de productos</span>
-                    </a>
-                    <a href="#" class="menu-item normal" data-target="view-etiquetas" data-title="Impresión de etiquetas">
-                        <i class="ph-bold ph-printer"></i><span class="menu-label">Impresión de etiquetas <span id="etq-badge" class="home-badge" style="display:none"></span></span>
-                    </a>
-                    <a href="#" class="menu-item normal admin-only menu-sub" data-target="view-tags-conteo" data-title="Tags de conteo">
-                        <i class="ph-bold ph-tag"></i><span class="menu-label">Tags de conteo</span>
-                    </a>
-                    <a href="#" class="menu-item normal admin-only" data-target="view-bodegas" data-title="Bodegas">
-                        <i class="ph-bold ph-buildings"></i><span class="menu-label">Bodegas</span>
-                    </a>
-                </div>
-
-                <div class="sidebar-box">
-                    <div class="sidebar-group-title">
-                        <i class="ph-bold ph-arrows-left-right"></i>
-                        <span class="menu-label">Movimientos</span>
-                    </div>
-                    <a href="#" class="menu-item normal" data-target="view-movimientos" data-title="Ingresos sin OC">
-                        <i class="ph-bold ph-arrow-line-down"></i><span class="menu-label">Ingresos sin OC</span>
-                    </a>
-                    <a href="#" class="menu-item normal menu-sub" data-target="view-regularizacion" data-title="Regularización de stock">
-                        <i class="ph-bold ph-scales"></i><span class="menu-label">Regularización</span>
-                    </a>
-                    <a href="#" class="menu-item normal" data-target="view-transferencias" data-title="Transferencias">
-                        <i class="ph-bold ph-truck"></i><span class="menu-label">Transferencias</span>
-                    </a>
-                    <a href="#" class="menu-item normal" data-target="view-ubicar" data-title="Ubicar">
-                        <i class="ph-bold ph-map-pin"></i><span class="menu-label">Ubicar</span>
-                    </a>
-                    <a href="#" class="menu-item normal" data-target="view-punto-uso" data-title="Contar y reponer">
-                        <i class="ph-bold ph-hash"></i><span class="menu-label">Contar y reponer</span>
-                    </a>
-                    <a href="#" class="menu-item normal" data-target="view-actas-entrega" data-title="Actas de entrega">
-                        <i class="ph-bold ph-file-text"></i><span class="menu-label">Actas de entrega</span>
-                    </a>
-                    <a href="#" class="menu-item normal" data-target="view-distribucion-centros" data-title="Distribución a centros">
-                        <i class="ph-bold ph-share-network"></i><span class="menu-label">Distribución a centros</span>
-                    </a>
-                    <a href="#" class="menu-item normal" data-target="view-pendientes-entrega" data-title="Pendientes por entregar">
-                        <i class="ph-bold ph-hourglass-medium"></i><span class="menu-label">Pendientes por entregar</span>
-                    </a>
-                    <a href="#" class="menu-item normal" data-target="view-solicitud-insumos" data-title="Solicitud de insumos">
-                        <i class="ph-bold ph-hand-pointing"></i><span class="menu-label">Solicitud de insumos</span>
-                    </a>
-                    <a href="#" class="menu-item normal" data-target="view-solicitudes-insumos" data-title="Solicitudes recibidas">
-                        <i class="ph-bold ph-tray"></i><span class="menu-label">Solicitudes recibidas <span id="si-badge" class="home-badge" style="display:none"></span></span>
-                    </a>
-                    <a href="#" class="menu-item normal" data-target="view-transitoria" data-title="Bodega transitoria">
-                        <i class="ph-bold ph-arrows-counter-clockwise"></i><span class="menu-label">Bodega transitoria</span>
-                    </a>
-                    <a href="#" class="menu-item normal" data-target="view-bitacora-oc" data-title="Bitácora de órdenes">
-                        <i class="ph-bold ph-list-checks"></i><span class="menu-label">Bitácora de órdenes</span>
-                    </a>
-                    <a href="#" class="menu-item normal" data-target="view-sustituciones" data-title="Cuadre de sustituciones">
-                        <i class="ph-bold ph-arrows-left-right"></i><span class="menu-label">Cuadre de sustituciones</span>
-                    </a>
-                    <a href="#" class="menu-item normal" data-target="view-duplicados" data-title="Revisar productos parecidos">
-                        <i class="ph-bold ph-copy"></i><span class="menu-label">Revisar productos parecidos</span>
-                    </a>
-                    <a href="#" class="menu-item normal" data-target="view-oxigeno" data-title="Oxígeno portátil">
-                        <i class="ph-bold ph-wind"></i><span class="menu-label">Oxígeno portátil</span>
-                    </a>
-                    <a href="#" class="menu-item normal" data-target="view-ajustes" data-title="Ajustes de Stock">
-                        <i class="ph-bold ph-sliders"></i><span class="menu-label">Ajustes de Stock</span>
-                    </a>
-                    <a href="#" class="menu-item normal" data-target="view-historial" data-title="Historial">
-                        <i class="ph-bold ph-clock-counter-clockwise"></i><span class="menu-label">Historial</span>
-                    </a>
-                    <a href="#" class="menu-item normal" data-target="view-auditoria" data-title="Auditoría">
-                        <i class="ph-bold ph-scales"></i><span class="menu-label">Auditoría</span>
-                    </a>
-                </div>
-
-                <div class="sidebar-box">
-                    <div class="sidebar-group-title">
-                        <i class="ph-bold ph-first-aid-kit"></i>
-                        <span class="menu-label">Turno clínico</span>
-                    </div>
-                    <a href="#" class="menu-item normal" data-target="view-bandejas" data-title="Bandejas de Turno">
-                        <i class="ph-bold ph-first-aid-kit"></i><span class="menu-label">Bandejas de Turno</span>
-                    </a>
-                </div>
-
-                <div class="sidebar-box">
-                    <div class="sidebar-group-title">
-                        <i class="ph-bold ph-seal-check"></i>
-                        <span class="menu-label">Compras · Adquisiciones SAR</span>
-                    </div>
-                    <a data-pausa="Solicitudes de compra internas: sin registros. Las compras se siguen en Seguimiento de OC." href="#" class="menu-item normal" data-target="view-compras" data-title="Solicitudes de Compra">
-                        <i class="ph-bold ph-shopping-cart"></i><span class="menu-label">Solicitudes de Compra</span>
-                    </a>
-                    <a href="#" class="menu-item normal" data-target="view-ingreso-rapido" data-title="Ingreso rápido">
-                        <i class="ph-bold ph-lightning"></i><span class="menu-label">Ingreso rápido</span>
-                    </a>
-                    <a data-pausa="Sin compras ágiles registradas." href="#" class="menu-item normal" data-target="view-compras-agiles" data-title="Compras ágiles">
-                        <i class="ph-bold ph-handshake"></i><span class="menu-label">Compras ágiles</span>
-                    </a>
-                    <a href="#" class="menu-item normal admin-only" data-target="view-correos" data-title="Correos por atender">
-                        <i class="ph-bold ph-envelope-open"></i><span class="menu-label">Correos por atender <span id="cb-badge" class="home-badge" style="display:none"></span></span>
+                <div class="sidebar-box menu-grupo" data-grupo="comprar">
+                    <button type="button" class="sidebar-group-title" aria-controls="mg-comprar" data-title="Comprar y seguir órdenes">
+                        <i class="ph-bold ph-shopping-cart-simple" aria-hidden="true"></i><span class="menu-label">Comprar y seguir órdenes</span><span class="mg-num" hidden></span><i class="ph-bold ph-caret-down mg-flecha" aria-hidden="true"></i>
+                    </button>
+                    <div class="mg-cuerpo" id="mg-comprar"><div class="mg-in">
+                    <a href="#" class="menu-item normal solo-personal" id="menu-oc-pdf" data-oc-accion="pdf" data-title="Ingresar orden (PDF)" role="button">
+                        <i class="ph-bold ph-file-pdf"></i><span class="menu-label">Ingresar orden (PDF)</span>
                     </a>
                     <a href="#" class="menu-item normal" data-target="view-seguimiento-oc" data-title="Seguimiento de OC">
                         <i class="ph-bold ph-clipboard-text"></i><span class="menu-label">Seguimiento de OC</span>
                     </a>
+                    <a href="#" class="menu-item normal admin-only" data-target="view-correos" data-title="Correos por atender">
+                        <i class="ph-bold ph-envelope-open"></i><span class="menu-label">Correos por atender <span id="cb-badge" class="home-badge" style="display:none"></span></span>
+                    </a>
+                    <a href="#" class="menu-item normal" data-target="view-bitacora-oc" data-title="Bitácora de órdenes">
+                        <i class="ph-bold ph-list-checks"></i><span class="menu-label">Bitácora de órdenes</span>
+                    </a>
                     <a href="#" class="menu-item normal" data-target="view-proveedores" data-title="Proveedores">
                         <i class="ph-bold ph-address-book"></i><span class="menu-label">Proveedores</span>
+                    </a>
+                    <a href="#" class="menu-item normal erp-sidebar__item" data-erp-panel="erp-panel-catalogo" data-erp-title="Catálogo Maestro de Insumos" data-target="view-erp-adquisiciones" data-title="Catálogo de Insumos">
+                        <i class="ph-bold ph-pill"></i><span class="menu-label">Catálogo de Insumos</span>
+                    </a>
+                    <a data-pausa="Solicitudes de compra internas: sin registros. Las compras se siguen en Seguimiento de OC." href="#" class="menu-item normal" data-target="view-compras" data-title="Solicitudes de Compra">
+                        <i class="ph-bold ph-shopping-cart"></i><span class="menu-label">Solicitudes de Compra</span>
+                    </a>
+                    <a data-pausa="Sin compras ágiles registradas." href="#" class="menu-item normal" data-target="view-compras-agiles" data-title="Compras ágiles">
+                        <i class="ph-bold ph-handshake"></i><span class="menu-label">Compras ágiles</span>
                     </a>
                     <a data-pausa="Versión anterior de Flujo y plazos." href="#" class="menu-item normal" data-target="view-adquisiciones" data-title="Seguimiento SLA (5 Col)" style="display:none;">
                         <i class="ph-bold ph-columns"></i><span class="menu-label">Seguimiento SLA (5 Col)</span>
@@ -383,48 +279,188 @@
                     <a data-pausa="Sin recepciones. Se recibe en Seguimiento de OC." href="#" class="menu-item normal erp-sidebar__item" data-erp-panel="erp-panel-recepcion" data-erp-title="Recepción Dinámica y Auditoría" data-target="view-erp-adquisiciones" data-title="Recepción Dinámica">
                         <i class="ph-bold ph-package"></i><span class="menu-label">Recepción Dinámica</span>
                     </a>
-                    <a href="#" class="menu-item normal erp-sidebar__item" data-erp-panel="erp-panel-catalogo" data-erp-title="Catálogo Maestro de Insumos" data-target="view-erp-adquisiciones" data-title="Catálogo de Insumos">
-                        <i class="ph-bold ph-pill"></i><span class="menu-label">Catálogo de Insumos</span>
-                    </a>
                     <a data-pausa="Sin despachos. Se entrega con Actas de entrega." href="#" class="menu-item normal erp-sidebar__item" data-erp-panel="erp-panel-despachos" data-erp-title="Despachos a Red (Cross-Docking)" data-target="view-erp-adquisiciones" data-title="Despachos a Red">
                         <i class="ph-bold ph-truck"></i><span class="menu-label">Despachos a Red</span>
                     </a>
+                    </div></div>
                 </div>
 
-                <div class="sidebar-box">
-                    <div class="sidebar-group-title">
-                        <i class="ph-bold ph-gear-six"></i>
-                        <span class="menu-label">Administración</span>
-                    </div>
+                <div class="sidebar-box menu-grupo" data-grupo="recibir">
+                    <button type="button" class="sidebar-group-title" aria-controls="mg-recibir" data-title="Recibir productos">
+                        <i class="ph-bold ph-tray-arrow-down" aria-hidden="true"></i><span class="menu-label">Recibir productos</span><span class="mg-num" hidden></span><i class="ph-bold ph-caret-down mg-flecha" aria-hidden="true"></i>
+                    </button>
+                    <div class="mg-cuerpo" id="mg-recibir"><div class="mg-in">
+                    <a href="#" class="menu-item normal" data-target="view-movimientos" data-title="Ingresos sin OC">
+                        <i class="ph-bold ph-arrow-line-down"></i><span class="menu-label">Ingresos sin OC</span>
+                    </a>
+                    <a href="#" class="menu-item normal" data-target="view-regularizacion" data-title="Regularización de stock">
+                        <i class="ph-bold ph-scales"></i><span class="menu-label">Regularización</span>
+                    </a>
+                    <a href="#" class="menu-item normal" data-target="view-ingreso-rapido" data-title="Ingreso rápido">
+                        <i class="ph-bold ph-lightning"></i><span class="menu-label">Ingreso rápido</span>
+                    </a>
+                    <a href="#" class="menu-item normal" data-target="view-transitoria" data-title="Bodega transitoria">
+                        <i class="ph-bold ph-arrows-counter-clockwise"></i><span class="menu-label">Bodega transitoria</span>
+                    </a>
+                    </div></div>
+                </div>
+
+                <div class="sidebar-box menu-grupo" data-grupo="encontrar">
+                    <button type="button" class="sidebar-group-title" aria-controls="mg-encontrar" data-title="Encontrar y ordenar">
+                        <i class="ph-bold ph-magnifying-glass" aria-hidden="true"></i><span class="menu-label">Encontrar y ordenar</span><span class="mg-num" hidden></span><i class="ph-bold ph-caret-down mg-flecha" aria-hidden="true"></i>
+                    </button>
+                    <div class="mg-cuerpo" id="mg-encontrar"><div class="mg-in">
+                    <a href="#" class="menu-item normal" data-target="view-inventario" data-title="Existencias">
+                        <i class="ph-bold ph-archive-box"></i><span class="menu-label">Existencias</span>
+                    </a>
+                    <a href="#" class="menu-item normal" data-target="view-donde-esta" data-title="¿Dónde está?">
+                        <i class="ph-bold ph-map-pin-line"></i><span class="menu-label">¿Dónde está?</span>
+                    </a>
+                    <a href="#" class="menu-item normal" data-target="view-ubicar" data-title="Ubicar">
+                        <i class="ph-bold ph-map-pin"></i><span class="menu-label">Ubicar</span>
+                    </a>
+                    <a href="#" class="menu-item normal admin-only" data-target="view-bodegas" data-title="Bodegas">
+                        <i class="ph-bold ph-buildings"></i><span class="menu-label">Bodegas</span>
+                    </a>
+                    <a href="#" class="menu-item normal solo-superadmin" data-target="view-fotos" data-title="Fotos de productos">
+                        <i class="ph-bold ph-images"></i><span class="menu-label">Fotos de productos</span>
+                    </a>
+                    </div></div>
+                </div>
+
+                <div class="sidebar-box menu-grupo" data-grupo="entregar">
+                    <button type="button" class="sidebar-group-title" aria-controls="mg-entregar" data-title="Entregar y prestar">
+                        <i class="ph-bold ph-truck" aria-hidden="true"></i><span class="menu-label">Entregar y prestar</span><span class="mg-num" hidden></span><i class="ph-bold ph-caret-down mg-flecha" aria-hidden="true"></i>
+                    </button>
+                    <div class="mg-cuerpo" id="mg-entregar"><div class="mg-in">
+                    <a href="#" class="menu-item normal" data-target="view-solicitudes-insumos" data-title="Solicitudes recibidas">
+                        <i class="ph-bold ph-tray"></i><span class="menu-label">Solicitudes recibidas <span id="si-badge" class="home-badge" style="display:none"></span></span>
+                    </a>
+                    <a href="#" class="menu-item normal" data-target="view-solicitud-insumos" data-title="Solicitud de insumos">
+                        <i class="ph-bold ph-hand-pointing"></i><span class="menu-label">Solicitud de insumos</span>
+                    </a>
+                    <a href="#" class="menu-item normal" data-target="view-pendientes-entrega" data-title="Pendientes por entregar">
+                        <i class="ph-bold ph-hourglass-medium"></i><span class="menu-label">Pendientes por entregar</span>
+                    </a>
+                    <a href="#" class="menu-item normal" data-target="view-actas-entrega" data-title="Actas de entrega">
+                        <i class="ph-bold ph-file-text"></i><span class="menu-label">Actas de entrega</span>
+                    </a>
+                    <a href="#" class="menu-item normal" data-target="view-distribucion-centros" data-title="Distribución a centros">
+                        <i class="ph-bold ph-share-network"></i><span class="menu-label">Distribución a centros</span>
+                    </a>
+                    <a href="#" class="menu-item normal" data-target="view-transferencias" data-title="Transferencias">
+                        <i class="ph-bold ph-truck"></i><span class="menu-label">Transferencias</span>
+                    </a>
+                    </div></div>
+                </div>
+
+                <div class="sidebar-box menu-grupo" data-grupo="turno">
+                    <button type="button" class="sidebar-group-title" aria-controls="mg-turno" data-title="Turno clínico">
+                        <i class="ph-bold ph-first-aid-kit" aria-hidden="true"></i><span class="menu-label">Turno clínico</span><span class="mg-num" hidden></span><i class="ph-bold ph-caret-down mg-flecha" aria-hidden="true"></i>
+                    </button>
+                    <div class="mg-cuerpo" id="mg-turno"><div class="mg-in">
+                    <a href="#" class="menu-item normal" data-target="view-bandejas" data-title="Bandejas de Turno">
+                        <i class="ph-bold ph-first-aid-kit"></i><span class="menu-label">Bandejas de Turno</span>
+                    </a>
+                    <a href="#" class="menu-item normal" data-target="view-oxigeno" data-title="Oxígeno portátil">
+                        <i class="ph-bold ph-wind"></i><span class="menu-label">Oxígeno portátil</span>
+                    </a>
+                    </div></div>
+                </div>
+
+                <div class="sidebar-box menu-grupo" data-grupo="etiquetar">
+                    <button type="button" class="sidebar-group-title" aria-controls="mg-etiquetar" data-title="Etiquetar">
+                        <i class="ph-bold ph-tag" aria-hidden="true"></i><span class="menu-label">Etiquetar</span><span class="mg-num" hidden></span><i class="ph-bold ph-caret-down mg-flecha" aria-hidden="true"></i>
+                    </button>
+                    <div class="mg-cuerpo" id="mg-etiquetar"><div class="mg-in">
+                    <a href="#" class="menu-item normal" data-target="view-bultos" data-title="Bultos y etiquetas">
+                        <i class="ph-bold ph-barcode"></i><span class="menu-label">Bultos y etiquetas</span>
+                    </a>
+                    <a href="#" class="menu-item normal" data-target="view-etiquetas" data-title="Impresión de etiquetas">
+                        <i class="ph-bold ph-printer"></i><span class="menu-label">Impresión de etiquetas <span id="etq-badge" class="home-badge" style="display:none"></span></span>
+                    </a>
+                    <a href="#" class="menu-item normal admin-only" data-target="view-tags-conteo" data-title="Tags de conteo">
+                        <i class="ph-bold ph-tag"></i><span class="menu-label">Tags de conteo</span>
+                    </a>
+                    </div></div>
+                </div>
+
+                <div class="sidebar-box menu-grupo" data-grupo="contar">
+                    <button type="button" class="sidebar-group-title" aria-controls="mg-contar" data-title="Contar y cuadrar">
+                        <i class="ph-bold ph-clipboard-text" aria-hidden="true"></i><span class="menu-label">Contar y cuadrar</span><span class="mg-num" hidden></span><i class="ph-bold ph-caret-down mg-flecha" aria-hidden="true"></i>
+                    </button>
+                    <div class="mg-cuerpo" id="mg-contar"><div class="mg-in">
+                    <a href="#" class="menu-item normal" data-target="view-toma-inventario" data-title="Toma de inventario">
+                        <i class="ph-bold ph-clipboard-text"></i><span class="menu-label">Toma de inventario</span>
+                    </a>
+                    <a href="#" class="menu-item normal" data-target="view-punto-uso" data-title="Contar y reponer">
+                        <i class="ph-bold ph-hash"></i><span class="menu-label">Contar y reponer</span>
+                    </a>
+                    <a href="#" class="menu-item normal" data-target="view-ajustes" data-title="Ajustes de Stock">
+                        <i class="ph-bold ph-sliders"></i><span class="menu-label">Ajustes de Stock</span>
+                    </a>
+                    <a href="#" class="menu-item normal" data-target="view-auditoria" data-title="Auditoría">
+                        <i class="ph-bold ph-scales"></i><span class="menu-label">Auditoría</span>
+                    </a>
+                    <a href="#" class="menu-item normal admin-only" data-target="view-salud-inventario" data-title="Repetidos y salud del inventario">
+                        <i class="ph-bold ph-git-merge"></i><span class="menu-label">Repetidos y salud <span id="sal-badge" class="home-badge" style="display:none"></span></span>
+                    </a>
+                    <a href="#" class="menu-item normal" data-target="view-duplicados" data-title="Revisar productos parecidos">
+                        <i class="ph-bold ph-copy"></i><span class="menu-label">Productos parecidos</span>
+                    </a>
+                    <a href="#" class="menu-item normal" data-target="view-sustituciones" data-title="Cuadre de sustituciones">
+                        <i class="ph-bold ph-arrows-left-right"></i><span class="menu-label">Cuadre de sustituciones</span>
+                    </a>
+                    </div></div>
+                </div>
+
+                <div class="sidebar-box menu-grupo" data-grupo="consultar">
+                    <button type="button" class="sidebar-group-title" aria-controls="mg-consultar" data-title="Consumo e informes">
+                        <i class="ph-bold ph-chart-line-up" aria-hidden="true"></i><span class="menu-label">Consumo e informes</span><span class="mg-num" hidden></span><i class="ph-bold ph-caret-down mg-flecha" aria-hidden="true"></i>
+                    </button>
+                    <div class="mg-cuerpo" id="mg-consultar"><div class="mg-in">
+                    <a href="#" class="menu-item normal" data-target="view-tendencias" data-title="Tendencias de consumo">
+                        <i class="ph-bold ph-chart-line-up"></i><span class="menu-label">Tendencias de consumo</span>
+                    </a>
+                    <a href="#" class="menu-item normal" data-target="view-historial" data-title="Historial">
+                        <i class="ph-bold ph-clock-counter-clockwise"></i><span class="menu-label">Historial</span>
+                    </a>
                     <a href="#" class="menu-item normal admin-only" data-target="view-informes" data-title="Informes">
                         <i class="ph-bold ph-chart-bar"></i><span class="menu-label">Informes</span>
                     </a>
-                    <a href="#" class="menu-item normal admin-only" data-target="view-usuarios" data-title="Usuarios">
-                        <i class="ph-bold ph-users"></i><span class="menu-label">Usuarios</span>
+                    <a data-pausa="Un solo borrador, de agosto. Hoy se usa Toma de inventario." style="display:none;" href="#" class="menu-item normal" data-target="view-inventario-semanal" data-title="Inventario Semanal">
+                        <i class="ph-bold ph-calendar-check"></i><span class="menu-label">Inventario Semanal</span>
                     </a>
+                    </div></div>
                 </div>
             </div>
 
             <div class="sidebar-footer">
                 <div id="pie-cuerpo" class="pie-cuerpo" hidden>
                 <div class="erp-sidebar__node-box sidebar-node-status"><strong>SAR Elsa Romo Aravena</strong><span>Corp. Municipal de Melipilla</span></div>
-                <a href="#" class="menu-item normal" id="menu-acerca" data-title="Acerca de, licencias y términos" role="button">
-                    <i class="ph-bold ph-scales"></i><span class="menu-label">Licencias y términos</span>
-                </a>
                 <a href="#" class="menu-item normal" id="menu-manual" data-target="view-manual" data-title="Manual del Visor">
                     <i class="ph-bold ph-book-open-text"></i><span class="menu-label">Manual</span>
                 </a>
-                <a href="#" class="menu-item normal superadmin-only" id="menu-memo-flujo" data-title="Memo: flujo de recepción conforme" role="button">
-                    <i class="ph-bold ph-flow-arrow"></i><span class="menu-label">Memo de flujo</span>
+                <a href="#" class="menu-item normal solo-personal" id="menu-telefono" data-tel-accesos="1" data-title="Abrir en el teléfono" role="button">
+                    <i class="ph-bold ph-device-mobile"></i><span class="menu-label">Abrir en el teléfono</span>
                 </a>
-                <a href="#" class="menu-item normal admin-only" data-target="view-errores" data-title="Directorio">
-                    <i class="ph-bold ph-bug"></i><span class="menu-label">Directorio</span>
+                <a href="#" class="menu-item normal admin-only" data-target="view-usuarios" data-title="Usuarios">
+                    <i class="ph-bold ph-users"></i><span class="menu-label">Usuarios</span>
+                </a>
+                <a href="#" class="menu-item normal admin-only" data-target="view-configuracion" id="menu-config" data-title="Configuración">
+                    <i class="ph-bold ph-gear"></i><span class="menu-label">Configuración</span>
+                </a>
+                <a href="#" class="menu-item normal admin-only" data-target="view-errores" data-title="Errores y códigos">
+                    <i class="ph-bold ph-bug"></i><span class="menu-label">Errores y códigos</span>
                 </a>
                 <a href="#" class="menu-item normal solo-superadmin" id="menu-equipo-agentes" data-target="view-equipo-agentes" data-title="Equipo de agentes">
                     <i class="ph-bold ph-tree-structure"></i><span class="menu-label">Equipo de agentes</span>
                 </a>
-                <a href="#" class="menu-item normal admin-only" data-target="view-configuracion" id="menu-config" data-title="Configuración">
-                    <i class="ph-bold ph-gear"></i><span class="menu-label">Configuración</span>
+                <a href="#" class="menu-item normal superadmin-only" id="menu-memo-flujo" data-title="Memo: flujo de recepción conforme" role="button">
+                    <i class="ph-bold ph-flow-arrow"></i><span class="menu-label">Memo de flujo</span>
+                </a>
+                <a href="#" class="menu-item normal" id="menu-acerca" data-title="Acerca de, licencias y términos" role="button">
+                    <i class="ph-bold ph-scales"></i><span class="menu-label">Licencias y términos</span>
                 </a>
                 </div>
                 <!-- 4.388: pie plegable (menu-pie.js). 4.353: versión publicada, leída del ?v= de los scripts (siempre igual al CACHE_NAME de sw.js) -->
@@ -492,18 +528,7 @@
                         <button type="button" class="erp-btn erp-btn--outline quick-access__btn" id="btn-quick-access" aria-haspopup="true" aria-expanded="false" title="Accesos rápidos">
                             <i class="ph-bold ph-lightning"></i><span>Accesos</span>
                         </button>
-                        <div class="quick-access__menu" id="quick-access-menu" role="menu" hidden>
-                            <button type="button" role="menuitem" data-go="view-bandejas"><i class="ph-bold ph-first-aid-kit"></i>Bandejas de turno</button>
-                            <button type="button" role="menuitem" data-oc-accion="pdf"><i class="ph-bold ph-file-pdf"></i>Ingresar orden de compra (PDF)</button>
-                            <button type="button" role="menuitem" data-go="view-seguimiento-oc"><i class="ph-bold ph-clipboard-text"></i>Seguimiento de órdenes de compra</button>
-                            <button type="button" role="menuitem" data-go="view-bodegas"><i class="ph-bold ph-buildings"></i>Bodegas</button>
-                            <button type="button" role="menuitem" class="solo-personal" data-go="view-ubicar"><i class="ph-bold ph-map-pin"></i>Ubicar (mueble o estante)</button>
-                            <button type="button" role="menuitem" class="solo-personal" data-go="view-punto-uso"><i class="ph-bold ph-hash"></i>Contar y reponer ubicación</button>
-                            <button type="button" role="menuitem" class="solo-personal" data-tel-accesos="1"><i class="ph-bold ph-device-mobile"></i>Abrir en el teléfono</button>
-                            <button type="button" role="menuitem" data-go="view-actas-entrega"><i class="ph-bold ph-file-text"></i>Actas de entrega</button>
-                            <button type="button" role="menuitem" class="home-only-staff" data-go="view-toma-inventario"><i class="ph-bold ph-clipboard-text"></i>Conteos de inventario</button>
-                            <button type="button" role="menuitem" class="home-only-staff" data-go-erp="erp-panel-catalogo"><i class="ph-bold ph-pill"></i>Catálogo de insumos</button>
-                        </div>
+                        <div class="quick-access__menu" id="quick-access-menu" role="menu" hidden></div><!-- lo llena menu-grupos.js desde el menú lateral -->
                     </div>
                     <div class="status-badge">
                         <i class="ph-fill ph-cloud-check"></i><span>Nube actualizada</span>
@@ -5780,129 +5805,130 @@
             to { transform: scale(1); opacity: 1; }
         }
     </style>
-    <script src="movimientos.js?v=21.369"></script>
-    <script src="reservas-inventario.js?v=21.369"></script>
-    <script src="kardex-producto.js?v=21.369"></script>
-    <script src="alias-insumos.js?v=21.369"></script>
-    <script type="module" src="script.js?v=21.369"></script>
-    <script type="module" src="patch-plantillas.js?v=21.369"></script>
-    <script src="bodega-explorador.js?v=21.369"></script>
-    <script src="precintos-inventario.js?v=21.369"></script>
-    <script src="prestamos-otros-centros.js?v=21.369"></script>
-    <script src="prestamos-otorgados.js?v=21.369"></script>
-    <script src="precinto-escaneo.js?v=21.369"></script>
-    <script src="sonidos.js?v=21.369"></script>
-    <script src="avisos-campana.js?v=21.369"></script>
-    <script src="bodegas-estantes.js?v=21.369"></script>
-    <script src="ubicaciones.js?v=21.369"></script>
-    <script src="bodegas-cierre.js?v=21.369"></script>
-    <script src="bodega-recepcion.js?v=21.369"></script>
-    <script src="progreso.js?v=21.369"></script>
-    <script src="cola-offline.js?v=21.369"></script>
-    <script src="oc-lector.js?v=21.369"></script>
-    <script src="acta-edicion.js?v=21.369"></script>
-    <script src="anonimizar-pacientes.js?v=21.369"></script>
-    <script src="cdp-presupuesto.js?v=21.369"></script>
-    <script src="imagenes-producto.js?v=21.369"></script>
-    <script src="catalogo-vivo.js?v=21.369"></script>
-    <script src="catalogo-vista.js?v=21.369"></script>
-    <script src="correo-html.js?v=21.369"></script>
-    <script src="avisos-correo.js?v=21.369"></script>
-    <script src="monitor-errores.js?v=21.369"></script>
-    <script src="lotes-alertas.js?v=21.369"></script>
-    <script src="correlativos.js?v=21.369"></script>
-    <script src="cuadre-ingreso.js?v=21.369"></script>
-    <script src="salud-inventario.js?v=21.369"></script>
-    <script src="codigo-sar.js?v=21.369"></script>
-    <script src="categorias.js?v=21.369"></script>
-    <script src="gobernanza.js?v=21.369"></script>
-    <script src="resumen-stock.js?v=21.369"></script>
-    <script src="vista-previa-agenda.js?v=21.369"></script>
-    <script src="menu-lateral.js?v=21.369"></script>
-    <script src="buscador-global.js?v=21.369"></script>
-    <script src="buscador-secciones.js?v=21.369"></script>
-    <script src="ajuste-ui.js?v=21.369"></script>
-    <script src="toma-conciliacion.js?v=21.369"></script>
-    <script src="toma-pantalla.js?v=21.369"></script>
-    <script src="fotos-telefono.js?v=21.369"></script>
-    <script src="cargando-global.js?v=21.369"></script>
-    <script src="respaldo-diario.js?v=21.369"></script>
-    <script src="cierre-mensual.js?v=21.369"></script>
-    <script src="tabla-columnas.js?v=21.369"></script>
-    <script src="acerca.js?v=21.369"></script>
-    <script src="memo-flujo.js?v=21.369"></script>
-    <script src="manual/guias.js?v=21.369"></script>
-    <script src="manual/manual.js?v=21.369"></script>
-    <script src="equipo-agentes.js?v=21.369"></script>
-    <script src="lector-codigos.js?v=21.369"></script>
-    <script src="traspaso-bodegas.js?v=21.369"></script>
-    <script src="ubicar.js?v=21.369"></script>
-    <script src="punto-de-uso.js?v=21.369"></script>
-    <script src="distribucion-centros.js?v=21.369"></script>
-    <script src="primeros-pasos.js?v=21.369"></script>
-    <script src="guia-lector.js?v=21.369"></script>
-    <script src="seguimiento-oc.js?v=21.369"></script>
-    <script src="respaldo-semanal.js?v=21.369"></script>
-    <script src="compras-agiles.js?v=21.369"></script>
-    <script src="ingreso-rapido.js?v=21.369"></script>
-    <script src="pendientes-entrega.js?v=21.369"></script>
-    <script src="sugerencias-producto.js?v=21.369"></script>
-    <script src="duplicados.js?v=21.369"></script>
-    <script src="recepciones-conformes.js?v=21.369"></script>
-    <script src="sustituciones.js?v=21.369"></script>
-    <script src="solicitudes-insumos.js?v=21.369"></script>
-    <script src="identidad.js?v=21.369"></script>
-    <script src="perfil-rol.js?v=21.369"></script>
-    <script src="menu-pie.js?v=21.369"></script>
-    <script src="existencias-maestro.js?v=21.369"></script>
-    <script src="existencias-etiqueta.js?v=21.369"></script>
-    <script src="existencias-busqueda.js?v=21.369"></script>
-    <script src="ficha-producto.js?v=21.369"></script>
-    <script src="fotos-auto.js?v=21.369"></script>
-    <script src="sync-local.js?v=21.369"></script>
-    <script src="zebra-zpl.js?v=21.369"></script>
-    <script src="zebra-print.js?v=21.369"></script>
-    <script src="bultos.js?v=21.369"></script>
-    <script src="etiquetas-entrega.js?v=21.369"></script>
-    <script src="regularizacion-ingresos.js?v=21.369"></script>
-    <script src="buscar-ficha.js?v=21.369"></script>
-    <script src="ingresos-sin-oc.js?v=21.369"></script>
-    <script src="ingresos-sin-oc-ui.js?v=21.369"></script>
-    <script src="tags-conteo.js?v=21.369"></script>
-    <script src="bitacora-oc.js?v=21.369"></script>
-    <script src="mercado-publico.js?v=21.369"></script>
-    <script src="correo-lectura.js?v=21.369"></script>
-    <script src="avisos-pc.js?v=21.369"></script>
-    <script src="novedades-oc.js?v=21.369"></script>
-    <script src="correos-bandeja.js?v=21.369"></script>
-    <script src="proveedores.js?v=21.369"></script>
-    <script src="id-producto.js?v=21.369"></script>
-    <script src="plazos-oc.js?v=21.369"></script>
-    <script src="home-compras.js?v=21.369"></script>
-    <script src="inicio-alertas.js?v=21.369"></script>
-    <script src="inicio-pendientes.js?v=21.369"></script>
-    <script src="secciones-pausa.js?v=21.369"></script>
-    <script src="home-ingresos.js?v=21.369"></script>
-    <script src="login-animado.js?v=21.369"></script>
-    <script src="nomenclaturas.js?v=21.369"></script>
-    <script src="errores.js?v=21.369"></script>
-    <script src="saldos-contables.js?v=21.369"></script>
-    <script src="informes-excel.js?v=21.369"></script>
-    <script src="tendencias-consumo.js?v=21.369"></script>
-    <script src="recepcion-conforme.js?v=21.369"></script>
-    <script src="acta-documentos.js?v=21.369"></script>
-    <script src="unificar-duplicados.js?v=21.369"></script>
-    <script src="fusion-segura.js?v=21.369"></script>
-    <script src="actas-entrega.js?v=21.369"></script>
-    <script src="actas-historico-centro.js?v=21.369"></script>
-    <script src="actas-merma.js?v=21.369"></script>
-    <script src="oxigeno.js?v=21.369"></script>
-    <script src="oxigeno-prestamos.js?v=21.369"></script>
-    <script src="oxigeno-ciclos.js?v=21.369"></script>
-    <script src="oxigeno-facturacion.js?v=21.369"></script>
-    <script src="vida-producto.js?v=21.369"></script>
-    <script src="editar-ingreso.js?v=21.369"></script>
-    <script src="bodega-transitoria.js?v=21.369"></script>
-    <script src="visor-adquisiciones.js?v=21.369"></script>
+    <script src="movimientos.js?v=21.370"></script>
+    <script src="reservas-inventario.js?v=21.370"></script>
+    <script src="kardex-producto.js?v=21.370"></script>
+    <script src="alias-insumos.js?v=21.370"></script>
+    <script type="module" src="script.js?v=21.370"></script>
+    <script type="module" src="patch-plantillas.js?v=21.370"></script>
+    <script src="bodega-explorador.js?v=21.370"></script>
+    <script src="precintos-inventario.js?v=21.370"></script>
+    <script src="prestamos-otros-centros.js?v=21.370"></script>
+    <script src="prestamos-otorgados.js?v=21.370"></script>
+    <script src="precinto-escaneo.js?v=21.370"></script>
+    <script src="sonidos.js?v=21.370"></script>
+    <script src="avisos-campana.js?v=21.370"></script>
+    <script src="bodegas-estantes.js?v=21.370"></script>
+    <script src="ubicaciones.js?v=21.370"></script>
+    <script src="bodegas-cierre.js?v=21.370"></script>
+    <script src="bodega-recepcion.js?v=21.370"></script>
+    <script src="progreso.js?v=21.370"></script>
+    <script src="cola-offline.js?v=21.370"></script>
+    <script src="oc-lector.js?v=21.370"></script>
+    <script src="acta-edicion.js?v=21.370"></script>
+    <script src="anonimizar-pacientes.js?v=21.370"></script>
+    <script src="cdp-presupuesto.js?v=21.370"></script>
+    <script src="imagenes-producto.js?v=21.370"></script>
+    <script src="catalogo-vivo.js?v=21.370"></script>
+    <script src="catalogo-vista.js?v=21.370"></script>
+    <script src="correo-html.js?v=21.370"></script>
+    <script src="avisos-correo.js?v=21.370"></script>
+    <script src="monitor-errores.js?v=21.370"></script>
+    <script src="lotes-alertas.js?v=21.370"></script>
+    <script src="correlativos.js?v=21.370"></script>
+    <script src="cuadre-ingreso.js?v=21.370"></script>
+    <script src="salud-inventario.js?v=21.370"></script>
+    <script src="codigo-sar.js?v=21.370"></script>
+    <script src="categorias.js?v=21.370"></script>
+    <script src="gobernanza.js?v=21.370"></script>
+    <script src="resumen-stock.js?v=21.370"></script>
+    <script src="vista-previa-agenda.js?v=21.370"></script>
+    <script src="menu-lateral.js?v=21.370"></script>
+    <script src="buscador-global.js?v=21.370"></script>
+    <script src="buscador-secciones.js?v=21.370"></script>
+    <script src="ajuste-ui.js?v=21.370"></script>
+    <script src="toma-conciliacion.js?v=21.370"></script>
+    <script src="toma-pantalla.js?v=21.370"></script>
+    <script src="fotos-telefono.js?v=21.370"></script>
+    <script src="cargando-global.js?v=21.370"></script>
+    <script src="respaldo-diario.js?v=21.370"></script>
+    <script src="cierre-mensual.js?v=21.370"></script>
+    <script src="tabla-columnas.js?v=21.370"></script>
+    <script src="acerca.js?v=21.370"></script>
+    <script src="memo-flujo.js?v=21.370"></script>
+    <script src="manual/guias.js?v=21.370"></script>
+    <script src="manual/manual.js?v=21.370"></script>
+    <script src="equipo-agentes.js?v=21.370"></script>
+    <script src="lector-codigos.js?v=21.370"></script>
+    <script src="traspaso-bodegas.js?v=21.370"></script>
+    <script src="ubicar.js?v=21.370"></script>
+    <script src="punto-de-uso.js?v=21.370"></script>
+    <script src="distribucion-centros.js?v=21.370"></script>
+    <script src="primeros-pasos.js?v=21.370"></script>
+    <script src="guia-lector.js?v=21.370"></script>
+    <script src="seguimiento-oc.js?v=21.370"></script>
+    <script src="respaldo-semanal.js?v=21.370"></script>
+    <script src="compras-agiles.js?v=21.370"></script>
+    <script src="ingreso-rapido.js?v=21.370"></script>
+    <script src="pendientes-entrega.js?v=21.370"></script>
+    <script src="sugerencias-producto.js?v=21.370"></script>
+    <script src="duplicados.js?v=21.370"></script>
+    <script src="recepciones-conformes.js?v=21.370"></script>
+    <script src="sustituciones.js?v=21.370"></script>
+    <script src="solicitudes-insumos.js?v=21.370"></script>
+    <script src="identidad.js?v=21.370"></script>
+    <script src="perfil-rol.js?v=21.370"></script>
+    <script src="menu-pie.js?v=21.370"></script>
+    <script src="menu-grupos.js?v=21.370"></script>
+    <script src="existencias-maestro.js?v=21.370"></script>
+    <script src="existencias-etiqueta.js?v=21.370"></script>
+    <script src="existencias-busqueda.js?v=21.370"></script>
+    <script src="ficha-producto.js?v=21.370"></script>
+    <script src="fotos-auto.js?v=21.370"></script>
+    <script src="sync-local.js?v=21.370"></script>
+    <script src="zebra-zpl.js?v=21.370"></script>
+    <script src="zebra-print.js?v=21.370"></script>
+    <script src="bultos.js?v=21.370"></script>
+    <script src="etiquetas-entrega.js?v=21.370"></script>
+    <script src="regularizacion-ingresos.js?v=21.370"></script>
+    <script src="buscar-ficha.js?v=21.370"></script>
+    <script src="ingresos-sin-oc.js?v=21.370"></script>
+    <script src="ingresos-sin-oc-ui.js?v=21.370"></script>
+    <script src="tags-conteo.js?v=21.370"></script>
+    <script src="bitacora-oc.js?v=21.370"></script>
+    <script src="mercado-publico.js?v=21.370"></script>
+    <script src="correo-lectura.js?v=21.370"></script>
+    <script src="avisos-pc.js?v=21.370"></script>
+    <script src="novedades-oc.js?v=21.370"></script>
+    <script src="correos-bandeja.js?v=21.370"></script>
+    <script src="proveedores.js?v=21.370"></script>
+    <script src="id-producto.js?v=21.370"></script>
+    <script src="plazos-oc.js?v=21.370"></script>
+    <script src="home-compras.js?v=21.370"></script>
+    <script src="inicio-alertas.js?v=21.370"></script>
+    <script src="inicio-pendientes.js?v=21.370"></script>
+    <script src="secciones-pausa.js?v=21.370"></script>
+    <script src="home-ingresos.js?v=21.370"></script>
+    <script src="login-animado.js?v=21.370"></script>
+    <script src="nomenclaturas.js?v=21.370"></script>
+    <script src="errores.js?v=21.370"></script>
+    <script src="saldos-contables.js?v=21.370"></script>
+    <script src="informes-excel.js?v=21.370"></script>
+    <script src="tendencias-consumo.js?v=21.370"></script>
+    <script src="recepcion-conforme.js?v=21.370"></script>
+    <script src="acta-documentos.js?v=21.370"></script>
+    <script src="unificar-duplicados.js?v=21.370"></script>
+    <script src="fusion-segura.js?v=21.370"></script>
+    <script src="actas-entrega.js?v=21.370"></script>
+    <script src="actas-historico-centro.js?v=21.370"></script>
+    <script src="actas-merma.js?v=21.370"></script>
+    <script src="oxigeno.js?v=21.370"></script>
+    <script src="oxigeno-prestamos.js?v=21.370"></script>
+    <script src="oxigeno-ciclos.js?v=21.370"></script>
+    <script src="oxigeno-facturacion.js?v=21.370"></script>
+    <script src="vida-producto.js?v=21.370"></script>
+    <script src="editar-ingreso.js?v=21.370"></script>
+    <script src="bodega-transitoria.js?v=21.370"></script>
+    <script src="visor-adquisiciones.js?v=21.370"></script>
 </body>
 </html>

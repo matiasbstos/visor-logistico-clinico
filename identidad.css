@@ -200,3 +200,19 @@ body[data-view="view-correos"] .main-content, body[data-view="view-panel"] .main
 /* Inicio con la columna de correos (administradores) */
 .ip-dos.ip-tres { grid-template-columns: repeat(3, minmax(0, 1fr)); } @media (max-width: 1240px) { .ip-dos.ip-tres { grid-template-columns: repeat(2, minmax(0, 1fr)); } .ip-tres > .ip-col:first-child { grid-column: 1 / -1; } } @media (max-width: 900px) { .ip-dos.ip-tres { grid-template-columns: minmax(0, 1fr); } }
 .cb-cab > div { flex: 1; min-width: 0; } #cb-pc[aria-pressed="true"] { background: var(--et-celeste); }
+/* Menú lateral por tarea (v21.370, 4.402): grupos que se abren de a uno (menu-grupos.js) */
+.menu-grupo > .sidebar-group-title { display: flex; align-items: center; gap: 12px; width: 100%; min-height: 44px; padding: 8px 12px; border: 0; border-radius: var(--et-forma-s); background: none; color: #EEF3FB; font: inherit; font-size: 15.5px; font-weight: 600; text-align: left; cursor: pointer; }
+.menu-grupo > .sidebar-group-title > i:first-child { flex: none; font-size: 19px; } .menu-grupo > .sidebar-group-title .menu-label { flex: 1; min-width: 0; } .menu-grupo > .sidebar-group-title:hover { background: rgba(255, 255, 255, .1); }
+.menu-grupo > .sidebar-group-title:focus-visible { outline: 3px solid var(--sar-green); outline-offset: -3px; }
+.mg-num { flex: none; min-width: 22px; padding: 1px 6px; border-radius: 6px; background: var(--et-rojo); color: #fff; font-size: 13.5px; font-weight: 700; text-align: center; } .mg-abierto .mg-num { display: none; }
+.mg-flecha { flex: none; font-size: 14px; opacity: .75; transition: transform .16s; } .mg-abierto .mg-flecha { transform: rotate(180deg); }
+.menu-grupo.sidebar-box { padding: 2px 0; } .menu-grupo + .menu-grupo { border-top: 0; } .mg-in { display: flex; flex-direction: column; gap: 2px; min-height: 0; overflow: hidden; }
+.mg-cuerpo { display: grid; grid-template-rows: 1fr; } .mg-listo:not(.mg-abierto) .mg-cuerpo { grid-template-rows: 0fr; visibility: hidden; height: 0; } .menu-grupo .menu-item { padding-left: 20px; } .mg-abierto .mg-in { padding-bottom: 8px; }
+.menu-grupo.mg-vacio { display: none; }
+/* pocos accesos: sin títulos que abrir */
+body[data-user-role="enfermero"] .mg-listo .mg-cuerpo, body[data-user-role="transitoria"] .mg-listo .mg-cuerpo, body[data-user-role="solicitante"] .mg-listo .mg-cuerpo { grid-template-rows: 1fr; visibility: visible; height: auto; } body[data-user-role="enfermero"] .menu-grupo > .sidebar-group-title { display: none; }
+/* barra plegada: un ícono por grupo */
+.sidebar.collapsed .menu-grupo > .sidebar-group-title { display: flex !important; opacity: 1; width: 100%; justify-content: center; position: relative; padding: 11px 0; } .sidebar.collapsed .menu-grupo .menu-label, .sidebar.collapsed .mg-flecha { display: none; }
+.sidebar.collapsed .mg-listo .mg-cuerpo { grid-template-rows: 0fr; visibility: hidden; height: 0; } .sidebar.collapsed .mg-num, .sidebar.collapsed .mg-abierto .mg-num { display: block; position: absolute; top: 3px; right: 6px; min-width: 18px; padding: 0 4px; font-size: 11.5px; } .sidebar.collapsed .mg-num[hidden] { display: none; }
+.sidebar.collapsed .mg-abierto > .sidebar-group-title { background: rgba(255, 255, 255, .16); }
+@media (prefers-reduced-motion: reduce) { .mg-flecha { transition: none; } }

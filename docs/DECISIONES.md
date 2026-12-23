@@ -2846,3 +2846,14 @@ Pedido del usuario (12-12): descargar el contable y el disponible en Excel, mand
 - **Cómo:** `contactosAtras_` recorre los correos que citan una orden, hasta 2 años atrás, de a 25 conversaciones y hasta 2 minutos en cada revisión de 15 min. Guarda dónde quedó (`CONTACTOS_ATRAS`) y al terminar no vuelve a leer. Los datos recientes mandan; las órdenes antiguas se agregan al final.
 - **Instalación:** basta pegar y guardar. Los disparadores usan el código guardado, y lo que entrega la aplicación web no cambió (`SCRIPT_VERSION` sigue en 5): no hay que ejecutar `instalar` ni publicar una nueva versión.
 - Lo encontrado queda **sin confirmar** en Proveedores, como hasta ahora.
+
+## 4.402 Menú lateral por tarea (v21.370)
+
+- **Pedido (Matías, 22-12-2026):** hay demasiadas opciones en la barra; agruparlas bien y que lo que está en «Accesos» esté también en la barra.
+- **Medido antes:** 36 opciones visibles para superadministrador, 17 en «Movimientos», 1.629 px de alto en una pantalla de 729 (2,2 pantallas). «Accesos» era otra lista, con otros nombres y dos cosas que no estaban en la barra.
+- **Equipo:** Face (agrupación), Penny (terreno) y Murdock (referencias: NN/g y Microsoft). Los tres pidieron grupos por tarea y sin cajones de sastre.
+- **Ahora:** ocho grupos, los seis del Manual más «Turno clínico» y «Consumo e informes». Se abre uno a la vez, el de la pantalla actual se abre solo y el título suma los avisos. Cerrado cabe entero sin bajar; abierto, a lo más 7 opciones. Plegada: un ícono por grupo. Enfermería ve sus opciones directas.
+- **«Accesos» se arma desde la barra** (`menu-grupos.js`): mismo nombre, ícono y permiso. Se agregaron a la barra «Ingresar orden (PDF)» y «Abrir en el teléfono».
+- **No se fusionó ni eliminó ninguna pantalla**, y los enlaces `#view-…` siguen iguales. Usuarios pasó a «Más opciones». «Directorio» (errores y códigos) se llama ahora «Errores y códigos», para no confundirlo con Proveedores.
+- `menu-lateral.js` sigue apagado; este archivo no mueve nada en la página y, si no carga, los grupos quedan abiertos.
+- **Descartado por ahora:** fusionar pantallas parecidas y renombrar opciones (propuestas de Face y Penny); requiere decisión de Matías.

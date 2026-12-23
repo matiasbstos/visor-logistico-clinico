@@ -933,7 +933,10 @@
     const customCtx = !!(o.f || o.db);
     const forzar = !!o.forzar;
     const tamPagina = Math.min(9000, Math.max(1, Math.floor(num(o.tamPagina) || 3000)));
-    const maxPaginas = Math.min(50, Math.max(1, Math.floor(num(o.maxPaginas) || 12)));
+    const defaultPaginas = Math.max(12, Math.ceil(36000 / tamPagina));
+    const maxPaginas = Math.min(120, Math.max(1, Math.floor(num(o.maxPaginas) || defaultPaginas)));
+    const antesDePagina = typeof o.antesDePagina === 'function' ? o.antesDePagina : null;
+    const alRecibirPagina = typeof o.alRecibirPagina === 'function' ? o.alRecibirPagina : null;
     const ahora = Date.now();
     if (!customCtx && !forzar && _cacheBultos.docs && _cacheBultos.dbRef === D && (ahora - _cacheBultos.en) < CACHE_BULTOS_TTL) {
       return _cacheBultos.docs.slice();
@@ -948,11 +951,13 @@
       let ultimoDoc = null;
       const puedePaginar = typeof f.startAfter === 'function';
       for (let pag = 0; pag < maxPaginas; pag++) {
+        if (antesDePagina) await antesDePagina(pag);
         const conds = [f.where('tipo', '==', 'bulto')];
         if (ultimoDoc && puedePaginar) conds.push(f.startAfter(ultimoDoc));
         conds.push(f.limit(tamPagina));
         const sn = await f.getDocs(f.query(col, ...conds));
         const docs = Array.isArray(sn && sn.docs) ? sn.docs : (() => { const a = []; if (sn && sn.forEach) sn.forEach(d => a.push(d)); return a; })();
+        if (alRecibirPagina) alRecibirPagina({ pag, sn, fromCache: !!(sn && sn.metadata && sn.metadata.fromCache), size: docs.length });
         for (const d of docs) {
           const data = typeof d.data === 'function' ? d.data() : d;
           const id = d.id || (data && data.folio ? 'bulto-' + data.folio : '');

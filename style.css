@@ -4849,6 +4849,10 @@ body[data-user-role="operador"] .home-only-admin { display: none !important; }
 .soc-prop-it__campo { font-size: 13.5px; color: #10244A; }
 .soc-prop__cita { margin: 2px 0; padding: 6px 10px; border: 1px solid #E2E8F0; border-radius: 8px; background: #fff; font-size: 12.5px; color: #334155; font-style: italic; overflow-wrap: anywhere; }
 .soc-prev__ok { display: inline-flex; align-items: center; gap: 4px; font-size: 12.5px; font-weight: 700; color: #166534; }
+.soc-dist-acc { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; margin: 6px 0 8px; }
+.soc-pegar-box { margin: 6px 0 10px; padding: 10px 12px; border: 1px solid var(--id-borde, #D3DCEA); border-radius: 10px; background: #F8FAFC; }
+.soc-dist-head { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; margin-bottom: 6px; }
+.p-cdp-in { width: 122px; max-width: 100%; padding: 4px 6px; border: 1px solid #CBD5E1; border-radius: 6px; font-size: 12.5px; }
 .soc-prov-oc { margin-bottom: 14px; }
 .soc-prov-oc__btn { margin-left: auto; }
 .soc-prov-oc__body { display: flex; flex-direction: column; gap: 8px; font-size: 13.5px; color: #10244A; }

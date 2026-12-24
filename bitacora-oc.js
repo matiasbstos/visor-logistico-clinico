@@ -76,9 +76,10 @@
     // ---------------------------------------------------------------
     // Datos
     // ---------------------------------------------------------------
-    let verMas = false, cfg = { url: '', token: '' }, ordenes = [], correos = null, casos = [], filtro = 'TODOS', texto = '', abierto = null, cargando = false, error = '', scriptAntiguo = false;
-    const SCRIPT_VERSION_ACTUAL = 6;   /* v21.373: sube con cada cambio del código de Google; así el Visor avisa si falta pegar el nuevo */
-    const marcarVersionScript = (res) => { if (res && res.ok) scriptAntiguo = !(Number(res.scriptVersion) >= SCRIPT_VERSION_ACTUAL); return res; };
+    let verMas = false, cfg = { url: '', token: '' }, ordenes = [], correos = null, casos = [], filtro = 'TODOS', texto = '', abierto = null, cargando = false, error = '', scriptAntiguo = false, scriptVersionLeida = 0;
+    const SCRIPT_VERSION_ACTUAL = 7;   /* v21.381: sube con cada cambio del código de Google; así el Visor avisa si falta pegar el nuevo */
+    const SCRIPT_VERSION_MIN_ACTUALIZAR = 3;   /* v3+ soporta acción incremental actualizar y contactos */
+    const marcarVersionScript = (res) => { if (res && res.ok) { scriptVersionLeida = Number(res.scriptVersion) || 0; scriptAntiguo = !(scriptVersionLeida >= SCRIPT_VERSION_ACTUAL); } return res; };
     const refCfg = () => fs().doc(fs().collection(db(), 'Contadores'), 'config-bitacora');
     async function cargarCfg() { try { const s = await (window.SAR_PerfilRol ? window.SAR_PerfilRol.leerDoc(fs(), db(), refCfg()) : fs().getDoc(refCfg())); cfg = s.exists() ? { url: s.data().url || '', token: s.data().token || '' } : { url: '', token: '' }; } catch (e) { /* sin config */ } }
     async function cargarOrdenes() { const sn = await fs().getDocs(fs().query(fs().collection(db(), 'Seguimiento_OC'), fs().limit(500))); ordenes = []; sn.forEach(d => ordenes.push({ id: d.id, ...d.data() })); }
@@ -294,7 +295,7 @@
     // ---------------------------------------------------------------
     // Configuración + código del script
     // ---------------------------------------------------------------
-    const SCRIPT_BITACORA = String.raw`// Bitácora de órdenes de compra, contactos, Mercado Público y avisos · Visor Logístico SAR (v6)
+    const SCRIPT_BITACORA = String.raw`// Bitácora de órdenes de compra, contactos, Mercado Público y avisos · Visor Logístico SAR (v7)
 // 1) Entra a script.google.com CON LA CUENTA compras.sar@cormumel.cl y abre (o crea) el proyecto.
 // 2) Pega este código, deja el mismo TOKEN largo que pusiste en el Visor.
 // 3) (Opcional Mercado Público) Configuración del proyecto > Propiedades de la secuencia de comandos > agrega MP_TICKET con tu ticket (NUNCA lo pegues en el código).
@@ -309,7 +310,7 @@ const CORREOS_AVISOS_PERMITIDOS = ['compras.sar@cormumel.cl', 'matias.bustos@cor
 const FERIADOS_CL = [];                  // el Visor los pone al copiar el código
 const URL_CORREOS_VISOR = 'https://sarinventario.web.app/#view-correos';
 const URL_LOGO = 'https://sarinventario.web.app/assets/logo-acta.png';
-const SCRIPT_VERSION = 6;
+const SCRIPT_VERSION = 7;
 const UNIDAD = '1298355';                 // unidad de compra: las órdenes son 1298355-NNN-XX26
 const DIAS_PRIMERA_VEZ = 150;             // cuánto hacia atrás mira la primera vez
 const DIAS_PASADA_DIARIA = 10;            // pasada completa de madrugada
@@ -946,6 +947,67 @@ function adjunto_(id, nombre) {
   if (a.getSize() > MAX_ADJUNTO) return { ok: false, error: 'el archivo pesa más de 12 MB' };
   return { ok: true, scriptVersion: SCRIPT_VERSION, nombre: nombre, mime: a.getContentType() || '', datos: Utilities.base64Encode(a.getBytes()) };
 }
+// Extrae SOLO las tablas más internas del cuerpo de un correo conocido que contengan «MEMO N» o «SDC»,
+// sin atributos salvo colspan y rowspan y máximo 200 KB. Nunca entrega el resto del correo.
+const MAX_CUADRO_BYTES = 200 * 1024;
+function limpiarTablaCuadro_(tbl) {
+  var s = String(tbl || '');
+  s = s.replace(/<!--[\s\S]*?-->/g, '');
+  s = s.replace(/<(script|style|noscript|svg|iframe|object|embed|head|title)\b[\s\S]*?<\/\1\s*>/gi, '');
+  s = s.replace(/<(img|input|link|meta|col|colgroup|base|source|track|area|hr)\b(?:"[^"]*"|'[^']*'|[^>"'])*\/?>/gi, '');
+  s = s.replace(/<(\/?)([a-z][a-z0-9:-]*)((?:\s(?:"[^"]*"|'[^']*'|[^>"'])*)?)\/?\s*>/gi, function (m, cierre, tag, attrs) {
+    var t = String(tag || '').toLowerCase();
+    if (!/^(table|thead|tbody|tfoot|tr|th|td|br|p|div)$/.test(t)) return '';
+    if (cierre) return '</' + t + '>';
+    if (t === 'br') return '<br>';
+    if ((t === 'td' || t === 'th') && attrs) {
+      var keep = '', re = /\b(colspan|rowspan)\s*=\s*(?:"(\d{1,2})"|'(\d{1,2})'|(\d{1,2}))/gi, mm;
+      while ((mm = re.exec(attrs)) !== null) {
+        var n = Number(mm[2] || mm[3] || mm[4]);
+        if (n >= 1 && n <= 99) keep += ' ' + mm[1].toLowerCase() + '="' + n + '"';
+      }
+      return '<' + t + keep + '>';
+    }
+    return '<' + t + '>';
+  });
+  return s.trim();
+}
+function extraerTablasCuadro_(html) {
+  var src = String(html || '');
+  if (!src) return [];
+  src = src.replace(/<!--[\s\S]*?-->/g, '').replace(/<(script|style|noscript|svg|iframe|object|embed)\b[\s\S]*?<\/\1\s*>/gi, '');
+  var re = /<(\/?)table(?:\s(?:"[^"]*"|'[^']*'|[^>"'])*)?>/gi, pila = [], hojas = [], m;
+  while ((m = re.exec(src)) !== null) {
+    if (!m[1]) {
+      if (pila.length) pila[pila.length - 1].hija = true;
+      pila.push({ ini: m.index, hija: false });
+    } else if (pila.length) {
+      var top = pila.pop();
+      if (!top.hija) hojas.push(src.slice(top.ini, m.index + m[0].length));
+    }
+  }
+  var out = [], bytes = 0;
+  for (var i = 0; i < hojas.length; i++) {
+    var limpia = limpiarTablaCuadro_(hojas[i]);
+    var plano = limpia.replace(/<[^>]+>/g, ' ').replace(/&nbsp;|&#160;/gi, ' ').replace(/&deg;|&#176;|&#x0*b0;/gi, '°').replace(/&ordm;|&#186;|&#x0*ba;/gi, 'º').replace(/\s+/g, ' ').trim();
+    if (!/(?:\bmemo\s*n(?:[°º.\s\d]|$)|\bsdc(?:[°º#\s\d]|$))/i.test(plano)) continue;
+    var tam = (typeof Utilities !== 'undefined' && Utilities.newBlob) ? Utilities.newBlob(limpia).getBytes().length : (typeof TextEncoder !== 'undefined' ? new TextEncoder().encode(limpia).length : limpia.length);
+    if (tam > MAX_CUADRO_BYTES || bytes + tam > MAX_CUADRO_BYTES) continue;
+    out.push(limpia);
+    bytes += tam;
+  }
+  return out;
+}
+function cuadro_(id) {
+  id = String(id || '');
+  if (!/^[0-9a-f]{8,32}$/i.test(id)) return { ok: false, error: 'correo no permitido' };
+  const d = leer_(), es = function (e) { return e.id === id; };
+  if (!d.sueltos.some(es) && !Object.keys(d.ocs).some(function (k) { return d.ocs[k].eventos.some(es); })) return { ok: false, error: 'ese correo no está en la bitácora' };
+  const m = GmailApp.getMessageById(id);
+  if (!m) return { ok: false, error: 'el correo ya no está disponible' };
+  const tablas = extraerTablasCuadro_(m.getBody() || '');
+  return { ok: true, scriptVersion: SCRIPT_VERSION, tablas: tablas, fecha: (m.getDate && m.getDate()) ? m.getDate().toISOString() : '' };
+}
 function doPost(e) {
   try {
     const p = JSON.parse(e.postData.contents);
@@ -960,6 +1022,7 @@ function doPost(e) {
       return salida_(consultarMercado_(p.oc, !!p.forzar));
     }
     if (p.accion === 'adjunto') return salida_(adjunto_(p.id, p.nombre));
+    if (p.accion === 'cuadro') return salida_(cuadro_(p.id));
     const props = PropertiesService.getScriptProperties();
     let d;
     if (p.accion === 'revisar') {
@@ -1037,7 +1100,7 @@ function doPost(e) {
     /** Lee una sola vez la acción "leer" de la bitácora y la reutiliza en el ingreso de OC sin bloquear si falla o falta config. */
     async function leerDatosCache(opts) {
         const forzar = !!(opts && opts.forzar);
-        if (!forzar && correos && Date.now() - lecturaEn < VIGENCIA_LECTURA) return { ok: true, estado: 'ok', scriptAntiguo, datos: correos };
+        if (!forzar && correos && Date.now() - lecturaEn < VIGENCIA_LECTURA) return { ok: true, estado: 'ok', scriptAntiguo, scriptVersion: scriptVersionLeida, datos: correos };
         if (!forzar && lecturaPromesa) return lecturaPromesa;
         lecturaPromesa = (async () => {
             try {
@@ -1048,7 +1111,7 @@ function doPost(e) {
                     new Promise((_, rej) => setTimeout(() => rej(new Error('Tiempo de espera agotado al consultar la bitácora.')), 12000))
                 ]));
                 correos = res; lecturaEn = Date.now();
-                return { ok: true, estado: 'ok', scriptAntiguo, datos: res };
+                return { ok: true, estado: 'ok', scriptAntiguo, scriptVersion: scriptVersionLeida, datos: res };
             } catch (e) {
                 return { ok: false, estado: 'error', error: String((e && e.message) || e), datos: null };
             } finally {
@@ -1064,13 +1127,13 @@ function doPost(e) {
             try {
                 if (!cfg.url || !cfg.token) await cargarCfg();
                 if (!cfg.url || !cfg.token) return { ok: false, estado: 'sin_configurar', datos: null };
-                if (scriptAntiguo) return leerDatosCache({ forzar: false });
+                if (scriptVersionLeida > 0 && scriptVersionLeida < SCRIPT_VERSION_MIN_ACTUALIZAR) return leerDatosCache({ forzar: false });
                 const res = marcarVersionScript(await Promise.race([
                     llamar('actualizar'),
                     new Promise((_, rej) => setTimeout(() => rej(new Error('Tiempo de espera agotado al actualizar la bitácora.')), 25000))
                 ]));
                 correos = res; lecturaEn = Date.now();
-                return { ok: true, estado: 'ok', scriptAntiguo, datos: res };
+                return { ok: true, estado: 'ok', scriptAntiguo, scriptVersion: scriptVersionLeida, datos: res };
             } catch (e) {
                 return { ok: false, estado: 'error', error: String((e && e.message) || e), datos: correos };
             } finally {
@@ -1247,6 +1310,13 @@ function doPost(e) {
         const b = atob(r.datos), u = new Uint8Array(b.length); for (let i = 0; i < b.length; i++) u[i] = b.charCodeAt(i); const ext = nombre.split('.').pop().toLowerCase();
         return new File([u], nombre, { type: { pdf: 'application/pdf', xlsx: 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet', xls: 'application/vnd.ms-excel', png: 'image/png' }[ext] || 'image/jpeg' });
     }
+    /** Trae solo las tablas de cuadro de distribución de un correo conocido (acción 'cuadro', script v7+). Con script v6 avisa sin romper lo demás. */
+    async function traerCuadro(id) {
+        if (!cfg.url || !cfg.token) await cargarCfg();
+        const r = await Promise.race([llamar('cuadro', { id }), new Promise((_, rej) => setTimeout(() => rej(new Error('El correo tardó demasiado en responder.')), 25000))]);
+        if (!Array.isArray(r.tablas)) { const e = new Error('Falta pegar en Google el código nuevo del script (Bitácora → Configurar).'); e.antiguo = true; throw e; }
+        return { tablas: r.tablas, fecha: r.fecha || '', scriptVersion: Number(r.scriptVersion) || SCRIPT_VERSION_ACTUAL };
+    }
     const sinMarca = (t) => String(t || '').replace(/\s*\[\[REENVIADO\]\]\s*/g, '\n\n');
     /** Puro: extrae propuestas (plazos, aceptación, multas) desde correos previos ya filtrados, siempre con texto de origen. */
     function extraerPropuestasDeCorreos(eventos, extraerFn) {
@@ -1316,6 +1386,6 @@ function doPost(e) {
         } catch (e) { error = 'No se pudo leer el correo: ' + (e.message || e); }
         armarCasos(); pintar();
     }
-    window.SAR_Bitacora = { abrir, codigoConClaves, cargarCorreoLectura, configurar, urlScript: async () => { if (!cfg.url) await cargarCfg(); return cfg.url; }, calcularCaso, analizar, claveOC, buscarCorreosPrevios, extraerPropuestasDeCorreos, clasificarAdjunto, elegirAdjuntos, traerAdjunto, leerDatosCache, actualizarDatosCache, extraerContactoCorreo, correoExcluido, normalizarTelefonoCL, esScriptAntiguo: () => scriptAntiguo, SCRIPT_VERSION: SCRIPT_VERSION_ACTUAL, SCRIPT_BITACORA };
+    window.SAR_Bitacora = { abrir, codigoConClaves, cargarCorreoLectura, configurar, urlScript: async () => { if (!cfg.url) await cargarCfg(); return cfg.url; }, calcularCaso, analizar, claveOC, buscarCorreosPrevios, extraerPropuestasDeCorreos, clasificarAdjunto, elegirAdjuntos, traerAdjunto, traerCuadro, leerDatosCache, actualizarDatosCache, extraerContactoCorreo, correoExcluido, normalizarTelefonoCL, esScriptAntiguo: () => scriptAntiguo, SCRIPT_VERSION: SCRIPT_VERSION_ACTUAL, SCRIPT_BITACORA };
     if (typeof module !== 'undefined') module.exports = window.SAR_Bitacora;
 })(typeof window !== 'undefined' ? window : globalThis, typeof document !== 'undefined' ? document : {});

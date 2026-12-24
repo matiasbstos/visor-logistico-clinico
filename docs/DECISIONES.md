@@ -3026,4 +3026,21 @@ Pedido del usuario (12-12): descargar el contable y el disponible en Excel, mand
   - `parsearCuadro` (`seguimiento-oc.js`): conserva el formato legacy de fila 0 y delega los modelos modernos en `SAR_Lector.extraerDistribucionExcel`, precargando N° de OC y datos de contraparte/despacho al ingresar por «Con cuadro Excel».
 - **Pruebas:** nueva suite `tests/cuadro-distribucion-multicdp.js` sin regresión en `tests/unidad.js` (`dist-electricos.json`, `dist-insumos-electronicos-988.json`, `dist-dea-1045.json`). Sin cambios en `firestore.rules` ni índices.
 
+## 4.420 Lectura automática y pegado manual del cuadro de distribución en el cuerpo del correo (v21.381)
+
+- **Problema observado:** Compras envía con frecuencia el cuadro de distribución pegado como tabla HTML en el cuerpo del correo y no como archivo adjunto (casos `1298355-1092-CM26`, `1298355-1088-CM26` y `1298355-882-AG26`). Como la bitácora solo guarda un resumen de texto, la tabla se perdía y había que pasar los datos a mano.
+- **Apps Script v7 (`bitacora-oc.js`):**
+  - Nueva acción `'cuadro'` con `{ id }`, con las mismas protecciones que `adjunto_` (clave `TOKEN`, `id` hexadecimal válido y mensaje ya presente en `d.ocs` o `d.sueltos`).
+  - Lee `m.getBody()` y extrae únicamente las tablas `<table>` más internas (sin anidadas) cuyo texto contenga `MEMO N` o `SDC`, eliminando scripts, estilos, imágenes y cualquier atributo distinto de `colspan` y `rowspan`, con tope de `200 KB`. Nunca entrega el resto del correo.
+  - Sube `SCRIPT_VERSION` y `SCRIPT_VERSION_ACTUAL` a `7`, conservando plena compatibilidad con despliegues aún en `v6` (`actualizarDatosCache` y `proveedores.js` siguen funcionando para `v3..v6`, mientras `traerCuadro` detecta la falta de `tablas` y marca `antiguo: true` sin afectar la descarga de adjuntos).
+- **Convertidor puro y validaciones (`oc-lector.js`):**
+  - `filasDesdeTabla`: parsea tablas HTML mediante `DOMParser` inerte (jamás `innerHTML`, descartando `<script>`, `<style>` e `<img>`) o texto plano con tabuladores; respeta `colspan` y `rowspan`, une saltos de línea internos en una sola línea, y normaliza `ID 2229652 ...` a `(2229652) ...` para calzar por código con la OC.
+  - Reglas de cuadros de correo integradas sin alterar Excel ni PDF existentes: `parsearNumeroCuadro` (`20,649` / `20.649` / `$ 20,649` → `20649`; 1 o 2 cifras finales son decimales), fila `CDP` debajo del encabezado (incluidos rangos `4092 a 4095`), encabezado `MEMO` en la misma fila que `DESCRIPCION` y `VALOR NETO`, sub-encabezados de centro bajo `colspan`, y pie `TOTAL IVA INCLUIDO`.
+  - **Control obligatorio:** verifica por cada memo que `Math.round(suma(cantidad × valorNeto) × 1,19)` coincida con el total del cuadro dentro de ±2 pesos, además del cruce de cantidades contra la orden. Cualquier diferencia nombra el memo o producto y marca el cuadro como «Requiere revisión». Si falta el CDP, avisa sin inventarlo y permite completarlo en línea.
+- **Automático y respaldo manual (`seguimiento-oc.js`):**
+  - En `buscarAdjuntos`, si los correos de la orden no traen adjunto `DIST` y `#p-dist` está vacío, consulta `'cuadro'` en hasta 4 correos de esa orden (priorizando los que nombran el N° de orden, más recientes primero), deduplica tablas repetidas de respuestas/reenvíos (`deduplicarTablas`), elige la más nueva avisando si había más de una distinta, genera `DISTRIBUCION OC <numero> (leido del correo).xlsx` con `XLSX` y lo carga en `#p-dist` por el mismo flujo (`DataTransfer` + `change`) para que se cruce, seleccione memos SAR y se guarde con la orden. Muestra «Cuadro leído del correo» con fecha y enlace a Gmail. Un archivo adjunto o cargado a mano siempre prevalece sobre la tabla del correo.
+  - Botón «Pegar cuadro del correo» junto a `#p-dist` para pegar desde Gmail (`text/html` o texto con tabuladores) pasando por el mismo convertidor y generando el mismo `.xlsx`, operativo incluso si el script de Google sigue en v6.
+- **Pruebas:** `tests/cuadro-en-correo.js` (casos 1092, 1088, 882, control ±2 pesos, tabla repetida/múltiple, tabla con `<script>` e `<img>`, correo sin cuadro, tope 200 KB, script v6, texto con tabuladores y `DOMParser`), sin regresiones en `tests/unidad.js`, `tests/mercado-publico.js`, `tests/proveedores.js` ni `tests/manual.js`. Sin cambios en `firestore.rules` ni índices.
+
+
 

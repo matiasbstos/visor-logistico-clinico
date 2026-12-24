@@ -167,10 +167,10 @@ function respuestaMPRaw(oc, codEst, estTxt, opts) {
 }
 
 (async () => {
-  await p('SCRIPT_BITACORA v6: sintaxis válida, constantes obligatorias, sin ticket embebido y disparadores 07/12/17 + 08:30', () => {
+  await p('SCRIPT_BITACORA v7: sintaxis válida, constantes obligatorias, sin ticket embebido y disparadores 07/12/17 + 08:30', () => {
     const src = B.SCRIPT_BITACORA;
     assert.doesNotThrow(() => new Function(src), 'SCRIPT_BITACORA tiene error de sintaxis');
-    assert.ok(/const SCRIPT_VERSION = 6;/.test(src), "SCRIPT_VERSION debe ser 6");
+    assert.ok(/const SCRIPT_VERSION = 7;/.test(src), "SCRIPT_VERSION debe ser 7");
     assert.ok(/const CORREO_AVISOS = 'matias\.bustos@cormumel\.cl,compras\.sar@cormumel\.cl,mariel\.quintanilla@cormumel\.cl';/.test(src), 'CORREO_AVISOS: las tres direcciones que pidió Matías (22-12-2026)');
     assert.ok(/const ARCHIVO_MERCADO = 'visor_mercado_v1\.json';/.test(src), 'archivo visor_mercado_v1.json');
     assert.ok(/RE_OC_MP = \/\^1298355-\\d\{1,5\}-\[A-Z\]\{2\}\\d\{2\}\$\//.test(src), 'regex estricta de OC');

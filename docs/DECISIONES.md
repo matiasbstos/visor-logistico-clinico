@@ -3042,5 +3042,22 @@ Pedido del usuario (12-12): descargar el contable y el disponible en Excel, mand
   - **Refuerzo en `unirDistribucion` (`oc-lector.js`):** al acumular dos filas del mismo producto (ej. dos SDC/CDP de la `1045`), solo junta si la descripción normalizada coincide palabra por palabra (incluidas tallas de 1 letra, medidas y números) y, si hay códigos, son iguales; así no suma tallas distintas (`GUANTE TALLA M` vs `TALLA S`).
 - **Pruebas:** `tests/cuadro-en-correo.js` (casos 1092, 1088, 882, descarte de cuadro de otra orden por calce, no fusión de tallas distintas con/sin código, fecha/enlace del correo original, aviso CDP por memos marcados, aviso script v6, control ±2 pesos, tabla con `<script>` e `<img>`, correo sin cuadro, tope 200 KB, texto con tabuladores y `DOMParser`), sin regresiones en `tests/cuadro-distribucion-multicdp.js`, `tests/unidad.js`, `tests/mercado-publico.js`, `tests/proveedores.js` ni `tests/manual.js`. Sin cambios en `firestore.rules` ni índices.
 
+## 4.421 Lista de revisión «Nombres según la orden» en solo lectura (v21.382)
+
+- **Problema observado:** un mismo producto figura con nombres distintos en inventario y aparece como «sin stock» aunque haya existencias bajo otro nombre. El nombre rector es el de la **orden de compra**, y si dos órdenes lo nombran distinto manda la **más reciente** (`emitida`).
+- **Alcance estrictamente de solo lectura:** esta etapa construye solo una lista de revisión para administradores en `duplicados.js` («Nombres según la orden»), sin botones de aplicar, sin renombrar fichas, sin unir registros, sin mover stock y sin escrituras en Firestore.
+- **Motor puro (`nombres-orden.js`):**
+  - Reutiliza `partes()`, `comparar()`, `clave()` e `indice()` de `nombres-parecidos.js` y `esOCGenerica()` de `oc-lector.js` sin duplicarlos.
+  - Toma líneas de `Seguimiento_OC` no anuladas/canceladas y con descripción real (excluye genéricas), ordenadas por `emitida` descendente. Agrupa órdenes del mismo producto (mismo `codigoMP` solo si el nombre es compatible, o `comparar` nivel `'mismo'`, sin contradicciones de rasgos) y toma el nombre más reciente mostrando también los anteriores.
+  - Clasifica cada ficha activa del inventario (excluyendo `FUSIONADO` y respetando decisiones `DISTINTO` de `nombre-relacion`):
+    - **A (`SEGURO`):** calza con un solo producto de órdenes, todo lo que dice la ficha está en ese nombre y no contradice ni omite rasgos distintivos.
+    - **B (`PREGUNTAR`):** calza con varios productos o falta un dato que distingue (talla, medida, hoja, aguja, tipo, material, esterilidad), indicando cuál dato falta.
+    - **C (`NO_TOCAR`):** cambia talla, medida, material, tipo (adulto/pediátrico/neonatal), aguja (con/sin), hoja (simple/doble), esterilidad o marca.
+    - **D (`SIN_ORDEN`):** ninguna orden lo nombra (solo se cuenta en el resumen).
+  - **Aviso por doble ficha en bodega:** marca `Hay dos fichas: contar antes de juntar` si en la misma bodega ya existe otra ficha con el nombre propuesto de la orden (o más de una ficha apunta al mismo nombre), advirtiendo posible doble conteo físico.
+- **UI y eficiencia (`duplicados.js`, `style.css`):** pestaña «Nombres según la orden» visible solo para administradores; reutiliza `window.insumosDataCache`, `SAR_SeguimientoOC.listaActual()` y caché de `SAR_NombresParecidos.leer()` (sin escuchas ni lecturas adicionales al abrir Inicio); tres cifras filtrables (Seguros, Por preguntar, No se tocan), buscador, tarjetas responsivas en teléfono, números sin dato como `…` o `—` (nunca `0`) y botón «Descargar en Excel».
+- **Pruebas:** `tests/nombres-orden.js` cubre todos los casos clínicos/bodega, prioridad por `emitida`, exclusión de anuladas/genéricas/FUSIONADO/`DISTINTO`, doble ficha en bodega y verificación de solo lectura. Sin cambios en `firestore.rules` ni índices.
+
+
 
 

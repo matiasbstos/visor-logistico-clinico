@@ -510,7 +510,8 @@
             if (B && B.leerDatosCache) {
                 const r = await B.leerDatosCache({ forzar: false });
                 if (r && r.ok && r.datos) st.datosCorreo = r.datos;
-                st.scriptAntiguo = !!(r && r.scriptAntiguo);
+                const verBit = Number(r && r.datos && r.datos.scriptVersion) || 0;
+                st.scriptAntiguo = verBit > 0 ? verBit < 3 : !!(r && r.scriptAntiguo);
             }
         } catch (e) {
             toast('Error al cargar proveedores', String((e && e.message) || e), 'error');
@@ -529,7 +530,8 @@
             st.actualizandoCorreo = false;
             if (r2 && r2.ok && r2.datos) {
                 st.datosCorreo = r2.datos;
-                st.scriptAntiguo = !!r2.scriptAntiguo;
+                const verBit2 = Number(r2 && r2.datos && r2.datos.scriptVersion) || 0;
+                st.scriptAntiguo = verBit2 > 0 ? verBit2 < 3 : !!r2.scriptAntiguo;
                 recomponer();
                 pintar();
                 sincronizarNuevosEnFondo();

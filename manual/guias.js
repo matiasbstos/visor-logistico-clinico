@@ -41,13 +41,13 @@
     const GUIAS = [
         // ---------------- COMPRAR Y SEGUIR ÓRDENES ----------------
         {
-            id: 'seguimiento-oc', titulo: 'Seguir una orden de compra', categoria: 'Comprar y seguir órdenes', version: '21.374',
+            id: 'seguimiento-oc', titulo: 'Seguir una orden de compra', categoria: 'Comprar y seguir órdenes', version: '21.381',
             resumen: 'En qué va cada orden y qué toca hacer ahora.',
             ofrece: ['Lo atrasado aparece primero.', 'Cada orden muestra su recorrido completo, con fechas.', 'Las fechas y la multa se calculan con la orden y los correos.'],
-            claves: 'OC adjuntos archivos correo seguimiento estado plazo prórroga nuevo plazo multa atraso fecha estimada bitácora comentario recepción conforme PDF discrepancia incidencia',
+            claves: 'OC adjuntos archivos correo seguimiento estado plazo prórroga nuevo plazo multa atraso fecha estimada bitácora comentario recepción conforme PDF discrepancia incidencia cuadro distribución tabla pegar',
             vistaPrincipal: 'view-seguimiento-oc', vistas: ['view-seguimiento-oc'],
             pasos: [
-                { t: 'Ingresa la orden', x: 'Con «Ingresar desde PDF» el Visor lee la orden, busca los demás archivos en el correo y completa plazos y aceptación. Revisa, cambia o quita lo que no corresponda antes de guardar.' },
+                { t: 'Ingresa la orden', x: 'Con «Ingresar desde PDF» el Visor lee la orden, busca los archivos y cuadros en el correo (o con «Pegar cuadro del correo») y completa plazos. Revisa antes de guardar.' },
                 { t: 'Abre una orden', x: 'Los números y las pestañas de arriba filtran la lista. Al abrir una orden, al lado de su número está el botón de lo que toca ahora; «Más» tiene lo demás.', img: 'seguimiento-oc-1.webp' },
                 { t: 'Mira el resultado y las fechas', x: 'La primera frase dice si va a tiempo, si está atrasada o si hay multa que ver. Bajo el recorrido están las fechas que debe cumplir y de dónde salen.' },
                 { t: 'Si pidieron más tiempo', x: 'El Visor busca el pedido y la respuesta en los correos. Si se aceptó, cuenta el atraso desde la nueva fecha: revisa los respaldos y toca «Confirmar nuevo plazo». Si nadie respondió, sigue el plazo original. También puedes registrarlo en «Más».' },

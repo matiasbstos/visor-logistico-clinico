@@ -242,18 +242,39 @@
             if (!m) continue;
             columnas.push({ idx: i, memo: m[1], centro: m[2].trim().toUpperCase(), cdp: m[3], key: `${slug(m[2])}-${m[3]}` });
         }
-        if (!columnas.length) throw new Error('No encontré las columnas "MEMO N° … CDP N° …" en la primera fila.');
-        const idxTotal = (filas[1] || []).findIndex(x => /cantidad\s+total/i.test(String(x || '')));
-        const lineas = [];
-        for (let r = 2; r < filas.length; r++) {
-            const f = filas[r] || [];
-            if (!f[0] || typeof f[1] !== 'number') { if (lineas.length) break; else continue; }
-            const dist = {};
-            columnas.forEach(c => { const v = num(f[c.idx]); if (v > 0) dist[c.key] = v; });
-            lineas.push({ descripcion: String(f[0]).replace(/\s+/g, ' ').trim(), valorNeto: f[1], dist, recibido: {}, totalDeclarado: idxTotal >= 0 && f[idxTotal] != null ? num(f[idxTotal]) : null });
+        if (columnas.length) {
+            const idxTotal = (filas[1] || []).findIndex(x => /cantidad\s+total/i.test(String(x || '')));
+            const lineas = [];
+            for (let r = 2; r < filas.length; r++) {
+                const f = filas[r] || [];
+                if (!f[0] || typeof f[1] !== 'number') { if (lineas.length) break; else continue; }
+                const dist = {};
+                columnas.forEach(c => { const v = num(f[c.idx]); if (v > 0) dist[c.key] = v; });
+                lineas.push({ descripcion: String(f[0]).replace(/\s+/g, ' ').trim(), valorNeto: f[1], dist, recibido: {}, totalDeclarado: idxTotal >= 0 && f[idxTotal] != null ? num(f[idxTotal]) : null });
+            }
+            if (lineas.length) return { columnas: columnas.map(({ idx, ...c }) => c), lineas };
         }
-        if (!lineas.length) throw new Error('No encontré líneas de productos en el cuadro.');
-        return { columnas: columnas.map(({ idx, ...c }) => c), lineas };
+        /* Modelos modernos de cuadro Excel (MEMO #, SDC°/CDP° multi-columna, encabezados en doble altura y contraparte) */
+        const L = window.SAR_Lector;
+        if (L && typeof L.extraerDistribucionExcel === 'function') {
+            const d = L.extraerDistribucionExcel(filas);
+            if (d && d.columnas && d.columnas.length && d.lineas && d.lineas.length) {
+                return {
+                    columnas: d.columnas,
+                    lineas: d.lineas.map(l => ({ ...l, recibido: {} })),
+                    numeroOC: d.numeroOC || '',
+                    contraparte: d.contraparte || '',
+                    contacto: d.contacto || '',
+                    emailContacto: d.emailContacto || '',
+                    direccionDespacho: d.direccionDespacho || '',
+                    notaDespacho: d.notaDespacho || '',
+                    totalGeneral: d.totalGeneral || 0,
+                    avisos: d.avisos || []
+                };
+            }
+            throw new Error((d && d.avisos && d.avisos[0]) || 'No encontré columnas ni productos válidos en el cuadro de distribución.');
+        }
+        throw new Error('No encontré las columnas "MEMO N° … CDP N° …" ni "SDC° …" en el Excel.');
     }
 
     // ---------------------------------------------------------------
@@ -1471,8 +1492,11 @@
                 const ref = fs().doc(fs().collection(db(), 'Seguimiento_OC'), id);
                 if ((await fs().getDoc(ref)).exists()) { toast('Ya existe', 'Esa orden ya está en seguimiento.', 'warning'); return false; }
                 const plazo = num(q('#n-plazo').value) || 5;
+                const datosExtra = (cuadro.contraparte || cuadro.contacto || cuadro.direccionDespacho || cuadro.emailContacto || cuadro.totalGeneral)
+                    ? { contraparte: cuadro.contraparte || '', contacto: [cuadro.contacto, cuadro.emailContacto].filter(Boolean).join(' · '), direccionDespacho: cuadro.direccionDespacho || '', ...(cuadro.totalGeneral ? { total: cuadro.totalGeneral } : {}) }
+                    : null;
                 const oc = { numeroOC: numero, proveedor: q('#n-prov').value.trim(), descripcion: q('#n-desc').value.trim(), emitida: q('#n-emi').value || '', aceptada: ace,
-                    plazoDiasHabiles: plazo, fechaLimite: sumarHabiles(ace, plazo), columnas: cuadro.columnas, lineas: cuadro.lineas, destinatarios: [...(configCorreo.destinatariosBase || [])],
+                    plazoDiasHabiles: plazo, fechaLimite: sumarHabiles(ace, plazo), columnas: cuadro.columnas, lineas: cuadro.lineas, ...(datosExtra ? { datos: datosExtra } : {}), destinatarios: [...(configCorreo.destinatariosBase || [])],
                     multa: { estado: 'por_evaluar' }, cerrada: false, creadoPor: usuario(), creadoEn: fs().serverTimestamp() };
                 await fs().runTransaction(db(), async (tx) => {
                     tx.set(ref, oc);
@@ -1489,6 +1513,8 @@
                 const f = e.target.files[0]; if (!f) return;
                 const wb = XLSX.read(await f.arrayBuffer(), { type: 'array' });
                 cuadro = parsearCuadro(XLSX.utils.sheet_to_json(wb.Sheets[wb.SheetNames[0]], { header: 1, defval: null }));
+                const nNum = ov.querySelector('#n-num');
+                if (cuadro.numeroOC && nNum && !nNum.value.trim()) nNum.value = cuadro.numeroOC;
                 const aviso = cuadro.lineas.filter(l => l.totalDeclarado != null && Object.values(l.dist).reduce((a, b) => a + b, 0) !== l.totalDeclarado).length;
                 prev.innerHTML = `<strong>${cuadro.lineas.length}</strong> productos · <strong>${cuadro.columnas.length}</strong> memos/CDP (${[...new Set(cuadro.columnas.map(c => c.centro))].map(esc).join(', ')})${aviso ? ` · <span class="cierre-error">${aviso} línea(s) no cuadran con el total del archivo</span>` : ''}`;
             } catch (err) { prev.innerHTML = `<span class="cierre-error">${esc(err.message)}</span>`; }
@@ -1500,6 +1526,99 @@
     // ---------------------------------------------------------------
     const sumarDias = (iso, n) => { const d = deISO(iso); d.setDate(d.getDate() + n); return aISO(d); };
     const memosDe = (v) => (String(v.memo || '').trim() ? String(v.memo).split(/\s*[-,/y]\s*/).filter(Boolean) : (v.memos || []));
+    /** Puro (4.420): extrae claves normalizadas de OC presentes en un texto (ej. 1298355-1092-CM26). */
+    function clavesOCEnTexto(t) {
+        const out = new Set(), re = /(\d{4})\s?-?\s?(\d{3})\s?-\s?(\d{1,5})\s?-\s?([A-Za-z]{1,3}\d{2})/g;
+        let m;
+        while ((m = re.exec(String(t || ''))) !== null) out.add(`${m[1]}${m[2]}-${parseInt(m[3], 10)}-${m[4].toUpperCase()}`);
+        return [...out];
+    }
+    /** Puro (4.420): selecciona hasta `max` correos donde buscar cuadro. Primero los que nombran esta OC; un correo que nombra otra orden no se consulta. */
+    function elegirCorreosCuadro(eventos, numeroOC, max) {
+        const tope = Math.max(1, Number(max) || 4);
+        const kOC = clavesOCEnTexto(numeroOC)[0] || String(numeroOC || '').trim().toUpperCase();
+        const vistos = new Set(), cand = [];
+        (eventos || []).forEach(e => {
+            const id = String((e && e.id) || '').trim();
+            if (!/^[0-9a-f]{8,32}$/i.test(id) || vistos.has(id)) return;
+            vistos.add(id);
+            const txt = `${e.asunto || ''} ${e.resumen || ''} ${e.motivo || ''}`;
+            const ocs = clavesOCEnTexto(txt);
+            const nombraEsta = !!(kOC && ocs.includes(kOC));
+            if (kOC && ocs.length > 0 && !nombraEsta) return;
+            cand.push({ ...e, _nombraOC: nombraEsta });
+        });
+        cand.sort((a, b) => (b._nombraOC - a._nombraOC) || String(b.fecha || '').localeCompare(String(a.fecha || '')));
+        return cand.slice(0, tope);
+    }
+    /** Puro (4.420): deduplica tablas repetidas conservando el correo ORIGINAL (más antiguo) y elige por CALCE con la orden (productos y cantidades); en empate, el más nuevo. */
+    function seleccionarCuadroDeResultados(hallazgos, oc) {
+        const Lec = window.SAR_Lector;
+        const dedup = (Lec && Lec.deduplicarTablas) ? Lec.deduplicarTablas(hallazgos || []) : (hallazgos || []).slice();
+        const lineasOC = (oc && Array.isArray(oc.lineas)) ? oc.lineas.filter(l => String(l.descripcion || '').trim() && num(l.cantidad) > 0) : [];
+        let candidatos = dedup;
+        if (lineasOC.length && Lec && Lec.unirDistribucion) {
+            const evaluados = dedup.map(it => {
+                const dist = it.dist || (Lec.extraerDistribucionExcel ? Lec.extraerDistribucionExcel(it.filas || []) : null);
+                if (!dist || !(dist.columnas || []).length || !(dist.lineas || []).length) return null;
+                const u = Lec.unirDistribucion({ lineas: lineasOC, memos: (oc && oc.memos) || [] }, dist);
+                let calzadas = 0, cantExactas = 0;
+                lineasOC.forEach((l, i) => {
+                    const m = (u.dist && u.dist[i]) || {};
+                    const vals = Object.values(m);
+                    if (vals.length) {
+                        calzadas++;
+                        if (vals.reduce((t, x) => t + num(x), 0) === num(l.cantidad)) cantExactas++;
+                    }
+                });
+                if (calzadas === 0) return null;   // ningún producto está en la orden: es de otra orden
+                const avProd = (u.avisos || []).filter(a => !/memo .* no figura/i.test(a));
+                const calceCompleto = calzadas === lineasOC.length && cantExactas === lineasOC.length && avProd.length === 0 ? 1 : 0;
+                const sinErrIva = !(dist.avisos || []).some(a => /19% IVA|indica neto/i.test(a)) ? 1 : 0;
+                return { it, calceCompleto, cantExactas, calzadas, sinErrIva };
+            }).filter(Boolean);
+            evaluados.sort((a, b) =>
+                (b.calceCompleto - a.calceCompleto)
+                || (b.cantExactas - a.cantExactas)
+                || (b.calzadas - a.calzadas)
+                || (b.sinErrIva - a.sinErrIva)
+                || String(b.it.fecha || '').localeCompare(String(a.it.fecha || ''))
+            );
+            candidatos = evaluados.map(x => x.it);
+        } else {
+            candidatos = dedup.slice().sort((a, b) => String(b.fecha || '').localeCompare(String(a.fecha || '')));
+        }
+        return {
+            elegido: candidatos[0] || null,
+            distintos: candidatos.length,
+            avisoVarias: candidatos.length > 1 ? `Se encontraron ${candidatos.length} cuadros distintos que calzan con la orden: se cargó el mejor calce.` : ''
+        };
+    }
+    /** Puro (4.420): formatea el aviso breve de CDP faltante para los memos marcados. */
+    function textoFaltaCDP(memos) {
+        const uniq = [...new Set((memos || []).map(x => String(x || '').trim()).filter(Boolean))];
+        if (!uniq.length) return '';
+        if (uniq.length === 1) return `Falta el CDP del memo ${uniq[0]}.`;
+        return `Falta el CDP de los memos ${uniq.slice(0, -1).join(', ')} y ${uniq[uniq.length - 1]}.`;
+    }
+    /** Puro (4.420): decide si corresponde mostrar el aviso corto cuando falta script v7 y no hay cuadro cargado. */
+    function debeAvisarScriptAntiguoCuadro({ cuadroAntiguo, bitacoraRes, tieneDist }) {
+        if (tieneDist) return false;
+        if (cuadroAntiguo) return true;
+        const ver = Number((bitacoraRes && bitacoraRes.datos && bitacoraRes.datos.scriptVersion) || 0);
+        if (bitacoraRes && bitacoraRes.ok) return ver > 0 ? ver < 7 : !!bitacoraRes.scriptAntiguo;
+        return false;
+    }
+    /** Arma un .xlsx real en memoria desde las filas convertidas de una tabla de correo. */
+    function filasAXlsxFile(filas, numeroOC) {
+        const X = window.XLSX;
+        if (!X || !X.utils || !X.write) throw new Error('No cargó la librería de Excel.');
+        const wb = X.utils.book_new();
+        X.utils.book_append_sheet(wb, X.utils.aoa_to_sheet(filas), 'Distribucion');
+        const bytes = X.write(wb, { bookType: 'xlsx', type: 'array' });
+        const numLim = String(numeroOC || '').trim().toUpperCase().replace(/[^A-Z0-9-]/g, '') || 'SIN-OC';
+        return new File([bytes], `DISTRIBUCION OC ${numLim} (leido del correo).xlsx`, { type: 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet' });
+    }
     function armarOCdesdeRevision(v) {
         const numero = String(v.numeroOC || '').trim().toUpperCase();
         if (!numero) throw new Error('Falta el N° de la orden.');
@@ -1555,6 +1674,13 @@
             <label>Guías de despacho / Facturas de detalle (opcional, puedes subir varias a la vez): reemplazan una OC genérica por los productos reales<input type="file" id="p-guias" multiple accept="application/pdf,image/*"></label>
             <div id="p-guias-est" class="cierre-hint"></div>
             <label>Cuadro de distribución (PDF o Excel, opcional): lee memos, CDP, cantidades por centro y montos<input type="file" id="p-dist" accept="application/pdf,.xlsx,.xls,application/vnd.openxmlformats-officedocument.spreadsheetml.sheet,application/vnd.ms-excel"></label>
+            <div class="soc-dist-acc"><button type="button" class="btn btn-outline btn-sm" id="p-dist-pegar">Pegar cuadro del correo</button><span id="p-dist-antiguo" class="cierre-hint" hidden>Si el cuadro viene dentro del correo, usa Pegar cuadro del correo</span></div>
+            <div id="p-dist-pegar-box" class="soc-pegar-box" hidden>
+                <p class="cierre-hint">Copia la tabla en Gmail y pégala aquí (Ctrl+V).</p>
+                <textarea id="p-dist-pegar-in" rows="3" placeholder="Haz clic aquí y pega la tabla con Ctrl+V…"></textarea>
+                <div class="soc-dist-acc"><button type="button" class="btn btn-primary btn-sm" id="p-dist-pegar-ok">Leer tabla pegada</button><button type="button" class="btn btn-outline btn-sm" id="p-dist-pegar-cer">Cerrar</button></div>
+                <div id="p-dist-pegar-err" class="cierre-hint"></div>
+            </div>
             <div id="p-dist-est" class="cierre-hint"></div>
             <label>Términos de referencia (PDF o escaneo, opcional): propone plazos y cláusula de multas con texto de origen<input type="file" id="p-tdr" accept="application/pdf,image/*"></label>
             <div id="p-tdr-est" class="cierre-hint"></div>
@@ -1617,6 +1743,7 @@
             prog.paso('Buscando fotos y catálogo en segundo plano…');
             catalogoEnSegundoPlano({ ...oc, id });
             prog.paso('Guardando los archivos de la orden…');
+            actualizarNombreArchivoCuadro();
             const fOC = (o.querySelector('#p-file') || {}).files, fDist = (o.querySelector('#p-dist') || {}).files;
             const catDocPrincipal = (rev.origenLectura === 'FACTURA_SII' || rev.origenLectura === 'FACTURA_REUTTER') ? 'Factura' : 'Orden de compra';
             await guardarFile(id, fOC && fOC[0], catDocPrincipal); await guardarFile(id, fDist && fDist[0], 'Cuadro de distribución');
@@ -1816,7 +1943,79 @@
         /* 4.411: con un archivo o el N° de orden, busca los demás en los correos y los pone en su recuadro. Solo en recuadros vacíos; siempre se puede quitar, cambiar o cargar a mano. */
         const RECUADRO = { OC: ['#p-file', 'Orden de compra', '#p-estado'], DIST: ['#p-dist', 'Cuadro de distribución', '#p-dist-est'], TDR: ['#p-tdr', 'Términos de referencia', '#p-tdr-est'], GUIA: ['#p-guias', 'Guía', '#p-guias-est'], FACTURA: ['#p-guias', 'Factura', '#p-guias-est'] };
         const adj = new Map(); let adjOcupado = false, adjAntiguo = false;
+        let cuadroBuscado = false, cuadroBuscando = false, cuadroAntiguo = false, cargaProgramaticaDist = false;
+        const cuadroIdsConsultados = new Set(), cdpEditables = new Set();
         const ocupado = (t) => t === 'OC' ? !!(q('#p-file').files.length || rev.origen === 'OC_MP' || rev.lineas.some(l => String(l.descripcion || '').trim())) : t === 'DIST' ? !!(q('#p-dist').files.length || rev.distrib) : t === 'TDR' ? !!q('#p-tdr').files.length : true;
+        function actualizarAvisoScriptAntiguo() {
+            const el = q('#p-dist-antiguo');
+            if (!el) return;
+            el.hidden = !debeAvisarScriptAntiguoCuadro({ cuadroAntiguo, bitacoraRes, tieneDist: ocupado('DIST') || adj.has('DIST') });
+        }
+        function actualizarNombreArchivoCuadro() {
+            const numOC = String(rev.numeroOC || '').trim();
+            const inp = q('#p-dist');
+            if (!numOC || !rev.distribFilas || !inp || !inp.files || !inp.files[0]) return;
+            if (!/\bSIN-OC\b/i.test(inp.files[0].name || '')) return;
+            try {
+                const fNuevo = filasAXlsxFile(rev.distribFilas, numOC);
+                const dt = new DataTransfer();
+                dt.items.add(fNuevo);
+                inp.files = dt.files;
+            } catch (e) { /* mantiene archivo actual si falla SheetJS */ }
+        }
+        function ponerCuadroComoArchivo(filas, numeroOC, origen) {
+            const f = filasAXlsxFile(filas, numeroOC || rev.numeroOC);
+            rev.distribOrigen = origen || null;
+            rev.distribFilas = filas;
+            cargaProgramaticaDist = true;
+            try {
+                const dt = new DataTransfer(), i = q('#p-dist');
+                dt.items.add(f); i.files = dt.files;
+                i.dispatchEvent(new Event('change', { bubbles: true }));
+            } finally { cargaProgramaticaDist = false; }
+        }
+        async function buscarCuadroEnCorreos(evs) {
+            const B = window.SAR_Bitacora, Lec = window.SAR_Lector;
+            if (!B || !B.traerCuadro || !Lec || !Lec.filasDesdeTabla || !Lec.extraerDistribucionExcel) return;
+            if (cuadroBuscado || cuadroBuscando || cuadroAntiguo || ocupado('DIST') || adj.has('DIST') || q('#p-hist').checked) return;
+            // Espera a que la orden tenga productos leídos antes de buscar (no gastar los 4 intentos sin poder validar calce)
+            const lineasOC = rev.lineas.filter(l => String(l.descripcion || '').trim() && num(l.cantidad) > 0);
+            if (!lineasOC.length) return;
+            const restantes = Math.max(0, 4 - cuadroIdsConsultados.size);
+            if (!restantes) return;
+            const cands = elegirCorreosCuadro(evs, rev.numeroOC, 4).filter(e => !cuadroIdsConsultados.has(e.id)).slice(0, restantes);
+            if (!cands.length) return;
+            cuadroBuscando = true;
+            try {
+                const hallazgos = [];
+                for (const ev of cands) {
+                    if (!ov.isConnected || ocupado('DIST') || adj.has('DIST')) return;
+                    cuadroIdsConsultados.add(ev.id);
+                    try {
+                        const r = await B.traerCuadro(ev.id);
+                        if (!ov.isConnected || ocupado('DIST') || adj.has('DIST')) return;
+                        (r.tablas || []).forEach(tbl => {
+                            const filas = Lec.filasDesdeTabla(tbl);
+                            if (!filas.length) return;
+                            const d = Lec.extraerDistribucionExcel(filas);
+                            if (d.columnas.length && d.lineas.length) {
+                                hallazgos.push({ filas, dist: d, fecha: ev.fecha || r.fecha || '', gmailUrl: ev.gmailUrl || '', asunto: ev.asunto || '', id: ev.id });
+                            }
+                        });
+                    } catch (e) {
+                        if (e && e.antiguo) { cuadroAntiguo = true; actualizarAvisoScriptAntiguo(); break; }
+                    }
+                }
+                if (!ov.isConnected || ocupado('DIST') || adj.has('DIST') || !hallazgos.length) return;
+                const ocRef = { lineas: rev.lineas.filter(l => String(l.descripcion || '').trim() && num(l.cantidad) > 0), memos: memosDe(rev) };
+                const sel = seleccionarCuadroDeResultados(hallazgos, ocRef);
+                if (!sel.elegido) return;
+                cuadroBuscado = true;
+                ponerCuadroComoArchivo(sel.elegido.filas, rev.numeroOC || sel.elegido.dist.numeroOC, {
+                    tipo: 'correo', fecha: sel.elegido.fecha, gmailUrl: sel.elegido.gmailUrl, avisoVarias: sel.avisoVarias
+                });
+            } finally { cuadroBuscando = false; actualizarAvisoScriptAntiguo(); }
+        }
         function pintarAdj() {
             const h = q('#p-adj'), l = [...adj.values()]; if (!h) return; if (!l.length) { h.innerHTML = ''; return; } const n = l.filter(x => x.est === 'listo').length;
             h.innerHTML = `<section class="soc-adjs" aria-live="polite"><h4><i class="ph-bold ph-envelope-simple" aria-hidden="true"></i> ${adjAntiguo ? 'Hay archivos en el correo' : n ? `${n === 1 ? 'Se cargó 1 archivo' : `Se cargaron ${num(n)} archivos`} desde el correo` : 'Archivos encontrados en el correo'}</h4>
@@ -1846,9 +2045,15 @@
         function buscarAdjuntos(eventos) {
             const B = window.SAR_Bitacora, L = window.SAR_CorreoLectura; if (!B || !B.elegirAdjuntos || q('#p-hist').checked) return;
             const evs = (eventos || []).filter(e => !/^(memo|SDC|CDP)/.test(e.motivo || '') || !rev.numeroOC || !L || !L.claves(`${e.asunto} ${e.resumen}`).length), r = B.elegirAdjuntos(evs, rev.numeroOC); let nuevos = false;
-            ['OC', 'DIST', 'TDR'].forEach(t => { const x = r[t]; if (!x || [...adj.values()].some(y => y.tipo === t)) return; adj.set(t, { ...x, est: ocupado(t) ? 'hay' : 'espera' }); nuevos = true; });
+            ['OC', 'DIST', 'TDR'].forEach(t => {
+                const x = r[t]; if (!x || [...adj.values()].some(y => y.tipo === t)) return;
+                const vieneDeTabla = t === 'DIST' && rev.distribOrigen && rev.distribOrigen.tipo === 'correo';
+                adj.set(t, { ...x, est: (ocupado(t) && !vieneDeTabla) ? 'hay' : 'espera', ...(vieneDeTabla ? { fuerza: true } : {}) }); nuevos = true;
+            });
             r.detalle.forEach(x => { const k = x.id + x.nombre; if (!adj.has(k)) { adj.set(k, { ...x, est: 'mano' }); nuevos = true; } });
             if (nuevos) { pintarAdj(); procesarAdj(); }
+            actualizarAvisoScriptAntiguo();
+            if (!r.DIST && !adj.has('DIST') && !ocupado('DIST')) buscarCuadroEnCorreos(evs);
         }
         async function consultarCorreosPrevios(forzar) {
             const crit = criteriosCorreos();
@@ -1862,8 +2067,10 @@
             catch (e) { bitacoraRes = { ok: false, estado: 'error', error: String((e && e.message) || e), datos: null }; }
             bitacoraCargando = false;
             pintarCorreosPrevios();
-            // Muestra al tiro lo guardado y refresca en segundo plano con la acción incremental "actualizar"
-            if (bitacoraRes && bitacoraRes.ok && !bitacoraRes.scriptAntiguo && (!bitacoraRefrescada || forzar) && B.actualizarDatosCache) {
+            actualizarAvisoScriptAntiguo();
+            // Muestra al tiro lo guardado y refresca en segundo plano con la acción incremental "actualizar" (compatible con script v3..v6+)
+            const verBit = Number((bitacoraRes && bitacoraRes.datos && bitacoraRes.datos.scriptVersion) || 0);
+            if (bitacoraRes && bitacoraRes.ok && (verBit >= 3 || !bitacoraRes.scriptAntiguo) && (!bitacoraRefrescada || forzar) && B.actualizarDatosCache) {
                 bitacoraRefrescada = true;
                 bitacoraActualizando = true;
                 pintarCorreosPrevios();
@@ -1961,6 +2168,7 @@
                     est.innerHTML = `<strong>Leído${modo}:</strong> ${esc(r.numeroOC || '—')} · ${r.lineas.length} producto(s).${esGen ? ' <b>Esta OC tiene descripción genérica:</b> sube las guías de despacho arriba para cargar el detalle real de productos.' : ' Revisa cada dato antes de guardar.'}`;
                     pintarRev(r.avisos);
                 }
+                actualizarNombreArchivoCuadro();
                 if (rev.distrib) mostrarDist(rev.distrib);
                 pintarPropuestas();
                 consultarCorreosPrevios(false);
@@ -2041,30 +2249,95 @@
             }
         });
         q('#p-dist').addEventListener('change', async (e) => {
-            const f = e.target.files[0], est = q('#p-dist-est'); rev.distrib = null; if (!f) { est.textContent = ''; pintarCorreosPrevios(); return; }
+            const origenActual = cargaProgramaticaDist ? rev.distribOrigen : null;
+            if (!cargaProgramaticaDist) { rev.distribOrigen = null; rev.distribFilas = null; }
+            const f = e.target.files[0], est = q('#p-dist-est'); rev.distrib = null; if (!f) { rev.distribOrigen = null; rev.distribFilas = null; est.textContent = ''; actualizarAvisoScriptAntiguo(); pintarCorreosPrevios(); return; }
             est.innerHTML = '<span class="r-prog__spin r-prog__spin--s"></span> Leyendo el cuadro…';
             try {
                 if (!window.SAR_Lector) throw new Error('El lector de documentos no está cargado.');
                 leerRev(ov);
-                const d = await window.SAR_Lector.leerDistribucion(f); rev.distrib = d; mostrarDist(d);
+                const d = await window.SAR_Lector.leerDistribucion(f);
+                cdpEditables.clear();
+                d.columnas.forEach(c => { if (!c.cdp) cdpEditables.add(c.key); });
+                rev.distrib = d; rev.distribOrigen = origenActual; mostrarDist(d);
+                actualizarAvisoScriptAntiguo();
                 consultarCorreosPrevios(false);
-            } catch (err) { rev.distrib = null; est.innerHTML = `<span class="cierre-error">${esc(err.message)}</span>`; }
+            } catch (err) { rev.distrib = null; rev.distribOrigen = null; rev.distribFilas = null; actualizarAvisoScriptAntiguo(); est.innerHTML = `<span class="cierre-error">${esc(err.message)}</span>`; }
+        });
+        function cargarTablaPegada(entrada) {
+            const errBox = q('#p-dist-pegar-err'), Lec = window.SAR_Lector;
+            if (errBox) errBox.textContent = '';
+            try {
+                if (!Lec || !Lec.filasDesdeTabla || !Lec.extraerDistribucionExcel) throw new Error('El lector de tablas no está cargado.');
+                const filas = Lec.filasDesdeTabla(entrada);
+                if (!filas.length) throw new Error('No se detectó una tabla. Copia las filas desde Gmail y vuelve a pegar.');
+                const d = Lec.extraerDistribucionExcel(filas);
+                if (!d.columnas.length || !d.lineas.length) throw new Error(d.avisos[0] || 'No se encontraron columnas MEMO/SDC ni productos.');
+                ponerCuadroComoArchivo(filas, rev.numeroOC || d.numeroOC, { tipo: 'pegado', fecha: '', gmailUrl: '', avisoVarias: '' });
+                q('#p-dist-pegar-in').value = '';
+                q('#p-dist-pegar-box').hidden = true;
+            } catch (err) {
+                if (errBox) errBox.innerHTML = `<span class="cierre-error">${esc(err.message || err)}</span>`;
+            }
+        }
+        q('#p-dist-pegar').addEventListener('click', () => {
+            const box = q('#p-dist-pegar-box');
+            box.hidden = !box.hidden;
+            if (!box.hidden) { q('#p-dist-pegar-err').textContent = ''; q('#p-dist-pegar-in').focus(); }
+        });
+        q('#p-dist-pegar-cer').addEventListener('click', () => { q('#p-dist-pegar-box').hidden = true; });
+        q('#p-dist-pegar-ok').addEventListener('click', () => { cargarTablaPegada(q('#p-dist-pegar-in').value); });
+        q('#p-dist-pegar-in').addEventListener('paste', (e) => {
+            const cd = e.clipboardData;
+            const html = cd ? cd.getData('text/html') : '';
+            const txt = cd ? cd.getData('text/plain') : '';
+            if (html && /<(?:table|tr)\b/i.test(html)) { e.preventDefault(); cargarTablaPegada(html); }
+            else if (txt && txt.includes('\t')) { e.preventDefault(); cargarTablaPegada(txt); }
         });
         function mostrarDist(d) {
             const est = q('#p-dist-est');
             {
                 const lineasOk = rev.lineas.filter(l => String(l.descripcion || '').trim() && num(l.cantidad) > 0);
-                const u = lineasOk.length ? window.SAR_Lector.unirDistribucion({ lineas: lineasOk, memos: memosDe(rev) }, d) : { avisos: ['Sube primero el PDF de la orden para cruzar los productos.'] };
-                const av = [...d.avisos, ...u.avisos];
+                const u = lineasOk.length ? window.SAR_Lector.unirDistribucion({ lineas: lineasOk, memos: memosDe(rev) }, d) : { avisos: [] };
                 const keys = d.columnas.map(c => c.key); if (!Array.isArray(rev.memosSel) || rev.memosSel.some(k => !keys.includes(k))) { const sar = d.columnas.filter(esCentroPropio).map(c => c.key); rev.memosSel = sar.length ? sar : keys; }
                 const sel = rev.memosSel;
-                est.innerHTML = `<strong>Cuadro leído:</strong> ${d.columnas.length} columna(s) · ${d.lineas.length} producto(s)
-                    <div class="soc-tabla"><table><thead><tr><th><label title="Seleccionar todos"><input type="checkbox" id="p-mc-todos"${sel.length === d.columnas.length ? ' checked' : ''}> Cargar</label></th><th>Memo</th><th>Centro</th><th>Financiamiento</th><th>CDP</th><th>Neto</th><th>Total</th></tr></thead><tbody>${d.columnas.map(c => `<tr><td><input type="checkbox" class="p-mc" data-key="${esc(c.key)}"${sel.includes(c.key) ? ' checked' : ''} aria-label="Cargar memo ${esc(c.memo)}"></td><td>${esc(c.memo)}</td><td>${esc(c.centro)}</td><td>${esc(c.financiamiento)}</td><td>${esc(c.cdp)}</td><td>${peso(c.neto)}</td><td>${peso(c.total)}</td></tr>`).join('')}</tbody></table></div>
-                    ${av.length ? '<ul class="cierre-error">' + av.map(a => `<li>${esc(a)}</li>`).join('') + '</ul>' : ''}`;
+                const hayFin = d.columnas.some(c => String(c.financiamiento || '').trim() !== '');
+                const problemasCuadre = [...(d.avisos || []).filter(a => !/no se ley[oó] el CDP/i.test(a)), ...(u.avisos || [])];
+                const estadoHtml = () => {
+                    const marcados = Array.isArray(rev.memosSel) ? rev.memosSel : keys;
+                    const memosSinCdp = d.columnas.filter(c => marcados.includes(c.key) && !String(c.cdp || '').trim()).map(c => c.memo);
+                    const cdpLine = memosSinCdp.length ? `<div class="cierre-hint">${esc(textoFaltaCDP(memosSinCdp))}</div>` : '';
+                    if (problemasCuadre.length) {
+                        return `<div class="cierre-error">Requiere revisión: revisa los avisos antes de guardar.</div><ul class="cierre-error">${problemasCuadre.map(a => `<li>${esc(a)}</li>`).join('')}</ul>${cdpLine}`;
+                    }
+                    if (!lineasOk.length) {
+                        return `<div class="cierre-hint">Sube primero el PDF de la orden para cruzar los productos.</div>${cdpLine}`;
+                    }
+                    return `<span class="soc-prev__ok">Cuadra con la orden</span>${cdpLine}`;
+                };
+                const orig = rev.distribOrigen;
+                const esCorreo = orig && orig.tipo === 'correo';
+                const gmOk = esCorreo && /^https:\/\/mail\.google\.com\//i.test(orig.gmailUrl || '');
+                const tituloDist = esCorreo
+                    ? `<strong>Cuadro leído del correo</strong>${orig.fecha ? ` <small>(${esc(fmtFecha(String(orig.fecha).slice(0, 10)))})</small>` : ''}${gmOk ? ` <a class="soc-prev__gm" target="_blank" rel="noopener" href="${esc(orig.gmailUrl)}">Abrir en Gmail</a>` : ''}`
+                    : (orig && orig.tipo === 'pegado' ? '<strong>Cuadro pegado del correo:</strong>' : '<strong>Cuadro leído:</strong>');
+                est.innerHTML = `<div class="soc-dist-head">${tituloDist /* guardian-ok: texto y URL escapados con esc() */} <span>${num(d.columnas.length)} columna(s) · ${num(d.lineas.length)} producto(s)</span></div>
+                    ${esCorreo && orig.avisoVarias ? `<div class="cierre-hint">${esc(orig.avisoVarias)}</div>` : ''}
+                    <div class="soc-tabla"><table><thead><tr><th><label title="Seleccionar todos"><input type="checkbox" id="p-mc-todos"${sel.length === d.columnas.length ? ' checked' : ''}> Cargar</label></th><th>Memo</th><th>Centro</th>${hayFin ? '<th>Financiamiento</th>' : ''}<th>CDP</th><th>Neto</th><th>Total</th></tr></thead><tbody>${d.columnas.map(c => `<tr><td><input type="checkbox" class="p-mc" data-key="${esc(c.key)}"${sel.includes(c.key) ? ' checked' : ''} aria-label="Cargar memo ${esc(c.memo)}"></td><td>${esc(c.memo)}</td><td>${esc(c.centro)}</td>${hayFin ? `<td>${esc(c.financiamiento)}</td>` : ''}<td>${cdpEditables.has(c.key) || !c.cdp ? `<input type="text" class="p-cdp-in" data-key="${esc(c.key)}" value="${esc(c.cdp || '')}" placeholder="Completar CDP" aria-label="CDP memo ${esc(c.memo)}">` : esc(c.cdp)}</td><td>${esc(peso(c.neto))}</td><td>${esc(peso(c.total))}</td></tr>`).join('')}</tbody></table></div>
+                    <div id="p-dist-avisos">${estadoHtml() /* guardian-ok: cada aviso escapado con esc() */}</div>`;
                 const cajas = [...est.querySelectorAll('.p-mc')], todos = est.querySelector('#p-mc-todos');
-                const guardarSel = () => { rev.memosSel = cajas.filter(c => c.checked).map(c => c.dataset.key); if (todos) todos.checked = cajas.length > 0 && cajas.every(c => c.checked); };
+                const refrescarAvisos = () => { const boxAv = est.querySelector('#p-dist-avisos'); if (boxAv) boxAv.innerHTML = estadoHtml(); /* guardian-ok: cada aviso escapado con esc() */ };
+                const guardarSel = () => { rev.memosSel = cajas.filter(c => c.checked).map(c => c.dataset.key); if (todos) todos.checked = cajas.length > 0 && cajas.every(c => c.checked); refrescarAvisos(); };
                 cajas.forEach(c => c.addEventListener('change', guardarSel));
                 if (todos) todos.addEventListener('change', () => { cajas.forEach(c => { c.checked = todos.checked; }); guardarSel(); });
+                est.querySelectorAll('.p-cdp-in').forEach(inp => inp.addEventListener('input', () => {
+                    const col = d.columnas.find(c => c.key === inp.dataset.key);
+                    if (!col) return;
+                    const vals = (window.SAR_Lector && window.SAR_Lector.parsearCDPsTexto) ? window.SAR_Lector.parsearCDPsTexto(inp.value) : (inp.value.match(/\d+/g) || []);
+                    col.cdps = vals;
+                    col.cdp = vals.length ? vals.join('-') : inp.value.trim();
+                    refrescarAvisos();
+                }));
             }
         }
         q('#p-correo').addEventListener('change', () => {
@@ -3036,6 +3309,6 @@ function imagenesWeb(q, n) {   // busca la descripcion en imagenes de internet (
         if (t.dataset.tab === 'script') setTimeout(() => pantallaConfig(document.getElementById('cfg-script')), 0);
     });
 
-    window.SAR_SeguimientoOC = { configActual: () => configCorreo, FERIADOS_BASE, etapasOC, clasificarOC, agruparOC, CATEGORIAS_OC, buscarFotosFaltantes, enHorarioCorreo, proximoHorarioHabil, HORARIO_CORREO, vaciarCola, abrirCuando, anularRecepcion, eliminarArchivosCategoria, eliminarArchivosActa, formCatalogo, registrarCatalogo, guardarArchivo, abrir, pendientesDe, estadoEntregas, pendientesDeRecepcion, armarOCdesdeRevision, mezclarIngreso, aplicarRecepcion, recepcionConStock, recsPendientesDeConforme, conConformeDeCorreo, conLecturaDeCorreo, leerCorreos, pasoActual, _setOcActual: (o) => { ocActual = o; }, sumarHabiles, habilesEntre, estadoPlazo, estadoLinea, totalesPorCentro, discrepancias, parsearCuadro, armarCorreo, resumenTexto, setFeriadosExtra, emailValido, enviarCorreo, cargarConfig, configurado: () => !!(configCorreo.webhookUrl && configCorreo.token), _setConfig: (c) => { configCorreo = { ...configCorreo, ...c }; } };
+    window.SAR_SeguimientoOC = { configActual: () => configCorreo, FERIADOS_BASE, etapasOC, clasificarOC, agruparOC, CATEGORIAS_OC, buscarFotosFaltantes, enHorarioCorreo, proximoHorarioHabil, HORARIO_CORREO, vaciarCola, abrirCuando, anularRecepcion, eliminarArchivosCategoria, eliminarArchivosActa, formCatalogo, registrarCatalogo, guardarArchivo, abrir, pendientesDe, estadoEntregas, pendientesDeRecepcion, armarOCdesdeRevision, elegirCorreosCuadro, seleccionarCuadroDeResultados, textoFaltaCDP, debeAvisarScriptAntiguoCuadro, filasAXlsxFile, mezclarIngreso, aplicarRecepcion, recepcionConStock, recsPendientesDeConforme, conConformeDeCorreo, conLecturaDeCorreo, leerCorreos, pasoActual, _setOcActual: (o) => { ocActual = o; }, sumarHabiles, habilesEntre, estadoPlazo, estadoLinea, totalesPorCentro, discrepancias, parsearCuadro, armarCorreo, resumenTexto, setFeriadosExtra, emailValido, enviarCorreo, cargarConfig, configurado: () => !!(configCorreo.webhookUrl && configCorreo.token), _setConfig: (c) => { configCorreo = { ...configCorreo, ...c }; } };
     if (typeof module !== 'undefined') module.exports = window.SAR_SeguimientoOC;
 })(window, document);

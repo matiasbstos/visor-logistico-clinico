@@ -398,6 +398,7 @@
     function unirDistribucion(oc, dist) {
         const avisos = [], usada = new Set();
         const toks = (t) => new Set(String(t || '').normalize('NFD').replace(/[̀-ͯ]/g, '').toLowerCase().split(/[^a-z0-9]+/).filter(x => x.length > 1));
+        const descExacta = (t) => String(t || '').normalize('NFD').replace(/[\u0300-\u036f]/g, '').toLowerCase().replace(/[^a-z0-9]+/g, ' ').trim();
         // Parecido entre la descripción de la orden (suele ser larga) y la del cuadro (suele ser corta): se mide qué parte de la más corta está contenida en la otra,
         // y se refuerza con el precio neto y la cantidad total (así «CARRETE 40 m» y «CARRETE 20 m» no se confunden).
         const sim = (a, b) => { const A = toks(a), B = toks(b); let i = 0; A.forEach(x => { if (B.has(x)) i++; }); const u = A.size + B.size - i, mn = Math.min(A.size, B.size); return { jac: u ? i / u : 0, cont: mn ? i / mn : 0, comun: i }; };
@@ -409,7 +410,8 @@
         lineasOC.forEach((l, i) => { if (asign[i]) return; distLineas.forEach(x => {
             if (usada.has(x.n)) return; const q = sim(l.descripcion, x.d.descripcion);
             const mismoPrecio = Number(l.valorNeto) > 0 && Math.abs(Number(l.valorNeto) - Number(x.d.valorNeto || 0)) < 1, mismaCant = Number(l.cantidad) === sumaD(x.d);
-            let sc = Math.max(q.jac, q.cont * 0.9) + (mismoPrecio ? 0.35 : 0) + (mismaCant ? 0.15 : 0);
+            const exacta = descExacta(l.descripcion) && descExacta(l.descripcion) === descExacta(x.d.descripcion);
+            let sc = Math.max(q.jac, q.cont * 0.9) + (mismoPrecio ? 0.35 : 0) + (mismaCant ? 0.15 : 0) + (exacta ? 0.2 : 0);
             if (q.comun < 1 && !mismoPrecio) return;
             if (sc >= 0.5) pares.push({ i, x, sc });
         }); });
@@ -418,9 +420,32 @@
         const out = lineasOC.map((l, i) => {
             const hit = asign[i];
             if (!hit) { avisos.push(`"${String(l.descripcion).slice(0, 50)}" no aparece en el cuadro de distribución.`); return {}; }
-            const sum = sumaD(hit.d);
+            const distMerged = { ...hit.d.dist };
+            let sum = sumaD(hit.d);
+            /* Si el mismo producto aparece en dos filas del cuadro (ej. dos SDC/CDP del mismo centro SAR) y la OC lo trae consolidado,
+             * solo se acumula si la descripción normalizada coincide palabra por palabra (incluidas tallas, medidas y números) y, si hay códigos, son iguales. */
+            if (sum < Number(l.cantidad)) {
+                const baseDesc = descExacta(hit.d.descripcion);
+                const idHit = String(hit.d.id || '').trim();
+                const codOC = String(l.codigoMP || '').trim();
+                distLineas.forEach(x => {
+                    if (usada.has(x.n) || sum >= Number(l.cantidad)) return;
+                    const extraDesc = descExacta(x.d.descripcion);
+                    if (!baseDesc || extraDesc !== baseDesc) return;
+                    const idExtra = String(x.d.id || '').trim();
+                    if (idHit && idExtra && idHit !== idExtra) return;
+                    if (codOC && idExtra && idExtra !== codOC) return;
+                    const mismoPrecio = !(Number(hit.d.valorNeto) > 0 && Number(x.d.valorNeto) > 0) || Math.abs(Number(hit.d.valorNeto) - Number(x.d.valorNeto)) < 1;
+                    const sExtra = sumaD(x.d);
+                    if (mismoPrecio && sExtra > 0 && sum + sExtra <= Number(l.cantidad)) {
+                        usada.add(x.n);
+                        Object.entries(x.d.dist).forEach(([k, v]) => { distMerged[k] = (distMerged[k] || 0) + v; });
+                        sum += sExtra;
+                    }
+                });
+            }
             if (sum !== Number(l.cantidad)) avisos.push(`"${String(l.descripcion).slice(0, 40)}": la orden dice ${l.cantidad} y el cuadro reparte ${sum}.`);
-            return { ...hit.d.dist };
+            return distMerged;
         });
         distLineas.forEach(x => { if (!usada.has(x.n)) avisos.push(`El cuadro trae un producto que no está en la orden: ${x.d.descripcion}.`); });
         const omemos = oc.memos || [];
@@ -565,30 +590,225 @@
     }
 
     // ------------------------------------------------------------------
-    // Hojas de Excel (v20.88): el cuadro de distribución también viene en Excel; la orden puede venir en Excel.
-    // Entrada: filas ya convertidas a arreglos (XLSX.utils.sheet_to_json con header:1).
+    // Hojas de Excel (v20.88) y tablas HTML/texto del correo (v21.381).
+    // Entrada: filas ya convertidas a arreglos (XLSX.utils.sheet_to_json con header:1, o filasDesdeTabla).
     // ------------------------------------------------------------------
     const celda = (v) => (v == null ? '' : String(v)).replace(/\s+/g, ' ').trim();
+    /** Convierte números de cuadros chilenos: 20,649 / 20.649 / $ 20,649 -> 20649; 1 o 2 cifras al final son decimales. Puro. */
+    function parsearNumeroCuadro(v) {
+        if (typeof v === 'number') return Number.isFinite(v) ? v : 0;
+        const s = String(v == null ? '' : v).replace(/[^\d,.-]/g, '');
+        if (!s || !/\d/.test(s)) return 0;
+        if (/^-?\d{1,3}(?:,\d{3})+(?:\.\d{1,2})?$/.test(s)) return Number(s.replace(/,/g, '')) || 0;
+        if (/^-?\d{1,3}(?:\.\d{3})+(?:,\d{1,2})?$/.test(s)) return Number(s.replace(/\./g, '').replace(',', '.')) || 0;
+        if (/^-?\d+[.,]\d{1,2}$/.test(s)) return Number(s.replace(',', '.')) || 0;
+        if (/^-?\d+$/.test(s)) return Number(s) || 0;
+        return Number(s.replace(/\./g, '').replace(',', '.')) || 0;
+    }
+    /** Extrae lista de CDP desde texto (ej. "5370-5371", "4433", "4092 a 4095" -> expande rangos cortos "a/al"). Puro. */
+    function parsearCDPsTexto(raw) {
+        const s = String(raw || ''), out = [];
+        const add = (n) => { const k = String(n); if (k && !out.includes(k)) out.push(k); };
+        const limpio = s.replace(/(\d{3,6})\s+(?:a|al)\s+(\d{3,6})/gi, (_, a, b) => {
+            const n1 = Number(a), n2 = Number(b);
+            if (n2 > n1 && n2 - n1 <= 20) {
+                for (let k = n1; k <= n2; k++) add(k);
+                return '';
+            }
+            add(a); add(b); return '';
+        });
+        (limpio.match(/\d+/g) || []).forEach(add);
+        return out;
+    }
+    const ENTIDADES_HTML = { nbsp: ' ', amp: '&', lt: '<', gt: '>', quot: '"', apos: "'", deg: '°', ordm: 'º', aacute: 'á', eacute: 'é', iacute: 'í', oacute: 'ó', uacute: 'ú', ntilde: 'ñ', Aacute: 'Á', Eacute: 'É', Iacute: 'Í', Oacute: 'Ó', Uacute: 'Ú', Ntilde: 'Ñ', ndash: '–', mdash: '—' };
+    const decodificarEntidades = (s) => String(s || '')
+        .replace(/&#x([0-9a-f]+);/gi, (_, h) => { const n = parseInt(h, 16); return Number.isFinite(n) ? String.fromCodePoint(n) : ''; })
+        .replace(/&#(\d+);/g, (_, d) => { const n = parseInt(d, 10); return Number.isFinite(n) ? String.fromCodePoint(n) : ''; })
+        .replace(/&([a-z]+);/gi, (m, k) => (k in ENTIDADES_HTML ? ENTIDADES_HTML[k] : (k.toLowerCase() in ENTIDADES_HTML ? ENTIDADES_HTML[k.toLowerCase()] : m)));
+    /** Normaliza el contenido de una celda de tabla de correo: junta saltos de línea y pasa "ID 2229652 CATETER" a "(2229652) CATETER". */
+    const normalizarCeldaTabla = (raw) => {
+        const t = String(raw == null ? '' : raw).replace(/\u00a0/g, ' ').replace(/\s+/g, ' ').trim();
+        if (!t) return null;
+        return t.replace(/^ID\s*[:#°º.]?\s*(\d{5,9})\s*[-–:]?\s+(.+)$/i, '($1) $2');
+    };
+    const RE_TABLA_CUADRO = /(?:\bmemo\s*n(?:[°º.\s\d]|$)|\bsdc(?:[°º#\s\d]|$))/i;
+    /** Convierte una tabla HTML (vía DOMParser inerte, jamás innerHTML) o texto con tabuladores a filas como las del Excel. Puro. */
+    function filasDesdeTabla(entrada, opts) {
+        const raw = String(entrada == null ? '' : entrada);
+        if (!raw.trim()) return [];
+        if (/<(?:table|tr)\b/i.test(raw)) {
+            const html = /<table\b/i.test(raw) ? raw : `<table>${raw}</table>`;
+            const Parser = (opts && typeof opts.DOMParser === 'function') ? opts.DOMParser : (typeof DOMParser === 'function' ? DOMParser : null);
+            if (Parser) {
+                const doc = new Parser().parseFromString(html, 'text/html');
+                const BLOQUES = new Set(['BR', 'P', 'DIV', 'LI', 'H1', 'H2', 'H3', 'H4', 'H5', 'H6', 'HR']);
+                const IGNORAR = /^(SCRIPT|STYLE|NOSCRIPT|SVG|IFRAME|OBJECT|EMBED|IMG|TEMPLATE)$/;
+                const textoNodo = (nd) => {
+                    if (!nd) return '';
+                    if (nd.nodeType === 3) return nd.nodeValue || '';
+                    if (nd.nodeType !== 1) return '';
+                    const tag = String(nd.tagName || '').toUpperCase();
+                    if (IGNORAR.test(tag)) return '';
+                    if (tag === 'BR') return ' ';
+                    let s = '';
+                    for (let ch = nd.firstChild; ch; ch = ch.nextSibling) s += textoNodo(ch);
+                    return BLOQUES.has(tag) ? (' ' + s + ' ') : s;
+                };
+                const todas = [...doc.querySelectorAll('table')];
+                const hojas = todas.filter(t => !t.querySelector('table'));
+                const elegida = hojas.find(t => RE_TABLA_CUADRO.test(textoNodo(t))) || hojas.find(t => t.querySelector('tr')) || todas[0];
+                if (!elegida) return [];
+                const grid = [];
+                let maxCols = 0;
+                [...elegida.querySelectorAll('tr')].forEach((tr, r) => {
+                    if (!grid[r]) grid[r] = [];
+                    let c = 0;
+                    const celdas = [...tr.children].filter(el => /^(TD|TH)$/i.test(el.tagName || ''));
+                    celdas.forEach(el => {
+                        while (grid[r][c] !== undefined) c++;
+                        const cs = Math.max(1, Math.min(50, parseInt(el.getAttribute('colspan') || '1', 10) || 1));
+                        const rs = Math.max(1, Math.min(50, parseInt(el.getAttribute('rowspan') || '1', 10) || 1));
+                        grid[r][c] = normalizarCeldaTabla(textoNodo(el));
+                        for (let dr = 0; dr < rs; dr++) {
+                            for (let dc = 0; dc < cs; dc++) {
+                                if (dr === 0 && dc === 0) continue;
+                                if (!grid[r + dr]) grid[r + dr] = [];
+                                grid[r + dr][c + dc] = null;
+                            }
+                        }
+                        c += cs;
+                        if (c > maxCols) maxCols = c;
+                    });
+                });
+                return grid.map(f => { const row = f || []; while (row.length < maxCols) row.push(null); return row.map(x => x === undefined ? null : x); });
+            }
+            // Respaldo puro para entornos sin DOMParser (ej. pruebas Node sin navegador): nunca usa innerHTML ni ejecuta código
+            const limpio = html.replace(/<!--[\s\S]*?-->/g, '').replace(/<(script|style|noscript|svg|iframe|object|embed|template)\b[\s\S]*?<\/\1\s*>/gi, '').replace(/<img\b(?:"[^"]*"|'[^']*'|[^>"'])*\/?>/gi, '');
+            const reTbl = /<(\/?)table(?:\s(?:"[^"]*"|'[^']*'|[^>"'])*)?>/gi, pila = [], hojas = [];
+            let mt;
+            while ((mt = reTbl.exec(limpio)) !== null) {
+                if (!mt[1]) { if (pila.length) pila[pila.length - 1].hija = true; pila.push({ ini: mt.index, hija: false }); }
+                else if (pila.length) { const top = pila.pop(); if (!top.hija) hojas.push(limpio.slice(top.ini, mt.index + mt[0].length)); }
+            }
+            const textoPlano = (frag) => decodificarEntidades(String(frag || '').replace(/<br\s*\/?>/gi, ' ').replace(/<\/?(?:p|div|li|h[1-6]|hr)\b[^>]*>/gi, ' ').replace(/<[^>]+>/g, ''));
+            const tbl = hojas.find(h => RE_TABLA_CUADRO.test(textoPlano(h))) || hojas[0] || limpio;
+            const grid = []; let maxCols = 0, r = 0;
+            const reTr = /<tr(?:\s(?:"[^"]*"|'[^']*'|[^>"'])*)?>([\s\S]*?)(?:<\/tr\s*>|(?=<tr\b|<\/tbody|<\/thead|<\/tfoot|<\/table|$))/gi;
+            let mtr;
+            while ((mtr = reTr.exec(tbl)) !== null) {
+                const bodyTr = mtr[1];
+                const reTd = /<(t[dh])((?:\s(?:"[^"]*"|'[^']*'|[^>"'])*)?)>([\s\S]*?)(?:<\/\1\s*>|(?=<t[dh]\b|<\/tr|$))/gi;
+                const celdas = []; let mtd;
+                while ((mtd = reTd.exec(bodyTr)) !== null) celdas.push({ attrs: mtd[2] || '', inner: mtd[3] || '' });
+                if (!celdas.length) continue;
+                if (!grid[r]) grid[r] = [];
+                let c = 0;
+                celdas.forEach(cl => {
+                    while (grid[r][c] !== undefined) c++;
+                    const mCs = /\bcolspan\s*=\s*(?:"(\d{1,2})"|'(\d{1,2})'|(\d{1,2}))/i.exec(cl.attrs);
+                    const mRs = /\browspan\s*=\s*(?:"(\d{1,2})"|'(\d{1,2})'|(\d{1,2}))/i.exec(cl.attrs);
+                    const cs = Math.max(1, Math.min(50, Number(mCs && (mCs[1] || mCs[2] || mCs[3])) || 1));
+                    const rs = Math.max(1, Math.min(50, Number(mRs && (mRs[1] || mRs[2] || mRs[3])) || 1));
+                    grid[r][c] = normalizarCeldaTabla(textoPlano(cl.inner));
+                    for (let dr = 0; dr < rs; dr++) {
+                        for (let dc = 0; dc < cs; dc++) {
+                            if (dr === 0 && dc === 0) continue;
+                            if (!grid[r + dr]) grid[r + dr] = [];
+                            grid[r + dr][c + dc] = null;
+                        }
+                    }
+                    c += cs;
+                    if (c > maxCols) maxCols = c;
+                });
+                r++;
+            }
+            return grid.map(f => { const row = f || []; while (row.length < maxCols) row.push(null); return row.map(x => x === undefined ? null : x); });
+        }
+        // Texto plano con tabuladores (copiado desde Gmail / Excel / Sheets)
+        if (!raw.includes('\t')) return [];
+        const rows = []; let row = [], cur = '', enCom = false;
+        for (let i = 0; i < raw.length; i++) {
+            const ch = raw[i];
+            if (enCom) {
+                if (ch === '"' && raw[i + 1] === '"') { cur += '"'; i++; }
+                else if (ch === '"') enCom = false;
+                else cur += ch;
+            } else if (ch === '"' && !cur) {
+                enCom = true;
+            } else if (ch === '\t') {
+                row.push(normalizarCeldaTabla(cur)); cur = '';
+            } else if (ch === '\r' || ch === '\n') {
+                if (ch === '\r' && raw[i + 1] === '\n') i++;
+                row.push(normalizarCeldaTabla(cur)); cur = '';
+                if (row.some(x => x !== null)) rows.push(row);
+                row = [];
+            } else {
+                cur += ch;
+            }
+        }
+        if (cur || row.length) {
+            row.push(normalizarCeldaTabla(cur));
+            if (row.some(x => x !== null)) rows.push(row);
+        }
+        const maxCols = rows.reduce((m, f) => Math.max(m, f.length), 0);
+        return rows.map(f => { while (f.length < maxCols) f.push(null); return f; });
+    }
+    /** Firma normalizada de un cuadro para quitar tablas repetidas en respuestas y reenvíos. Puro. */
+    function firmaTablaFilas(filas) {
+        return (filas || []).map(f => (f || []).map(c => celda(c).toUpperCase()).join('\t')).filter(Boolean).join('\n');
+    }
+    /** Quita tablas repetidas (mismas filas normalizadas). Cuando un cuadro se repite en respuestas/reenvíos, conserva el correo ORIGINAL (el más antiguo con fecha). Puro. */
+    function deduplicarTablas(items) {
+        const porSig = new Map(), orden = [];
+        (items || []).forEach(it => {
+            const filas = Array.isArray(it) ? it : (it && it.filas);
+            const sig = firmaTablaFilas(filas);
+            if (!sig) return;
+            if (!porSig.has(sig)) {
+                porSig.set(sig, it);
+                orden.push(sig);
+            } else {
+                const prev = porSig.get(sig);
+                const fPrev = prev && prev.fecha ? String(prev.fecha) : '';
+                const fAct = it && it.fecha ? String(it.fecha) : '';
+                if (fAct && (!fPrev || fAct < fPrev)) porSig.set(sig, it);
+            }
+        });
+        return orden.map(sig => porSig.get(sig));
+    }
     function extraerDistribucionExcel(filas) {
         const r = { tipo: 'DIST_OC', avisos: [], columnas: [], lineas: [], variante: 'EXCEL' };
-        { const f0 = filas.slice(0, 4).map(f => (f || []).map(celda).join(' ')).join(' '), mo = /(\d{3,8}-\d{1,5}-[A-Z]{2}\d{2})/.exec(f0); if (mo) r.numeroOC = mo[1]; }
-        const iCab = filas.findIndex((f, n) => n < 15 && (f || []).some(c => /(?:MEMO|SDC)\s*(?:N\s*[°º.]?|[°º#])/i.test(celda(c))));
+        const iCab = filas.findIndex((f, n) => n < 15 && (f || []).some(c => /(?:MEMO|SDC)\s*(?:N\s*[°º.]?|[°º#])|\bSDC\s+\d/i.test(celda(c))));
+        { const f0 = filas.slice(0, Math.max(5, iCab >= 0 ? iCab + 1 : 5)).map(f => (f || []).map(celda).join(' ')).join(' '), mo = /(\d{3,8}-\d{1,5}-[A-Z]{2}\d{2})/.exec(f0); if (mo) r.numeroOC = mo[1]; }
         if (iCab < 0) { r.avisos.push('No encontré las columnas "MEMO N° …" o "SDC° …" en el Excel.'); return r; }
         const cab = filas[iCab] || [];
         const grupos = [];                       // una columna por memo/SDC+centro; si el centro trae varios CDP (columnas) se juntan
+        const RE_TIT_DESC = /^(?:descripci|productos?$|solicitado$|detalle|insumos?$|art[ií]culos?$|[ií]tem$|nombre|glosa)/i;
+        const iTit = filas.findIndex((f, n) => n >= iCab && (f || []).some(c => RE_TIT_DESC.test(celda(c))));
+        const tit0 = filas[iTit >= 0 ? iTit : iCab + 1] || [];
+        const cDesc0 = Math.max(0, tit0.findIndex(c => RE_TIT_DESC.test(celda(c))));
+        const sigFila = filas[iCab + 1] || null;
+        const subCab = (sigFila && (iTit > iCab || !celda(sigFila[cDesc0]))) ? sigFila : null;
+        let usoSubCab = false;
         cab.forEach((c, i) => {
             const t = celda(c);
-            let m = /MEMO\s*(?:N\s*[°º.]?|#)\s*(\d+)\s*(.*?)\s*(?:CDP\s*(?:N\s*[°º.]?|#)?\s*([\d\s\-–y,]+))?$/i.exec(t);
+            let m = /MEMO\s*(?:N\s*[°º.]?|#)\s*(\d+)\s*(.*?)\s*(?:CDP\s*(?:N\s*[°º.]?|[°º#])?\s*(\d+(?:\s*(?:[-–/,]|y|al?)\s*\d+)*))?$/i.exec(t);
             let centro = '', financiamiento = '', cdps = [];
             if (m) {
-                const sep = separarFinanciamientoYCentro(m[2]);
+                let medio = String(m[2] || '').replace(/^[\s\-–:]+/, '');
+                if (!m[3]) {
+                    const mc = /\bCDP\s*(?:N\s*[°º.]?|[°º#])?\s*(\d+(?:\s*(?:[-–/,]|y|al?)\s*\d+)*)/i.exec(medio);
+                    if (mc) { cdps = parsearCDPsTexto(mc[1]); medio = limpiar(medio.slice(0, mc.index) + ' ' + medio.slice(mc.index + mc[0].length)); }
+                } else {
+                    cdps = parsearCDPsTexto(m[3]);
+                }
+                const sep = separarFinanciamientoYCentro(medio);
                 centro = sep.centro; financiamiento = sep.financiamiento;
-                cdps = m[3] ? (m[3].match(/\d+/g) || []) : [];
             } else {
                 // Formato "SDC°76 CDP°4362-5319 Cesfam San Manuel (PERCAPITA)"
-                m = /SDC\s*(?:N\s*[°º.]?|[°º#])?\s*(\d+)\s*(?:CDP\s*(?:N\s*[°º.]?|[°º#])?\s*([\d\s\-–y,]+))?\s*(.*)$/i.exec(t);
+                m = /SDC\s*(?:N\s*[°º.]?|[°º#])?\s*(\d+)\s*(?:CDP\s*(?:N\s*[°º.]?|[°º#])?\s*(\d+(?:\s*(?:[-–/,]|y|al?)\s*\d+)*))?\s*(.*)$/i.exec(t);
                 if (!m) return;
-                cdps = m[2] ? (m[2].match(/\d+/g) || []) : [];
+                cdps = m[2] ? parsearCDPsTexto(m[2]) : [];
                 let resto = limpiar(m[3] || '');
                 const mFin = /\(([^)]+)\)\s*$/.exec(resto);
                 if (mFin) {
@@ -600,6 +820,27 @@
                 if (!financiamiento && sep.financiamiento) financiamiento = sep.financiamiento;
             }
             const memo = m[1];
+            // Si el MEMO tiene colspan sobre centros en la fila siguiente (ej. MEMO N° 66 -> SAR | IMAGENES), abrir una columna por centro
+            if (!centro && subCab) {
+                const esSubCentro = (txt) => txt && !/^(?:cant|total|monto|cdp|valor|precio|descripci|producto|solicitado|financiamiento|percapita|minsal|presupuesto)/i.test(txt) && !/^[\d$.,\s-]+$/.test(txt);
+                const subCols = [];
+                for (let j = i; j < cab.length; j++) {
+                    if (j > i && celda(cab[j])) break;
+                    const st = celda(subCab[j]);
+                    if (esSubCentro(st)) subCols.push({ j, st });
+                }
+                if (subCols.length >= 1) {
+                    usoSubCab = true;
+                    subCols.forEach(({ j, st }) => {
+                        const sepSub = separarFinanciamientoYCentro(st);
+                        const ct = sepSub.centro || normalizarCentro(st);
+                        let gSub = grupos.find(x => x.memo === memo && x.centro === ct);
+                        if (!gSub) { gSub = { memo, centro: ct, financiamiento: financiamiento || sepSub.financiamiento, cdps: [...cdps], idx: [], key: `${slug(ct) || 'col' + (grupos.length + 1)}-${memo}` }; grupos.push(gSub); }
+                        gSub.idx.push(j);
+                    });
+                    return;
+                }
+            }
             let g = grupos.find(x => x.memo === memo && x.centro === centro);
             if (!g) { g = { memo, centro, financiamiento, cdps: [], idx: [], key: `${slug(centro) || 'col' + (grupos.length + 1)}-${memo}` }; grupos.push(g); }
             else if (!g.financiamiento && financiamiento) g.financiamiento = financiamiento;
@@ -607,23 +848,45 @@
         });
         if (!grupos.length) { r.avisos.push('No se leyó ningún memo o SDC en el encabezado del Excel.'); return r; }
         // fila de títulos (DESCRIPCION / PRODUCTOS / SOLICITADO / PROVEEDOR / VALOR NETO / CANTIDAD…)
-        const RE_TIT_DESC = /^(?:descripci|productos?$|solicitado$|detalle|insumos?$|art[ií]culos?$|[ií]tem$|nombre)/i;
-        const iTit = filas.findIndex((f, n) => n >= iCab && (f || []).some(c => RE_TIT_DESC.test(celda(c))));
         const tit = filas[iTit >= 0 ? iTit : iCab + 1] || [];
         const esCant = (i) => /^cant/i.test(celda(tit[i])), esTot = (i) => /^(?:total|monto)$/i.test(celda(tit[i])) || /^monto$/i.test(celda(cab[i]));
         grupos.forEach(g => { g.idx = g.idx.map(i => esCant(i) ? i : (esTot(i) && esCant(i - 1)) ? i - 1 : esCant(i + 1) ? i + 1 : i); });
         const cDesc = Math.max(0, tit.findIndex(c => RE_TIT_DESC.test(celda(c))));
+        const cId = tit.findIndex(c => /^(?:id|c[oó]digo(?:\s*mp)?)$/i.test(celda(c)));
         const cProv = tit.findIndex(c => /^proveedor/i.test(celda(c)));
         let cNeto = tit.findIndex(c => /valor\s*neto|precio|neto\s*unit|v\.?\s*unit/i.test(celda(c)));
         if (cNeto < 0) cNeto = tit.findIndex((c, idx) => idx > cDesc && idx < Math.min(...grupos.map(g => g.idx[0])) && /^monto$/i.test(celda(c)));
         const cTot = tit.findIndex(c => /cantidad\s*total/i.test(celda(c)));
-        const num = (v) => typeof v === 'number' ? v : (Number(String(v == null ? '' : v).replace(/[^\d,.-]/g, '').replace(/\./g, '').replace(',', '.')) || 0);
-        const ETQ = { NETO: 'neto', IVA: 'iva', TOTAL: 'total', PRESUPUESTO: 'presupuesto', 'PRESUPUESTO POR CENTRO': 'presupuesto', SALDO: 'saldo' };
-        const pie = {}, pares = grupos.some(g => esTot(g.idx[0] + 1)), desp = pares ? 1 : 0, iPrim = Math.min(...grupos.map(g => g.idx[0]));   // formato «CANTIDAD | TOTAL/MONTO» por memo: los montos del pie están en la columna derecha
+        const num = parsearNumeroCuadro;
+        const ETQ = { NETO: 'neto', IVA: 'iva', TOTAL: 'total', 'TOTAL IVA INCLUIDO': 'total', 'TOTAL CON IVA': 'total', 'TOTAL C/IVA': 'total', PRESUPUESTO: 'presupuesto', 'PRESUPUESTO POR CENTRO': 'presupuesto', SALDO: 'saldo' };
+        const normEtq = (v) => celda(v).toUpperCase().replace(/[:.\s]+$/g, '').replace(/\s+/g, ' ');
+        const pie = {}, pares = grupos.some(g => esTot(g.idx[0] + 1)), desp = pares ? 1 : 0, iPrim = Math.min(...grupos.map(g => g.idx[0]));   /* formato «CANTIDAD | TOTAL/MONTO» por memo: los montos del pie están en la columna derecha */
+        // Fila "CDP" debajo del encabezado (entre iCab e iTit, o justo debajo de iTit): une sus números al memo de cada columna
+        const esFilaCDP = (f) => {
+            if (!f) return false;
+            const izq = f.slice(0, Math.max(1, iPrim)).map(celda).filter(Boolean);
+            return izq.some(t => /^(?:n\s*[°º.]?\s*)?cdp(?:\s*(?:n\s*[°º.]?|[°º#]))?[:.]?$/i.test(t));
+        };
+        const absorberFilaCDP = (f) => {
+            grupos.forEach(g => {
+                g.idx.forEach(i => {
+                    const raw = celda(f[i]) || (pares ? celda(f[i + 1]) : '');
+                    if (!raw) return;
+                    parsearCDPsTexto(raw).forEach(d => { if (!g.cdps.includes(d)) g.cdps.push(d); });
+                });
+            });
+        };
+        if (iTit > iCab + 1) {
+            for (let k = iCab + 1; k < iTit; k++) { if (esFilaCDP(filas[k])) absorberFilaCDP(filas[k]); }
+        }
         const provConteo = new Map();
-        for (let n = (iTit >= 0 ? iTit : iCab + 1) + 1; n < filas.length; n++) {
-            const f = filas[n] || [], d = celda(f[cDesc]), e = ETQ[celda(f[cDesc + 1]).toUpperCase()] || ETQ[d.toUpperCase()] || (!d ? ETQ[(f.slice(0, iPrim).map(x => celda(x).toUpperCase()).find(x => ETQ[x]) || '')] : undefined);
-            if (e && (!d || ETQ[d.toUpperCase()])) { pie[e] = f; continue; }
+        let enPie = false;
+        const iInicioDatos = Math.max(iTit >= 0 ? iTit : iCab + 1, usoSubCab ? iCab + 1 : iCab) + 1;
+        for (let n = iInicioDatos; n < filas.length; n++) {
+            const f = filas[n] || [];
+            if (!r.lineas.length && !enPie && esFilaCDP(f)) { absorberFilaCDP(f); continue; }
+            const d = celda(f[cDesc]), e = ETQ[normEtq(f[cDesc + 1])] || ETQ[normEtq(d)] || (!d ? ETQ[(f.slice(0, iPrim).map(normEtq).find(x => ETQ[x]) || '')] : undefined);
+            if (e && (!d || ETQ[normEtq(d)])) { pie[e] = f; enPie = true; continue; }
             const txtFila = f.map(celda).filter(Boolean).join(' ');
             if (!d && /contra\s*parte\s*t[eé]cnica|direcci[oó]n\s*de\s*despacho/i.test(txtFila)) {
                 r.notaDespacho = txtFila;
@@ -638,22 +901,37 @@
                 continue;
             }
             if (d && /^despacho\b/i.test(d) && !(cNeto >= 0 && num(f[cNeto]) > 0)) { r.notaDespacho = d; continue; }
+            if (enPie) continue;   /* al llegar a NETO/IVA/TOTAL se detiene la lectura de ítems e ignora celdas sueltas inferiores (ej. H71) */
             if (!d || (cNeto >= 0 && f[cNeto] != null && typeof f[cNeto] !== 'number' && num(f[cNeto]) === 0)) continue;
-            const id = (/^\((\d{5,9})\)/.exec(d) || [])[1] || '';
+            const idCol = (cId >= 0 && cId !== cDesc) ? ((/^(?:ID\s*[:#°º.]?\s*)?(\d{5,9})$/i.exec(celda(f[cId])) || [])[1] || '') : '';
+            const id = (/^\((\d{5,9})\)/.exec(d) || /^ID\s*[:#°º.]?\s*(\d{5,9})\b/i.exec(d) || [])[1] || idCol;
             const provFila = cProv >= 0 ? celda(f[cProv]) : '';
             if (provFila) provConteo.set(provFila, (provConteo.get(provFila) || 0) + 1);
-            const l = { id, descripcion: limpiar(d.replace(/^\(\d+\)\s*/, '')), ...(provFila ? { proveedor: provFila } : {}), valorNeto: cNeto >= 0 ? num(f[cNeto]) : 0, dist: {}, totalDeclarado: cTot >= 0 && f[cTot] != null && f[cTot] !== '' ? num(f[cTot]) : null };
+            const l = { id, descripcion: limpiar(d.replace(/^\(\d+\)\s*/, '').replace(/^ID\s*[:#°º.]?\s*\d{5,9}\s*[-–:]?\s*/i, '')), ...(provFila ? { proveedor: provFila } : {}), valorNeto: cNeto >= 0 ? num(f[cNeto]) : 0, dist: {}, totalDeclarado: cTot >= 0 && f[cTot] != null && f[cTot] !== '' ? num(f[cTot]) : null };
             grupos.forEach(g => { const q = g.idx.reduce((t, i) => t + num(f[i]), 0); if (q > 0) l.dist[g.key] = q; });
             if (Object.keys(l.dist).length || l.valorNeto) r.lineas.push(l);
         }
         if (provConteo.size) r.proveedor = [...provConteo.entries()].sort((a, b) => b[1] - a[1])[0][0];
         r.columnas = grupos.map(g => { const c = { memo: g.memo, centro: g.centro, financiamiento: g.financiamiento || '', cdps: g.cdps, cdp: g.cdps.join('-'), key: g.key }; Object.keys(ETQ).forEach(k => { const v = pie[ETQ[k]]; if (v) c[ETQ[k]] = Math.round(g.idx.reduce((t, i) => t + num(v[i + desp]), 0)); }); return c; });
+        const totalesLeidos = new Map();
+        r.columnas.forEach(c => { if (c.total) totalesLeidos.set(c.key, c.total); });
+        if (pie.total) {
+            const ultCol = Math.max(...grupos.flatMap(g => g.idx)) + desp;
+            for (let j = ultCol + 1; j < pie.total.length; j++) {
+                const tg = Math.round(num(pie.total[j]));
+                if (tg > 0) { r.totalGeneral = tg; break; }
+            }
+        }
         cuadrarTotales(r);
         if (!r.lineas.length) r.avisos.push('No se detectaron productos en el Excel.');
         r.lineas.forEach(l => { const sm = Object.values(l.dist).reduce((t, x) => t + x, 0); if (l.totalDeclarado != null && sm !== l.totalDeclarado) r.avisos.push(`"${l.descripcion.slice(0, 40)}": las columnas suman ${sm} y el cuadro indica ${l.totalDeclarado}.`); });
         r.columnas.forEach(c => {
             const calc = r.lineas.reduce((t, l) => t + (l.dist[c.key] || 0) * l.valorNeto, 0);
-            if (c.neto && calc && Math.abs(calc - c.neto) > 1) r.avisos.push(`Memo ${c.memo} ${c.centro}: cantidades × precio = ${calc.toLocaleString('es-CL')} y el cuadro indica neto ${c.neto.toLocaleString('es-CL')}.`);
+            const totCalc = Math.round(calc * 1.19);
+            const totCuadro = totalesLeidos.get(c.key) || c.total || 0;
+            if (c.neto && calc && Math.abs(calc - c.neto) > 1) r.avisos.push(`Memo ${c.memo} ${c.centro}: cantidades × precio = ${Math.round(calc).toLocaleString('es-CL')} y el cuadro indica neto ${c.neto.toLocaleString('es-CL')}.`);
+            if (totCuadro && calc > 0 && Math.abs(totCalc - totCuadro) > 2) r.avisos.push(`Memo ${c.memo} ${c.centro}: cantidades × precio + 19% IVA = ${totCalc.toLocaleString('es-CL')} y el cuadro indica total ${totCuadro.toLocaleString('es-CL')}.`);
+            if (!c.neto && calc > 0 && totCuadro) { c.neto = Math.round(calc); c.iva = Math.round(calc * 0.19); }
             if (!c.cdp) r.avisos.push(`Memo ${c.memo} ${c.centro}: no se leyó el CDP.`);
         });
         return r;
@@ -2533,6 +2811,6 @@
         return { tipo: 'TDR_OC', modo, paginas, textoLen: texto.length, datos, avisos };
     }
 
-    window.SAR_Lector = { cargarPdfJs, cargarTesseract, leerHoja, extraerDistribucionExcel, extraerOCExcel, esExcel, esImagen, leer, leerArchivo, leerDistribucion, leerTDR, leerOCEscaneada, leerConOCRBrowser, itemsDeTesseract, normalizarOCEscaneada, separarFinanciamientoYCentro, esOCGenerica, parsearSublineaEnsus, folioDesdeNombreArchivo, contarRuidoOCR, limpiarDescripcionOCR, guiaConTextoConfiable, puntajeGuia, fusionarGuiasOCR, reconoceGuiaEnsus, extraerGuiaEnsus, reconoceGuiaSII, extraerGuiaSII, consolidarGuiasEnOC, reconoceOC_OCR, extraerOC_OCR, reconoceFacturaReutter, extraerFacturaReutter, reconoceFacturaSII, extraerFacturaSII, paginaConContenido, paginasDeArchivo, canvasesDeArchivo, montoOCR, fechaFlexibleISO, extraerDistribucion, extraerDistribucionB, unirDistribucion, detectar, extraerOC, extraerCorreo, reglaMultas, lineas, LECTORES };
+    window.SAR_Lector = { cargarPdfJs, cargarTesseract, leerHoja, extraerDistribucionExcel, extraerOCExcel, filasDesdeTabla, deduplicarTablas, firmaTablaFilas, parsearNumeroCuadro, parsearCDPsTexto, esExcel, esImagen, leer, leerArchivo, leerDistribucion, leerTDR, leerOCEscaneada, leerConOCRBrowser, itemsDeTesseract, normalizarOCEscaneada, separarFinanciamientoYCentro, esOCGenerica, parsearSublineaEnsus, folioDesdeNombreArchivo, contarRuidoOCR, limpiarDescripcionOCR, guiaConTextoConfiable, puntajeGuia, fusionarGuiasOCR, reconoceGuiaEnsus, extraerGuiaEnsus, reconoceGuiaSII, extraerGuiaSII, consolidarGuiasEnOC, reconoceOC_OCR, extraerOC_OCR, reconoceFacturaReutter, extraerFacturaReutter, reconoceFacturaSII, extraerFacturaSII, paginaConContenido, paginasDeArchivo, canvasesDeArchivo, montoOCR, fechaFlexibleISO, extraerDistribucion, extraerDistribucionB, unirDistribucion, detectar, extraerOC, extraerCorreo, reglaMultas, lineas, LECTORES };
     if (typeof module !== 'undefined') module.exports = window.SAR_Lector;
 })(typeof window !== 'undefined' ? window : globalThis, typeof document !== 'undefined' ? document : {});

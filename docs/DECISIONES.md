@@ -3069,6 +3069,13 @@ Pedido del usuario (12-12): descargar el contable y el disponible en Excel, mand
   - **Código de producto (no BUL) sin filtro (`resolverOrigenProductoCodigo`):** usa la bodega si el stock está en una sola o pregunta si está en varias.
   - **Sin conexión y etiquetado:** cada línea encolada en `SAR_Cola` lleva su propio `desde`; `prepararLineasBultosTraspaso` y `etiquetarTransferencia` preservan el origen real de cada línea.
 - **Manual y pruebas:** actualizada la guía `etiqueta-lpn-traspasos` en `manual/guias.js`; nueva suite `tests/transferencia-origen-etiqueta.js` sobre Firestore en memoria (`fsmem.js`) cubriendo 3 cajas de 3 bodegas en 1 `TRA`, caja fuera del filtro, desfase etiqueta vs stock, lote en 2 bodegas, caja ya en destino y destino cambiado después, mezcla pistola+mano, código de producto sin filtro, reintento idempotente, cola sin conexión multi-origen y bulto en tránsito. Sin regresiones en `tests/lector.js`, `tests/confirmar-lote.js`, `tests/cuadre-stock.js` ni `tests/recepcion-e2e.js`. Sin cambios en `firestore.rules`, índices ni diseño de etiquetas.
+- **Endurecimiento tras revisión (`traspaso-bodegas.js`):**
+  - `construirIdMovTraspaso` usa el id completo de la ficha (sin `.slice(0, 120)`), evitando colisiones entre IDs largos que solo difieren al final (`talla-s` vs `talla-m`, `base` vs `base__2`).
+  - `consultarFichasProducto` y `consultarFichasPorCodigo` ya no silencian errores de red ni guardan fallos o resultados vacíos en caché: ante fallo sin ficha, avisan «No pude leer el stock. Revisa la conexión y pistolea de nuevo».
+  - Reintento seguro: las entradas fallidas guardan `{ folio, idMov, huella }` (`intentoPrevio`) y los reutilizan **solo** si la línea no cambió; si cambia cantidad/destino/lotes/cajas o se pistolea de nuevo tras un traspaso exitoso, se usa folio e `idMov` nuevos.
+  - Ficha unida (`fusionadoEn`): `consultarFichasProducto` y `consultarFichasPorCodigo` siguen la cadena mediante `SAR_Fusion.seguir` hasta la ficha vigente antes de declarar sin stock.
+  - Stock reservado: `infoReservaFicha` aplica la misma cuenta que `validarContraReserva` (`SAR_Reservas.validarConsumoContraReserva`), topea el máximo movible y muestra el aviso de reserva directamente en la fila y en la tabla manual.
+  - Re-lectura de caja ya llena sin `caja`: se etiqueta en la lista como «Sin etiqueta» (y `sinEtiqueta` en `agruparPorOrigen`) en vez de «Manual».
 
 
 

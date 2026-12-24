@@ -236,6 +236,169 @@ async function p(nombre, fn) {
     assert.strictEqual(await stockTotal(), antes, 'stock total invariante al aplicar cola offline multi-origen');
   });
 
+  // ---------------- Revisión 4.422: puntos 1 a 6 ----------------
+  await p('8. (Rev #1) IDs largos (>104 letras) que solo difieren al final: idMov únicos en una misma transacción y en lotes distintos (tam 1)', async () => {
+    const prefijo = 'tras_guante-de-procedimiento-nitrilo-libre-de-polvo-caja-por-100-unidades-bodega-central-sar-melipilla-';
+    assert.ok(prefijo.length >= 100, 'prefijo >= 100 letras');
+    const idsTx = [prefijo + 'talla-s', prefijo + 'talla-m', prefijo + 'talla-s__2'];
+    const idsLote = [prefijo + 'lote-a', prefijo + 'lote-b', prefijo + 'lote-a__2'];
+    for (let i = 0; i < idsTx.length; i++) {
+      await setDoc(doc(db, 'Insumos', idsTx[i]), { name: 'GUANTE LARGO TX ' + i, codigoSAR: 'SAR-00910' + i, location: 'Bodega Central', quantity: 20, batches: [{ batch: 'LT' + i, quantity: 20, expirationDate: '2028-05' }] });
+    }
+    for (let i = 0; i < idsLote.length; i++) {
+      await setDoc(doc(db, 'Insumos', idsLote[i]), { name: 'GUANTE LARGO LOTE ' + i, codigoSAR: 'SAR-00920' + i, location: 'Bodega Central', quantity: 15, batches: [{ batch: 'LB' + i, quantity: 15, expirationDate: '2028-06' }] });
+    }
+    const antes = await stockTotal();
+
+    // (a) Tres IDs largos en la MISMA transacción
+    const entTx = idsTx.map((id, i) => ({ id, desde: 'Bodega Central', nombre: 'GUANTE LARGO TX ' + i, clave: `LT${i}|2028-05`, lote: 'LT' + i, qty: 10, caja: null }));
+    const fol1 = 'TRA-2026-09801';
+    const { lineas: linTx } = T.armarLineasTransferencia(entTx, 'Bodega CAM', 'IDs largos misma tx', fol1);
+    const idMovs1 = linTx.map(l => l.marca.idMov);
+    assert.strictEqual(new Set(idMovs1).size, 3, 'los 3 idMov deben ser estrictamente distintos: ' + JSON.stringify(idMovs1));
+    assert.ok(idMovs1.every(x => x.length > 120), 'no debe cortar idMov en 120 caracteres');
+    const rs1 = await T.moverVarios(linTx);
+    assert.ok(rs1.every(r => r.ok), 'las 3 fichas largas se mueven en la misma transacción');
+    for (const id of idsTx) assert.strictEqual((await ver('Insumos', id)).quantity, 10, id + ' debe quedar con 10');
+    const hs1 = (await histAll()).filter(h => h.document === fol1);
+    assert.strictEqual(hs1.length, 3, 'debe dejar 3 registros distintos en Historial_Movimientos (sin pisarse)');
+    assert.strictEqual(await stockTotal(), antes, 'stock total invariante tras 3 IDs largos en 1 tx');
+
+    // (b) Tres IDs largos en lotes distintos (tam: 1)
+    const entLote = idsLote.map((id, i) => ({ id, desde: 'Bodega Central', nombre: 'GUANTE LARGO LOTE ' + i, clave: `LB${i}|2028-06`, lote: 'LB' + i, qty: 5, caja: null }));
+    const fol2 = 'TRA-2026-09802';
+    const { lineas: linLote } = T.armarLineasTransferencia(entLote, 'Bodega Transitoria', 'IDs largos tam 1', fol2);
+    assert.strictEqual(new Set(linLote.map(l => l.marca.idMov)).size, 3, 'los 3 idMov para tam:1 deben ser distintos');
+    const rs2 = await T.moverVarios(linLote, { tam: 1 });
+    assert.ok(rs2.every(r => r.ok), 'las 3 fichas largas se mueven con tam:1');
+    for (const id of idsLote) assert.strictEqual((await ver('Insumos', id)).quantity, 10, id + ' debe quedar con 10');
+    const hs2 = (await histAll()).filter(h => h.document === fol2);
+    assert.strictEqual(hs2.length, 3, 'debe dejar 3 registros distintos en Historial_Movimientos con tam:1');
+    assert.strictEqual(await stockTotal(), antes, 'stock total invariante tras 3 IDs largos con tam:1');
+  });
+
+  await p('9. (Rev #2) Error de red en consultarFichasProducto y consultarFichasPorCodigo: avisa error de conexión, NO dice sin stock y NO guarda en caché', async () => {
+    T.limpiarCaches();
+    await setDoc(doc(db, 'Insumos', 'net-1'), { name: 'MASCARILLA N95 RED', codigoSAR: 'SAR-009301', location: 'Bodega CAM', quantity: 25, batches: [{ batch: 'LN95', quantity: 25, expirationDate: '2028-03' }] });
+    const bulto = { folio: 'BUL-2026-099301', insumoId: 'net-1', nombre: 'MASCARILLA N95 RED', codigoSAR: 'SAR-009301', lote: 'LN95', bodegaActual: 'Bodega Central' };
+
+    const origGetDoc = F.getDoc, origGetDocs = F.getDocs;
+    F.getDoc = async () => { throw Object.assign(new Error('network unavailable'), { code: 'unavailable' }); };
+    F.getDocs = async () => { throw Object.assign(new Error('network unavailable'), { code: 'unavailable' }); };
+    let errProd = null, errCod = null;
+    try { await T.consultarFichasProducto(bulto); } catch (e) { errProd = e; }
+    try { await T.consultarFichasPorCodigo('SAR-009301'); } catch (e) { errCod = e; }
+    F.getDoc = origGetDoc; F.getDocs = origGetDocs;
+
+    assert.ok(errProd && /No pude leer el stock/i.test(errProd.message) && !/Sin stock/i.test(errProd.message), 'consultarFichasProducto debe avisar error de conexión: ' + (errProd && errProd.message));
+    assert.ok(errCod && /No pude leer el stock/i.test(errCod.message) && !/Sin stock/i.test(errCod.message), 'consultarFichasPorCodigo debe avisar error de conexión: ' + (errCod && errCod.message));
+
+    // Al volver la red, la MISMA consulta sin limpiar caché debe encontrar el stock real (no se cacheó el fallo)
+    const fichasOk = await T.consultarFichasProducto(bulto);
+    const resOk = T.resolverOrigenDesdeFichas(bulto, fichasOk, {});
+    assert.strictEqual(resOk.ok, true, 'al volver la red debe encontrar el stock real sin estar contaminado por caché');
+    assert.strictEqual(resOk.origen, 'Bodega CAM');
+
+    // Resultado vacío tampoco se cachea: si el stock entra después, la siguiente consulta lo ve
+    const bultoNuevo = { folio: 'BUL-2026-099302', nombre: 'INSUMO RECIEN LLEGADO', codigoSAR: 'SAR-009302', lote: 'LR1', bodegaActual: 'Bodega Central' };
+    const vacio = await T.consultarFichasProducto(bultoNuevo);
+    assert.strictEqual(vacio.length, 0);
+    await setDoc(doc(db, 'Insumos', 'net-2'), { name: 'INSUMO RECIEN LLEGADO', codigoSAR: 'SAR-009302', location: 'Bodega Central', quantity: 12, batches: [{ batch: 'LR1', quantity: 12, expirationDate: '2028-04' }] });
+    const ahoraSi = await T.consultarFichasProducto(bultoNuevo);
+    assert.strictEqual(ahoraSi.length, 1, 'un resultado vacío no se debe guardar en caché');
+  });
+
+  await p('10. (Rev #3) Reintento seguro reutiliza folio+idMov solo si la línea no cambió; cambio de cantidad/destino usa idMov nuevo; pistoleo posterior tras éxito sí mueve', async () => {
+    await setDoc(doc(db, 'Insumos', 'ret-1'), { name: 'JERINGA 5 ML REINTENTO', codigoSAR: 'SAR-009401', location: 'Bodega Central', quantity: 50, batches: [{ batch: 'LRET', quantity: 50, expirationDate: '2028-07' }] });
+    const base = { id: 'ret-1', desde: 'Bodega Central', nombre: 'JERINGA 5 ML REINTENTO', clave: 'LRET|2028-07', lote: 'LRET', qty: 10, caja: null };
+
+    // Intento 1: arma con TRA-A y guarda intentoPrevio (como si hubiera fallado la red)
+    const folA = 'TRA-2026-09901';
+    const { lineas: l1 } = T.armarLineasTransferencia([base], 'Bodega CAM', '', folA);
+    assert.strictEqual(l1[0].reusado, false);
+    const intentoPrevio = { folio: folA, idMov: l1[0].marca.idMov, huella: l1[0].huella };
+
+    // Caso A: el servidor SÍ alcanzó a aplicar el intento 1; al reintentar SIN cambios reusa folio+idMov -> detecta yaHecho y NO duplica
+    const r1 = await T.moverVarios(l1);
+    assert.ok(r1[0].ok);
+    assert.strictEqual((await ver('Insumos', 'ret-1')).quantity, 40);
+    const { lineas: lRetry } = T.armarLineasTransferencia([{ ...base, intentoPrevio }], 'Bodega CAM', '', 'TRA-2026-09902');
+    assert.strictEqual(lRetry[0].reusado, true, 'sin cambios debe reusar intentoPrevio');
+    assert.strictEqual(lRetry[0].marca.folio, folA);
+    assert.strictEqual(lRetry[0].marca.idMov, l1[0].marca.idMov);
+    const rRetry = await T.moverVarios(lRetry);
+    assert.ok(!rRetry[0].ok && rRetry[0].error && rRetry[0].error.ya, 'reintento sin cambios debe detectar yaHecho y no mover dos veces');
+    assert.strictEqual((await ver('Insumos', 'ret-1')).quantity, 40);
+
+    // Caso B: si la persona cambió la cantidad (10 -> 15) o el destino, NO reusa idMov y genera uno nuevo
+    const { lineas: lCambioQty } = T.armarLineasTransferencia([{ ...base, qty: 15, intentoPrevio }], 'Bodega CAM', '', 'TRA-2026-09903');
+    assert.strictEqual(lCambioQty[0].reusado, false, 'si cambió la cantidad no debe reusar idMov');
+    assert.notStrictEqual(lCambioQty[0].marca.idMov, l1[0].marca.idMov);
+    const { lineas: lCambioDest } = T.armarLineasTransferencia([{ ...base, intentoPrevio }], 'Bodega Transitoria', '', 'TRA-2026-09904');
+    assert.strictEqual(lCambioDest[0].reusado, false, 'si cambió el destino no debe reusar idMov');
+
+    // Caso C: pistolear más del MISMO producto DESPUÉS de una transferencia exitosa (nuevo folioOp, sin intentoPrevio) SÍ mueve de verdad
+    const { lineas: lNueva } = T.armarLineasTransferencia([{ ...base, qty: 10 }], 'Bodega CAM', '', 'TRA-2026-09905');
+    assert.strictEqual(lNueva[0].reusado, false);
+    assert.notStrictEqual(lNueva[0].marca.idMov, l1[0].marca.idMov);
+    const rNueva = await T.moverVarios(lNueva);
+    assert.ok(rNueva[0].ok, 'nueva transferencia del mismo producto tras una exitosa debe moverse de verdad');
+    assert.strictEqual((await ver('Insumos', 'ret-1')).quantity, 30, 'stock debe bajar de 40 a 30');
+  });
+
+  await p('11. (Rev #4) Etiqueta que apunta a una ficha unida (fusionadoEn): sigue la cadena con SAR_Fusion.seguir hasta la ficha vigente', async () => {
+    T.limpiarCaches();
+    require(R + 'fusion-segura.js');
+    assert.ok(window.SAR_Fusion && typeof window.SAR_Fusion.seguir === 'function', 'SAR_Fusion.seguir disponible');
+    // Cadena de 2 saltos: vieja-na -> intermedia -> vigente-sar (incluso cambió el nombre al oficial)
+    await setDoc(doc(db, 'Insumos', 'fus-vieja'), { name: 'APOSITO #N/A VIEJO', codigoSAR: '#N/A', location: 'Bodega Central', quantity: 0, estado: 'FUSIONADO', fusionadoEn: 'fus-inter' });
+    await setDoc(doc(db, 'Insumos', 'fus-inter'), { name: 'APOSITO INTERMEDIO', codigoSAR: '#N/A', location: 'Bodega Central', quantity: 0, estado: 'FUSIONADO', fusionadoEn: 'fus-vigente' });
+    await setDoc(doc(db, 'Insumos', 'fus-vigente'), { name: 'APOSITO ESTERIL OFICIAL 10X10', codigoSAR: 'SAR-009501', location: 'Bodega CAM', quantity: 35, batches: [{ batch: 'LFUS', quantity: 35, expirationDate: '2028-09' }] });
+
+    const bultoViejo = { folio: 'BUL-2026-099501', insumoId: 'fus-vieja', nombre: 'APOSITO #N/A VIEJO', codigoSAR: '#N/A', lote: 'LFUS', bodegaActual: 'Bodega Central' };
+    const fichas = await T.consultarFichasProducto(bultoViejo);
+    const res = T.resolverOrigenDesdeFichas(bultoViejo, fichas, { destinoActual: 'Bodega Transitoria' });
+    assert.strictEqual(res.ok, true, 'debe seguir fusionadoEn y hallar la ficha vigente: ' + JSON.stringify(res));
+    assert.strictEqual(res.ficha.id, 'fus-vigente');
+    assert.strictEqual(res.origen, 'Bodega CAM');
+    assert.strictEqual(res.libre, 35);
+    assert.strictEqual(res.aviso, 'La etiqueta decía Bodega Central; el stock está en Bodega CAM');
+  });
+
+  await p('12. (Rev #5 y #6) Stock reservado usa la misma cuenta que validarContraReserva y avisa en fila; re-lectura sin caja se separa como Sin etiqueta', () => {
+    require(R + 'reservas-inventario.js');
+    // (a) Bloqueo total por reserva (quantity: 0, reservado: 15, lotes aún listan 15)
+    const fBloq = { id: 'res-bloq', d: { name: 'SUERO RESERVADO', codigoSAR: 'SAR-009601', location: 'Bodega Central', quantity: 0, reservado: 15, reservas: { 'AE-2026-0501': 15 }, sobregiro: 0, batches: [{ batch: 'LRB', quantity: 15 }] } };
+    const rBloq = T.resolverOrigenDesdeFichas({ folio: 'BUL-R1', insumoId: 'res-bloq', nombre: 'SUERO RESERVADO', lote: 'LRB', bodegaActual: 'Bodega Central' }, [fBloq], { destinoActual: 'Bodega CAM' });
+    assert.strictEqual(rBloq.ok, false);
+    assert.strictEqual(rBloq.estado, 'reservado');
+    assert.ok(/15 u\. reservadas/.test(rBloq.mensaje) && /AE-2026-0501/.test(rBloq.mensaje), 'debe avisar reserva y folio: ' + rBloq.mensaje);
+
+    const rCodBloq = T.resolverOrigenProductoCodigo('SAR-009601', [fBloq], { destinoActual: 'Bodega CAM' });
+    assert.strictEqual(rCodBloq.ok, false);
+    assert.strictEqual(rCodBloq.estado, 'reservado');
+
+    // (b) Reserva parcial: quantity 10, reservado 20, lote con 30 -> libre tope 10 (misma cuenta que validarContraReserva)
+    const fParc = { id: 'res-parc', d: { name: 'GUANTE PARCIAL', codigoSAR: 'SAR-009602', location: 'Bodega Central', quantity: 10, reservado: 20, reservas: { 'AE-2026-0502': 20 }, sobregiro: 0, batches: [{ batch: 'LRP', quantity: 30 }] } };
+    const infoR = T.infoReservaFicha(fParc.d);
+    assert.strictEqual(infoR.disponible, 10);
+    assert.strictEqual(infoR.reservado, 20);
+    const rParc = T.resolverOrigenDesdeFichas({ folio: 'BUL-R2', insumoId: 'res-parc', nombre: 'GUANTE PARCIAL', lote: 'LRP', bodegaActual: 'Bodega Central' }, [fParc], { destinoActual: 'Bodega CAM' });
+    assert.strictEqual(rParc.ok, true);
+    assert.strictEqual(rParc.libre, 10, 'no puede ofrecer más de las 10 u. disponibles');
+    assert.ok(/20 u\. reservadas/.test(rParc.avisoReserva) && /AE-2026-0502/.test(rParc.avisoReserva), 'debe traer avisoReserva para la fila');
+
+    // (c) Punto 6: agruparPorOrigen separa caja vs lector sin etiqueta vs manual
+    const gr = T.agruparPorOrigen([
+      { id: 'x1', desde: 'Bodega Central', nombre: 'A', qty: 10, caja: { folio: 'BUL-1', qty: 10 }, origenEntrada: 'lector' },
+      { id: 'x2', desde: 'Bodega Central', nombre: 'A', qty: 5, caja: null, origenEntrada: 'lector' },
+      { id: 'x3', desde: 'Bodega Central', nombre: 'B', qty: 3, caja: null, origenEntrada: 'manual' }
+    ], 'Bodega CAM');
+    assert.strictEqual(gr[0].cajas, 1);
+    assert.strictEqual(gr[0].sinEtiqueta, 1, 're-lectura de caja llena sin caja se cuenta como sinEtiqueta');
+    assert.strictEqual(gr[0].manuales, 1, 'agregado de lista se cuenta como manual');
+  });
+
   console.log(`\n${ok} ok, ${fail} con falla`);
   process.exit(fail ? 1 : 0);
 })();

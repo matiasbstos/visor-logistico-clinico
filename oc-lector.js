@@ -465,7 +465,9 @@
             || new RegExp('por\\s+cada\\s+d[ií]a(?:[^%.;\\n]|\\.(?=\\d)){0,140}?' + N + cola, 'i').exec(sec);
         if (!d || !(n(d[1]) > 0 && n(d[1]) <= 20)) return null;
         const r = { pct: n(d[1]), pctTxt: d[1], habiles: !/corrid/i.test(d[0]), topeDias: 0, topePct: 0, parcialPct: 0, base: /neto/i.test(d[0]) ? 'neto' : '', descargosDias: 0, pagoDias: 0, texto: '' };
-        const td = /tope\s+(?:m[aá]ximo\s+)?(?:de\s+)?(\d{1,3})\s+d[ií]as/i.exec(d[0]); if (td) r.topeDias = Number(td[1]);
+        const td = /(?:tope(?:\s+m[aá]ximo)?(?:\s+de)?|m[aá]ximo(?:\s+de)?|hasta(?:\s+un\s+(?:tope|m[aá]ximo)\s+de)?)\s+(\d{1,3})\s*(?:\([^)]*\)\s*)?d[ií]as(?:\s+(?:h[aá]biles|corridos))?/i.exec(d[0])
+            || /(?:tope(?:\s+m[aá]ximo)?(?:\s+de)?|m[aá]ximo(?:\s+de)?)\s+(\d{1,3})\s*(?:\([^)]*\)\s*)?d[ií]as(?:\s+(?:h[aá]biles|corridos))?(?:\s+de\s+atraso)?/i.exec(sec.slice(d.index, d.index + 320));
+        if (td) r.topeDias = Number(td[1]);
         const resto = sec.slice(0, d.index) + ' '.repeat(d[0].length) + sec.slice(d.index + d[0].length);
         const tp = /(?:no\s+podr[aá]n?\s+exceder|tope(?:\s+m[aá]ximo)?|m[aá]ximo)[^%\n]{0,70}?(\d+(?:[.,]\d+)?)\s*%(?:[^.\n]|\.(?=\w\.?)){0,75}/i.exec(resto) || /(?:tope(?:\s+m[aá]ximo)?|m[aá]ximo)[^%\n]{0,40}?(\d+(?:[.,]\d+)?)\s*%/i.exec(d[0]); if (tp) r.topePct = n(tp[1]);
         const pa = /entregas?\s+parcial[^%\n]{0,120}?(\d+(?:[.,]\d+)?)\s*%/i.exec(sec) || /(\d+(?:[.,]\d+)?)\s*%[^%\n]{0,80}entregas?\s+parcial/i.exec(sec); if (pa) r.parcialPct = n(pa[1]);
@@ -604,7 +606,7 @@
         }
 
         const regla = reglaMultas(t);
-        if (regla) { out.multas = regla.texto; origenes.multas = regla.texto; out.multaRegla = regla; out.multaPct = regla.pctTxt + '%'; delete regla.pctTxt; if (regla.topePct) out.multaTope = regla.topePct + '%'; }
+        if (regla) { out.multas = regla.texto; origenes.multas = regla.texto; out.multaRegla = regla; out.multaPct = regla.pctTxt + '%'; delete regla.pctTxt; if (regla.topePct) out.multaTope = regla.topePct + '%'; if (regla.topeDias) out.multaTopeDias = regla.topeDias; }
         else {
             const mMul = /(?:multas?|sanci[oó]n(?:es)?\s+por\s+atraso|penalidad(?:es)?)[^.\n]{0,220}?(?:\d+(?:[.,]\d+)?\s*%|\b(?:utm|uf)\b|por\s+cada\s+d[ií]a|tope\s+(?:m[aá]ximo)?|atraso|incumplimiento)(?:[^.\n]|\.(?=\d)){0,220}/i.exec(t);
             if (mMul) {

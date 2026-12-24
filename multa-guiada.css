@@ -531,13 +531,13 @@
   color: #1A3668;
 }
 
-/* Sub-bloques en Paso 3 (Acta e informe) */
+/* Sub-bloques en Paso 3 (una sola tarea activa; lo hecho y lo que viene en una línea) */
 .mg-sub {
   padding: 16px;
   border: 1px solid #D3DCEA;
   border-radius: 14px 14px 14px 0;
   background: #F8FAFD;
-  margin-top: 14px;
+  margin-top: 12px;
 }
 
 .mg-sub__cab {
@@ -546,6 +546,53 @@
   align-items: center;
   justify-content: space-between;
   gap: 8px;
+}
+
+.mg-linea-paso {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px 12px;
+  min-height: 44px;
+  padding: 8px 14px;
+  border: 1px solid #D3DCEA;
+  border-radius: 12px 12px 12px 0;
+  margin-top: 10px;
+  font-size: 16px;
+}
+
+.mg-linea-paso--hecho {
+  background: #EFF7E3;
+  border-color: #B7DC82;
+  color: #1E3A08;
+}
+
+.mg-linea-paso--pend {
+  background: #F4F6FA;
+  border-color: #DCE3EF;
+  color: #5A677D;
+}
+
+.mg-dir-box {
+  margin: 12px 0;
+  padding: 14px;
+  background: #FFF6DC;
+  border: 1px solid #E8CF84;
+  border-radius: 14px 14px 14px 0;
+  color: #4D3200;
+}
+
+.mg-dir-box p {
+  margin: 0 0 10px;
+  color: inherit;
+}
+
+.mg-dir-form {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: flex-end;
+  gap: 10px;
 }
 
 .mg-tag {

@@ -1,8 +1,10 @@
 /* ==========================================================================
    PANTALLA GUIADA DE MULTA EN 6 PASOS (v21.380, DECISIONES 4.419)
    Pantalla completa dentro de la ficha de la orden, con «Volver a la orden».
-   - Una sola tarea por pantalla; el Visor busca en documentos, correos y Mercado Público.
-   - Nunca envía correos (solo «Copiar correo»); reconoce correos enviados/recibidos en bitácora.
+   - Una sola tarea por pantalla (incluido Paso 3: una sub-tarea activa a la vez).
+   - Destinatarios desde el directorio del Visor (Config_Correo/principal + Proveedores);
+     si falta uno, lo pide una sola vez y desactiva «Copiar correo» mientras haya «[completar».
+   - Principio conservador: ante cualquier duda, negación o pregunta, muestra «Léelo tú» sin avanzar.
    - Solo un administrador escribe, siempre dentro de una transacción y sin pisar lo hecho a mano.
    ========================================================================== */
 (function (window, document) {
@@ -15,9 +17,18 @@
     const hoyISO = () => { const d = new Date(); return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`; };
     const MI = () => window.SAR_MultaInvestiga;
     const S = () => window.SAR_SeguimientoOC;
+    const fs = () => window.firebaseFirestore;
+    const db = () => window.firebaseDb;
 
     const estadoPorOrden = new Map();
     const DIEZ_MIN = 10 * 60 * 1000;
+    let dirCache = null;
+
+    function normRut(raw) {
+        const s = String(raw || '').toUpperCase().replace(/[^0-9K]/g, '');
+        if (s.length < 7 || s.length > 10) return '';
+        return s.slice(0, -1).replace(/^0+/, '') + '-' + s.slice(-1);
+    }
 
     function getEstado(ocId) {
         if (!estadoPorOrden.has(ocId)) {
@@ -28,22 +39,78 @@
                 investigacion: null,
                 correosOC: [],
                 ultimaRevCorreoMs: 0,
-                manualAbierto: ''
+                manualAbierto: '',
+                destinatarios: {}
             });
         }
         return estadoPorOrden.get(ocId);
     }
 
-    /** Lee adjuntos de correo y archivos de la orden reutilizando SAR_Bitacora y SAR_Lector.leerTDR. */
+    /** Carga los contactos del directorio ya existente en el Visor (Config_Correo/principal + Proveedores). */
+    async function cargarDirectorio(oc, forzar) {
+        const out = dirCache && !forzar ? { ...dirCache } : {};
+        const f = fs(), D = db();
+        if (f && D && (!dirCache || forzar)) {
+            try {
+                const sn = await f.getDoc(f.doc(f.collection(D, 'Config_Correo'), 'principal'));
+                if (sn && sn.exists()) {
+                    const md = (sn.data() || {}).multaDestinatarios || {};
+                    Object.keys(md).forEach(k => { if (md[k]) out[k] = String(md[k]).trim(); });
+                }
+            } catch (e) { /* sin permiso o sin red */ }
+            dirCache = { ...out };
+        }
+        /* Correo del proveedor desde el directorio Proveedores/{rut} si no viene en la ficha de la orden */
+        const provFicha = (oc && oc.datos && oc.datos.proveedorCorreo) || (oc && oc.proveedorCorreo) || '';
+        if (provFicha) {
+            out.proveedor = provFicha;
+        } else if (f && D && oc && oc.rutProveedor) {
+            const rutId = normRut(oc.rutProveedor);
+            if (rutId) {
+                try {
+                    const sp = await f.getDoc(f.doc(f.collection(D, 'Proveedores'), rutId));
+                    if (sp && sp.exists()) {
+                        const d = sp.data() || {};
+                        const c1 = (Array.isArray(d.correos) && d.correos[0]) || (Array.isArray(d.contactos) && d.contactos[0] && d.contactos[0].correo) || '';
+                        if (c1) out.proveedor = String(c1).trim();
+                    }
+                } catch (e) { /* sin lectura de Proveedores */ }
+            }
+        }
+        return out;
+    }
+
+    /** Guarda un contacto faltante una sola vez en el directorio (Config_Correo/principal.multaDestinatarios o ficha OC). */
+    async function guardarContactoDirectorio(rolClave, correo, oc, ctx) {
+        const c = String(correo || '').trim().toLowerCase();
+        if (!MI().emailValido(c)) throw new Error('Escribe un correo electrónico válido.');
+        if (rolClave === 'proveedor') {
+            await ctx.registrar((fresca) => ({
+                datos: { ...((fresca && fresca.datos) || {}), proveedorCorreo: c }
+            }), `Correo del proveedor guardado en la orden (${c}).`);
+            return c;
+        }
+        const f = fs(), D = db();
+        if (!f || !D) throw new Error('No hay conexión con la base de datos.');
+        const actual = { ...(dirCache || {}), [rolClave]: c };
+        await f.setDoc(f.doc(f.collection(D, 'Config_Correo'), 'principal'), {
+            multaDestinatarios: actual,
+            actualizadoEn: f.serverTimestamp()
+        }, { merge: true });
+        dirCache = actual;
+        return c;
+    }
+
+    /** Lee adjuntos de correo, archivos de la orden, Mercado Público y directorio reutilizando los módulos existentes. */
     async function cargarInvestigacion(oc, ctx, est) {
         if (!MI()) return;
         est.investigando = true;
         try {
+            est.destinatarios = await cargarDirectorio(oc, false);
             const B = window.SAR_Bitacora;
             const MP = window.SAR_MercadoPublico;
             const L = window.SAR_Lector;
 
-            /* 1) Bitácora: si pasaron > 10 min desde la última revisión, pide una revisión nueva (actualizarDatosCache). */
             let datosBit = null;
             if (B) {
                 const ahora = Date.now();
@@ -62,19 +129,17 @@
                 : [];
             est.correosOC = evs;
 
-            /* 2) Mercado Público para fecha de aceptación (si falla, se informa y se continúa sin bloquear). */
             let resMP = null;
             if (MP && typeof MP.consultar === 'function' && oc.numeroOC) {
                 resMP = await MP.consultar(oc.numeroOC, false).catch(e => ({ ok: false, error: String((e && e.message) || e), datos: null }));
             }
 
-            /* 3) Documentos de la orden (archivos subidos) y adjuntos de correo (TDR y cotizaciones). */
             const documentos = [];
             const leidos = new Set();
 
             const leerFile = async (file, meta) => {
                 if (!file || !L || typeof L.leerTDR !== 'function') {
-                    documentos.push({ ...meta, texto: '', ilegible: true, error: 'No fue posible abrir el lector de documentos.' });
+                    documentos.push({ ...meta, texto: '', ilegible: true, error: 'No lo pude leer' });
                     return;
                 }
                 try {
@@ -86,20 +151,18 @@
                     if (txt.trim().length < 15 && !(r && r.textoLen >= 40)) {
                         documentos.push({ ...meta, texto: '', ilegible: true, error: 'No lo pude leer' });
                     } else {
-                        documentos.push({ ...meta, texto: txt || (d.multas || ''), datosPreleidos: d, ilegible: false });
+                        documentos.push({ ...meta, texto: txt || (d.multas || 'documento legible'), datosPreleidos: d, ilegible: false });
                     }
                 } catch (e) {
-                    documentos.push({ ...meta, texto: '', ilegible: true, error: String((e && e.message) || 'No lo pude leer') });
+                    documentos.push({ ...meta, texto: '', ilegible: true, error: 'No lo pude leer' });
                 }
             };
 
-            /* Archivos ya guardados en la orden */
             const archOrden = Array.isArray(ctx.archivos) ? ctx.archivos : [];
             for (const a of archOrden) {
                 const tipo = MI().clasificarDocumento(a.nombre, a.categoria);
                 if (tipo !== 'TDR' && tipo !== 'COTIZACION') continue;
-                const key = `${tipo}:${String(a.nombre || '').toLowerCase()}`;
-                leidos.add(key);
+                leidos.add(`${tipo}:${String(a.nombre || '').toLowerCase()}`);
                 if (typeof ctx.obtenerFileArchivo === 'function') {
                     try {
                         const f = await ctx.obtenerFileArchivo(a);
@@ -110,7 +173,6 @@
                 }
             }
 
-            /* Adjuntos relevantes de los correos de la orden (TDR y cotizaciones) vía SAR_Bitacora.elegirAdjuntos + traerAdjunto */
             if (B && typeof B.traerAdjunto === 'function' && evs.length) {
                 const eleg = typeof B.elegirAdjuntos === 'function' ? B.elegirAdjuntos(evs, oc.numeroOC) : { TDR: null };
                 const candidatos = [];
@@ -131,7 +193,7 @@
                         const f = await B.traerAdjunto(c.id, c.nombre);
                         await leerFile(f, { id: `${c.id}:${c.nombre}`, correoId: c.id, nombre: c.nombre, tipo: c.tipoDoc, origen: 'correo', gmailUrl: c.gmailUrl || '' });
                     } catch (e) {
-                        documentos.push({ id: `${c.id}:${c.nombre}`, correoId: c.id, nombre: c.nombre, tipo: c.tipoDoc, origen: 'correo', gmailUrl: c.gmailUrl || '', texto: '', ilegible: true, error: String((e && e.message) || 'No lo pude leer') });
+                        documentos.push({ id: `${c.id}:${c.nombre}`, correoId: c.id, nombre: c.nombre, tipo: c.tipoDoc, origen: 'correo', gmailUrl: c.gmailUrl || '', texto: '', ilegible: true, error: 'No lo pude leer' });
                     }
                 }
             }
@@ -141,6 +203,7 @@
                 mercadoPublico: resMP,
                 correos: evs,
                 documentos,
+                destinatarios: est.destinatarios,
                 hoy: hoyISO()
             });
         } finally {
@@ -160,31 +223,63 @@
     }
 
     async function copiarTexto(txt, titulo, toast) {
+        if (/\[completar/i.test(txt)) {
+            if (toast) toast('Faltan datos', 'Completa primero los datos que faltan antes de copiar el correo.', 'warning');
+            return;
+        }
         try {
             await navigator.clipboard.writeText(txt);
-            if (toast) toast(titulo || 'Correo copiado', /\[completar/.test(txt) ? 'Revisa lo que dice «[completar]» antes de enviarlo.' : 'Pégalo en tu correo, adjunta los archivos y envíalo tú.', 'success');
+            if (toast) toast(titulo || 'Correo copiado', 'Pégalo en tu correo, adjunta los archivos y envíalo tú.', 'success');
         } catch (e) {
             if (toast) toast('No se pudo copiar', 'El navegador no dio permiso para copiar.', 'error');
         }
     }
 
-    function htmlCorreoBox(idBtn, titulo, pl) {
+    /** Si falta algún destinatario en el directorio, lo pide UNA vez aquí antes de copiar. */
+    function htmlFaltanContactos(roles, destMap, oc, admin) {
+        const d = MI().combinarDestinatarios(destMap);
+        const faltantes = (roles || []).filter(r => !MI().correosRegistradosDe(r, d, oc).length);
+        if (!faltantes.length) return '';
+        const rol = faltantes[0];
+        const et = rol === 'proveedor' ? 'Proveedor' : ((d[rol] && d[rol].etiqueta) || rol);
+        if (!admin) {
+            return `<div class="mg-dir-box"><p>Falta el correo de <strong>${esc(et)}</strong> en el directorio. Pide a un administrador que lo registre.</p></div>`;
+        }
+        return `<div class="mg-dir-box">
+            <p>Falta el correo de <strong>${esc(et)}</strong> en el directorio. Regístralo una sola vez para usar y reconocer este paso:</p>
+            <div class="mg-dir-form">
+                <div class="mg-campo">
+                    <label for="mg-dir-inp-${esc(rol)}">Correo de ${esc(et)}</label>
+                    <input type="email" id="mg-dir-inp-${esc(rol)}" placeholder="correo@institucion.cl" autocomplete="email">
+                </div>
+                <button type="button" class="mg-btn mg-btn--pri" data-guardar-dir="${esc(rol)}">Guardar en directorio</button>
+            </div>
+        </div>`;
+    }
+
+    function htmlCorreoBox(idBtn, titulo, pl, destMap, oc, admin) {
+        const listo = MI().puedeCopiarCorreo(pl);
         return `<div class="mg-correo-box">
             <h3>${esc(titulo)}</h3>
+            ${/* guardian-ok: htmlFaltanContactos escapa con esc() */ htmlFaltanContactos(pl.rolesRequeridos, destMap, oc, admin)}
             <dl class="mg-correo-meta">
                 <dt>Para</dt><dd>${esc(pl.para)}</dd>
                 ${pl.cc ? `<dt>Copia</dt><dd>${esc(pl.cc)}</dd>` : ''}
                 <dt>Asunto</dt><dd>${esc(pl.asunto)}</dd>
                 ${pl.adjuntos && pl.adjuntos.length ? `<dt>Adjuntar</dt><dd>${esc(pl.adjuntos.join(' · '))}</dd>` : ''}
             </dl>
-            <pre class="mg-correo-pre">${esc(pl.cuerpo)}</pre>
+            <details class="mg-det">
+                <summary>Ver texto del correo</summary>
+                <pre class="mg-correo-pre">${esc(pl.cuerpo)}</pre>
+            </details>
             <div class="mg-acc">
-                <button type="button" class="mg-btn mg-btn--pri" data-copiar="${esc(idBtn)}"><i class="ph-bold ph-copy" aria-hidden="true"></i> Copiar correo</button>
+                <button type="button" class="mg-btn mg-btn--pri" data-copiar="${esc(idBtn)}"${listo ? '' : ' disabled'}><i class="ph-bold ph-copy" aria-hidden="true"></i> Copiar correo</button>
+                ${listo ? '' : '<p>Completa los datos pendientes arriba para activar «Copiar correo».</p>'}
             </div>
         </div>`;
     }
 
-    function htmlReconocido(campo, rec, guardado, admin) {
+    function htmlReconocido(campo, rec, guardado, admin, destMap, oc) {
         if (guardado) {
             const fecha = typeof guardado === 'object' ? guardado.fecha : guardado;
             const frase = typeof guardado === 'object' ? guardado.frase : '';
@@ -197,15 +292,16 @@
                 ${admin ? `<div class="mg-acc"><button type="button" class="mg-btn mg-btn--discreto" data-deshacer="${esc(campo)}" data-cid="${esc(correoId || '')}">Deshacer</button></div>` : ''}
             </div>`;
         }
+        if (rec && rec.sinContacto) {
+            return htmlFaltanContactos([rec.rol], destMap, oc, admin);
+        }
         if (rec && rec.requiereLectura) {
             return `<div class="mg-aviso mg-aviso--alerta">
-                <strong>Correo encontrado el ${esc(fmtFecha(rec.fecha))} (requiere tu lectura)</strong>
-                <p>${esc(rec.motivo || 'Léelo antes de confirmar este paso.')}</p>
+                <strong>Léelo tú · correo del ${esc(fmtFecha(rec.fecha))}</strong>
+                <p>${esc(rec.motivo || 'Este correo requiere tu revisión antes de avanzar.')}</p>
                 <blockquote class="mg-cita">«${esc(rec.frase)}»</blockquote>
                 ${rec.adjuntos && rec.adjuntos.length ? `<p>Adjuntos: ${esc(rec.adjuntos.join(', '))}</p>` : ''}
-                <div class="mg-acc">
-                    ${rec.gmailUrl ? `<a class="mg-btn" target="_blank" rel="noopener" href="${esc(rec.gmailUrl)}">Ver correo</a>` : ''}
-                </div>
+                ${rec.gmailUrl ? `<div class="mg-acc"><a class="mg-btn" target="_blank" rel="noopener" href="${esc(rec.gmailUrl)}">Ver correo</a></div>` : ''}
             </div>`;
         }
         if (rec && rec.avanza) {
@@ -236,7 +332,7 @@
         </div>`;
     }
 
-    /** Monta la pantalla completa de Multa Guiada dentro del contenedor de la ficha de la orden. */
+    /** Monta la pantalla completa de Multa Guiada dentro de la ficha de la orden. */
     function montar(host, oc, ctx) {
         if (!host || !oc || !MI()) return;
         const est = getEstado(oc.id);
@@ -247,39 +343,37 @@
         const idxVista = Math.max(0, pasos.findIndex(x => x.id === pasoVista));
         const pasoObj = pasos[idxVista] || pasos[0];
 
-        /* Si entramos por primera vez (o sin investigación previa), lanzar investigación automática */
         if (!est.investigacion && !est.investigando) {
-            est.investigacion = MI().investigar({ oc, correos: est.correosOC, documentos: [], hoy });
+            est.investigacion = MI().investigar({ oc, correos: est.correosOC, documentos: [], destinatarios: est.destinatarios, hoy });
             cargarInvestigacion(oc, ctx, est).then(() => {
                 if (host.isConnected && host.dataset.mgOc === oc.id) montar(host, oc, ctx);
             });
         }
         host.dataset.mgOc = oc.id;
 
-        const inv = est.investigacion || MI().investigar({ oc, correos: est.correosOC, documentos: [], hoy });
+        const inv = est.investigacion || MI().investigar({ oc, correos: est.correosOC, documentos: [], destinatarios: est.destinatarios, hoy });
         const p = oc.multaProceso || {};
         const ign = Array.isArray(p.correosIgnorados) ? p.correosIgnorados : [];
         const entregas = MI().resumenLlegada(oc);
         const ultEntregaFecha = entregas.map(e => e.fecha).filter(Boolean).sort().pop() || '';
         const sumarH = (f, d) => (S() && S().sumarHabiles ? S().sumarHabiles(f, d) : '');
 
-        /* Reconocimiento de correos para los pasos 3 a 6 */
         const recPaso = (pasoClave, despuesDe) => MI().reconocerCorreoPaso({
-            oc, eventos: est.correosOC, paso: pasoClave, despuesDe, ignorados: ign
+            oc, eventos: est.correosOC, paso: pasoClave, despuesDe, destinatarios: est.destinatarios, ignorados: ign
         });
         const recActa = recPaso('acta', ultEntregaFecha);
         const recFirma = recPaso('informe_firmado', (p.acta && (p.acta.fecha || p.acta)) || ultEntregaFecha);
-        const recVB = recPaso('visto_bueno', (p.acta && (p.acta.fecha || p.acta)) || ultEntregaFecha);
+        const recVB = recPaso('visto_bueno', (p.informeFirmado && (p.informeFirmado.fecha || p.informeFirmado)) || (p.acta && (p.acta.fecha || p.acta)) || ultEntregaFecha);
         const recAviso = recPaso('aviso_proveedor', (p.vistoBueno && (p.vistoBueno.fecha || p.vistoBueno)) || ultEntregaFecha);
         const recDescargos = recPaso('descargos_proveedor', p.notificada || '');
         const recInfJur = recPaso('informe_juridica', p.notificada || '');
         const recResol = recPaso('resolucion_juridica', p.informe || p.notificada || '');
-        const recCobro = recPaso('cobro_contabilidad', p.resolucion || '');
+        const recCobroPedido = recPaso('cobro_pedido', p.resolucion || '');
+        const recPagoOk = recPaso('pago_confirmado', p.resolucion || '');
 
         const plantillas = {};
         const regPlant = (k, pl) => { plantillas[k] = pl; return k; };
 
-        /* Cuerpo de UNA sola tarea según el paso visible */
         let cuerpoPaso = '';
 
         if (pasoObj.id === 'llegada') {
@@ -302,21 +396,22 @@
             </section>`;
         } else if (pasoObj.id === 'revision') {
             const confs = inv.conflictos || [];
-            const confAbiertos = confs.filter(c => !c.resuelto);
             const nc = inv.noCorresponde;
             const calc = inv.calculo || {};
             const filasAtrasadas = (calc.filas || []).filter(x => x.dias > 0);
+            const tdrSinCl = (inv.faltan || []).find(f => f.clausulaNoReconocida);
+
             cuerpoPaso = `<section class="mg-card" aria-labelledby="mg-h-paso">
                 <h2 id="mg-h-paso">Revisión del Visor</h2>
-                <p>${est.investigando ? 'Buscando en Mercado Público, correos y archivos adjuntos de la orden…' : 'El Visor revisó la orden, Mercado Público, los correos y los documentos adjuntos. Lo que tú registras siempre manda.'}</p>
+                <p>${est.investigando ? 'Buscando en Mercado Público, correos y documentos…' : 'El Visor buscó en la orden, Mercado Público, correos y adjuntos. Lo que tú registras siempre manda.'}</p>
                 <div class="mg-acc">
-                    <button type="button" class="mg-btn" id="mg-reinvestigar"${est.investigando ? ' disabled' : ''}>${est.investigando ? 'Revisando…' : 'Volver a revisar documentos y correos'}</button>
+                    <button type="button" class="mg-btn" id="mg-reinvestigar"${est.investigando ? ' disabled' : ''}>${est.investigando ? 'Revisando…' : 'Volver a revisar'}</button>
                 </div>
                 <ul class="mg-lista">${inv.hallazgos.map(h => `<li class="mg-fila">
                     <div class="mg-fila__txt">
                         <strong>${esc(h.etiqueta)}: ${esc(h.valorTexto)}</strong>
                         <span>Fuente: ${esc(h.fuente)}</span>
-                        ${h.frase ? `<blockquote class="mg-cita">«${esc(h.frase)}»</blockquote>` : ''}
+                        ${h.frase ? `<details class="mg-det"><summary>Ver respaldo</summary><blockquote class="mg-cita">«${esc(h.frase)}»</blockquote></details>` : ''}
                     </div>
                     <div class="mg-fila__acc">
                         ${h.enlace ? `<a class="mg-btn" target="_blank" rel="noopener" href="${esc(h.enlace)}">Ver fuente</a>` : ''}
@@ -333,6 +428,19 @@
                     </div>
                 </div>`).join('')}
 
+                ${!inv.reglaElegida && ctx.admin ? `<div class="mg-sub">
+                    <h3>${esc(tdrSinCl ? 'Leí los términos y no reconocí la cláusula: revísala' : 'Escribir cláusula de multa')}</h3>
+                    <p>${esc(tdrSinCl ? 'Abre los términos para revisar si tienen multa por atraso y escríbela aquí.' : 'Si los términos tienen cláusula de multa, escríbela aquí para calcular el monto.')}</p>
+                    ${tdrSinCl && tdrSinCl.archivo && tdrSinCl.archivo.archivoId ? `<div class="mg-acc"><button type="button" class="mg-btn" data-abrir-arch="${esc(tdrSinCl.archivo.archivoId)}">Abrir términos</button></div>` : ''}
+                    <div class="mg-manual">
+                        <div class="mg-campo"><label for="mg-cl-pct">% por día</label><input type="number" id="mg-cl-pct" min="0.1" step="0.1" placeholder="Ej. 1"></div>
+                        <div class="mg-campo"><label for="mg-cl-tope">Tope en %</label><input type="number" id="mg-cl-tope" min="0" step="1" placeholder="Ej. 20"></div>
+                        <div class="mg-campo"><label for="mg-cl-topd">Tope en días</label><input type="number" id="mg-cl-topd" min="0" step="1" placeholder="Ej. 20"></div>
+                        <div class="mg-campo"><label for="mg-cl-txt">Texto de la cláusula</label><input type="text" id="mg-cl-txt" placeholder="1% por día hábil de atraso"></div>
+                        <button type="button" class="mg-btn mg-btn--pri" id="mg-guardar-clausula">Guardar cláusula</button>
+                    </div>
+                </div>` : ''}
+
                 ${confs.map((c, idx) => {
                     const kCj = regPlant('cj-' + idx, c.consultaJuridica);
                     return `<div class="mg-aviso mg-aviso--alerta">
@@ -340,7 +448,7 @@
                         <p>El Visor eligió <strong>${esc(c.elegido)}</strong> (${esc(c.elegidoFuente)}). ${esc(c.razon)}</p>
                         <p>Con ${esc(c.elegido)}: <strong>${esc(c.montoElegido != null ? peso(c.montoElegido) : 'por calcular')}</strong> · Con ${esc(c.otro)} (${esc(c.otroFuente)}): <strong>${esc(c.montoOtro != null ? peso(c.montoOtro) : 'por calcular')}</strong>.</p>
                         <p>${c.resuelto ? 'Conflicto marcado como resuelto.' : 'Con este conflicto sin resolver no se puede pasar a Avisar.'}</p>
-                        ${/* guardian-ok: htmlCorreoBox escapa todo con esc() */ htmlCorreoBox(kCj, 'Consulta lista para Jurídica', c.consultaJuridica)}
+                        ${/* guardian-ok: htmlCorreoBox escapa todo con esc() */ htmlCorreoBox(kCj, 'Consulta lista para Jurídica', c.consultaJuridica, est.destinatarios, oc, ctx.admin)}
                         ${ctx.admin && !c.resuelto ? `<div class="mg-acc"><button type="button" class="mg-btn" data-resolver-conf="${esc(String(c.elegidoDias || ''))}">Ya respondió Jurídica: confirmar ${esc(c.elegido)}</button>${c.otroDias ? `<button type="button" class="mg-btn" data-resolver-conf="${esc(String(c.otroDias))}">Aplicar ${esc(c.otro)}</button>` : ''}</div>` : ''}
                     </div>`;
                 }).join('')}
@@ -363,77 +471,111 @@
                     <button type="button" class="mg-btn" id="mg-guardar-netos">Guardar montos</button></div>
                 </div>` : ''}
 
+                ${!nc && inv.faltanParaActa && inv.faltanParaActa.length ? `<div class="mg-aviso mg-aviso--alerta">
+                    <strong>Faltan datos obligatorios antes de pasar a Acta e informe:</strong>
+                    <p>${esc(inv.faltanParaActa.join(' · '))}.</p>
+                </div>` : ''}
+
                 <div class="mg-acc">
-                    ${ctx.admin && !nc ? `<button type="button" class="mg-btn mg-btn--pri" id="mg-revision-ok"${confAbiertos.length ? ' disabled' : ''}>Continuar a Acta e informe</button>` : ''}
+                    ${ctx.admin && !nc ? `<button type="button" class="mg-btn mg-btn--pri" id="mg-revision-ok"${inv.puedePasarAActa ? '' : ' disabled'}>Continuar a Acta e informe</button>` : ''}
                 </div>
             </section>`;
         } else if (pasoObj.id === 'acta_informe') {
+            /* Punto 9: UNA sola sub-tarea activa a la vez; lo hecho en una línea con fecha y lo que viene en una línea gris. */
             const venceActa = ultEntregaFecha ? sumarH(ultEntregaFecha, MI().PLAZOS_PROTOCOLO.acta) : '';
             const fechaActa = p.acta ? (typeof p.acta === 'object' ? p.acta.fecha : p.acta) : '';
+            const fechaFirma = p.informeFirmado ? (typeof p.informeFirmado === 'object' ? p.informeFirmado.fecha : p.informeFirmado) : '';
+            const fechaVB = p.vistoBueno ? (typeof p.vistoBueno === 'object' ? p.vistoBueno.fecha : p.vistoBueno) : '';
             const venceFirma = fechaActa ? sumarH(fechaActa, MI().PLAZOS_PROTOCOLO.aviso) : '';
-            const kActa = regPlant('acta', MI().plantillaCorreo('acta', oc, inv));
-            const kFirma = regPlant('firma', MI().plantillaCorreo('solicitar_firma', oc, inv));
-            const listoAvisar = !!(p.acta && p.informeFirmado && p.vistoBueno) && !(inv.conflictos || []).some(c => !c.resuelto);
+
+            const lineaHecha = (titulo, fecha, campo, obj) => {
+                const cid = obj && typeof obj === 'object' ? (obj.correoId || '') : '';
+                return `<div class="mg-linea-paso mg-linea-paso--hecho"><span>✓ <strong>${esc(titulo)}</strong> · ${esc(fmtFecha(fecha))}</span>${ctx.admin ? `<button type="button" class="mg-btn mg-btn--discreto" data-deshacer="${esc(campo)}" data-cid="${esc(cid)}">Deshacer</button>` : ''}</div>`;
+            };
+            const lineaPend = (titulo, nota) => `<div class="mg-linea-paso mg-linea-paso--pend"><span>${esc(titulo)}</span><span>${esc(nota)}</span></div>`;
+
+            let tareaActiva = '';
+            const hechaAntes = [];
+            const vieneDespues = [];
+
+            if (!p.acta) {
+                const kActa = regPlant('acta', MI().plantillaCorreo('acta', oc, inv, est.destinatarios));
+                tareaActiva = `<div class="mg-sub">
+                    <div class="mg-sub__cab">
+                        <h3>1. Enviar acta con atraso a Contabilidad</h3>
+                        <span class="mg-tag">${esc(venceActa ? 'Plazo: ' + fmtFecha(venceActa) : '2 días hábiles desde entrega')}</span>
+                    </div>
+                    ${/* guardian-ok: htmlReconocido escapa todo */ htmlReconocido('acta', recActa, null, ctx.admin, est.destinatarios, oc)}
+                    ${/* guardian-ok: htmlCorreoBox escapa todo */ htmlCorreoBox(kActa, 'Correo para Contabilidad (cc Dirección de Salud)', plantillas[kActa], est.destinatarios, oc, ctx.admin)}
+                    ${/* guardian-ok: htmlManual escapa todo */ htmlManual('acta', 'Ya lo envié', 'Guardar envío del acta', est.manualAbierto, ctx.admin, hoy)}
+                </div>`;
+                vieneDespues.push(lineaPend('2. Informe firmado por Mariel', 'Sigue después'));
+                vieneDespues.push(lineaPend('3. Visto bueno de la Dirección', 'Sigue después'));
+            } else if (!p.informeFirmado) {
+                hechaAntes.push(lineaHecha('1. Acta con atraso enviada', fechaActa, 'acta', p.acta));
+                const kFirma = regPlant('firma', MI().plantillaCorreo('solicitar_firma', oc, inv, est.destinatarios));
+                tareaActiva = `<div class="mg-sub">
+                    <div class="mg-sub__cab">
+                        <h3>2. Informe firmado por Mariel</h3>
+                        <span class="mg-tag">${esc(venceFirma ? 'Plazo: ' + fmtFecha(venceFirma) : '1 día hábil desde el acta')}</span>
+                    </div>
+                    <p>La firma nunca la pone el sistema: envía el informe para firma y confirma cuando vuelva firmado.</p>
+                    ${/* guardian-ok: htmlReconocido escapa todo */ htmlReconocido('informeFirmado', recFirma, null, ctx.admin, est.destinatarios, oc)}
+                    ${/* guardian-ok: htmlCorreoBox escapa todo */ htmlCorreoBox(kFirma, 'Correo para Mariel', plantillas[kFirma], est.destinatarios, oc, ctx.admin)}
+                    ${/* guardian-ok: htmlManual escapa todo */ htmlManual('informeFirmado', 'Ya llegó firmado', 'Guardar fecha de firma', est.manualAbierto, ctx.admin, hoy)}
+                </div>`;
+                vieneDespues.push(lineaPend('3. Visto bueno de la Dirección', 'Sigue después'));
+            } else if (!p.vistoBueno) {
+                hechaAntes.push(lineaHecha('1. Acta con atraso enviada', fechaActa, 'acta', p.acta));
+                hechaAntes.push(lineaHecha('2. Informe firmado por Mariel', fechaFirma, 'informeFirmado', p.informeFirmado));
+                const kVB = regPlant('vb', MI().plantillaCorreo('solicitar_vb', oc, inv, est.destinatarios));
+                tareaActiva = `<div class="mg-sub">
+                    <div class="mg-sub__cab">
+                        <h3>3. Visto bueno escrito de la Dirección</h3>
+                        <span class="mg-tag">Obligatorio antes de avisar</span>
+                    </div>
+                    ${/* guardian-ok: htmlReconocido escapa todo */ htmlReconocido('vistoBueno', recVB, null, ctx.admin, est.destinatarios, oc)}
+                    ${/* guardian-ok: htmlCorreoBox escapa todo */ htmlCorreoBox(kVB, 'Correo para Dirección de Salud', plantillas[kVB], est.destinatarios, oc, ctx.admin)}
+                    ${/* guardian-ok: htmlManual escapa todo */ htmlManual('vistoBueno', 'Ya llegó el visto bueno', 'Guardar visto bueno', est.manualAbierto, ctx.admin, hoy)}
+                </div>`;
+            } else {
+                hechaAntes.push(lineaHecha('1. Acta con atraso enviada', fechaActa, 'acta', p.acta));
+                hechaAntes.push(lineaHecha('2. Informe firmado por Mariel', fechaFirma, 'informeFirmado', p.informeFirmado));
+                hechaAntes.push(lineaHecha('3. Visto bueno de la Dirección', fechaVB, 'vistoBueno', p.vistoBueno));
+                tareaActiva = `<div class="mg-aviso mg-aviso--ok"><strong>Todo listo en este paso.</strong><p>Ya tienes acta, informe firmado y visto bueno escrito para avisar al proveedor.</p><div class="mg-acc"><button type="button" class="mg-btn mg-btn--pri" id="mg-ir-avisar"${inv.puedeAvisar ? '' : ' disabled'}>Seguir a Avisar al proveedor</button></div></div>`;
+            }
 
             cuerpoPaso = `<section class="mg-card" aria-labelledby="mg-h-paso">
                 <h2 id="mg-h-paso">Acta e informe</h2>
-                <p>Según el protocolo, primero va el acta con el atraso a Contabilidad (con copia a la Dirección de Salud), luego la firma de Mariel en el informe y el visto bueno escrito de la Dirección. La firma nunca la pone el sistema.</p>
-
-                <div class="mg-sub">
-                    <div class="mg-sub__cab">
-                        <h3>1. Acta con atraso a Contabilidad</h3>
-                        <span class="mg-tag ${p.acta ? 'mg-tag--ok' : ''}">${esc(p.acta ? 'Listo' : venceActa ? 'Plazo: ' + fmtFecha(venceActa) + ' (2 días hábiles)' : '2 días hábiles desde la entrega')}</span>
-                    </div>
-                    ${/* guardian-ok: htmlReconocido escapa todo */ htmlReconocido('acta', recActa, p.acta, ctx.admin)}
-                    ${!p.acta ? `${/* guardian-ok: htmlCorreoBox escapa todo */ htmlCorreoBox(kActa, 'Correo para Contabilidad (cc Dirección de Salud)', plantillas[kActa])}${/* guardian-ok: htmlManual escapa todo */ htmlManual('acta', 'Ya lo envié', 'Guardar envío del acta', est.manualAbierto, ctx.admin, hoy)}` : ''}
-                </div>
-
-                <div class="mg-sub">
-                    <div class="mg-sub__cab">
-                        <h3>2. Informe firmado por Mariel</h3>
-                        <span class="mg-tag ${p.informeFirmado ? 'mg-tag--ok' : ''}">${esc(p.informeFirmado ? 'Firmado' : venceFirma ? 'Plazo: ' + fmtFecha(venceFirma) + ' (1 día hábil)' : '1 día hábil desde el acta')}</span>
-                    </div>
-                    ${/* guardian-ok: htmlReconocido escapa todo */ htmlReconocido('informeFirmado', recFirma, p.informeFirmado, ctx.admin)}
-                    ${!p.informeFirmado ? `${/* guardian-ok: htmlCorreoBox escapa todo */ htmlCorreoBox(kFirma, 'Correo para firma de Mariel y visto bueno de la Dirección', plantillas[kFirma])}${/* guardian-ok: htmlManual escapa todo */ htmlManual('informeFirmado', 'Ya llegó firmado', 'Guardar fecha de firma', est.manualAbierto, ctx.admin, hoy)}` : ''}
-                </div>
-
-                <div class="mg-sub">
-                    <div class="mg-sub__cab">
-                        <h3>3. Visto bueno escrito de la Dirección</h3>
-                        <span class="mg-tag ${p.vistoBueno ? 'mg-tag--ok' : ''}">${esc(p.vistoBueno ? 'Aprobado' : 'Obligatorio antes de avisar')}</span>
-                    </div>
-                    ${/* guardian-ok: htmlReconocido escapa todo */ htmlReconocido('vistoBueno', recVB, p.vistoBueno, ctx.admin)}
-                    ${!p.vistoBueno ? /* guardian-ok: htmlManual escapa todo */ htmlManual('vistoBueno', 'Ya llegó el visto bueno', 'Guardar visto bueno', est.manualAbierto, ctx.admin, hoy) : ''}
-                </div>
-
-                <div class="mg-acc">
-                    <button type="button" class="mg-btn mg-btn--pri" id="mg-ir-avisar"${listoAvisar ? '' : ' disabled'}>Seguir a Avisar al proveedor</button>
-                </div>
+                ${/* guardian-ok: filas ya escapadas con esc() */ hechaAntes.join('')}
+                ${/* guardian-ok: tareaActiva ya escapada con esc() */ tareaActiva}
+                ${/* guardian-ok: filas ya escapadas con esc() */ vieneDespues.join('')}
             </section>`;
         } else if (pasoObj.id === 'avisar') {
             const confAbiertos = (inv.conflictos || []).filter(c => !c.resuelto);
             const bloqueado = confAbiertos.length > 0 || !p.acta || !p.informeFirmado || !p.vistoBueno;
-            const kAviso = regPlant('aviso', MI().plantillaCorreo('aviso_proveedor', oc, inv));
+            const kAviso = regPlant('aviso', MI().plantillaCorreo('aviso_proveedor', oc, inv, est.destinatarios));
             cuerpoPaso = `<section class="mg-card" aria-labelledby="mg-h-paso">
                 <h2 id="mg-h-paso">Avisar al proveedor</h2>
-                <p>Envía el aviso («notificación») al proveedor con copia a Compras y Contabilidad. El Visor nunca envía correos: cópialo, revísalo y envíalo tú.</p>
+                <p>Copia el aviso («notificación») para el proveedor con copia a Compras y Contabilidad. El Visor nunca envía correos.</p>
                 ${bloqueado ? `<div class="mg-aviso mg-aviso--alerta"><strong>Aún no puedes avisar al proveedor.</strong><p>${esc(confAbiertos.length ? 'Primero hay que resolver la contradicción entre documentos en Revisión.' : 'Faltan el acta enviada, el informe firmado por Mariel y el visto bueno escrito de la Dirección.')}</p></div>` : `
-                    ${/* guardian-ok: htmlReconocido escapa todo */ htmlReconocido('notificada', recAviso, p.notificada ? (p.avisoInfo || p.notificada) : null, ctx.admin)}
-                    ${!p.notificada ? `${/* guardian-ok: htmlCorreoBox escapa todo */ htmlCorreoBox(kAviso, 'Correo de aviso al proveedor (cc Compras y Contabilidad)', plantillas[kAviso])}${/* guardian-ok: htmlManual escapa todo */ htmlManual('notificada', 'Ya lo envié', 'Guardar fecha de aviso', est.manualAbierto, ctx.admin, hoy)}` : `<div class="mg-acc"><button type="button" class="mg-btn mg-btn--pri" id="mg-ir-resp">Ver paso de Respuesta</button></div>`}
+                    ${/* guardian-ok: htmlReconocido escapa todo */ htmlReconocido('notificada', recAviso, p.notificada ? (p.avisoInfo || p.notificada) : null, ctx.admin, est.destinatarios, oc)}
+                    ${!p.notificada ? `${/* guardian-ok: htmlCorreoBox escapa todo */ htmlCorreoBox(kAviso, 'Correo de aviso al proveedor (cc Compras y Contabilidad)', plantillas[kAviso], est.destinatarios, oc, ctx.admin)}${/* guardian-ok: htmlManual escapa todo */ htmlManual('notificada', 'Ya lo envié', 'Guardar fecha de aviso', est.manualAbierto, ctx.admin, hoy)}` : `<div class="mg-acc"><button type="button" class="mg-btn mg-btn--pri" id="mg-ir-resp">Ver paso de Respuesta</button></div>`}
                 `}
             </section>`;
         } else if (pasoObj.id === 'respuesta') {
-            const venceDesc = p.notificada ? sumarH(p.notificada, MI().PLAZOS_PROTOCOLO.descargos) : '';
-            const venceInf = venceDesc ? sumarH(venceDesc, MI().PLAZOS_PROTOCOLO.informeJuridica) : '';
-            const kJur = regPlant('jur', MI().plantillaCorreo('informe_juridica', oc, inv));
+            const estDesc = MI().estadoPlazoDescargos(oc, hoy);
+            const venceInf = estDesc.venceDescargos ? sumarH(estDesc.venceDescargos, MI().PLAZOS_PROTOCOLO.informeJuridica) : '';
+            const kJur = regPlant('jur', MI().plantillaCorreo('informe_juridica', oc, inv, est.destinatarios));
             cuerpoPaso = `<section class="mg-card" aria-labelledby="mg-h-paso">
                 <h2 id="mg-h-paso">Respuesta del proveedor</h2>
-                <p>El proveedor tiene 5 días hábiles desde el aviso para enviar sus descargos${venceDesc ? ` (hasta el ${fmtFecha(venceDesc)})` : ''}. Luego hay 2 días hábiles para enviar el informe a Jurídica${venceInf ? ` (hasta el ${fmtFecha(venceInf)})` : ''}, aunque el proveedor no responda.</p>
-                ${recDescargos ? `<div class="mg-aviso mg-aviso--correo">
+                <p>El proveedor tiene 5 días hábiles desde el aviso para sus descargos${estDesc.venceDescargos ? ` (hasta el ${fmtFecha(estDesc.venceDescargos)})` : ''}. Luego hay 2 días hábiles para enviar el informe a Jurídica${venceInf ? ` (hasta el ${fmtFecha(venceInf)})` : ''}, aunque no responda.</p>
+                ${estDesc.plazoAbierto ? `<div class="mg-aviso mg-aviso--alerta"><strong>Plazo de descargos aún abierto</strong><p>${esc(estDesc.aviso)}</p></div>` : ''}
+                ${recDescargos && recDescargos.sinContacto ? /* guardian-ok: htmlFaltanContactos escapa */ htmlFaltanContactos(['proveedor'], est.destinatarios, oc, ctx.admin) : ''}
+                ${recDescargos && !recDescargos.sinContacto ? `<div class="mg-aviso mg-aviso--correo">
                     <strong>Llegó correo del proveedor el ${esc(fmtFecha(recDescargos.fecha))}</strong>
                     <blockquote class="mg-cita">«${esc(recDescargos.frase)}»</blockquote>
                     <p>${esc(recDescargos.adjuntos && recDescargos.adjuntos.length ? 'Trae adjuntos: ' + recDescargos.adjuntos.join(', ') : 'No trae archivos adjuntos.')}</p>
-                    <p>Propuesta del Visor: registrar con descargos para incluirlos en el informe a Jurídica.</p>
                     <div class="mg-acc">
                         ${recDescargos.gmailUrl ? `<a class="mg-btn" target="_blank" rel="noopener" href="${esc(recDescargos.gmailUrl)}">Ver correo</a>` : ''}
                         ${ctx.admin && p.descargos !== 'con' ? '<button type="button" class="mg-btn mg-btn--ok" data-descargos="con">Confirmar descargos recibidos</button>' : ''}
@@ -441,18 +583,18 @@
                 </div>` : ''}
                 ${ctx.admin && !p.descargos ? `<div class="mg-acc">
                     <button type="button" class="mg-btn" data-descargos="con">Llegaron descargos</button>
-                    <button type="button" class="mg-btn" data-descargos="sin">Venció sin descargos</button>
+                    ${estDesc.plazoAbierto ? '' : '<button type="button" class="mg-btn" data-descargos="sin">Venció sin descargos</button>'}
                 </div>` : p.descargos ? `<div class="mg-aviso mg-aviso--ok"><strong>${esc(p.descargos === 'con' ? 'Descargos del proveedor registrados.' : 'Sin descargos dentro del plazo.')}</strong></div>` : ''}
                 <div class="mg-sub">
                     <h3>Enviar informe a Jurídica (2 días hábiles)</h3>
-                    ${/* guardian-ok: htmlReconocido escapa todo */ htmlReconocido('informe', recInfJur, p.informe ? (p.informeInfo || p.informe) : null, ctx.admin)}
-                    ${!p.informe ? `${/* guardian-ok: htmlCorreoBox escapa todo */ htmlCorreoBox(kJur, 'Correo para Dirección Jurídica', plantillas[kJur])}${/* guardian-ok: htmlManual escapa todo */ htmlManual('informe', 'Ya lo envié', 'Guardar envío a Jurídica', est.manualAbierto, ctx.admin, hoy)}` : `<div class="mg-acc"><button type="button" class="mg-btn mg-btn--pri" id="mg-ir-dec">Ir a Decisión de Jurídica</button></div>`}
+                    ${/* guardian-ok: htmlReconocido escapa todo */ htmlReconocido('informe', recInfJur, p.informe ? (p.informeInfo || p.informe) : null, ctx.admin, est.destinatarios, oc)}
+                    ${!p.informe ? `${/* guardian-ok: htmlCorreoBox escapa todo */ htmlCorreoBox(kJur, 'Correo para Dirección Jurídica', plantillas[kJur], est.destinatarios, oc, ctx.admin)}${/* guardian-ok: htmlManual escapa todo */ htmlManual('informe', 'Ya lo envié', 'Guardar envío a Jurídica', est.manualAbierto, ctx.admin, hoy)}` : `<div class="mg-acc"><button type="button" class="mg-btn mg-btn--pri" id="mg-ir-dec">Ir a Decisión de Jurídica</button></div>`}
                 </div>
             </section>`;
         } else {
             const venceRes = p.informe ? sumarH(p.informe, MI().PLAZOS_PROTOCOLO.resolucion) : '';
             const vencePago = p.resolucion ? sumarH(p.resolucion, MI().PLAZOS_PROTOCOLO.cobro) : '';
-            const kCobro = regPlant('cobro', MI().plantillaCorreo('cobro_contabilidad', oc, inv));
+            const kCobro = regPlant('cobro', MI().plantillaCorreo('cobro_contabilidad', oc, inv, est.destinatarios));
             cuerpoPaso = `<section class="mg-card" aria-labelledby="mg-h-paso">
                 <h2 id="mg-h-paso">Decisión de Jurídica</h2>
                 ${pasoAuto.cerrada ? `<div class="mg-aviso mg-aviso--ok">
@@ -460,8 +602,8 @@
                     <p>${esc(p.pago ? `Multa pagada o descontada el ${fmtFecha(p.pago)}.` : p.cerradaPorNoCorresponde ? `Cerrada sin multa: ${p.cerradaPorNoCorresponde.motivo || 'no corresponde'}.` : p.resultado === 'desestima' ? `Resolución del ${fmtFecha(p.resolucion)}: se desestimó la multa.` : 'Multa cerrada.')}</p>
                 </div>` : `
                     <p>Jurídica tiene 3 días hábiles para resolver${venceRes ? ` (hasta el ${fmtFecha(venceRes)})` : ''}. Si aplica la multa y no se descuenta, el plazo de cobro es de 10 días hábiles.</p>
-                    ${recResol && !p.resolucion ? `<div class="mg-aviso mg-aviso--correo">
-                        <strong>Correo de Jurídica el ${esc(fmtFecha(recResol.fecha))}</strong>
+                    ${recResol && !recResol.sinContacto && !p.resolucion ? `<div class="mg-aviso mg-aviso--correo">
+                        <strong>Léelo tú · correo de Jurídica el ${esc(fmtFecha(recResol.fecha))}</strong>
                         <blockquote class="mg-cita">«${esc(recResol.frase)}»</blockquote>
                         ${recResol.gmailUrl ? `<div class="mg-acc"><a class="mg-btn" target="_blank" rel="noopener" href="${esc(recResol.gmailUrl)}">Ver correo</a></div>` : ''}
                     </div>` : ''}
@@ -472,15 +614,19 @@
                     </div>` : ''}
                     ${p.resolucion && p.resultado === 'aplica' && !p.pago ? `<div class="mg-sub">
                         <h3>Cobro o descuento (10 días hábiles${vencePago ? ` · hasta el ${fmtFecha(vencePago)}` : ''})</h3>
-                        ${/* guardian-ok: htmlReconocido escapa todo */ htmlReconocido('pago', recCobro, null, ctx.admin)}
-                        ${/* guardian-ok: htmlCorreoBox escapa todo */ htmlCorreoBox(kCobro, 'Correo para Contabilidad / Finanzas', plantillas[kCobro])}
-                        ${/* guardian-ok: htmlManual escapa todo */ htmlManual('pago', 'Ya se pagó o descontó', 'Marcar pagada o descontada', est.manualAbierto, ctx.admin, hoy)}
+                        ${/* guardian-ok: htmlReconocido escapa todo */ htmlReconocido('cobroPedido', recCobroPedido, p.cobroPedido || null, ctx.admin, est.destinatarios, oc)}
+                        ${!p.cobroPedido ? `${/* guardian-ok: htmlCorreoBox escapa todo */ htmlCorreoBox(kCobro, 'Pedir cobro o descuento a Contabilidad', plantillas[kCobro], est.destinatarios, oc, ctx.admin)}${/* guardian-ok: htmlManual escapa todo */ htmlManual('cobroPedido', 'Ya pedí el cobro', 'Guardar pedido de cobro', est.manualAbierto, ctx.admin, hoy)}` : ''}
+                        <div class="mg-sub">
+                            <h3>Confirmación de pago o descuento</h3>
+                            <p>Solo se cierra cuando Contabilidad confirma por correo que se pagó o descontó, o cuando lo anotas tú con fecha.</p>
+                            ${/* guardian-ok: htmlReconocido escapa todo */ htmlReconocido('pago', recPagoOk, null, ctx.admin, est.destinatarios, oc)}
+                            ${/* guardian-ok: htmlManual escapa todo */ htmlManual('pago', 'Pagada o descontada', 'Confirmar pago o descuento', est.manualAbierto, ctx.admin, hoy)}
+                        </div>
                     </div>` : ''}
                 `}
             </section>`;
         }
 
-        /* Lateral: monto + Lo que llevamos (4 hitos y Ver todo) */
         const hitos = MI().hitosDe(oc);
         const hitosVis = est.verTodosHitos ? hitos : hitos.slice(0, 4);
         const calc = inv.calculo || {};
@@ -488,7 +634,7 @@
         const montoNota = inv.noCorresponde
             ? 'Propuesta: no corresponde multa.'
             : !inv.reglaElegida
-                ? 'Falta leer la cláusula de multa.'
+                ? 'Falta revisar la cláusula de multa.'
                 : calc.falta
                     ? 'Falta el neto de una entrega atrasada.'
                     : `${num(inv.reglaElegida.pct).toLocaleString('es-CL')}% por día sobre el neto de cada entrega atrasada${calc.topada ? ' (tope aplicado)' : ''}.`;
@@ -533,14 +679,20 @@
             </div>
         </div>`;
 
-        /* Eventos de la pantalla */
         const q = (sel) => host.querySelector(sel);
+        const subirArriba = () => {
+            const mc = document && document.querySelector && document.querySelector('.main-content');
+            if (mc) mc.scrollTop = 0;
+            if (window.scrollTo) window.scrollTo(0, 0);
+        };
+
         const volver = q('#mg-volver');
         if (volver && typeof ctx.volver === 'function') volver.addEventListener('click', () => ctx.volver());
 
         host.querySelectorAll('[data-ir-paso]').forEach(b => b.addEventListener('click', () => {
             est.pasoVista = b.dataset.irPaso;
             est.manualAbierto = '';
+            subirArriba();
             montar(host, oc, ctx);
         }));
 
@@ -550,6 +702,22 @@
         host.querySelectorAll('[data-copiar]').forEach(b => b.addEventListener('click', () => {
             const pl = plantillas[b.dataset.copiar];
             if (pl) copiarTexto(textoCorreoParaCopiar(pl), 'Correo copiado', ctx.toast);
+        }));
+
+        host.querySelectorAll('[data-guardar-dir]').forEach(b => b.addEventListener('click', async () => {
+            const rol = b.dataset.guardarDir;
+            const inp = q(`#mg-dir-inp-${rol}`);
+            b.disabled = true;
+            try {
+                const c = await guardarContactoDirectorio(rol, inp ? inp.value : '', oc, ctx);
+                est.destinatarios = { ...est.destinatarios, [rol]: c };
+                if (est.investigacion) est.investigacion = MI().investigar({ oc, correos: est.correosOC, documentos: [], destinatarios: est.destinatarios, hoy });
+                if (ctx.toast) ctx.toast('Contacto guardado', 'Quedó registrado en el directorio del Visor.', 'success');
+                montar(host, oc, ctx);
+            } catch (e) {
+                b.disabled = false;
+                if (ctx.toast) ctx.toast('No se guardó', String((e && e.message) || e), 'error');
+            }
         }));
 
         host.querySelectorAll('[data-abrir-manual]').forEach(b => b.addEventListener('click', () => {
@@ -576,11 +744,6 @@
             montar(host, oc, ctx);
         });
 
-        const subirArriba = () => {
-            const mc = document && document.querySelector && document.querySelector('.main-content');
-            if (mc) mc.scrollTop = 0;
-            if (window.scrollTo) window.scrollTo(0, 0);
-        };
         const guardarTx = async (fnCambios, texto, siguientePaso) => {
             if (!ctx.admin || typeof ctx.registrar !== 'function') return;
             try {
@@ -594,12 +757,29 @@
 
         const bLleg = q('#mg-llegada-ok');
         if (bLleg) bLleg.addEventListener('click', () => {
-            if (p.llegada) { est.pasoVista = 'revision'; montar(host, oc, ctx); return; }
+            if (p.llegada) { est.pasoVista = 'revision'; subirArriba(); montar(host, oc, ctx); return; }
             guardarTx((fresca) => {
                 const prev = (fresca && fresca.multaProceso) || {};
                 if (prev.llegada && prev.llegada.en) return { multaProceso: prev };
                 return { multaProceso: { ...prev, llegada: { por: ctx.usuario || '', en: hoyISO() } } };
             }, 'Llegada de la mercadería confirmada para la revisión de multa.', 'revision');
+        });
+
+        const bCl = q('#mg-guardar-clausula');
+        if (bCl) bCl.addEventListener('click', () => {
+            const pct = num(q('#mg-cl-pct') && q('#mg-cl-pct').value);
+            if (!(pct > 0 && pct <= 20)) {
+                if (ctx.toast) ctx.toast('Revisa el porcentaje', 'Indica un porcentaje por día mayor a 0.', 'warning');
+                return;
+            }
+            const topePct = num(q('#mg-cl-tope') && q('#mg-cl-tope').value);
+            const topeDias = num(q('#mg-cl-topd') && q('#mg-cl-topd').value);
+            const texto = String((q('#mg-cl-txt') && q('#mg-cl-txt').value) || '').trim() || `${pct}% por día hábil de atraso`;
+            const reglaNueva = { pct, habiles: true, topePct, topeDias, texto };
+            guardarTx((fresca) => {
+                const mc = (fresca && fresca.multaCalculo) || {};
+                return { multaCalculo: { ...mc, regla: reglaNueva } };
+            }, `Cláusula de multa registrada: ${pct}% por día.`);
         });
 
         const bNetos = q('#mg-guardar-netos');
@@ -638,6 +818,7 @@
 
         const bRevOk = q('#mg-revision-ok');
         if (bRevOk) bRevOk.addEventListener('click', () => {
+            if (!inv.puedePasarAActa) return;
             guardarTx((fresca) => {
                 const prev = (fresca && fresca.multaProceso) || {};
                 const mc = (fresca && fresca.multaCalculo) || {};
@@ -649,30 +830,37 @@
         });
 
         const bIrAv = q('#mg-ir-avisar');
-        if (bIrAv) bIrAv.addEventListener('click', () => { est.pasoVista = 'avisar'; montar(host, oc, ctx); });
+        if (bIrAv) bIrAv.addEventListener('click', () => { est.pasoVista = 'avisar'; subirArriba(); montar(host, oc, ctx); });
         const bIrRp = q('#mg-ir-resp');
-        if (bIrRp) bIrRp.addEventListener('click', () => { est.pasoVista = 'respuesta'; montar(host, oc, ctx); });
+        if (bIrRp) bIrRp.addEventListener('click', () => { est.pasoVista = 'respuesta'; subirArriba(); montar(host, oc, ctx); });
         const bIrDc = q('#mg-ir-dec');
-        if (bIrDc) bIrDc.addEventListener('click', () => { est.pasoVista = 'decision'; montar(host, oc, ctx); });
+        if (bIrDc) bIrDc.addEventListener('click', () => { est.pasoVista = 'decision'; subirArriba(); montar(host, oc, ctx); });
 
-        /* Confirmar paso detectado por correo (sin pisar si ya fue anotado manualmente) */
-        const mapaRec = { acta: recActa, informeFirmado: recFirma, vistoBueno: recVB, notificada: recAviso, informe: recInfJur, pago: recCobro };
+        /* Confirmar paso detectado por correo (sin pisar manual; cobroPedido separado de pago; descargos sin pisar si plazo abierto). */
+        const mapaRec = { acta: recActa, informeFirmado: recFirma, vistoBueno: recVB, notificada: recAviso, informe: recInfJur, cobroPedido: recCobroPedido, pago: recPagoOk };
         host.querySelectorAll('[data-aplicar-correo]').forEach(b => b.addEventListener('click', () => {
             const k = b.dataset.aplicarCorreo, r = mapaRec[k];
-            if (!r) return;
+            if (!r || !r.avanza) return;
             guardarTx((fresca) => {
                 const prev = (fresca && fresca.multaProceso) || {};
                 if (prev[k] && (typeof prev[k] === 'string' || prev[k].origen === 'manual')) return { multaProceso: prev };
                 const np = { ...prev };
                 if (k === 'notificada') { np.notificada = r.fecha; np.avisoInfo = { fecha: r.fecha, origen: 'correo', correoId: r.id, frase: r.frase }; }
-                else if (k === 'informe') { np.informe = r.fecha; if (!np.descargos) np.descargos = 'sin'; np.informeInfo = { fecha: r.fecha, origen: 'correo', correoId: r.id, frase: r.frase }; }
-                else if (k === 'pago') { np.pago = r.fecha; }
-                else { np[k] = { fecha: r.fecha, origen: 'correo', correoId: r.id, frase: r.frase }; }
+                else if (k === 'informe') {
+                    np.informe = r.fecha;
+                    const estD = MI().estadoPlazoDescargos(fresca, r.fecha);
+                    if (!np.descargos && !estD.plazoAbierto) np.descargos = 'sin';
+                    np.informeInfo = { fecha: r.fecha, origen: 'correo', correoId: r.id, frase: r.frase };
+                } else if (k === 'pago') {
+                    np.pago = r.fecha;
+                    np.pagoInfo = { fecha: r.fecha, origen: 'correo', correoId: r.id, frase: r.frase };
+                } else {
+                    np[k] = { fecha: r.fecha, origen: 'correo', correoId: r.id, frase: r.frase };
+                }
                 return { multaProceso: np };
             }, `Paso registrado según el correo del ${fmtFecha(r.fecha)}.`, k === 'notificada' ? 'respuesta' : k === 'informe' ? 'decision' : '');
         }));
 
-        /* Deshacer un paso (si vino de correo, lo agrega a correosIgnorados) */
         host.querySelectorAll('[data-deshacer]').forEach(b => b.addEventListener('click', () => {
             const k = b.dataset.deshacer, cid = b.dataset.cid || '';
             guardarTx((fresca) => {
@@ -681,12 +869,12 @@
                 delete np[k];
                 if (k === 'notificada') delete np.avisoInfo;
                 if (k === 'informe') delete np.informeInfo;
+                if (k === 'pago') delete np.pagoInfo;
                 if (cid) np.correosIgnorados = [...new Set([...(np.correosIgnorados || []), cid])];
                 return { multaProceso: np };
             }, 'Registro del paso deshecho.');
         }));
 
-        /* Guardar fecha manual («Ya lo envié») */
         host.querySelectorAll('[data-guardar-manual]').forEach(b => b.addEventListener('click', () => {
             const k = b.dataset.guardarManual;
             const inp = q(`#mg-f-${k}`);
@@ -699,23 +887,29 @@
                 const prev = (fresca && fresca.multaProceso) || {};
                 const np = { ...prev };
                 if (k === 'notificada') { np.notificada = fVal; np.avisoInfo = { fecha: fVal, origen: 'manual' }; }
-                else if (k === 'informe') { np.informe = fVal; if (!np.descargos) np.descargos = 'sin'; np.informeInfo = { fecha: fVal, origen: 'manual' }; }
-                else if (k === 'pago') { np.pago = fVal; }
-                else { np[k] = { fecha: fVal, origen: 'manual' }; }
+                else if (k === 'informe') {
+                    np.informe = fVal;
+                    const estD = MI().estadoPlazoDescargos(fresca, fVal);
+                    if (!np.descargos && !estD.plazoAbierto) np.descargos = 'sin';
+                    np.informeInfo = { fecha: fVal, origen: 'manual' };
+                } else if (k === 'pago') {
+                    np.pago = fVal;
+                    np.pagoInfo = { fecha: fVal, origen: 'manual' };
+                } else {
+                    np[k] = { fecha: fVal, origen: 'manual' };
+                }
                 return { multaProceso: np };
             }, `Paso anotado con fecha ${fmtFecha(fVal)}.`, k === 'notificada' ? 'respuesta' : k === 'informe' ? 'decision' : '');
         }));
 
-        /* Descargos del proveedor */
         host.querySelectorAll('[data-descargos]').forEach(b => b.addEventListener('click', () => {
             const val = b.dataset.descargos;
             guardarTx((fresca) => {
                 const prev = (fresca && fresca.multaProceso) || {};
-                return { multaProceso: { ...prev, descargos: val, descargosInfo: { fecha: (recDescargos && recDescargos.fecha) || hoyISO(), origen: recDescargos ? 'correo' : 'manual' } } };
+                return { multaProceso: { ...prev, descargos: val, descargosInfo: { fecha: (recDescargos && recDescargos.fecha) || hoyISO(), origen: recDescargos && !recDescargos.sinContacto ? 'correo' : 'manual' } } };
             }, val === 'con' ? 'Descargos del proveedor confirmados.' : 'Registrado sin descargos dentro del plazo.');
         }));
 
-        /* Resolución de Jurídica */
         host.querySelectorAll('[data-res]').forEach(b => b.addEventListener('click', () => {
             const res = b.dataset.res;
             const inp = q('#mg-f-res');

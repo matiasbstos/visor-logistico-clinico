@@ -179,7 +179,7 @@ p('4. Nuevo plazo aceptado y cumplido propone no corresponde multa', () => {
     assert.strictEqual(res.resultado, 'no_corresponde');
 });
 
-p('5. TDR legible sin cláusula de multa propone no corresponde', () => {
+p('5. TDR legible sin cláusula reconocida NO propone «no corresponde»: pide revisar los términos', () => {
     const oc = {
         numeroOC: '1298355-104-AG26',
         proveedor: 'PROVEEDOR DELTA SPA',
@@ -189,13 +189,16 @@ p('5. TDR legible sin cláusula de multa propone no corresponde', () => {
     const tdrSinMulta = 'TERMINOS DE REFERENCIA SIMPLES\nPLAZO DE ENTREGA: 2 días hábiles.\nLugar de entrega: Bodega central.\nIDENTIFICACIÓN DEL OFERENTE\nRazón social: PROVEEDOR DELTA SPA';
     const res = MI.investigar({
         oc,
-        documentos: [{ id: 'd1', nombre: 'TDR_simple.pdf', tipo: 'TDR', origen: 'orden', texto: tdrSinMulta }],
+        documentos: [{ id: 'd1', archivoId: 'tdr-1', nombre: 'TDR_simple.pdf', tipo: 'TDR', origen: 'orden', texto: tdrSinMulta }],
         hoy: '2026-08-15',
         dependencias: deps
     });
-    assert.ok(res.noCorresponde);
-    assert.strictEqual(res.noCorresponde.codigo, 'sin_clausula');
-    assert.strictEqual(res.resultado, 'no_corresponde');
+    assert.strictEqual(res.noCorresponde, null, 'Nunca debe proponer no corresponde solo por no reconocer la cláusula');
+    assert.strictEqual(res.clausulaNoReconocida, true);
+    const hCl = res.hallazgos.find(h => h.campo === 'clausula');
+    assert.ok(hCl && hCl.valorTexto.includes('Leí los términos y no reconocí la cláusula: revísala'));
+    assert.strictEqual(hCl.archivo.archivoId, 'tdr-1');
+    assert.strictEqual(res.puedePasarAActa, false);
 });
 
 p('6. Adjunto ilegible devuelve «No lo pude leer» y nunca inventa un 0 ni datos', () => {
@@ -243,21 +246,22 @@ p('7. Mercado Público caído no falla: informa y continúa con respaldo de corr
     assert.ok(hAcep && /Mercado Público no respondió/i.test(hAcep.fuente));
 });
 
-p('8. Respuesta «recibido, lo reviso» NO cuenta como visto bueno y se muestra para leer', () => {
+p('8. Respuesta «recibido, lo reviso» NO cuenta como visto bueno y se muestra para leer (con contacto registrado)', () => {
     const oc = { numeroOC: '1298355-107-AG26', proveedor: 'PROVEEDOR ETA SPA' };
+    const dest = { direccion: 'dir.salud@ejemplo.cl' };
     const evs = [
-        { id: 'e1', fecha: '2026-08-14T15:00:00Z', dir: 'RECIBIDO', de: 'Direccion Salud <direccion@ejemplo.cl>', para: 'compras@ejemplo.cl', asunto: 'RE: Informe multa OC 1298355-107-AG26', resumen: 'Recibido, lo reviso durante la tarde.' }
+        { id: 'e1', fecha: '2026-08-14T15:00:00Z', dir: 'RECIBIDO', de: 'Direccion Salud <dir.salud@ejemplo.cl>', para: 'compras@ejemplo.cl', asunto: 'RE: Informe multa OC 1298355-107-AG26', resumen: 'Recibido, lo reviso durante la tarde.' }
     ];
-    const rec = MI.reconocerCorreoPaso({ oc, eventos: evs, paso: 'visto_bueno', despuesDe: '2026-08-13' });
+    const rec = MI.reconocerCorreoPaso({ oc, eventos: evs, paso: 'visto_bueno', despuesDe: '2026-08-13', destinatarios: dest });
     assert.ok(rec, 'Debe mostrar el correo para que la persona lo lea');
     assert.strictEqual(rec.avanza, false, 'Un acuse de recibo NUNCA puede hacer avanzar el paso');
     assert.strictEqual(rec.requiereLectura, true);
 
-    /* En cambio, un visto bueno claro sí avanza */
+    /* En cambio, un visto bueno claro del contacto registrado sí avanza */
     const evsOk = evs.concat([
-        { id: 'e2', fecha: '2026-08-14T18:00:00Z', dir: 'RECIBIDO', de: 'Direccion Salud <direccion@ejemplo.cl>', para: 'compras@ejemplo.cl', asunto: 'RE: Informe multa OC 1298355-107-AG26', resumen: 'Doy visto bueno para proceder con el aviso de la multa.' }
+        { id: 'e2', fecha: '2026-08-14T18:00:00Z', dir: 'RECIBIDO', de: 'Direccion Salud <dir.salud@ejemplo.cl>', para: 'compras@ejemplo.cl', asunto: 'RE: Informe multa OC 1298355-107-AG26', resumen: 'Doy visto bueno para proceder con el aviso de la multa.' }
     ]);
-    const recOk = MI.reconocerCorreoPaso({ oc, eventos: evsOk, paso: 'visto_bueno', despuesDe: '2026-08-13' });
+    const recOk = MI.reconocerCorreoPaso({ oc, eventos: evsOk, paso: 'visto_bueno', despuesDe: '2026-08-13', destinatarios: dest });
     assert.strictEqual(recOk.avanza, true);
     assert.strictEqual(recOk.id, 'e2');
 });
@@ -322,6 +326,175 @@ p('12. Resumen de llegada en palabras y bloqueo de avisar sin acta/firma/visto b
     assert.strictEqual(lleg[0].texto, '340 de 350, faltaron 10');
     const res = MI.investigar({ oc, hoy: '2026-08-13', dependencias: deps });
     assert.strictEqual(res.puedeAvisar, false, 'Sin visto bueno escrito no se puede avisar al proveedor');
+});
+
+/* ---------------- Pruebas nuevas de correcciones (Puntos 1 al 8 y 10) ---------------- */
+
+p('13. (Punto 1) Visto bueno con negaciones, preguntas e historial citado NUNCA avanza', () => {
+    const oc = { numeroOC: '1298355-201-AG26', proveedor: 'PROVEEDOR UNO SPA' };
+    const dest = { direccion: 'dir.salud@ejemplo.cl' };
+    const frasesBloqueadas = [
+        'No apruebo esta multa porque falta revisar la guía.',
+        'La multa no está autorizada todavía.',
+        'No puedo dar visto bueno mientras no aclaren el plazo.',
+        'Aún sin visto bueno, te confirmo mañana.',
+        'Rechazo el cobro de esta multa.',
+        '¿Doy el visto bueno hoy o esperamos a Jurídica?',
+        'Te confirmo luego.\n\nEl 13-08-2026 Compras escribió:\n> Solicito doy visto bueno para proceder con la multa.'
+    ];
+    frasesBloqueadas.forEach((resumen, idx) => {
+        const evs = [{ id: 'neg-' + idx, fecha: '2026-08-14T12:00:00Z', dir: 'RECIBIDO', de: 'dir.salud@ejemplo.cl', para: 'compras@ejemplo.cl', asunto: 'RE: Multa OC 1298355-201-AG26', resumen }];
+        const rec = MI.reconocerCorreoPaso({ oc, eventos: evs, paso: 'visto_bueno', despuesDe: '2026-08-13', destinatarios: dest });
+        assert.strictEqual(rec && rec.avanza, false, 'NO debe avanzar con: ' + resumen);
+        if (rec) assert.strictEqual(rec.requiereLectura, true, 'Debe quedar como Léelo tú: ' + resumen);
+    });
+});
+
+p('14. (Punto 2) Solo vale el contacto registrado en el directorio: otro centro (direccion.otrocentro@) o directorio vacío NO avanzan', () => {
+    const oc = { numeroOC: '1298355-202-AG26', proveedor: 'PROVEEDOR DOS SPA' };
+    const evOtroCentro = [{ id: 'c1', fecha: '2026-08-14T12:00:00Z', dir: 'RECIBIDO', de: 'Direccion Otro Centro <direccion.otrocentro@ejemplo.cl>', para: 'compras@ejemplo.cl', asunto: 'RE: OC 1298355-202-AG26', resumen: 'Doy visto bueno para proceder con la multa.' }];
+
+    /* Sin contacto registrado en directorio -> pide registrarlo y no propone nada */
+    const rSinDir = MI.reconocerCorreoPaso({ oc, eventos: evOtroCentro, paso: 'visto_bueno', despuesDe: '2026-08-13', destinatarios: {} });
+    assert.strictEqual(rSinDir.avanza, false);
+    assert.strictEqual(rSinDir.sinContacto, true);
+
+    /* Con contacto oficial registrado -> direccion.otrocentro@ queda ignorado */
+    const rOtro = MI.reconocerCorreoPaso({ oc, eventos: evOtroCentro, paso: 'visto_bueno', despuesDe: '2026-08-13', destinatarios: { direccion: 'dir.salud@ejemplo.cl' } });
+    assert.strictEqual(rOtro, null, 'Un correo de otro centro NO debe reconocerse como Dirección de Salud');
+});
+
+p('15. (Punto 3) Informe firmado: negaciones, devoluciones con PDF o PDF solo NO cuentan como firmado', () => {
+    const oc = { numeroOC: '1298355-203-AG26', proveedor: 'PROVEEDOR TRES SPA' };
+    const dest = { mariel: 'jefatura.sar@ejemplo.cl' };
+    const casosNo = [
+        { resumen: 'Todavía no está firmado, lo veo mañana.', adjuntos: ['informe.pdf'] },
+        { resumen: 'Falta la firma en la hoja 2.', adjuntos: ['informe_oc.pdf'] },
+        { resumen: 'Te devuelvo el informe con correcciones.', adjuntos: ['informe_revisado.pdf'] },
+        { resumen: 'Adjunto el documento para que lo revises.', adjuntos: ['informe_multa.pdf'] },
+        { resumen: '¿Quedó listo?\n\n> Adjunto el informe firmado.', adjuntos: ['informe.pdf'] }
+    ];
+    casosNo.forEach((c, i) => {
+        const ev = { id: 'f-' + i, fecha: '2026-08-14T13:00:00Z', dir: 'RECIBIDO', de: 'jefatura.sar@ejemplo.cl', para: 'compras@ejemplo.cl', asunto: 'RE: Informe OC 1298355-203-AG26', resumen: c.resumen, adjuntos: c.adjuntos };
+        const rec = MI.reconocerCorreoPaso({ oc, eventos: [ev], paso: 'informe_firmado', despuesDe: '2026-08-13', destinatarios: dest });
+        assert.strictEqual(rec && rec.avanza, false, 'NO debe dar por firmado: ' + c.resumen);
+    });
+
+    /* Confirmación afirmativa clara sin negación ni pregunta sí avanza */
+    const evSi = { id: 'f-ok', fecha: '2026-08-14T15:00:00Z', dir: 'RECIBIDO', de: 'jefatura.sar@ejemplo.cl', para: 'compras@ejemplo.cl', asunto: 'RE: Informe OC 1298355-203-AG26', resumen: 'Adjunto el informe firmado para continuar.', adjuntos: ['informe_firmado.pdf'] };
+    const recSi = MI.reconocerCorreoPaso({ oc, eventos: [evSi], paso: 'informe_firmado', despuesDe: '2026-08-13', destinatarios: dest });
+    assert.strictEqual(recSi.avanza, true);
+    assert.strictEqual(recSi.id, 'f-ok');
+});
+
+p('16. (Punto 4) Pago: correo ENVIADO a Contabilidad solo es «cobro_pedido»; «pago_confirmado» exige correo RECIBIDO de Contabilidad', () => {
+    const oc = { numeroOC: '1298355-204-AG26', proveedor: 'PROVEEDOR CUATRO SPA' };
+    const dest = { contabilidad: 'contabilidad@ejemplo.cl' };
+    const evEnviado = { id: 'cob1', fecha: '2026-08-20T12:00:00Z', dir: 'ENVIADO', de: 'compras@ejemplo.cl', para: 'contabilidad@ejemplo.cl', asunto: 'Cobro o descuento de multa OC 1298355-204-AG26', resumen: 'Solicitamos gestionar el descuento de multa resuelta.' };
+
+    const recPedido = MI.reconocerCorreoPaso({ oc, eventos: [evEnviado], paso: 'cobro_pedido', despuesDe: '2026-08-19', destinatarios: dest });
+    assert.strictEqual(recPedido.avanza, true);
+
+    const recPagoSoloEnv = MI.reconocerCorreoPaso({ oc, eventos: [evEnviado], paso: 'pago_confirmado', despuesDe: '2026-08-19', destinatarios: dest });
+    assert.strictEqual(recPagoSoloEnv, null, 'El correo ENVIADO pidiendo cobro NUNCA puede confirmar pago');
+
+    const evContNeg = { id: 'pag0', fecha: '2026-08-21T12:00:00Z', dir: 'RECIBIDO', de: 'contabilidad@ejemplo.cl', para: 'compras@ejemplo.cl', asunto: 'RE: Cobro multa OC 1298355-204-AG26', resumen: 'Todavía no ha sido descontada la multa, queda para el próximo pago.' };
+    const recPagoNeg = MI.reconocerCorreoPaso({ oc, eventos: [evEnviado, evContNeg], paso: 'pago_confirmado', despuesDe: '2026-08-19', destinatarios: dest });
+    assert.strictEqual(recPagoNeg.avanza, false, 'Negación de Contabilidad no confirma pago');
+
+    const evContOk = { id: 'pag1', fecha: '2026-08-22T12:00:00Z', dir: 'RECIBIDO', de: 'contabilidad@ejemplo.cl', para: 'compras@ejemplo.cl', asunto: 'RE: Cobro multa OC 1298355-204-AG26', resumen: 'Confirmamos que la multa ya fue descontada de la factura.' };
+    const recPagoOk = MI.reconocerCorreoPaso({ oc, eventos: [evEnviado, evContOk], paso: 'pago_confirmado', despuesDe: '2026-08-19', destinatarios: dest });
+    assert.strictEqual(recPagoOk.avanza, true);
+    assert.strictEqual(recPagoOk.id, 'pag1');
+});
+
+p('17. (Punto 6) Fuerza mayor mencionada por proveedor (aun con adjunto) es «invocada, la evalúa Jurídica» y NUNCA cierra', () => {
+    const oc = {
+        numeroOC: '1298355-206-AG26', proveedor: 'PROVEEDOR SEIS SPA', aceptada: '2026-08-03', plazoDiasHabiles: 2,
+        datos: { multaRegla: { pct: 1, habiles: true, topePct: 20, texto: '1% por día hábil' } },
+        recepciones: [{ recId: 'REC-1', guia: '600', fecha: '2026-08-14', unidades: 10, montoNeto: 100000 }]
+    };
+    const correos = [{
+        id: 'fm1', fecha: '2026-08-12T15:00:00Z', dir: 'RECIBIDO', de: 'ventas@seis-ejemplo.cl',
+        asunto: 'OC 1298355-206-AG26', resumen: 'Invocamos fuerza mayor acreditada por corte de ruta, adjuntamos certificado.', adjuntos: ['certificado_ruta.pdf']
+    }];
+    const res = MI.investigar({ oc, correos, hoy: '2026-08-15', dependencias: deps });
+    assert.strictEqual(res.noCorresponde, null, 'Fuerza mayor invocada por proveedor NUNCA propone cierre automático');
+    assert.ok(res.fuerzaMayorInvocada && res.fuerzaMayorInvocada.invocada === true);
+    assert.ok(/la eval[uú]a Jur[ií]dica/i.test(res.fuerzaMayorInvocada.texto));
+});
+
+p('18. (Punto 7) Orden modificada: pregunta o mención en correo NO basta; exige Mercado Público o ficha de la orden', () => {
+    const ocBase = {
+        numeroOC: '1298355-207-AG26', proveedor: 'PROVEEDOR SIETE SPA', aceptada: '2026-08-03', plazoDiasHabiles: 2,
+        datos: { multaRegla: { pct: 1, habiles: true, topePct: 20, texto: '1% por día hábil' } },
+        recepciones: [{ recId: 'REC-1', guia: '700', fecha: '2026-08-14', unidades: 10, montoNeto: 100000 }]
+    };
+    const correosSoloMencion = [{
+        id: 'mod1', fecha: '2026-08-10T12:00:00Z', dir: 'RECIBIDO', de: 'ventas@siete-ejemplo.cl',
+        asunto: 'OC 1298355-207-AG26', resumen: '¿La orden de compra modificada ya fue emitida o se modificó la orden?'
+    }];
+    const rCorreo = MI.investigar({ oc: ocBase, correos: correosSoloMencion, hoy: '2026-08-15', dependencias: deps });
+    assert.strictEqual(rCorreo.noCorresponde, null, 'Una pregunta o mención en correo NO debe dar la orden por modificada');
+
+    const rMP = MI.investigar({ oc: ocBase, mercadoPublico: { ok: true, datos: { codigoEstado: 9, estado: 'Cancelada', fechas: { aceptacion: '2026-08-03' } } }, hoy: '2026-08-15', dependencias: deps });
+    assert.ok(rMP.noCorresponde && rMP.noCorresponde.codigo === 'orden_modificada');
+
+    const rFicha = MI.investigar({ oc: { ...ocBase, modificada: true }, hoy: '2026-08-15', dependencias: deps });
+    assert.ok(rFicha.noCorresponde && rFicha.noCorresponde.codigo === 'orden_modificada');
+});
+
+p('19. (Punto 8) Destinatarios desde directorio y bloqueo de Copiar mientras quede «[completar»', () => {
+    const oc = { numeroOC: '1298355-208-AG26', proveedor: 'PROVEEDOR OCHO SPA' };
+    const invMin = { calculo: { filas: [{ id: 'R1', guia: '10', fecha: '2026-08-14', dias: 4, neto: 100000, multa: 4000 }], total: 4000, falta: false } };
+    const plIncompleta = MI.plantillaCorreo('acta', oc, invMin, {});
+    assert.strictEqual(MI.puedeCopiarCorreo(plIncompleta), false, 'Con [completar] el botón Copiar debe quedar desactivado');
+
+    const plCompleta = MI.plantillaCorreo('acta', oc, invMin, { contabilidad: 'contabilidad@ejemplo.cl', direccion: 'dir.salud@ejemplo.cl' });
+    assert.strictEqual(MI.puedeCopiarCorreo(plCompleta), true, 'Con destinatarios del directorio y datos completos debe permitir copiar');
+});
+
+p('20. (Punto 10) Faltantes obligatorios para Acta, descargos abiertos antes de 5 días, parciales en palabras y tope en días + %', () => {
+    /* 10a) Faltan datos obligatorios para pasar a Acta y dice cuáles */
+    const ocIncomp = { numeroOC: '1298355-210-AG26', proveedor: 'PROVEEDOR DIEZ SPA', recepciones: [{ recId: 'R1', guia: '1', fecha: '2026-08-14', unidades: 10 }] };
+    const rInc = MI.investigar({ oc: ocIncomp, hoy: '2026-08-15', dependencias: deps });
+    assert.strictEqual(rInc.puedePasarAActa, false);
+    assert.ok(rInc.faltanParaActa.includes('fecha de aceptación'));
+    assert.ok(rInc.faltanParaActa.includes('plazo de entrega en días'));
+    assert.ok(rInc.faltanParaActa.includes('cláusula de multa'));
+
+    /* 10b) Informe a Jurídica antes de vencer 5 días hábiles de descargos */
+    const ocDesc = { numeroOC: '1298355-210-AG26', multaProceso: { notificada: '2026-08-10' } }; /* vence 2026-08-17 */
+    const estAbierto = MI.estadoPlazoDescargos(ocDesc, '2026-08-13', deps);
+    assert.strictEqual(estAbierto.plazoAbierto, true);
+    assert.ok(/sigue abierto/i.test(estAbierto.aviso));
+    const estVencido = MI.estadoPlazoDescargos(ocDesc, '2026-08-18', deps);
+    assert.strictEqual(estVencido.plazoAbierto, false);
+
+    /* 10c) Entregas parciales en palabras: «llegaron 340 de 730, quedaban 390 por llegar» */
+    const ocPar = {
+        lineas: [{ descripcion: 'INSUMO X', cantidad: 730, dist: { sar: 730 } }],
+        recepciones: [
+            { recId: 'R1', guia: '201', fecha: '2026-08-10', unidades: 340 },
+            { recId: 'R2', guia: '202', fecha: '2026-08-14', unidades: 390 }
+        ]
+    };
+    const llegPar = MI.resumenLlegada(ocPar);
+    assert.strictEqual(llegPar[0].texto, 'llegaron 340 de 730, quedaban 390 por llegar');
+
+    /* 10d) Tope en días además de tope en % (como términos de la 784: tope 20 días y 20%) */
+    const tdr784 = 'VIII. MULTAS Y SANCIONES:\n1 Incumplimiento en plazo de entrega: 1% del valor neto por cada día hábil de atraso, con un tope de 20 días.\nCon todo, las multas no podrán exceder del 20% del monto total.';
+    const ex784 = L.extraerCorreo(tdr784);
+    assert.strictEqual(ex784.multaRegla.topeDias, 20);
+    assert.strictEqual(ex784.multaRegla.topePct, 20);
+    const r784 = MI.investigar({
+        oc: { numeroOC: '1298355-784-AG26', aceptada: '2026-08-03', plazoDiasHabiles: 2, recepciones: [{ recId: 'R1', guia: '1', fecha: '2026-08-12', unidades: 10, montoNeto: 100000 }] },
+        documentos: [{ id: 't784', nombre: 'TDR_784.pdf', tipo: 'TDR', origen: 'orden', texto: 'PLAZO DE ENTREGA: 2 días hábiles\n' + tdr784 }],
+        hoy: '2026-08-13',
+        dependencias: deps
+    });
+    const hCl784 = r784.hallazgos.find(h => h.campo === 'clausula');
+    assert.ok(hCl784 && hCl784.valorTexto.includes('tope 20 días') && hCl784.valorTexto.includes('tope 20%'), hCl784 && hCl784.valorTexto);
 });
 
 console.log(`\nResultado multa-investiga.js: ${ok} ok, ${fallas} fallas`);

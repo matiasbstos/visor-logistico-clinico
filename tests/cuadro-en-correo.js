@@ -266,26 +266,114 @@ const HTML_882 = `
     assert.ok(u.avisos.some(a => /CATETER VENOSO/.test(a) && /20/.test(a) && /16/.test(a)), 'debe avisar el producto descuadrado con la OC');
   });
 
-  await p('Tabla repetida en respuesta se deduplica; 2 tablas distintas elige la más nueva y avisa', () => {
+  await p('Punto 3 — Tabla repetida en respuesta conserva el correo ORIGINAL (más antiguo); 2 distintas que calzan elige mejor calce/más nueva', () => {
     const f1 = L.filasDesdeTabla(HTML_1092);
     const f1Copia = L.filasDesdeTabla(HTML_1092.replace('$ 20,649', '  $ 20,649  '));
-    const f2 = L.filasDesdeTabla(HTML_882);
+    const f1Nueva = L.filasDesdeTabla(HTML_1092.replace('<td>16</td>', '<td>16</td>').replace('JERINGA 10 ML', 'JERINGA 10 ML ESTERIL'));
+    const oc1092 = {
+      memos: ['66', '68', '30'],
+      lineas: [
+        { codigoMP: '2229652', descripcion: 'CATETER VENOSO', cantidad: 16, valorNeto: 20649 },
+        { codigoMP: '2228770', descripcion: 'EQUIPO FLEBOCLISIS', cantidad: 59, valorNeto: 10978 },
+        { codigoMP: '2233946', descripcion: 'JERINGA 10 ML', cantidad: 250, valorNeto: 1640 },
+        { codigoMP: '2228510', descripcion: 'BAJADA SUERO', cantidad: 50, valorNeto: 1619 }
+      ]
+    };
 
     const rDup = S.seleccionarCuadroDeResultados([
-      { id: 'aaaa1111bbbb2222', fecha: '2026-12-20T10:00:00Z', filas: f1 },
-      { id: 'cccc3333dddd4444', fecha: '2026-12-21T15:00:00Z', filas: f1Copia }
-    ]);
+      { id: 'cccc3333dddd4444', fecha: '2026-12-23T15:00:00Z', gmailUrl: 'https://mail.google.com/mail/u/0/#all/cccc3333dddd4444', filas: f1Copia },
+      { id: 'aaaa1111bbbb2222', fecha: '2026-12-14T10:00:00Z', gmailUrl: 'https://mail.google.com/mail/u/0/#all/aaaa1111bbbb2222', filas: f1 }
+    ], oc1092);
     assert.strictEqual(rDup.distintos, 1, 'tabla repetida en respuesta debe quedar en 1');
-    assert.strictEqual(rDup.elegido.id, 'cccc3333dddd4444', 'conserva el correo más reciente');
+    assert.strictEqual(rDup.elegido.id, 'aaaa1111bbbb2222', 'debe mostrar el correo ORIGINAL (14-12-2026), no la respuesta del 23-12-2026');
+    assert.strictEqual(rDup.elegido.fecha, '2026-12-14T10:00:00Z');
     assert.strictEqual(rDup.avisoVarias, '');
 
     const rDist = S.seleccionarCuadroDeResultados([
-      { id: 'aaaa1111bbbb2222', fecha: '2026-12-20T10:00:00Z', filas: f1 },
-      { id: 'eeee5555ffff6666', fecha: '2026-12-22T09:00:00Z', filas: f2 }
-    ]);
-    assert.strictEqual(rDist.distintos, 2);
-    assert.strictEqual(rDist.elegido.id, 'eeee5555ffff6666', 'toma la tabla más nueva');
-    assert.ok(/2 cuadros distintos/.test(rDist.avisoVarias), 'debe avisar que había 2 cuadros distintos');
+      { id: 'aaaa1111bbbb2222', fecha: '2026-12-14T10:00:00Z', filas: f1 },
+      { id: 'eeee5555ffff6666', fecha: '2026-12-18T09:00:00Z', filas: f1Nueva }
+    ], oc1092);
+    assert.strictEqual(rDist.distintos, 2, 'ambas tablas calzan con la 1092');
+    assert.strictEqual(rDist.elegido.id, 'eeee5555ffff6666', 'en empate de calce elige la más nueva');
+    assert.ok(/2 cuadros distintos/.test(rDist.avisoVarias), 'debe avisar que había 2 cuadros distintos que calzan');
+  });
+
+  await p('Punto 1 — Cuadro de otra orden (1088 más nuevo con memo 66 compartido) se descarta y se elige el que calza (1092)', () => {
+    const f1092 = L.filasDesdeTabla(HTML_1092);
+    const f1088 = L.filasDesdeTabla(HTML_1088);
+    const oc1092 = {
+      memos: ['66', '68', '30'],
+      lineas: [
+        { codigoMP: '2229652', descripcion: 'CATETER VENOSO', cantidad: 16, valorNeto: 20649 },
+        { codigoMP: '2228770', descripcion: 'EQUIPO FLEBOCLISIS', cantidad: 59, valorNeto: 10978 },
+        { codigoMP: '2233946', descripcion: 'JERINGA 10 ML', cantidad: 250, valorNeto: 1640 },
+        { codigoMP: '2228510', descripcion: 'BAJADA SUERO', cantidad: 50, valorNeto: 1619 }
+      ]
+    };
+    // Caso A: hay un cuadro 1088 MÁS NUEVO y el cuadro 1092 más antiguo -> debe elegir 1092 y distintos = 1 (sin falso aviso de varios)
+    const r = S.seleccionarCuadroDeResultados([
+      { id: 'bbbb2222bbbb2222', fecha: '2026-12-23T18:00:00Z', filas: f1088 },
+      { id: 'aaaa1111aaaa1111', fecha: '2026-12-14T10:00:00Z', filas: f1092 }
+    ], oc1092);
+    assert.ok(r.elegido && r.elegido.id === 'aaaa1111aaaa1111', 'debe elegir la 1092 aunque la 1088 sea más nueva');
+    assert.strictEqual(r.distintos, 1, 'el cuadro de otra orden no cuenta como distinto que calza');
+    assert.strictEqual(r.avisoVarias, '');
+
+    // Caso B: si SOLO llega el cuadro de otra orden (1088) para la OC 1092 -> NO se carga ninguno
+    const rSoloOtra = S.seleccionarCuadroDeResultados([
+      { id: 'bbbb2222bbbb2222', fecha: '2026-12-23T18:00:00Z', filas: f1088 }
+    ], oc1092);
+    assert.strictEqual(rSoloOtra.elegido, null, 'un cuadro cuyos productos no están en la orden no se carga');
+    assert.strictEqual(rSoloOtra.distintos, 0);
+
+    // Caso C: elegirCorreosCuadro descarta correos que nombran otra orden (1088) y prioriza los de 1092
+    const evs = [
+      { id: '1111000011110000', fecha: '2026-12-23T18:00:00Z', asunto: 'Cuadro OC 1298355-1088-CM26 memo 66' },
+      { id: '2222000022220000', fecha: '2026-12-22T12:00:00Z', asunto: 'Consulta memo 66 sin OC' },
+      { id: '3333000033330000', fecha: '2026-12-14T10:00:00Z', asunto: 'Distribución 1298355-1092-CM26' }
+    ];
+    const sel = S.elegirCorreosCuadro(evs, '1298355-1092-CM26', 4);
+    assert.strictEqual(sel.length, 2, 'el correo que nombra la 1088 no se consulta');
+    assert.strictEqual(sel[0].id, '3333000033330000', 'primero el que nombra la 1092');
+    assert.strictEqual(sel[1].id, '2222000022220000', 'después el suelto sin otra OC');
+  });
+
+  await p('Punto 2 — unirDistribucion NO junta tallas distintas al mismo precio (con y sin código) y avisa', () => {
+    const distSinCod = {
+      columnas: [{ memo: '66', centro: 'SAR', cdp: '5370', key: 'sar-66' }],
+      lineas: [
+        { id: '', descripcion: 'GUANTE TALLA M', valorNeto: 5000, dist: { 'sar-66': 100 } },
+        { id: '', descripcion: 'GUANTE TALLA S', valorNeto: 5000, dist: { 'sar-66': 100 } }
+      ]
+    };
+    const uSin = L.unirDistribucion({ memos: ['66'], lineas: [{ descripcion: 'GUANTE TALLA M', cantidad: 200, valorNeto: 5000 }] }, distSinCod);
+    assert.deepStrictEqual(uSin.dist[0], { 'sar-66': 100 }, 'sin código: no debe sumar talla S dentro de talla M');
+    assert.ok(uSin.avisos.some(a => /la orden dice 200 y el cuadro reparte 100/.test(a)), 'debe avisar diferencia de cantidad');
+    assert.ok(uSin.avisos.some(a => /no está en la orden: GUANTE TALLA S/.test(a)), 'debe avisar que TALLA S no está en la orden');
+
+    const distConCod = {
+      columnas: [{ memo: '66', centro: 'SAR', cdp: '5370', key: 'sar-66' }],
+      lineas: [
+        { id: '2200100', descripcion: 'GUANTE TALLA M', valorNeto: 5000, dist: { 'sar-66': 100 } },
+        { id: '2200101', descripcion: 'GUANTE TALLA S', valorNeto: 5000, dist: { 'sar-66': 100 } }
+      ]
+    };
+    const uCon = L.unirDistribucion({ memos: ['66'], lineas: [{ codigoMP: '2200100', descripcion: 'GUANTE TALLA M', cantidad: 200, valorNeto: 5000 }] }, distConCod);
+    assert.deepStrictEqual(uCon.dist[0], { 'sar-66': 100 }, 'con código: no debe sumar otro código ni otra talla');
+    assert.ok(uCon.avisos.some(a => /la orden dice 200 y el cuadro reparte 100/.test(a)));
+    assert.ok(uCon.avisos.some(a => /no está en la orden: GUANTE TALLA S/.test(a)));
+  });
+
+  await p('Puntos 4 y 5 — aviso breve de CDP solo para memos marcados y aviso de script antiguo sin cuadro', () => {
+    assert.strictEqual(S.textoFaltaCDP(['66']), 'Falta el CDP del memo 66.');
+    assert.strictEqual(S.textoFaltaCDP(['66', '68']), 'Falta el CDP de los memos 66 y 68.');
+    assert.strictEqual(S.textoFaltaCDP(['66', '68', '30']), 'Falta el CDP de los memos 66, 68 y 30.');
+    assert.strictEqual(S.textoFaltaCDP([]), '');
+
+    assert.strictEqual(S.debeAvisarScriptAntiguoCuadro({ cuadroAntiguo: false, bitacoraRes: { ok: true, scriptAntiguo: true, datos: { scriptVersion: 6 } }, tieneDist: false }), true, 'en v6 sin cuadro debe mostrar el aviso');
+    assert.strictEqual(S.debeAvisarScriptAntiguoCuadro({ cuadroAntiguo: false, bitacoraRes: { ok: true, scriptAntiguo: true, datos: { scriptVersion: 6 } }, tieneDist: true }), false, 'si ya hay cuadro cargado no muestra el aviso');
+    assert.strictEqual(S.debeAvisarScriptAntiguoCuadro({ cuadroAntiguo: false, bitacoraRes: { ok: true, scriptAntiguo: false, datos: { scriptVersion: 7 } }, tieneDist: false }), false, 'en v7 no muestra aviso de script antiguo');
+    assert.strictEqual(S.debeAvisarScriptAntiguoCuadro({ cuadroAntiguo: true, bitacoraRes: null, tieneDist: false }), true, 'si traerCuadro devolvió antiguo=true muestra el aviso');
   });
 
   await p('Seguridad: tabla con <script> e <img onerror> queda inerte en script v7 y en filasDesdeTabla', () => {

@@ -398,6 +398,7 @@
     function unirDistribucion(oc, dist) {
         const avisos = [], usada = new Set();
         const toks = (t) => new Set(String(t || '').normalize('NFD').replace(/[̀-ͯ]/g, '').toLowerCase().split(/[^a-z0-9]+/).filter(x => x.length > 1));
+        const descExacta = (t) => String(t || '').normalize('NFD').replace(/[\u0300-\u036f]/g, '').toLowerCase().replace(/[^a-z0-9]+/g, ' ').trim();
         // Parecido entre la descripción de la orden (suele ser larga) y la del cuadro (suele ser corta): se mide qué parte de la más corta está contenida en la otra,
         // y se refuerza con el precio neto y la cantidad total (así «CARRETE 40 m» y «CARRETE 20 m» no se confunden).
         const sim = (a, b) => { const A = toks(a), B = toks(b); let i = 0; A.forEach(x => { if (B.has(x)) i++; }); const u = A.size + B.size - i, mn = Math.min(A.size, B.size); return { jac: u ? i / u : 0, cont: mn ? i / mn : 0, comun: i }; };
@@ -409,7 +410,8 @@
         lineasOC.forEach((l, i) => { if (asign[i]) return; distLineas.forEach(x => {
             if (usada.has(x.n)) return; const q = sim(l.descripcion, x.d.descripcion);
             const mismoPrecio = Number(l.valorNeto) > 0 && Math.abs(Number(l.valorNeto) - Number(x.d.valorNeto || 0)) < 1, mismaCant = Number(l.cantidad) === sumaD(x.d);
-            let sc = Math.max(q.jac, q.cont * 0.9) + (mismoPrecio ? 0.35 : 0) + (mismaCant ? 0.15 : 0);
+            const exacta = descExacta(l.descripcion) && descExacta(l.descripcion) === descExacta(x.d.descripcion);
+            let sc = Math.max(q.jac, q.cont * 0.9) + (mismoPrecio ? 0.35 : 0) + (mismaCant ? 0.15 : 0) + (exacta ? 0.2 : 0);
             if (q.comun < 1 && !mismoPrecio) return;
             if (sc >= 0.5) pares.push({ i, x, sc });
         }); });
@@ -420,14 +422,22 @@
             if (!hit) { avisos.push(`"${String(l.descripcion).slice(0, 50)}" no aparece en el cuadro de distribución.`); return {}; }
             const distMerged = { ...hit.d.dist };
             let sum = sumaD(hit.d);
-            /* Si el mismo producto aparece en dos filas del cuadro (ej. dos SDC/CDP del mismo centro SAR) y la OC lo trae consolidado, se acumulan sus columnas. */
+            /* Si el mismo producto aparece en dos filas del cuadro (ej. dos SDC/CDP del mismo centro SAR) y la OC lo trae consolidado,
+             * solo se acumula si la descripción normalizada coincide palabra por palabra (incluidas tallas, medidas y números) y, si hay códigos, son iguales. */
             if (sum < Number(l.cantidad)) {
+                const baseDesc = descExacta(hit.d.descripcion);
+                const idHit = String(hit.d.id || '').trim();
+                const codOC = String(l.codigoMP || '').trim();
                 distLineas.forEach(x => {
                     if (usada.has(x.n) || sum >= Number(l.cantidad)) return;
-                    const q = sim(hit.d.descripcion, x.d.descripcion);
+                    const extraDesc = descExacta(x.d.descripcion);
+                    if (!baseDesc || extraDesc !== baseDesc) return;
+                    const idExtra = String(x.d.id || '').trim();
+                    if (idHit && idExtra && idHit !== idExtra) return;
+                    if (codOC && idExtra && idExtra !== codOC) return;
                     const mismoPrecio = !(Number(hit.d.valorNeto) > 0 && Number(x.d.valorNeto) > 0) || Math.abs(Number(hit.d.valorNeto) - Number(x.d.valorNeto)) < 1;
                     const sExtra = sumaD(x.d);
-                    if (q.jac >= 0.85 && mismoPrecio && sExtra > 0 && sum + sExtra <= Number(l.cantidad)) {
+                    if (mismoPrecio && sExtra > 0 && sum + sExtra <= Number(l.cantidad)) {
                         usada.add(x.n);
                         Object.entries(x.d.dist).forEach(([k, v]) => { distMerged[k] = (distMerged[k] || 0) + v; });
                         sum += sExtra;
@@ -747,17 +757,24 @@
     function firmaTablaFilas(filas) {
         return (filas || []).map(f => (f || []).map(c => celda(c).toUpperCase()).join('\t')).filter(Boolean).join('\n');
     }
-    /** Quita tablas repetidas (mismas filas normalizadas) conservando la primera aparición (más reciente). Puro. */
+    /** Quita tablas repetidas (mismas filas normalizadas). Cuando un cuadro se repite en respuestas/reenvíos, conserva el correo ORIGINAL (el más antiguo con fecha). Puro. */
     function deduplicarTablas(items) {
-        const vistos = new Set(), out = [];
+        const porSig = new Map(), orden = [];
         (items || []).forEach(it => {
             const filas = Array.isArray(it) ? it : (it && it.filas);
             const sig = firmaTablaFilas(filas);
-            if (!sig || vistos.has(sig)) return;
-            vistos.add(sig);
-            out.push(it);
+            if (!sig) return;
+            if (!porSig.has(sig)) {
+                porSig.set(sig, it);
+                orden.push(sig);
+            } else {
+                const prev = porSig.get(sig);
+                const fPrev = prev && prev.fecha ? String(prev.fecha) : '';
+                const fAct = it && it.fecha ? String(it.fecha) : '';
+                if (fAct && (!fPrev || fAct < fPrev)) porSig.set(sig, it);
+            }
         });
-        return out;
+        return orden.map(sig => porSig.get(sig));
     }
     function extraerDistribucionExcel(filas) {
         const r = { tipo: 'DIST_OC', avisos: [], columnas: [], lineas: [], variante: 'EXCEL' };

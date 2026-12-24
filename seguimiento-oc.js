@@ -1533,23 +1533,110 @@
         while ((m = re.exec(String(t || ''))) !== null) out.add(`${m[1]}${m[2]}-${parseInt(m[3], 10)}-${m[4].toUpperCase()}`);
         return [...out];
     }
-    /** Puro (4.420): selecciona hasta `max` correos donde buscar cuadro. Primero los que nombran esta OC; un correo que nombra otra orden no se consulta. */
+    /**
+     * Puro (4.421): ordena los correos donde buscar el cuadro (sin usar e.motivo):
+     * A) adjuntan el PDF/OC de esta orden (más antiguo primero);
+     * B) su ASUNTO nombra esta orden (más antiguo primero);
+     * C) su RESUMEN nombra esta orden (más nuevo primero);
+     * D) el resto (más nuevo primero).
+     * Un correo que nombra otra orden y no esta se descarta. Uno que nombra varias órdenes y también esta va al final de su grupo.
+     */
     function elegirCorreosCuadro(eventos, numeroOC, max) {
-        const tope = Math.max(1, Number(max) || 4);
+        const tope = Math.max(1, Number(max) || 8);
         const kOC = clavesOCEnTexto(numeroOC)[0] || String(numeroOC || '').trim().toUpperCase();
+        const B = window.SAR_Bitacora;
+        const esAdjTipoOC = (nombre) => {
+            if (B && typeof B.clasificarAdjunto === 'function') return B.clasificarAdjunto(nombre) === 'OC';
+            const n = String(nombre || '').toLowerCase();
+            if (/distribuci|\bcuadro\b|terminos|\btdr\b|referencia|factura|^fact?[\s_-]?\d|guia|\bgde\b/.test(n)) return false;
+            return /\d{7}\s?-\s?\d{1,5}\s?-\s?[a-z]{2}\d{2}/.test(n) || /orden.{0,4}compra|^oc[\s_-]?\d/.test(n);
+        };
         const vistos = new Set(), cand = [];
         (eventos || []).forEach(e => {
             const id = String((e && e.id) || '').trim();
             if (!/^[0-9a-f]{8,32}$/i.test(id) || vistos.has(id)) return;
             vistos.add(id);
-            const txt = `${e.asunto || ''} ${e.resumen || ''} ${e.motivo || ''}`;
-            const ocs = clavesOCEnTexto(txt);
-            const nombraEsta = !!(kOC && ocs.includes(kOC));
-            if (kOC && ocs.length > 0 && !nombraEsta) return;
-            cand.push({ ...e, _nombraOC: nombraEsta });
+            const adjs = Array.isArray(e.adjuntos) ? e.adjuntos : [];
+            const ocsAsunto = clavesOCEnTexto(e.asunto || '');
+            const ocsResumen = clavesOCEnTexto(e.resumen || '');
+            const ocsAdj = [];
+            let tieneAdjOC = false;
+            adjs.forEach(nombre => {
+                const ks = clavesOCEnTexto(nombre);
+                ks.forEach(k => { if (!ocsAdj.includes(k)) ocsAdj.push(k); });
+                if (kOC && esAdjTipoOC(nombre) && ks.includes(kOC)) tieneAdjOC = true;
+            });
+            const todas = new Set([...ocsAsunto, ...ocsResumen, ...ocsAdj]);
+            const nombraEsta = !!(kOC && todas.has(kOC));
+            if (kOC && todas.size > 0 && !nombraEsta) return;
+            const enAsunto = !!(kOC && ocsAsunto.includes(kOC));
+            const enResumen = !!(kOC && ocsResumen.includes(kOC));
+            const grupo = tieneAdjOC ? 0 : enAsunto ? 1 : enResumen ? 2 : 3;
+            const varias = todas.size > 1 ? 1 : 0;
+            cand.push({ ...e, _grupo: grupo, _varias: varias });
         });
-        cand.sort((a, b) => (b._nombraOC - a._nombraOC) || String(b.fecha || '').localeCompare(String(a.fecha || '')));
+        cand.sort((a, b) => {
+            if (a._grupo !== b._grupo) return a._grupo - b._grupo;
+            if (a._varias !== b._varias) return a._varias - b._varias;
+            // Grupos A y B: del más antiguo al más nuevo; grupos C y D: del más nuevo al más antiguo
+            const fa = String(a.fecha || ''), fb = String(b.fecha || '');
+            return a._grupo <= 1 ? fa.localeCompare(fb) : fb.localeCompare(fa);
+        });
         return cand.slice(0, tope);
+    }
+    /**
+     * Busca el cuadro en tandas paralelas de `tamTanda` (4) correos (Promise.all), máximo `maxTotal` (8).
+     * Si la primera tanda encuentra un cuadro que calza con la orden, termina sin lanzar la segunda.
+     * Un fallo no marca el correo como consultado para que pueda reintentarse.
+     */
+    async function buscarCuadroEnTandas({ eventos, numeroOC, ocRef, traerCuadro, consultados, tamTanda = 4, maxTotal = 8, debeDetener } = {}) {
+        const Lec = window.SAR_Lector;
+        if (!traerCuadro || !Lec || !Lec.filasDesdeTabla || !Lec.extraerDistribucionExcel) {
+            return { estado: 'sin_lector', elegido: null, avisoVarias: '', exitos: 0, fallos: 0, antiguo: false };
+        }
+        const vistos = consultados instanceof Set ? consultados : new Set();
+        const restantes = Math.max(0, maxTotal - vistos.size);
+        if (!restantes) return { estado: 'no_encontrado', elegido: null, avisoVarias: '', exitos: 0, fallos: 0, antiguo: false };
+        const ordenados = elegirCorreosCuadro(eventos, numeroOC, maxTotal + vistos.size);
+        const cola = ordenados.filter(e => !vistos.has(e.id)).slice(0, restantes);
+        if (!cola.length) return { estado: 'no_encontrado', elegido: null, avisoVarias: '', exitos: 0, fallos: 0, antiguo: false };
+
+        const hallazgos = [];
+        let exitos = 0, fallos = 0, antiguo = false;
+        for (let off = 0; off < cola.length; off += tamTanda) {
+            if (debeDetener && debeDetener()) return { estado: 'detenido', elegido: null, avisoVarias: '', exitos, fallos, antiguo };
+            const lote = cola.slice(off, off + tamTanda);
+            const resps = await Promise.all(lote.map(async (ev) => {
+                try { return { ok: true, ev, r: await traerCuadro(ev.id) }; }
+                catch (err) { return { ok: false, ev, err }; }
+            }));
+            if (debeDetener && debeDetener()) return { estado: 'detenido', elegido: null, avisoVarias: '', exitos, fallos, antiguo };
+            resps.forEach(item => {
+                if (!item.ok) {
+                    if (item.err && item.err.antiguo) { antiguo = true; return; }
+                    fallos++;
+                    return;   // un fallo NO cuenta como correo ya consultado
+                }
+                vistos.add(item.ev.id);
+                exitos++;
+                ((item.r && item.r.tablas) || []).forEach(tbl => {
+                    const filas = Lec.filasDesdeTabla(tbl);
+                    if (!filas.length) return;
+                    const d = Lec.extraerDistribucionExcel(filas);
+                    if (d.columnas.length && d.lineas.length) {
+                        hallazgos.push({ filas, dist: d, fecha: item.ev.fecha || (item.r && item.r.fecha) || '', gmailUrl: item.ev.gmailUrl || '', asunto: item.ev.asunto || '', id: item.ev.id });
+                    }
+                });
+            });
+            if (antiguo) return { estado: 'antiguo', elegido: null, avisoVarias: '', exitos, fallos, antiguo: true };
+            if (hallazgos.length) {
+                const sel = seleccionarCuadroDeResultados(hallazgos, ocRef);
+                if (sel.elegido) {
+                    return { estado: 'encontrado', elegido: sel.elegido, distintos: sel.distintos, avisoVarias: sel.avisoVarias, exitos, fallos, antiguo: false };
+                }
+            }
+        }
+        return { estado: fallos > 0 ? 'error' : 'no_encontrado', elegido: null, avisoVarias: '', exitos, fallos, antiguo: false };
     }
     /** Puro (4.420): deduplica tablas repetidas conservando el correo ORIGINAL (más antiguo) y elige por CALCE con la orden (productos y cantidades); en empate, el más nuevo. */
     function seleccionarCuadroDeResultados(hallazgos, oc) {
@@ -1674,7 +1761,7 @@
             <label>Guías de despacho / Facturas de detalle (opcional, puedes subir varias a la vez): reemplazan una OC genérica por los productos reales<input type="file" id="p-guias" multiple accept="application/pdf,image/*"></label>
             <div id="p-guias-est" class="cierre-hint"></div>
             <label>Cuadro de distribución (PDF o Excel, opcional): lee memos, CDP, cantidades por centro y montos<input type="file" id="p-dist" accept="application/pdf,.xlsx,.xls,application/vnd.openxmlformats-officedocument.spreadsheetml.sheet,application/vnd.ms-excel"></label>
-            <div class="soc-dist-acc"><button type="button" class="btn btn-outline btn-sm" id="p-dist-pegar">Pegar cuadro del correo</button><span id="p-dist-antiguo" class="cierre-hint" hidden>Si el cuadro viene dentro del correo, usa Pegar cuadro del correo</span></div>
+            <div class="soc-dist-acc"><button type="button" class="btn btn-outline btn-sm" id="p-dist-pegar">Pegar cuadro del correo</button><span id="p-dist-busq" class="cierre-hint" aria-live="polite"></span><span id="p-dist-antiguo" class="cierre-hint" hidden>Si el cuadro viene dentro del correo, usa Pegar cuadro del correo</span></div>
             <div id="p-dist-pegar-box" class="soc-pegar-box" hidden>
                 <p class="cierre-hint">Copia la tabla en Gmail y pégala aquí (Ctrl+V).</p>
                 <textarea id="p-dist-pegar-in" rows="3" placeholder="Haz clic aquí y pega la tabla con Ctrl+V…"></textarea>
@@ -1944,12 +2031,29 @@
         const RECUADRO = { OC: ['#p-file', 'Orden de compra', '#p-estado'], DIST: ['#p-dist', 'Cuadro de distribución', '#p-dist-est'], TDR: ['#p-tdr', 'Términos de referencia', '#p-tdr-est'], GUIA: ['#p-guias', 'Guía', '#p-guias-est'], FACTURA: ['#p-guias', 'Factura', '#p-guias-est'] };
         const adj = new Map(); let adjOcupado = false, adjAntiguo = false;
         let cuadroBuscado = false, cuadroBuscando = false, cuadroAntiguo = false, cargaProgramaticaDist = false;
+        let cuadroEstado = '', ultimosEvsCuadro = [];
         const cuadroIdsConsultados = new Set(), cdpEditables = new Set();
         const ocupado = (t) => t === 'OC' ? !!(q('#p-file').files.length || rev.origen === 'OC_MP' || rev.lineas.some(l => String(l.descripcion || '').trim())) : t === 'DIST' ? !!(q('#p-dist').files.length || rev.distrib) : t === 'TDR' ? !!q('#p-tdr').files.length : true;
+        function pintarEstadoCuadro() {
+            const el = q('#p-dist-busq');
+            if (!el) return;
+            if (ocupado('DIST') || adj.has('DIST') || cuadroAntiguo) { el.innerHTML = ''; return; }
+            if (cuadroEstado === 'buscando') {
+                el.innerHTML = '<span class="r-prog__spin r-prog__spin--s"></span> Buscando el cuadro en el correo…';
+            } else if (cuadroEstado === 'no_encontrado') {
+                el.textContent = 'No encontré el cuadro en los correos. Puedes usar Pegar cuadro del correo';
+            } else if (cuadroEstado === 'error') {
+                el.innerHTML = 'El correo no respondió <button type="button" class="btn btn-outline btn-sm" id="p-dist-reintentar">Buscar de nuevo</button>';
+                const btn = el.querySelector('#p-dist-reintentar');
+                if (btn) btn.addEventListener('click', () => buscarCuadroEnCorreos(ultimosEvsCuadro));
+            } else {
+                el.innerHTML = '';
+            }
+        }
         function actualizarAvisoScriptAntiguo() {
             const el = q('#p-dist-antiguo');
-            if (!el) return;
-            el.hidden = !debeAvisarScriptAntiguoCuadro({ cuadroAntiguo, bitacoraRes, tieneDist: ocupado('DIST') || adj.has('DIST') });
+            if (el) el.hidden = !debeAvisarScriptAntiguoCuadro({ cuadroAntiguo, bitacoraRes, tieneDist: ocupado('DIST') || adj.has('DIST') });
+            pintarEstadoCuadro();
         }
         function actualizarNombreArchivoCuadro() {
             const numOC = String(rev.numeroOC || '').trim();
@@ -1976,44 +2080,44 @@
         }
         async function buscarCuadroEnCorreos(evs) {
             const B = window.SAR_Bitacora, Lec = window.SAR_Lector;
+            if (Array.isArray(evs) && evs.length) ultimosEvsCuadro = evs;
             if (!B || !B.traerCuadro || !Lec || !Lec.filasDesdeTabla || !Lec.extraerDistribucionExcel) return;
             if (cuadroBuscado || cuadroBuscando || cuadroAntiguo || ocupado('DIST') || adj.has('DIST') || q('#p-hist').checked) return;
-            // Espera a que la orden tenga productos leídos antes de buscar (no gastar los 4 intentos sin poder validar calce)
+            // Espera a que la orden tenga productos leídos antes de buscar (no gastar los intentos sin poder validar calce)
             const lineasOC = rev.lineas.filter(l => String(l.descripcion || '').trim() && num(l.cantidad) > 0);
             if (!lineasOC.length) return;
-            const restantes = Math.max(0, 4 - cuadroIdsConsultados.size);
+            const restantes = Math.max(0, 8 - cuadroIdsConsultados.size);
             if (!restantes) return;
-            const cands = elegirCorreosCuadro(evs, rev.numeroOC, 4).filter(e => !cuadroIdsConsultados.has(e.id)).slice(0, restantes);
-            if (!cands.length) return;
+            const hayNuevos = elegirCorreosCuadro(ultimosEvsCuadro, rev.numeroOC, 8 + cuadroIdsConsultados.size).some(e => !cuadroIdsConsultados.has(e.id));
+            if (!hayNuevos) return;
             cuadroBuscando = true;
+            cuadroEstado = 'buscando';
+            pintarEstadoCuadro();
             try {
-                const hallazgos = [];
-                for (const ev of cands) {
-                    if (!ov.isConnected || ocupado('DIST') || adj.has('DIST')) return;
-                    cuadroIdsConsultados.add(ev.id);
-                    try {
-                        const r = await B.traerCuadro(ev.id);
-                        if (!ov.isConnected || ocupado('DIST') || adj.has('DIST')) return;
-                        (r.tablas || []).forEach(tbl => {
-                            const filas = Lec.filasDesdeTabla(tbl);
-                            if (!filas.length) return;
-                            const d = Lec.extraerDistribucionExcel(filas);
-                            if (d.columnas.length && d.lineas.length) {
-                                hallazgos.push({ filas, dist: d, fecha: ev.fecha || r.fecha || '', gmailUrl: ev.gmailUrl || '', asunto: ev.asunto || '', id: ev.id });
-                            }
-                        });
-                    } catch (e) {
-                        if (e && e.antiguo) { cuadroAntiguo = true; actualizarAvisoScriptAntiguo(); break; }
-                    }
-                }
-                if (!ov.isConnected || ocupado('DIST') || adj.has('DIST') || !hallazgos.length) return;
-                const ocRef = { lineas: rev.lineas.filter(l => String(l.descripcion || '').trim() && num(l.cantidad) > 0), memos: memosDe(rev) };
-                const sel = seleccionarCuadroDeResultados(hallazgos, ocRef);
-                if (!sel.elegido) return;
-                cuadroBuscado = true;
-                ponerCuadroComoArchivo(sel.elegido.filas, rev.numeroOC || sel.elegido.dist.numeroOC, {
-                    tipo: 'correo', fecha: sel.elegido.fecha, gmailUrl: sel.elegido.gmailUrl, avisoVarias: sel.avisoVarias
+                const ocRef = { lineas: lineasOC, memos: memosDe(rev) };
+                const res = await buscarCuadroEnTandas({
+                    eventos: ultimosEvsCuadro,
+                    numeroOC: rev.numeroOC,
+                    ocRef,
+                    traerCuadro: B.traerCuadro,
+                    consultados: cuadroIdsConsultados,
+                    tamTanda: 4,
+                    maxTotal: 8,
+                    debeDetener: () => !ov.isConnected || ocupado('DIST') || adj.has('DIST')
                 });
+                if (!ov.isConnected || ocupado('DIST') || adj.has('DIST')) return;
+                if (res.antiguo) { cuadroAntiguo = true; cuadroEstado = ''; return; }
+                if (res.estado === 'encontrado' && res.elegido) {
+                    cuadroBuscado = true;
+                    cuadroEstado = '';
+                    ponerCuadroComoArchivo(res.elegido.filas, rev.numeroOC || res.elegido.dist.numeroOC, {
+                        tipo: 'correo', fecha: res.elegido.fecha, gmailUrl: res.elegido.gmailUrl, avisoVarias: res.avisoVarias
+                    });
+                } else if (res.estado === 'error') {
+                    cuadroEstado = 'error';
+                } else if (res.estado === 'no_encontrado') {
+                    cuadroEstado = 'no_encontrado';
+                }
             } finally { cuadroBuscando = false; actualizarAvisoScriptAntiguo(); }
         }
         function pintarAdj() {
@@ -3309,6 +3413,6 @@ function imagenesWeb(q, n) {   // busca la descripcion en imagenes de internet (
         if (t.dataset.tab === 'script') setTimeout(() => pantallaConfig(document.getElementById('cfg-script')), 0);
     });
 
-    window.SAR_SeguimientoOC = { configActual: () => configCorreo, FERIADOS_BASE, etapasOC, clasificarOC, agruparOC, CATEGORIAS_OC, buscarFotosFaltantes, enHorarioCorreo, proximoHorarioHabil, HORARIO_CORREO, vaciarCola, abrirCuando, anularRecepcion, eliminarArchivosCategoria, eliminarArchivosActa, formCatalogo, registrarCatalogo, guardarArchivo, abrir, pendientesDe, estadoEntregas, pendientesDeRecepcion, armarOCdesdeRevision, elegirCorreosCuadro, seleccionarCuadroDeResultados, textoFaltaCDP, debeAvisarScriptAntiguoCuadro, filasAXlsxFile, mezclarIngreso, aplicarRecepcion, recepcionConStock, recsPendientesDeConforme, conConformeDeCorreo, conLecturaDeCorreo, leerCorreos, pasoActual, _setOcActual: (o) => { ocActual = o; }, sumarHabiles, habilesEntre, estadoPlazo, estadoLinea, totalesPorCentro, discrepancias, parsearCuadro, armarCorreo, resumenTexto, setFeriadosExtra, emailValido, enviarCorreo, cargarConfig, configurado: () => !!(configCorreo.webhookUrl && configCorreo.token), _setConfig: (c) => { configCorreo = { ...configCorreo, ...c }; } };
+    window.SAR_SeguimientoOC = { configActual: () => configCorreo, FERIADOS_BASE, etapasOC, clasificarOC, agruparOC, CATEGORIAS_OC, buscarFotosFaltantes, enHorarioCorreo, proximoHorarioHabil, HORARIO_CORREO, vaciarCola, abrirCuando, anularRecepcion, eliminarArchivosCategoria, eliminarArchivosActa, formCatalogo, registrarCatalogo, guardarArchivo, abrir, pendientesDe, estadoEntregas, pendientesDeRecepcion, armarOCdesdeRevision, elegirCorreosCuadro, buscarCuadroEnTandas, seleccionarCuadroDeResultados, textoFaltaCDP, debeAvisarScriptAntiguoCuadro, filasAXlsxFile, mezclarIngreso, aplicarRecepcion, recepcionConStock, recsPendientesDeConforme, conConformeDeCorreo, conLecturaDeCorreo, leerCorreos, pasoActual, _setOcActual: (o) => { ocActual = o; }, sumarHabiles, habilesEntre, estadoPlazo, estadoLinea, totalesPorCentro, discrepancias, parsearCuadro, armarCorreo, resumenTexto, setFeriadosExtra, emailValido, enviarCorreo, cargarConfig, configurado: () => !!(configCorreo.webhookUrl && configCorreo.token), _setConfig: (c) => { configCorreo = { ...configCorreo, ...c }; } };
     if (typeof module !== 'undefined') module.exports = window.SAR_SeguimientoOC;
 })(window, document);

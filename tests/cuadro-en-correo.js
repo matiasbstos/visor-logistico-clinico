@@ -536,21 +536,165 @@ const HTML_882 = `
     }
   });
 
-  await p('elegirCorreosCuadro: máximo 4 correos, primero los que nombran la OC y más recientes', () => {
+  await p('elegirCorreosCuadro (4.421): orden A (PDF OC antiguo→nuevo), B (asunto antiguo→nuevo), C (resumen nuevo→antiguo), D (resto); ignora motivo y relega multi-OC', () => {
     const evs = [
-      { id: 'aaaa000100010001', fecha: '2026-12-23T10:00:00Z', asunto: 'Memo 66 consulta' },
-      { id: 'aaaa000200020002', fecha: '2026-12-20T10:00:00Z', asunto: 'OC 1298355-1092-CM26 cuadro' },
+      { id: 'aaaa000100010001', fecha: '2026-12-23T10:00:00Z', asunto: 'Memo 66 consulta', motivo: 'OC 1298355-1092-CM26 (mismo hilo)' },
+      { id: 'aaaa000200020002', fecha: '2026-12-14T10:00:00Z', asunto: 'Envío OC 1298355-1092-CM26', adjuntos: ['1298355-1092-CM26.pdf'] },
       { id: 'aaaa000300030003', fecha: '2026-12-22T10:00:00Z', asunto: 'Re: 1298355-1092-CM26' },
-      { id: 'aaaa000400040004', fecha: '2026-12-21T10:00:00Z', asunto: 'Otro hilo' },
-      { id: 'aaaa000500050005', fecha: '2026-12-19T10:00:00Z', asunto: 'Otro hilo viejo' },
+      { id: 'aaaa000400040004', fecha: '2026-12-16T10:00:00Z', asunto: 'OC 1298355-1092-CM26 consulta' },
+      { id: 'aaaa000500050005', fecha: '2026-12-13T09:00:00Z', asunto: 'Resumen 7 órdenes: 1298355-1092-CM26, 1298355-1088-CM26, 1298355-1089-CM26, 1298355-1090-CM26, 1298355-1091-CM26, 1298355-1093-CM26 y 1298355-1094-CM26' },
+      { id: 'aaaa000600060006', fecha: '2026-12-21T10:00:00Z', asunto: 'Recepción conforme', resumen: 'Conforme para 1298355-1092-CM26' },
+      { id: 'aaaa000700070007', fecha: '2026-12-23T12:00:00Z', asunto: 'Otra orden 1298355-1088-CM26' },
       { id: 'id-invalido', fecha: '2026-12-24T10:00:00Z', asunto: '1298355-1092-CM26' }
     ];
-    const sel = S.elegirCorreosCuadro(evs, '1298355-1092-CM26', 4);
-    assert.strictEqual(sel.length, 4);
-    assert.strictEqual(sel[0].id, 'aaaa000300030003', 'primero el más reciente que nombra la OC');
-    assert.strictEqual(sel[1].id, 'aaaa000200020002', 'segundo el otro que nombra la OC');
-    assert.strictEqual(sel[2].id, 'aaaa000100010001', 'tercero el más reciente sin OC');
-    assert.strictEqual(sel[3].id, 'aaaa000400040004');
+    const sel = S.elegirCorreosCuadro(evs, '1298355-1092-CM26', 8);
+    assert.strictEqual(sel.length, 6, 'excluye id inválido y correo de otra orden (1088)');
+    assert.strictEqual(sel[0].id, 'aaaa000200020002', 'A: adjunto PDF de la OC primero');
+    assert.strictEqual(sel[1].id, 'aaaa000400040004', 'B: asunto de esta OC, más antiguo primero (16-12)');
+    assert.strictEqual(sel[2].id, 'aaaa000300030003', 'B: asunto de esta OC, más nuevo después (22-12)');
+    assert.strictEqual(sel[3].id, 'aaaa000500050005', 'B: correo con 7 órdenes va al final del grupo B aunque sea más antiguo');
+    assert.strictEqual(sel[4].id, 'aaaa000600060006', 'C: solo en resumen');
+    assert.strictEqual(sel[5].id, 'aaaa000100010001', 'D: motivo no lo sube a B/C');
+  });
+
+  await p('22 correos donde solo el más antiguo trae tabla y PDF de la OC -> lo encuentra en la 1ª tanda (≤ 4 consultas en paralelo)', async () => {
+    const oc1092 = {
+      memos: ['66', '68', '30'],
+      lineas: [
+        { codigoMP: '2229652', descripcion: 'CATETER VENOSO', cantidad: 16, valorNeto: 20649 },
+        { codigoMP: '2228770', descripcion: 'EQUIPO FLEBOCLISIS', cantidad: 59, valorNeto: 10978 },
+        { codigoMP: '2233946', descripcion: 'JERINGA 10 ML', cantidad: 250, valorNeto: 1640 },
+        { codigoMP: '2228510', descripcion: 'BAJADA SUERO', cantidad: 50, valorNeto: 1619 }
+      ]
+    };
+    const evs = [];
+    // Correo 0: el más antiguo (14-12), trae PDF de la orden y el cuadro
+    const ID_ORIG = '1412202600000001';
+    evs.push({ id: ID_ORIG, fecha: '2026-12-14T10:00:00Z', asunto: 'OC 1298355-1092-CM26', motivo: 'OC 1298355-1092-CM26 (mismo hilo)', adjuntos: ['1298355-1092-CM26.pdf'], gmailUrl: 'https://mail.google.com/mail/u/0/#all/' + ID_ORIG });
+    // 21 correos más nuevos (recepción conforme, despachos, etc.) todos con el mismo motivo de hilo
+    for (let i = 1; i <= 21; i++) {
+      const id = '202612200000' + String(i).padStart(4, '0');
+      const dia = String(Math.min(24, 14 + Math.ceil(i / 3))).padStart(2, '0');
+      evs.push({ id, fecha: `2026-12-${dia}T${String(9 + (i % 10)).padStart(2, '0')}:00:00Z`, asunto: i % 2 ? 'Re: 1298355-1092-CM26 recepción conforme' : 'Despacho confirmado', motivo: 'OC 1298355-1092-CM26 (mismo hilo)', adjuntos: [] });
+    }
+    const pedidos = [];
+    let enVuelo = 0, maxEnVuelo = 0;
+    const res = await S.buscarCuadroEnTandas({
+      eventos: evs,
+      numeroOC: '1298355-1092-CM26',
+      ocRef: oc1092,
+      consultados: new Set(),
+      traerCuadro: async (id) => {
+        pedidos.push(id);
+        enVuelo++; if (enVuelo > maxEnVuelo) maxEnVuelo = enVuelo;
+        await new Promise(r => setTimeout(r, 15));
+        enVuelo--;
+        return { tablas: id === ID_ORIG ? [HTML_1092] : [], fecha: id === ID_ORIG ? '2026-12-14T10:00:00Z' : '' };
+      }
+    });
+    assert.strictEqual(res.estado, 'encontrado');
+    assert.strictEqual(res.elegido.id, ID_ORIG, 'encuentra el correo original del 14-12');
+    assert.strictEqual(pedidos.length, 4, 'se detiene al terminar la 1ª tanda de 4 (no lanza la 2ª)');
+    assert.strictEqual(maxEnVuelo, 4, 'consulta los 4 de la tanda en paralelo con Promise.all');
+  });
+
+  await p('Correo que nombra 7 órdenes a la vez no desplaza al original; ninguno con tabla -> no_encontrado y máximo 8 consultas', async () => {
+    const oc1092 = {
+      memos: ['66', '68', '30'],
+      lineas: [
+        { codigoMP: '2229652', descripcion: 'CATETER VENOSO', cantidad: 16, valorNeto: 20649 },
+        { codigoMP: '2228770', descripcion: 'EQUIPO FLEBOCLISIS', cantidad: 59, valorNeto: 10978 },
+        { codigoMP: '2233946', descripcion: 'JERINGA 10 ML', cantidad: 250, valorNeto: 1640 },
+        { codigoMP: '2228510', descripcion: 'BAJADA SUERO', cantidad: 50, valorNeto: 1619 }
+      ]
+    };
+    const evsMulti = [
+      { id: '7777000000000001', fecha: '2026-12-10T09:00:00Z', asunto: 'Planilla 1298355-1092-CM26 1298355-1088-CM26 1298355-1089-CM26 1298355-1090-CM26 1298355-1091-CM26 1298355-1093-CM26 1298355-1094-CM26', adjuntos: ['1298355-1092-CM26.pdf'] },
+      { id: '1111000000000001', fecha: '2026-12-14T10:00:00Z', asunto: 'OC 1298355-1092-CM26', adjuntos: ['1298355-1092-CM26.pdf'] }
+    ];
+    const ord = S.elegirCorreosCuadro(evsMulti, '1298355-1092-CM26', 8);
+    assert.strictEqual(ord[0].id, '1111000000000001', 'el correo de 7 órdenes no desplaza al original aunque sea anterior');
+
+    // Ninguno trae tabla (15 correos disponibles) -> no_encontrado y máximo 8 consultas
+    const evsSin = Array.from({ length: 15 }, (_, i) => ({
+      id: 'aaaa00000000' + String(i + 1).padStart(4, '0'),
+      fecha: `2026-12-${String(10 + (i % 15)).padStart(2, '0')}T10:00:00Z`,
+      asunto: 'Re: 1298355-1092-CM26'
+    }));
+    let consultas = 0;
+    const consultados = new Set();
+    const rSin = await S.buscarCuadroEnTandas({
+      eventos: evsSin,
+      numeroOC: '1298355-1092-CM26',
+      ocRef: oc1092,
+      consultados,
+      traerCuadro: async () => { consultas++; return { tablas: [] }; }
+    });
+    assert.strictEqual(rSin.estado, 'no_encontrado');
+    assert.strictEqual(consultas, 8, 'nunca hace más de 8 consultas (2 tandas de 4)');
+    assert.strictEqual(consultados.size, 8);
+  });
+
+  await p('Errores en tandas: uno falla y otro responde -> usa el que respondió; todos fallan -> error y al reintentar vuelve a preguntar', async () => {
+    const oc1092 = {
+      memos: ['66', '68', '30'],
+      lineas: [
+        { codigoMP: '2229652', descripcion: 'CATETER VENOSO', cantidad: 16, valorNeto: 20649 },
+        { codigoMP: '2228770', descripcion: 'EQUIPO FLEBOCLISIS', cantidad: 59, valorNeto: 10978 },
+        { codigoMP: '2233946', descripcion: 'JERINGA 10 ML', cantidad: 250, valorNeto: 1640 },
+        { codigoMP: '2228510', descripcion: 'BAJADA SUERO', cantidad: 50, valorNeto: 1619 }
+      ]
+    };
+    const evs = [
+      { id: 'f001000000000001', fecha: '2026-12-14T09:00:00Z', asunto: 'OC 1298355-1092-CM26', adjuntos: ['1298355-1092-CM26.pdf'] },
+      { id: 'f002000000000002', fecha: '2026-12-14T10:00:00Z', asunto: 'OC 1298355-1092-CM26', adjuntos: ['1298355-1092-CM26.pdf'] }
+    ];
+    // Caso 1: primero falla, segundo responde con tabla -> usa el segundo y el que falló no queda marcado como consultado
+    const c1 = new Set();
+    const rMix = await S.buscarCuadroEnTandas({
+      eventos: evs,
+      numeroOC: '1298355-1092-CM26',
+      ocRef: oc1092,
+      consultados: c1,
+      traerCuadro: async (id) => {
+        if (id === 'f001000000000001') throw new Error('timeout');
+        return { tablas: [HTML_1092], fecha: '2026-12-14T10:00:00Z' };
+      }
+    });
+    assert.strictEqual(rMix.estado, 'encontrado');
+    assert.strictEqual(rMix.elegido.id, 'f002000000000002');
+    assert.strictEqual(c1.has('f001000000000001'), false, 'el correo que falló no cuenta como consultado');
+    assert.strictEqual(c1.has('f002000000000002'), true);
+
+    // Caso 2: todos fallan -> estado error, 0 consultados, y al reintentar vuelve a preguntar y encuentra
+    const c2 = new Set();
+    let intento = 0;
+    const rErr = await S.buscarCuadroEnTandas({
+      eventos: evs,
+      numeroOC: '1298355-1092-CM26',
+      ocRef: oc1092,
+      consultados: c2,
+      traerCuadro: async () => { intento++; throw new Error('El correo tardó demasiado en responder.'); }
+    });
+    assert.strictEqual(rErr.estado, 'error');
+    assert.strictEqual(c2.size, 0, 'si fallan todos no quedan marcados como consultados');
+    assert.strictEqual(intento, 2);
+
+    const rRetry = await S.buscarCuadroEnTandas({
+      eventos: evs,
+      numeroOC: '1298355-1092-CM26',
+      ocRef: oc1092,
+      consultados: c2,
+      traerCuadro: async (id) => ({ tablas: id === 'f001000000000001' ? [HTML_1092] : [], fecha: '2026-12-14T09:00:00Z' })
+    });
+    assert.strictEqual(rRetry.estado, 'encontrado', 'al reintentar vuelve a preguntar y encuentra el cuadro');
+    assert.strictEqual(rRetry.elegido.id, 'f001000000000001');
+  });
+
+  await p('bitacora-oc.js: timeout de traerCuadro en 45 s y SCRIPT_VERSION se mantiene en 7', () => {
+    const srcBit = require('fs').readFileSync(path.join(__dirname, '..', 'bitacora-oc.js'), 'utf8');
+    assert.ok(/llamar\('cuadro',\s*\{\s*id\s*\}\)[\s\S]{0,120}45000/.test(srcBit), 'traerCuadro debe esperar 45000 ms');
+    assert.strictEqual(B.SCRIPT_VERSION, 7, 'el script de Google sigue en versión 7');
   });
 
   console.log(`\n${ok} ok, ${fail} con falla`);

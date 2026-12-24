@@ -3042,5 +3042,20 @@ Pedido del usuario (12-12): descargar el contable y el disponible en Excel, mand
   - **Refuerzo en `unirDistribucion` (`oc-lector.js`):** al acumular dos filas del mismo producto (ej. dos SDC/CDP de la `1045`), solo junta si la descripción normalizada coincide palabra por palabra (incluidas tallas de 1 letra, medidas y números) y, si hay códigos, son iguales; así no suma tallas distintas (`GUANTE TALLA M` vs `TALLA S`).
 - **Pruebas:** `tests/cuadro-en-correo.js` (casos 1092, 1088, 882, descarte de cuadro de otra orden por calce, no fusión de tallas distintas con/sin código, fecha/enlace del correo original, aviso CDP por memos marcados, aviso script v6, control ±2 pesos, tabla con `<script>` e `<img>`, correo sin cuadro, tope 200 KB, texto con tabuladores y `DOMParser`), sin regresiones en `tests/cuadro-distribucion-multicdp.js`, `tests/unidad.js`, `tests/mercado-publico.js`, `tests/proveedores.js` ni `tests/manual.js`. Sin cambios en `firestore.rules` ni índices.
 
+## 4.421 Cuadro en correos con muchos hilos: orden por origen, tandas paralelas y estado visible (v21.382)
+
+- **Problema observado en producción (`v21.381`):** en órdenes con más de 20 correos en el mismo hilo (ej. `1298355-1092-CM26`), `elegirCorreosCuadro` miraba solo los 4 más recientes y marcaba a todos como `_nombraOC` por incluir `e.motivo` (`OC … (mismo hilo)`), de modo que ganaban los correos recientes de recepción conforme y nunca llegaba al correo original del `14-12` que trae la tabla. Además, las consultas eran secuenciales, los errores se tragaban en silencio y el timeout de `traerCuadro` era de `25 s`.
+- **Orden de búsqueda (`seguimiento-oc.js`, `elegirCorreosCuadro`, sin usar `e.motivo`):**
+  - **A)** correos con adjunto tipo `OC` de esta misma orden (más antiguo primero);
+  - **B)** correos cuyo **asunto** nombra esta orden (más antiguo primero);
+  - **C)** correos cuyo **resumen** nombra esta orden (más nuevo primero);
+  - **D)** resto (más nuevo primero).
+  - Sigue descartando correos que nombran otra orden y no esta; un correo que nombra varias órdenes además de esta queda al final de su grupo.
+- **Tandas paralelas (`buscarCuadroEnTandas`):** pide de a **4 correos en paralelo** (`Promise.all`), hasta un máximo de **8** (2 tandas). Si la primera tanda encuentra un cuadro que calza con la orden (`seleccionarCuadroDeResultados`), termina de inmediato sin lanzar la segunda. Un correo que falla o expira **no** se marca como consultado para permitir reintento.
+- **Estado visible junto a `#p-dist`:** muestra «Buscando el cuadro en el correo…» mientras busca, «No encontré el cuadro en los correos. Puedes usar Pegar cuadro del correo» si no aparece en las tandas, o «El correo no respondió» con el botón «Buscar de nuevo» si hubo fallos.
+- **Timeout y script:** `traerCuadro` en `bitacora-oc.js` sube su espera a `45 s` (igual que `traerAdjunto`), manteniendo el Apps Script sin cambios en **versión 7**.
+- **Pruebas:** ampliado `tests/cuadro-en-correo.js` con 22 correos (encuentra el original del `14-12` en 1ª tanda paralela de 4), correo con 7 órdenes simultáneas, límite de 8 consultas sin tabla, fallo parcial (usa el que respondió), fallo total con reintento y verificación de timeout `45 s` / `SCRIPT_VERSION = 7`. Sin cambios en `firestore.rules`, índices ni Apps Script.
+
+
 
 

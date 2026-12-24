@@ -242,18 +242,39 @@
             if (!m) continue;
             columnas.push({ idx: i, memo: m[1], centro: m[2].trim().toUpperCase(), cdp: m[3], key: `${slug(m[2])}-${m[3]}` });
         }
-        if (!columnas.length) throw new Error('No encontré las columnas "MEMO N° … CDP N° …" en la primera fila.');
-        const idxTotal = (filas[1] || []).findIndex(x => /cantidad\s+total/i.test(String(x || '')));
-        const lineas = [];
-        for (let r = 2; r < filas.length; r++) {
-            const f = filas[r] || [];
-            if (!f[0] || typeof f[1] !== 'number') { if (lineas.length) break; else continue; }
-            const dist = {};
-            columnas.forEach(c => { const v = num(f[c.idx]); if (v > 0) dist[c.key] = v; });
-            lineas.push({ descripcion: String(f[0]).replace(/\s+/g, ' ').trim(), valorNeto: f[1], dist, recibido: {}, totalDeclarado: idxTotal >= 0 && f[idxTotal] != null ? num(f[idxTotal]) : null });
+        if (columnas.length) {
+            const idxTotal = (filas[1] || []).findIndex(x => /cantidad\s+total/i.test(String(x || '')));
+            const lineas = [];
+            for (let r = 2; r < filas.length; r++) {
+                const f = filas[r] || [];
+                if (!f[0] || typeof f[1] !== 'number') { if (lineas.length) break; else continue; }
+                const dist = {};
+                columnas.forEach(c => { const v = num(f[c.idx]); if (v > 0) dist[c.key] = v; });
+                lineas.push({ descripcion: String(f[0]).replace(/\s+/g, ' ').trim(), valorNeto: f[1], dist, recibido: {}, totalDeclarado: idxTotal >= 0 && f[idxTotal] != null ? num(f[idxTotal]) : null });
+            }
+            if (lineas.length) return { columnas: columnas.map(({ idx, ...c }) => c), lineas };
         }
-        if (!lineas.length) throw new Error('No encontré líneas de productos en el cuadro.');
-        return { columnas: columnas.map(({ idx, ...c }) => c), lineas };
+        /* Modelos modernos de cuadro Excel (MEMO #, SDC°/CDP° multi-columna, encabezados en doble altura y contraparte) */
+        const L = window.SAR_Lector;
+        if (L && typeof L.extraerDistribucionExcel === 'function') {
+            const d = L.extraerDistribucionExcel(filas);
+            if (d && d.columnas && d.columnas.length && d.lineas && d.lineas.length) {
+                return {
+                    columnas: d.columnas,
+                    lineas: d.lineas.map(l => ({ ...l, recibido: {} })),
+                    numeroOC: d.numeroOC || '',
+                    contraparte: d.contraparte || '',
+                    contacto: d.contacto || '',
+                    emailContacto: d.emailContacto || '',
+                    direccionDespacho: d.direccionDespacho || '',
+                    notaDespacho: d.notaDespacho || '',
+                    totalGeneral: d.totalGeneral || 0,
+                    avisos: d.avisos || []
+                };
+            }
+            throw new Error((d && d.avisos && d.avisos[0]) || 'No encontré columnas ni productos válidos en el cuadro de distribución.');
+        }
+        throw new Error('No encontré las columnas "MEMO N° … CDP N° …" ni "SDC° …" en el Excel.');
     }
 
     // ---------------------------------------------------------------
@@ -1471,8 +1492,11 @@
                 const ref = fs().doc(fs().collection(db(), 'Seguimiento_OC'), id);
                 if ((await fs().getDoc(ref)).exists()) { toast('Ya existe', 'Esa orden ya está en seguimiento.', 'warning'); return false; }
                 const plazo = num(q('#n-plazo').value) || 5;
+                const datosExtra = (cuadro.contraparte || cuadro.contacto || cuadro.direccionDespacho || cuadro.emailContacto || cuadro.totalGeneral)
+                    ? { contraparte: cuadro.contraparte || '', contacto: [cuadro.contacto, cuadro.emailContacto].filter(Boolean).join(' · '), direccionDespacho: cuadro.direccionDespacho || '', ...(cuadro.totalGeneral ? { total: cuadro.totalGeneral } : {}) }
+                    : null;
                 const oc = { numeroOC: numero, proveedor: q('#n-prov').value.trim(), descripcion: q('#n-desc').value.trim(), emitida: q('#n-emi').value || '', aceptada: ace,
-                    plazoDiasHabiles: plazo, fechaLimite: sumarHabiles(ace, plazo), columnas: cuadro.columnas, lineas: cuadro.lineas, destinatarios: [...(configCorreo.destinatariosBase || [])],
+                    plazoDiasHabiles: plazo, fechaLimite: sumarHabiles(ace, plazo), columnas: cuadro.columnas, lineas: cuadro.lineas, ...(datosExtra ? { datos: datosExtra } : {}), destinatarios: [...(configCorreo.destinatariosBase || [])],
                     multa: { estado: 'por_evaluar' }, cerrada: false, creadoPor: usuario(), creadoEn: fs().serverTimestamp() };
                 await fs().runTransaction(db(), async (tx) => {
                     tx.set(ref, oc);
@@ -1489,6 +1513,8 @@
                 const f = e.target.files[0]; if (!f) return;
                 const wb = XLSX.read(await f.arrayBuffer(), { type: 'array' });
                 cuadro = parsearCuadro(XLSX.utils.sheet_to_json(wb.Sheets[wb.SheetNames[0]], { header: 1, defval: null }));
+                const nNum = ov.querySelector('#n-num');
+                if (cuadro.numeroOC && nNum && !nNum.value.trim()) nNum.value = cuadro.numeroOC;
                 const aviso = cuadro.lineas.filter(l => l.totalDeclarado != null && Object.values(l.dist).reduce((a, b) => a + b, 0) !== l.totalDeclarado).length;
                 prev.innerHTML = `<strong>${cuadro.lineas.length}</strong> productos · <strong>${cuadro.columnas.length}</strong> memos/CDP (${[...new Set(cuadro.columnas.map(c => c.centro))].map(esc).join(', ')})${aviso ? ` · <span class="cierre-error">${aviso} línea(s) no cuadran con el total del archivo</span>` : ''}`;
             } catch (err) { prev.innerHTML = `<span class="cierre-error">${esc(err.message)}</span>`; }

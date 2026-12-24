@@ -418,9 +418,24 @@
         const out = lineasOC.map((l, i) => {
             const hit = asign[i];
             if (!hit) { avisos.push(`"${String(l.descripcion).slice(0, 50)}" no aparece en el cuadro de distribución.`); return {}; }
-            const sum = sumaD(hit.d);
+            const distMerged = { ...hit.d.dist };
+            let sum = sumaD(hit.d);
+            /* Si el mismo producto aparece en dos filas del cuadro (ej. dos SDC/CDP del mismo centro SAR) y la OC lo trae consolidado, se acumulan sus columnas. */
+            if (sum < Number(l.cantidad)) {
+                distLineas.forEach(x => {
+                    if (usada.has(x.n) || sum >= Number(l.cantidad)) return;
+                    const q = sim(hit.d.descripcion, x.d.descripcion);
+                    const mismoPrecio = !(Number(hit.d.valorNeto) > 0 && Number(x.d.valorNeto) > 0) || Math.abs(Number(hit.d.valorNeto) - Number(x.d.valorNeto)) < 1;
+                    const sExtra = sumaD(x.d);
+                    if (q.jac >= 0.85 && mismoPrecio && sExtra > 0 && sum + sExtra <= Number(l.cantidad)) {
+                        usada.add(x.n);
+                        Object.entries(x.d.dist).forEach(([k, v]) => { distMerged[k] = (distMerged[k] || 0) + v; });
+                        sum += sExtra;
+                    }
+                });
+            }
             if (sum !== Number(l.cantidad)) avisos.push(`"${String(l.descripcion).slice(0, 40)}": la orden dice ${l.cantidad} y el cuadro reparte ${sum}.`);
-            return { ...hit.d.dist };
+            return distMerged;
         });
         distLineas.forEach(x => { if (!usada.has(x.n)) avisos.push(`El cuadro trae un producto que no está en la orden: ${x.d.descripcion}.`); });
         const omemos = oc.memos || [];
@@ -571,8 +586,8 @@
     const celda = (v) => (v == null ? '' : String(v)).replace(/\s+/g, ' ').trim();
     function extraerDistribucionExcel(filas) {
         const r = { tipo: 'DIST_OC', avisos: [], columnas: [], lineas: [], variante: 'EXCEL' };
-        { const f0 = filas.slice(0, 4).map(f => (f || []).map(celda).join(' ')).join(' '), mo = /(\d{3,8}-\d{1,5}-[A-Z]{2}\d{2})/.exec(f0); if (mo) r.numeroOC = mo[1]; }
         const iCab = filas.findIndex((f, n) => n < 15 && (f || []).some(c => /(?:MEMO|SDC)\s*(?:N\s*[°º.]?|[°º#])/i.test(celda(c))));
+        { const f0 = filas.slice(0, Math.max(5, iCab >= 0 ? iCab + 1 : 5)).map(f => (f || []).map(celda).join(' ')).join(' '), mo = /(\d{3,8}-\d{1,5}-[A-Z]{2}\d{2})/.exec(f0); if (mo) r.numeroOC = mo[1]; }
         if (iCab < 0) { r.avisos.push('No encontré las columnas "MEMO N° …" o "SDC° …" en el Excel.'); return r; }
         const cab = filas[iCab] || [];
         const grupos = [];                       // una columna por memo/SDC+centro; si el centro trae varios CDP (columnas) se juntan
@@ -617,13 +632,20 @@
         let cNeto = tit.findIndex(c => /valor\s*neto|precio|neto\s*unit|v\.?\s*unit/i.test(celda(c)));
         if (cNeto < 0) cNeto = tit.findIndex((c, idx) => idx > cDesc && idx < Math.min(...grupos.map(g => g.idx[0])) && /^monto$/i.test(celda(c)));
         const cTot = tit.findIndex(c => /cantidad\s*total/i.test(celda(c)));
-        const num = (v) => typeof v === 'number' ? v : (Number(String(v == null ? '' : v).replace(/[^\d,.-]/g, '').replace(/\./g, '').replace(',', '.')) || 0);
+        const num = (v) => {
+            if (typeof v === 'number') return Number.isFinite(v) ? v : 0;
+            const s = String(v == null ? '' : v).replace(/[^\d,.-]/g, '');
+            if (!s) return 0;
+            if (/^-?\d{1,3}(?:,\d{3})+(?:\.\d+)?$/.test(s)) return Number(s.replace(/,/g, '')) || 0;
+            return Number(s.replace(/\./g, '').replace(',', '.')) || 0;
+        };
         const ETQ = { NETO: 'neto', IVA: 'iva', TOTAL: 'total', PRESUPUESTO: 'presupuesto', 'PRESUPUESTO POR CENTRO': 'presupuesto', SALDO: 'saldo' };
-        const pie = {}, pares = grupos.some(g => esTot(g.idx[0] + 1)), desp = pares ? 1 : 0, iPrim = Math.min(...grupos.map(g => g.idx[0]));   // formato «CANTIDAD | TOTAL/MONTO» por memo: los montos del pie están en la columna derecha
+        const pie = {}, pares = grupos.some(g => esTot(g.idx[0] + 1)), desp = pares ? 1 : 0, iPrim = Math.min(...grupos.map(g => g.idx[0]));   /* formato «CANTIDAD | TOTAL/MONTO» por memo: los montos del pie están en la columna derecha */
         const provConteo = new Map();
+        let enPie = false;
         for (let n = (iTit >= 0 ? iTit : iCab + 1) + 1; n < filas.length; n++) {
             const f = filas[n] || [], d = celda(f[cDesc]), e = ETQ[celda(f[cDesc + 1]).toUpperCase()] || ETQ[d.toUpperCase()] || (!d ? ETQ[(f.slice(0, iPrim).map(x => celda(x).toUpperCase()).find(x => ETQ[x]) || '')] : undefined);
-            if (e && (!d || ETQ[d.toUpperCase()])) { pie[e] = f; continue; }
+            if (e && (!d || ETQ[d.toUpperCase()])) { pie[e] = f; enPie = true; continue; }
             const txtFila = f.map(celda).filter(Boolean).join(' ');
             if (!d && /contra\s*parte\s*t[eé]cnica|direcci[oó]n\s*de\s*despacho/i.test(txtFila)) {
                 r.notaDespacho = txtFila;
@@ -638,6 +660,7 @@
                 continue;
             }
             if (d && /^despacho\b/i.test(d) && !(cNeto >= 0 && num(f[cNeto]) > 0)) { r.notaDespacho = d; continue; }
+            if (enPie) continue;   /* al llegar a NETO/IVA/TOTAL se detiene la lectura de ítems e ignora celdas sueltas inferiores (ej. H71) */
             if (!d || (cNeto >= 0 && f[cNeto] != null && typeof f[cNeto] !== 'number' && num(f[cNeto]) === 0)) continue;
             const id = (/^\((\d{5,9})\)/.exec(d) || [])[1] || '';
             const provFila = cProv >= 0 ? celda(f[cProv]) : '';
@@ -648,6 +671,13 @@
         }
         if (provConteo.size) r.proveedor = [...provConteo.entries()].sort((a, b) => b[1] - a[1])[0][0];
         r.columnas = grupos.map(g => { const c = { memo: g.memo, centro: g.centro, financiamiento: g.financiamiento || '', cdps: g.cdps, cdp: g.cdps.join('-'), key: g.key }; Object.keys(ETQ).forEach(k => { const v = pie[ETQ[k]]; if (v) c[ETQ[k]] = Math.round(g.idx.reduce((t, i) => t + num(v[i + desp]), 0)); }); return c; });
+        if (pie.total) {
+            const ultCol = Math.max(...grupos.flatMap(g => g.idx)) + desp;
+            for (let j = ultCol + 1; j < pie.total.length; j++) {
+                const tg = Math.round(num(pie.total[j]));
+                if (tg > 0) { r.totalGeneral = tg; break; }
+            }
+        }
         cuadrarTotales(r);
         if (!r.lineas.length) r.avisos.push('No se detectaron productos en el Excel.');
         r.lineas.forEach(l => { const sm = Object.values(l.dist).reduce((t, x) => t + x, 0); if (l.totalDeclarado != null && sm !== l.totalDeclarado) r.avisos.push(`"${l.descripcion.slice(0, 40)}": las columnas suman ${sm} y el cuadro indica ${l.totalDeclarado}.`); });

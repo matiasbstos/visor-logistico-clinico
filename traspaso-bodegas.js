@@ -482,7 +482,7 @@
     return { ok: true, autoOrigen: false, bodega: bodReal, ubicacion: ub };
   }
 
-  /** Puro (Bloque 4): prepara líneas prellenadas para SAR_Bultos (preserva codigoSAR, proveedor y OC reales del lote; omite líneas que ya viajaron con BUL-...). */
+  /** Puro (Bloque 4 + v21.383): prepara líneas prellenadas para SAR_Bultos preservando el origen real de cada línea (`s.desde || desde`). */
   function prepararLineasBultosTraspaso(ok, desde, hasta, bultosExistentes) {
     const mapa = new Map(), bs = Array.isArray(bultosExistentes) ? bultosExistentes : [];
     const tieneBultoActivo = (insIds, nombre, lote) => bs.some(b => {
@@ -493,7 +493,7 @@
     (ok || []).forEach(s => {
       const cajasBUL = (s.cajas || []).filter(c => c && /^BUL-/i.test(String(c.folio || '').trim()));
       if (cajasBUL.length) return;   // ya viajó con LPN BUL-... vigente
-      const d = s.d || {};
+      const d = s.d || {}, origenLinea = String(s.desde || desde || '').trim();
       const lotesFich = lotesDe(d);
       (s.lotes || []).filter(l => num(l.qty) > 0).forEach(l => {
         const [loteRaw, venceRaw] = String(l.clave || '').split('|');
@@ -502,7 +502,7 @@
         if (tieneBultoActivo(insIds, s.name, lote)) return;
         const bDoc = lotesFich.find(x => loteN(x.batch) === lote && (!vence || String(x.expirationDate || '') === vence))
           || lotesFich.find(x => loteN(x.batch) === lote) || {};
-        const k = (s.destinoId || s.id || norm(s.name)) + '|' + lote;
+        const k = (s.destinoId || s.id || norm(s.name)) + '|' + lote + '|' + normBod(origenLinea);
         const prev = mapa.get(k);
         if (prev) { prev.total += num(l.qty); return; }
         mapa.set(k, {
@@ -520,7 +520,7 @@
           oc: String(bDoc.oc || bDoc.ordenCompra || d.ultimaOC || d.oc || '').trim(),
           rec: String(bDoc.rec || bDoc.recId || '').trim(),
           fechaRecepcion: String(bDoc.fechaIngreso || d.fechaIngreso || hoyISO()).slice(0, 10),
-          entrega: { tipo: 'transferencia', doc: s.folio || 'Transferencia', origen: desde, destino: hasta },
+          entrega: { tipo: 'transferencia', doc: s.folio || 'Transferencia', origen: origenLinea, destino: hasta },
           _antes: { lote, vence }
         });
       });
@@ -528,12 +528,216 @@
     return [...mapa.values()];
   }
 
-  let bodegas = [], items = [], origenSel = '', destinoSel = '', busqTexto = '';
-  /* v21.289: lecturas con pistola o cámara (SAR_LectorCodigos): {id, clave, qty, nombre, lote, caja:{folio, qty, ubicacionActual}|null}. */
-  let lecturas = [], lector = null, focoLector = false;
-  const porClave = (id) => { const m = new Map(); lecturas.filter(x => x.id === id).forEach(x => m.set(x.clave, (m.get(x.clave) || 0) + x.qty)); return m; };
-  const cajasDe = (id) => { const m = new Map(); lecturas.filter(x => x.id === id && x.caja).forEach(x => m.set(x.caja.folio, (m.get(x.caja.folio) || 0) + x.caja.qty)); return [...m].map(([folio, qty]) => ({ folio, qty })); };
-  const leidosMap = () => { const m = new Map(); lecturas.forEach(x => { if (x.caja) m.set(x.caja.folio, (m.get(x.caja.folio) || 0) + x.caja.qty); }); return m; };
+  // ---------------- 4.422: origen por etiqueta y verdad en el stock (puro + UI) ----------------
+  const dispFicha = (d) => Math.max(0, num(d && d.quantity) - Math.max(0, num(d && d.sobregiro)));
+  /** Misma cuenta que validarContraReserva: disponible real, reservado y folios dueños de la reserva. */
+  function infoReservaFicha(d) {
+    if (window.SAR_Reservas && typeof window.SAR_Reservas.validarConsumoContraReserva === 'function') {
+      try {
+        const r = window.SAR_Reservas.validarConsumoContraReserva(d, 0, { operacion: 'traspaso' });
+        const folios = Object.keys((d && d.reservas) || {}).filter(k => num(d.reservas[k]) > 0);
+        return { reservado: num(r.reservado), disponible: num(r.disponible), folios, folTxt: folios.length ? folios.join(', ') : 'acta(s) por confirmar' };
+      } catch (e) {
+        const folios = Array.isArray(e.folios) && e.folios.length ? e.folios : Object.keys((d && d.reservas) || {}).filter(k => num(d.reservas[k]) > 0);
+        return { reservado: Math.max(0, num(d && d.reservado)), disponible: 0, folios, folTxt: folios.length ? folios.join(', ') : 'acta(s) por confirmar' };
+      }
+    }
+    const rv = Math.max(0, num(d && d.reservado));
+    const disp = dispFicha(d);
+    const folios = Object.keys((d && d.reservas) || {}).filter(k => num(d.reservas[k]) > 0);
+    return { reservado: rv, disponible: disp, folios, folTxt: folios.length ? folios.join(', ') : 'acta(s) por confirmar' };
+  }
+  const esFichaActiva = (d) => !!(d && !d.fusionadoEn && d.estado !== 'FUSIONADO' && d.status !== 'FUSIONADO' && limpiaB(d.location) && normBod(d.location) !== normBod('En tránsito'));
+  const coincideProducto = (bulto, f) => {
+    if (!bulto || !f || !f.d) return false;
+    if (bulto._insumoIdVigente && f.id === bulto._insumoIdVigente) return true;
+    if (Array.isArray(bulto._insumosVigentes) && bulto._insumosVigentes.includes(f.id)) return true;
+    if (bulto.insumoId && f.id === bulto.insumoId) return true;
+    const sarB = sarDe(bulto), sarF = sarDe(f.d);
+    if (sarB && sarF && sarB === sarF) return true;
+    return !!(bulto.nombre && norm(f.d.name) === norm(bulto.nombre));
+  };
+  /** Sigue el puntero `fusionadoEn` de una ficha unida hasta la ficha vigente (usa SAR_Fusion.seguir si está cargado). */
+  async function seguirFichaVigente(F, D, id, dInicial) {
+    if (!id) return null;
+    if (dInicial && !dInicial.fusionadoEn && dInicial.estado !== 'FUSIONADO' && dInicial.status !== 'FUSIONADO') {
+      return { id, d: dInicial };
+    }
+    if (window.SAR_Fusion && typeof window.SAR_Fusion.seguir === 'function') {
+      const r = await window.SAR_Fusion.seguir(id);
+      return r && r.data ? { id: r.id, d: r.data } : null;
+    }
+    let actual = (dInicial && dInicial.fusionadoEn) ? dInicial.fusionadoEn : id;
+    for (let i = 0; i < 6 && actual; i++) {
+      const s = await F.getDoc(F.doc(D, 'Insumos', actual));
+      if (!s.exists()) return null;
+      const d = s.data();
+      if (!d.fusionadoEn) return { id: actual, d };
+      actual = d.fusionadoEn;
+    }
+    return null;
+  }
+  /** Puro (4.422): la verdad es el stock. Dado un bulto y las fichas del producto en el sistema, decide el origen real:
+   *  - Si el lote tiene stock libre (respetando reservas) en la bodega de la etiqueta → usa esa sin avisar.
+   *  - Si no está ahí pero está en UNA sola bodega → usa esa y avisa «La etiqueta decía X; el stock está en Y».
+   *  - Si está en VARIAS bodegas → devuelve estado 'elegir' con cuánto hay en cada una.
+   *  - Si ya está en `destinoActual` → estado 'en_destino'.
+   *  - Si el lote está bloqueado por reserva → estado 'reservado'.
+   *  - Si no está en ninguna → estado 'sin_stock' («Sin stock de este lote en el sistema»). */
+  function resolverOrigenDesdeFichas(bulto, fichas, opts) {
+    const o = opts || {}, bodEtq = limpiaB((bulto && (bulto.bodegaActual || bulto.bodega)) || '');
+    const destino = limpiaB(o.destinoActual || ''), usado = o.yaUsado || new Map();
+    const loteBusq = bulto && bulto.lote ? loteN(bulto.lote) : '';
+    const cands = []; let enCuarentena = null, bloqReserva = null, agotadoPorLista = false;
+    (fichas || []).forEach(f => {
+      if (!f || !f.d || !esFichaActiva(f.d) || !coincideProducto(bulto, f)) return;
+      const loc = limpiaB(f.d.location);
+      const lts = lotesDe(f.d).filter(x => num(x.quantity) > 0);
+      const delLote = loteBusq ? lts.filter(x => loteN(x.batch) === loteBusq) : lts;
+      const infoR = infoReservaFicha(f.d);
+      if (!delLote.length) {
+        if (infoR.reservado > 0 && infoR.disponible <= 0 && !bloqReserva) bloqReserva = { ficha: f, origen: loc, infoR };
+        return;
+      }
+      if (f.d.status === 'CUARENTENA') { if (!enCuarentena) enCuarentena = { ficha: f, origen: loc }; return; }
+      const dispF = infoR.disponible;
+      if (dispF <= 0) {
+        if (infoR.reservado > 0 && !bloqReserva) bloqReserva = { ficha: f, origen: loc, infoR };
+        return;
+      }
+      let libre = 0, usadoAqui = 0;
+      delLote.forEach(x => {
+        const u = num(usado.get(`${f.id}|${claveL(x)}`));
+        usadoAqui += u;
+        libre += Math.max(0, num(x.quantity) - u);
+      });
+      const usadoFicha = [...usado.entries()].filter(([k]) => k.startsWith(f.id + '|')).reduce((t, [, v]) => t + num(v), 0);
+      libre = Math.min(libre, Math.max(0, dispF - usadoFicha));
+      if (libre > 0) cands.push({ ficha: f, origen: loc, libre, lotes: delLote, infoR });
+      else if (usadoAqui > 0) agotadoPorLista = true;
+      else if (infoR.reservado > 0 && !bloqReserva) bloqReserva = { ficha: f, origen: loc, infoR };
+    });
+    const notaReserva = (infoR) => (infoR && infoR.reservado > 0) ? `${infoR.reservado} u. reservadas (${infoR.folTxt}) · máx. movible: ${infoR.disponible} u.` : '';
+    const enEtq = bodEtq ? cands.find(c => normBod(c.origen) === normBod(bodEtq)) : null;
+    if (enEtq) {
+      if (destino && normBod(enEtq.origen) === normBod(destino)) {
+        return { ok: false, estado: 'en_destino', origen: enEtq.origen, ficha: enEtq.ficha, mensaje: `Esta caja ya está en ${destino}` };
+      }
+      return { ok: true, estado: 'ok', ficha: enEtq.ficha, origen: enEtq.origen, libre: enEtq.libre, aviso: '', avisoReserva: notaReserva(enEtq.infoR) };
+    }
+    if (cands.length === 1) {
+      const c = cands[0];
+      if (destino && normBod(c.origen) === normBod(destino)) {
+        return { ok: false, estado: 'en_destino', origen: c.origen, ficha: c.ficha, mensaje: `Esta caja ya está en ${destino}` };
+      }
+      const aviso = bodEtq && normBod(bodEtq) !== normBod(c.origen) ? `La etiqueta decía ${bodEtq}; el stock está en ${c.origen}` : '';
+      return { ok: true, estado: 'ok', ficha: c.ficha, origen: c.origen, libre: c.libre, aviso, avisoReserva: notaReserva(c.infoR) };
+    }
+    if (cands.length > 1) {
+      cands.sort((a, b) => a.origen.localeCompare(b.origen, 'es'));
+      return { ok: true, estado: 'elegir', bodEtiqueta: bodEtq, opciones: cands.map(c => ({ ficha: c.ficha, origen: c.origen, libre: c.libre, avisoReserva: notaReserva(c.infoR) })) };
+    }
+    if (enCuarentena) return { ok: false, estado: 'cuarentena', mensaje: `${enCuarentena.ficha.d.name} en ${enCuarentena.origen} está en CUARENTENA: no se puede mover.` };
+    if (bloqReserva) return { ok: false, estado: 'reservado', mensaje: `${bloqReserva.ficha.d.name} en ${bloqReserva.origen}: 0 u. disponibles (${bloqReserva.infoR.reservado} u. reservadas en ${bloqReserva.infoR.folTxt}).` };
+    if (agotadoPorLista) return { ok: false, estado: 'agotado_lista', mensaje: `Ya agregaste todo el stock disponible${loteBusq ? ' del lote ' + loteBusq : ''} en la lista.` };
+    return { ok: false, estado: 'sin_stock', mensaje: 'Sin stock de este lote en el sistema' };
+  }
+  /** Puro (4.422): resuelve un código de producto (no BUL) sin filtro de bodega. 1 bodega → usa; varias → pregunta. */
+  function resolverOrigenProductoCodigo(codigo, fichas, opts) {
+    const k = String(codigo || '').toUpperCase().replace(/[\s-]/g, ''), destino = limpiaB((opts && opts.destinoActual) || '');
+    if (!k) return { ok: false, estado: 'sin_stock', mensaje: 'Código vacío.' };
+    const cmp = (v) => v != null && String(v).toUpperCase().replace(/[\s-]/g, '') === k;
+    const cands = []; let bloqReserva = null;
+    (fichas || []).forEach(f => {
+      if (!f || !f.d || !esFichaActiva(f.d) || f.d.status === 'CUARENTENA') return;
+      if (!(cmp(f.d.codigoSAR) || cmp(f.d.codigoMP) || cmp(f.d.codigo) || cmp(f.d.code))) return;
+      const infoR = infoReservaFicha(f.d);
+      if (infoR.disponible > 0) cands.push({ ficha: f, origen: limpiaB(f.d.location), libre: infoR.disponible, avisoReserva: infoR.reservado > 0 ? `${infoR.reservado} u. reservadas (${infoR.folTxt}) · máx. movible: ${infoR.disponible} u.` : '' });
+      else if (infoR.reservado > 0 && !bloqReserva) bloqReserva = { ficha: f, origen: limpiaB(f.d.location), infoR };
+    });
+    const fueraDest = destino ? cands.filter(c => normBod(c.origen) !== normBod(destino)) : cands;
+    if (!cands.length) {
+      if (bloqReserva) return { ok: false, estado: 'reservado', mensaje: `${bloqReserva.ficha.d.name} en ${bloqReserva.origen}: 0 u. disponibles (${bloqReserva.infoR.reservado} u. reservadas en ${bloqReserva.infoR.folTxt}).` };
+      return { ok: false, estado: 'sin_stock', mensaje: 'Sin stock de este producto en el sistema.' };
+    }
+    if (!fueraDest.length) return { ok: false, estado: 'en_destino', mensaje: `El stock de este producto ya está en ${destino}.` };
+    if (fueraDest.length === 1) return { ok: true, estado: 'ok', ficha: fueraDest[0].ficha, origen: fueraDest[0].origen, libre: fueraDest[0].libre, avisoReserva: fueraDest[0].avisoReserva };
+    fueraDest.sort((a, b) => a.origen.localeCompare(b.origen, 'es'));
+    return { ok: true, estado: 'elegir', opciones: fueraDest };
+  }
+  /** Puro (4.422): agrupa las entradas de la transferencia por bodega de origen y marca las que coincidan con el destino actual. */
+  function agruparPorOrigen(lista, destino) {
+    const map = new Map(), destN = destino ? normBod(destino) : '';
+    (lista || []).forEach((x, idx) => {
+      const ori = limpiaB(x.desde || '');
+      const k = normBod(ori);
+      if (!map.has(k)) map.set(k, { origen: ori, cajas: 0, sinEtiqueta: 0, manuales: 0, totalUnidades: 0, enDestino: !!(destN && k === destN), items: [] });
+      const g = map.get(k);
+      g.items.push({ ...x, _idx: idx, enDestino: g.enDestino });
+      if (x.caja) g.cajas++;
+      else if (x.origenEntrada === 'lector') g.sinEtiqueta++;
+      else g.manuales++;
+      g.totalUnidades += num(x.qty);
+    });
+    return [...map.values()];
+  }
+  /** Hash compacto 64-bit determinista (solo respaldo si un id completo superara el tope de 1400 bytes de Firestore). */
+  function hashIdCorto(s) {
+    let h1 = 5381, h2 = 52711;
+    const str = String(s || '');
+    for (let i = 0; i < str.length; i++) { const c = str.charCodeAt(i); h1 = ((h1 << 5) + h1) ^ c; h2 = ((h2 << 5) + h2) ^ (c + i); }
+    return (h1 >>> 0).toString(36) + '_' + (h2 >>> 0).toString(36);
+  }
+  /** Puro: construye idMov único sin truncar el id de la ficha (evita colisiones en IDs largos que solo difieren al final). */
+  function construirIdMovTraspaso(folioOp, desde, idFicha) {
+    if (!folioOp) return '';
+    const raw = `${slug(folioOp)}__${slug(desde)}__${String(idFicha || '').replace(/\//g, '_')}`;
+    return raw.length <= 1400 ? raw : `${slug(folioOp)}__${slug(desde)}__${hashIdCorto(raw)}`;
+  }
+  /** Puro: huella exacta de una línea (ficha, origen, destino, lotes, cantidades y cajas) para decidir si un reintento puede reusar folio e idMov. */
+  function huellaLineaTransferencia(l) {
+    const ls = (l.lotes || l.sel || []).map(x => `${x.clave}=${num(x.qty)}`).sort().join(',');
+    const cs = (l.cajas || l.cj || []).map(x => `${x.folio}=${num(x.qty)}`).sort().join(',');
+    return `${l.id}|${normBod(l.desde)}|${normBod(l.hasta)}|${ls}|${cs}`;
+  }
+  /** Puro (4.422): arma las líneas consolidadas por (ficha, origen) para moverVarios, excluyendo las que ya están en destino.
+   *  Usa el id completo de la ficha en `idMov` (nunca .slice(0,120)). Si todas las entradas del grupo traen `intentoPrevio`
+   *  con la MISMA huella exacta (reintento sin cambios), reutiliza su folio e idMov; si cambió algo, genera uno nuevo. */
+  function armarLineasTransferencia(lista, destino, nota, folioOp) {
+    const hasta = limpiaB(destino), destN = normBod(hasta), porClaveLinea = new Map(), omitidas = [];
+    (lista || []).forEach(x => {
+      const ori = limpiaB(x.desde || '');
+      if (!ori || !x.id || !(num(x.qty) > 0)) return;
+      if (destN && normBod(ori) === destN) { omitidas.push(x); return; }
+      const k = `${x.id}|${normBod(ori)}`;
+      if (!porClaveLinea.has(k)) porClaveLinea.set(k, { id: x.id, desde: ori, hasta, name: x.nombre, d: x.d || {}, lotesMap: new Map(), cajasMap: new Map(), intentos: [] });
+      const g = porClaveLinea.get(k);
+      g.lotesMap.set(x.clave, num(g.lotesMap.get(x.clave)) + num(x.qty));
+      if (x.caja && x.caja.folio) g.cajasMap.set(x.caja.folio, num(g.cajasMap.get(x.caja.folio)) + num(x.caja.qty));
+      g.intentos.push(x.intentoPrevio || null);
+    });
+    const lineas = [...porClaveLinea.values()].map(g => {
+      const lotes = [...g.lotesMap].map(([clave, qty]) => ({ clave, qty })).filter(l => l.qty > 0);
+      const qty = lotes.reduce((t, l) => t + l.qty, 0);
+      const cj = [...g.cajasMap].map(([folio, q]) => ({ folio, qty: q }));
+      const huella = huellaLineaTransferencia({ id: g.id, desde: g.desde, hasta, lotes, cajas: cj });
+      const prev0 = g.intentos[0];
+      const reusa = !!(prev0 && prev0.idMov && prev0.huella === huella && g.intentos.every(it => it && it.idMov === prev0.idMov && it.huella === huella));
+      const folioLinea = reusa ? (prev0.folio || folioOp) : folioOp;
+      const idMov = reusa ? prev0.idMov : construirIdMovTraspaso(folioLinea, g.desde, g.id);
+      const marca = (folioLinea || cj.length || idMov) ? { ...(folioLinea ? { folio: folioLinea } : {}), ...(idMov ? { idMov } : {}), ...(cj.length ? { cajas: cj, destinoCaja: hasta, directo: true } : {}) } : undefined;
+      return { id: g.id, desde: g.desde, hasta, name: g.name, d: g.d, lotes, sel: lotes, qty, cajas: cj, cj, nota: String(nota || '').trim(), huella, reusado: reusa, marca };
+    });
+    return { lineas, omitidas };
+  }
+
+  let bodegas = [], items = [], filtroOrigen = '', destinoSel = '', busqTexto = '';
+  /* v21.383 (4.422): lista unificada de ítems a transferir (pistoleados o agregados a mano, de una o varias bodegas). */
+  let entradas = [], lector = null, focoLector = false, seqEntrada = 0;
+  const cacheBodegas = new Map(), cacheProducto = new Map();
+  const MSG_ERROR_RED_STOCK = 'No pude leer el stock. Revisa la conexión y pistolea de nuevo';
+  const usadoPorFichaClave = () => { const m = new Map(); entradas.forEach(x => { const k = `${x.id}|${x.clave}`; m.set(k, (m.get(k) || 0) + num(x.qty)); }); return m; };
+  const leidosMap = () => { const m = new Map(); entradas.forEach(x => { if (x.caja && x.caja.folio) m.set(x.caja.folio, (m.get(x.caja.folio) || 0) + num(x.caja.qty)); }); return m; };
   const root = () => document.getElementById('tb-root');
   async function cargarBodegas() {
     const F = fs(); const s = await F.getDocs(F.collection(db(), 'Bodegas')); const r = [], allB = [];
@@ -541,45 +745,153 @@
     if (window.SAR_BodegaRecepcion && allB.length) window.SAR_BodegaRecepcion.actualizarCatalogo(allB);
     bodegas = r.sort((a, z) => a.localeCompare(z, 'es'));
   }
-  async function cargarItems(desde) {
+  async function cargarItems(desde, forzar) {
     if (!desde) { items = []; return; }
-    items = (await fichasConStock(desde));
+    const k = normBod(desde);
+    if (!forzar && cacheBodegas.has(k)) { items = cacheBodegas.get(k); return; }
+    items = await fichasConStock(desde);
     items.sort((a, b) => String(a.d.name).localeCompare(String(b.d.name), 'es'));
+    if (items.length) cacheBodegas.set(k, items);
   }
   /** Productos con stock de una bodega. El nombre de la bodega puede tener espacios de más («Bodega Transitoria »): se consulta tal cual y
       recortado, sin repetir fichas. → [{id, d}] */
   async function fichasConStock(desde) {
     const F = fs(), vistas = new Map();
     for (const loc of new Set([String(desde), limpiaB(desde)])) (await F.getDocs(F.query(F.collection(db(), 'Insumos'), F.where('location', '==', loc)))).forEach(x => { if (!vistas.has(x.id)) vistas.set(x.id, x.data()); });
-    const out = []; vistas.forEach((d, id) => { if (!d.fusionadoEn && d.estado !== 'FUSIONADO' && num(d.quantity) > 0) out.push({ id, d }); });
+    const out = []; vistas.forEach((d, id) => { if (!d.fusionadoEn && d.estado !== 'FUSIONADO' && (num(d.quantity) > 0 || num(d.reservado) > 0)) out.push({ id, d }); });
     return out;
+  }
+  /** Consulta dirigida SOLO para las fichas de un producto (sin leer toda la colección Insumos).
+   *  Sigue punteros `fusionadoEn` vía SAR_Fusion.seguir. Si falla la red y no se encontró la ficha, lanza error
+   *  («No pude leer el stock. Revisa la conexión y pistolea de nuevo») y NUNCA guarda en caché fallos ni resultados vacíos. */
+  async function consultarFichasProducto(b) {
+    const bodEtq = limpiaB((b && (b.bodegaActual || b.bodega)) || ''), loteB = b && b.lote ? loteN(b.lote) : '';
+    // Camino rápido: si la bodega de la etiqueta ya está en memoria y tiene el lote con stock, 0 viajes extra a Firestore
+    if (bodEtq && cacheBodegas.has(normBod(bodEtq))) {
+      const enMem = cacheBodegas.get(normBod(bodEtq)).filter(f => coincideProducto(b, f));
+      const tieneLote = enMem.some(f => lotesDe(f.d).some(x => (!loteB || loteN(x.batch) === loteB) && num(x.quantity) > 0));
+      if (tieneLote) return enMem;
+    }
+    const sar = sarDe(b), keyP = sar || norm(b && b.nombre) || (b && b.insumoId) || '';
+    if (keyP && cacheProducto.has(keyP)) return cacheProducto.get(keyP);
+    const F = fs(), D = db(), vistas = new Map(), fusionados = [];
+    let huboError = false;
+    const registrar = (id, d) => {
+      if (!d) return;
+      if (d.fusionadoEn) { fusionados.push({ id, d }); return; }
+      if (esFichaActiva(d)) vistas.set(id, d);
+    };
+    const q1 = (b && b.insumoId) ? F.getDoc(F.doc(D, 'Insumos', b.insumoId)).then(s => { if (s.exists()) registrar(s.id, s.data()); }).catch(() => { huboError = true; }) : Promise.resolve();
+    const q2 = sar ? F.getDocs(F.query(F.collection(D, 'Insumos'), F.where('codigoSAR', '==', sar), F.limit(30))).then(sn => sn.forEach(x => registrar(x.id, x.data()))).catch(() => { huboError = true; }) : Promise.resolve();
+    const q3 = (b && b.nombre) ? F.getDocs(F.query(F.collection(D, 'Insumos'), F.where('name', '==', b.nombre), F.limit(30))).then(sn => sn.forEach(x => registrar(x.id, x.data()))).catch(() => { huboError = true; }) : Promise.resolve();
+    await Promise.all([q1, q2, q3]);
+    // Punto 4: seguir el puntero fusionadoEn a la ficha vigente antes de declarar sin stock
+    for (const fu of fusionados) {
+      try {
+        const vig = await seguirFichaVigente(F, D, fu.id, fu.d);
+        if (vig && vig.d && esFichaActiva(vig.d)) {
+          vistas.set(vig.id, vig.d);
+          if (b) {
+            if (fu.id === b.insumoId) b._insumoIdVigente = vig.id;
+            if (!Array.isArray(b._insumosVigentes)) b._insumosVigentes = [];
+            if (!b._insumosVigentes.includes(vig.id)) b._insumosVigentes.push(vig.id);
+          }
+        }
+      } catch (e) { huboError = true; }
+    }
+    const out = []; vistas.forEach((d, id) => { if (esFichaActiva(d)) out.push({ id, d }); });
+    if (huboError && (!out.length || !resolverOrigenDesdeFichas(b, out, {}).ok)) {
+      const err = new Error(MSG_ERROR_RED_STOCK);
+      err.code = 'sar/error-red-stock';
+      throw err;
+    }
+    if (keyP && out.length > 0 && !huboError) cacheProducto.set(keyP, out);
+    return out;
+  }
+  /** Consulta dirigida por código de producto (no BUL) para requisito 7. Si hay error de red sin ficha, lanza aviso claro y no cachea. */
+  async function consultarFichasPorCodigo(codigo) {
+    const raw = String(codigo || '').trim(), kNorm = raw.toUpperCase();
+    const vistas = new Map(), fusionados = [];
+    const agregar = (arr) => (arr || []).forEach(f => {
+      if (!f || !f.id || !f.d) return;
+      if (f.d.fusionadoEn) fusionados.push({ id: f.id, d: f.d });
+      else if (esFichaActiva(f.d)) vistas.set(f.id, f.d);
+    });
+    cacheBodegas.forEach(arr => agregar(arr));
+    if (Array.isArray(window.insumosDataCache) && window.insumosDataCache.length) {
+      agregar(window.insumosDataCache.map(x => ({ id: x.id, d: x })));
+    }
+    let halladas = [...vistas].map(([id, d]) => ({ id, d }));
+    const resMem = resolverOrigenProductoCodigo(raw, halladas, { destinoActual: destinoSel });
+    if (resMem.ok) return halladas;
+    const F = fs(), D = db();
+    let huboError = false;
+    const qPor = (campo, val) => val ? F.getDocs(F.query(F.collection(D, 'Insumos'), F.where(campo, '==', val), F.limit(30))).then(sn => sn.forEach(x => {
+      const d = x.data();
+      if (d && d.fusionadoEn) fusionados.push({ id: x.id, d });
+      else if (esFichaActiva(d)) vistas.set(x.id, d);
+    })).catch(() => { huboError = true; }) : Promise.resolve();
+    await Promise.all([qPor('codigoSAR', kNorm), qPor('codigoMP', raw), qPor('code', kNorm)]);
+    for (const fu of fusionados) {
+      try {
+        const vig = await seguirFichaVigente(F, D, fu.id, fu.d);
+        if (vig && vig.d && esFichaActiva(vig.d)) vistas.set(vig.id, vig.d);
+      } catch (e) { huboError = true; }
+    }
+    halladas = [...vistas].map(([id, d]) => ({ id, d }));
+    if (huboError && !resolverOrigenProductoCodigo(raw, halladas, { destinoActual: destinoSel }).ok) {
+      const err = new Error(MSG_ERROR_RED_STOCK);
+      err.code = 'sar/error-red-stock';
+      throw err;
+    }
+    return halladas;
+  }
+  /** Pregunta una sola vez de qué bodega sacar cuando el lote/producto existe con stock en varias bodegas. */
+  function preguntarBodegaOrigen(titulo, detalle, opciones) {
+    return new Promise((fin) => {
+      const ov = document.createElement('div');
+      ov.className = 'lc-ov'; ov.setAttribute('role', 'dialog'); ov.setAttribute('aria-modal', 'true'); ov.setAttribute('aria-label', titulo);
+      ov.innerHTML = `<div class="lc-c"><div class="lc-cab"><h3>${esc(titulo)}</h3><button type="button" class="lc-x" aria-label="Cerrar">×</button></div><div class="lc-b">
+        <p class="lc-det">${esc(detalle)}</p>
+        <div class="lc-ops">${opciones.map((op, i) => `<button type="button" class="btn btn-outline lc-big tb-op-bod" data-tb-bod="${num(i)}"><span><b>${esc(op.origen)}</b></span><small>${num(op.libre)} u. disponibles</small></button>`).join('')}</div>
+      </div></div>`;
+      document.body.appendChild(ov);
+      const cerrar = (v) => { ov.remove(); document.removeEventListener('keydown', tecla, true); fin(v); };
+      const tecla = (e) => { if (e.key === 'Escape') { e.stopPropagation(); cerrar(null); } };
+      document.addEventListener('keydown', tecla, true);
+      ov.addEventListener('click', (e) => {
+        if (e.target === ov || e.target.closest('.lc-x')) return cerrar(null);
+        const btn = e.target.closest('[data-tb-bod]');
+        if (btn) cerrar(opciones[Number(btn.dataset.tbBod)] || null);
+      });
+    });
   }
   /* 4.384: devuelve la bodega de recepción sugerida para el destino del traspaso (nunca si ya es el origen o si el destino ya es recepción). Pura. */
   function sugerirRecepcionDestino(origen, destino, br) {
     const BR = br || window.SAR_BodegaRecepcion;
-    if (!BR || !destino || normBod(origen) === normBod(destino)) return null;
+    if (!BR || !destino || (origen && normBod(origen) === normBod(destino))) return null;
     if (BR.avisoDe && BR.avisoDe(destino)) return null;
     const rec = BR.recepcionDe ? BR.recepcionDe(destino) : null;
-    if (!rec || !rec.name || normBod(rec.name) === normBod(origen)) return null;
+    if (!rec || !rec.name || (origen && normBod(rec.name) === normBod(origen))) return null;
     return rec;
   }
   function pintarAvisoRecepcionTraspaso() {
     const box = document.getElementById('tb-recep-aviso');
     const BR = window.SAR_BodegaRecepcion;
     if (!box || !BR) return;
-    const desde = origenSel, hasta = destinoSel;
+    const hasta = destinoSel, origs = [...new Set(entradas.map(x => x.desde).concat(filtroOrigen ? [filtroOrigen] : []).filter(Boolean))];
     const partes = [];
-    if (desde) {
-      const hO = BR.bannerHtml(desde, { contexto: 'Origen del traspaso', compacto: true, conAccionConsolidar: true });
+    if (filtroOrigen) {
+      const hO = BR.bannerHtml(filtroOrigen, { contexto: 'Bodega de la lista', compacto: true, conAccionConsolidar: true });
       if (hO) partes.push(hO);
     }
-    if (hasta && normBod(hasta) !== normBod(desde)) {
+    if (hasta) {
       const hD = BR.bannerHtml(hasta, { contexto: 'Destino del traspaso', compacto: true, conAccionConsolidar: false });
       if (hD) {
         partes.push(hD);
       } else {
-        const recSug = sugerirRecepcionDestino(desde, hasta, BR);
-        if (recSug) {
+        const recSug = sugerirRecepcionDestino(origs.length === 1 ? origs[0] : '', hasta, BR);
+        if (recSug && !origs.some(o => normBod(o) === normBod(recSug.name))) {
           partes.push(`<div class="brt-banner brt-banner--compact" role="status"><div class="brt-banner__body"><div class="brt-banner__head"><span class="brt-pill">RECEPCIÓN SUGERIDA</span><strong class="brt-banner__title">${esc(hasta)} tiene bodega de recepción activa: ${esc(recSug.name)}</strong></div><p class="brt-banner__text">Ingresar en ${esc(recSug.name)} evita que lo adeudado (sobregiro) de ${esc(hasta)} absorba este traspaso mientras se completa su inventario.</p></div><div class="brt-banner__actions"><button type="button" class="btn btn-primary btn-sm brt-btn-usar-recep" data-brt-dest="${esc(recSug.name)}">Ingresar en ${esc(recSug.name)}</button></div></div>`);
         }
       }
@@ -590,7 +902,7 @@
     box.querySelectorAll('.brt-btn-consolidar').forEach((btn) => {
       btn.addEventListener('click', () => {
         const b = BR.obtenerPorNombre(btn.dataset.brtNombre || '');
-        if (b) BR.abrirModalConsolidar(b, { onDone: async () => { await cargarBodegas(); await cargarItems(origenSel); pintar(); } });
+        if (b) BR.abrirModalConsolidar(b, { onDone: async () => { cacheBodegas.clear(); cacheProducto.clear(); await cargarBodegas(); await cargarItems(filtroOrigen, true); pintar(); } });
       });
     });
     box.querySelectorAll('.brt-btn-usar-recep').forEach((btn) => {
@@ -599,134 +911,258 @@
         if (!destRec) return;
         if (!bodegas.includes(destRec)) bodegas.push(destRec);
         destinoSel = destRec;
-        const selH = document.getElementById('tb-hasta');
-        if (selH) {
-          if (![...selH.options].some(o => o.value === destRec)) {
-            const opN = document.createElement('option'); opN.value = destRec; opN.textContent = destRec; selH.appendChild(opN);
-          }
-          selH.value = destRec;
-        }
-        pintarAvisoRecepcionTraspaso();
+        pintar();
       });
     });
   }
   function pintar() {
     const el = root(); if (!el) return;
-    const desdeEl = document.getElementById('tb-desde'), hastaEl = document.getElementById('tb-hasta'), busqEl = document.getElementById('tb-buscar');
-    if (desdeEl && !origenSel) origenSel = desdeEl.value || '';
+    const hastaEl = document.getElementById('tb-hasta'), desdeEl = document.getElementById('tb-desde'), busqEl = document.getElementById('tb-buscar');
     if (hastaEl && !destinoSel) destinoSel = hastaEl.value || '';
+    if (desdeEl && !filtroOrigen) filtroOrigen = desdeEl.value || '';
     if (busqEl) busqTexto = busqEl.value || '';
-    const desde = origenSel, hasta = destinoSel;
-    const op = (sel) => `<option value="">Seleccione…</option>` + bodegas.map(b => `<option value="${esc(b)}"${b === sel ? ' selected' : ''}>${esc(b)}</option>`).join('');
+    const notaPrev = (document.getElementById('tb-nota') || {}).value || '';
+    const hasta = destinoSel, desdeF = filtroOrigen;
+    const op = (sel, vacio) => `<option value="">${esc(vacio || 'Seleccione…')}</option>` + bodegas.map(b => `<option value="${esc(b)}"${b === sel ? ' selected' : ''}>${esc(b)}</option>`).join('');
+    const grupos = agruparPorOrigen(entradas, hasta);
+    const movibles = entradas.filter(x => !(hasta && normBod(x.desde) === normBod(hasta)));
+    const totalUnid = movibles.reduce((t, x) => t + num(x.qty), 0);
+
+    const listaHtml = grupos.length
+      ? `<section class="tb-lista" aria-label="Productos a mover">${grupos.map(g => {
+          const cont = [];
+          if (g.cajas) cont.push(`${g.cajas} caja${g.cajas === 1 ? '' : 's'}`);
+          if (g.sinEtiqueta) cont.push(`${g.sinEtiqueta} sin etiqueta`);
+          if (g.manuales) cont.push(`${g.manuales} de lista`);
+          return `<div class="tb-grupo${g.enDestino ? ' is-dest' : ''}">
+            <div class="tb-grupo__cab"><strong>Desde ${esc(g.origen)}</strong><span>${esc(cont.join(' · '))} · ${num(g.totalUnidades)} u.</span></div>
+            <ul class="tb-grupo__ul">${g.items.map(x => `<li class="tb-it${x.enDestino ? ' is-dest' : ''}">
+              <div class="tb-it__info">
+                <b>${esc(x.nombre)}</b>
+                <div class="tb-it__meta"><span>Lote ${esc(x.lote || 'S/L')}</span> · <span>${esc(x.caja ? x.caja.folio : (x.origenEntrada === 'lector' ? 'Sin etiqueta' : 'Manual'))}</span> · <b>${num(x.qty)} u.</b></div>
+                ${x.avisoOrigen ? `<div class="tb-it__aviso">${esc(x.avisoOrigen)}</div>` : ''}
+                ${x.avisoReserva ? `<div class="tb-it__aviso">${esc(x.avisoReserva)}</div>` : ''}
+                ${x.enDestino ? `<div class="tb-it__aviso tb-it__aviso--dest">Ya está en ${esc(hasta)} · no se moverá</div>` : ''}
+              </div>
+              <button type="button" class="btn btn-outline btn-sm tb-btn-quitar" data-tb-quitar="${num(x._idx)}" aria-label="Quitar ${esc(x.nombre)}">Quitar</button>
+            </li>`).join('')}</ul>
+          </div>`;
+        }).join('')}
+        <label class="tb-nota">Nota (opcional)<input type="text" id="tb-nota" class="form-control" maxlength="120" value="${esc(notaPrev)}" placeholder="Ej: reposición de la bodega de turno"></label>
+        <div class="tb-acc"><span id="tb-resumen" class="act-hint">${movibles.length ? `${num(movibles.length)} ítem(s) · ${num(totalUnid)} u.${hasta ? ' → ' + esc(hasta) : ' · falta elegir destino'}` : 'Ningún ítem listo para mover'}</span>
+        <button type="button" class="btn btn-primary tb-btn-mover" id="tb-ir"${!hasta || !movibles.length ? ' disabled' : ''}>${hasta ? `Mover a ${esc(hasta)}` : 'Elige bodega de destino'}</button></div>
+        <div id="tb-res"></div></section>`
+      : '<div id="tb-res"></div>';
+
     const filtro = norm(busqTexto);
     const vis = items.filter(i => !filtro || norm(i.d.name).includes(filtro) || String(i.d.codigoMP || '').includes(filtro) || String(i.d.codigoSAR || '').includes(filtro));
-    const chipsHtml = lecturas.length
-      ? `<div class="lc-leidos" aria-label="Lo pistoleado">${lecturas.map((x, k) => { const ubT = x.caja && x.caja.ubicacionActual ? (x.caja.ubicacionActual.codigo || x.caja.ubicacionActual.ruta || '') : ''; return `<span class="lc-chip">${esc(x.caja ? x.caja.folio : 'Lote ' + (x.lote || 'S/L'))}${ubT ? ' (' + esc(ubT) + ')' : ''} · <b>${num(x.qty)} u.</b> ${esc(String(x.nombre).slice(0, 28))}<button type="button" data-tb-quitar="${num(k)}" aria-label="Quitar esta lectura">×</button></span>`; }).join('')}</div>`
-      : '';
-    const tablaHtml = desde
-      ? `<div class="tb-barra"><input type="search" id="tb-buscar" class="form-control" placeholder="Buscar producto, código SAR o ID Mercado Público…" value="${esc(busqTexto)}"><button type="button" class="btn btn-outline btn-sm" id="tb-todo">Marcar todo lo visible</button></div>
-      <div class="tb-tabla-w"><table class="bit-tabla"><thead><tr><th scope="col"></th><th scope="col">Producto</th><th scope="col">Stock</th><th scope="col">Cantidad a mover</th></tr></thead><tbody>${vis.length ? vis.map(i => { const cu = i.d.status === 'CUARENTENA', lt = lotesDe(i.d).filter(b => num(b.quantity) > 0).sort(window.fefoCompare || (() => 0)), uno = lt.length <= 1; const inputs = lt.map(b => `<label class="tb-lote"><span>${uno ? '' : 'Lote ' + esc(b.batch || 'S/L') + (b.expirationDate ? ' · ' + esc(b.expirationDate) : '') + ' (' + num(b.quantity) + ')'}</span><input type="number" class="tb-cant form-control" data-clave="${esc(claveL(b))}" min="0" max="${num(b.quantity)}" value="${porClave(i.id).size ? num(porClave(i.id).get(claveL(b)) || 0) : (uno ? num(b.quantity) : 0)}"${cu ? ' disabled' : ''} aria-label="Cantidad ${esc(i.d.name)}"></label>`).join(''); return `<tr data-id="${esc(i.id)}"${porClave(i.id).size ? ' class="tb-leido"' : ''}><td><input type="checkbox" class="tb-chk" aria-label="Mover ${esc(i.d.name)}"${cu ? ' disabled' : ''}${porClave(i.id).size && !cu ? ' checked' : ''}></td><td><b>${esc(i.d.name)}</b>${i.d.codigoSAR && i.d.codigoSAR !== '#N/A' ? ' <small class="act-hint">' + esc(i.d.codigoSAR) + '</small>' : ''}${cu ? ' <i class="mf-chip mf-warn">Cuarentena</i>' : ''}${uno ? '' : '<br><small class="act-hint">Tiene ' + Number(lt.length) + ' lotes: indica cuánto mover de cada uno.</small>'}</td><td>${num(i.d.quantity)}</td><td class="tb-lotes-in">${inputs || '—' /* guardian-ok: inputs se arma con esc() y num() */}</td></tr>`; }).join('') : '<tr><td colspan="4">No hay productos con stock en esta bodega.</td></tr>'}</tbody></table></div>
-      <label class="tb-nota">Nota (opcional)<input type="text" id="tb-nota" class="form-control" maxlength="120" placeholder="Ej: reposición de la bodega de turno"></label>
-      <div class="tb-acc"><span id="tb-resumen" class="act-hint"></span><button type="button" class="btn btn-primary" id="tb-ir">Mover seleccionados</button></div><div id="tb-res"></div>`
-      : '<p class="act-hint">Elige la bodega de origen o pistolea una etiqueta BUL-... para detectarla y cargar el producto automáticamente.</p>';
-    el.innerHTML = `<div class="tb-fila"><label>Bodega de origen<select id="tb-desde" class="form-control">${op(desde) /* guardian-ok: op() usa esc() */}</select></label><span class="tb-flecha" aria-hidden="true"><i class="ph-bold ph-arrow-right"></i></span><label>Bodega de destino<select id="tb-hasta" class="form-control">${op(hasta) /* guardian-ok: op() usa esc() */}</select></label><button type="button" class="btn btn-outline btn-sm" id="tb-bultos-btn" title="Abrir Bultos y etiquetas"><i class="ph-bold ph-tag"></i> Bultos y etiquetas</button></div>
+    const usadoM = usadoPorFichaClave();
+    const tablaManualHtml = desdeF
+      ? `<div class="tb-barra"><input type="search" id="tb-buscar" class="form-control" placeholder="Buscar producto, código SAR o ID Mercado Público…" value="${esc(busqTexto)}"></div>
+      <div class="tb-tabla-w"><table class="bit-tabla"><thead><tr><th scope="col">Producto</th><th scope="col">Stock</th><th scope="col">Agregar a la transferencia</th></tr></thead><tbody>${vis.length ? vis.map(i => {
+        const cu = i.d.status === 'CUARENTENA', infoR = infoReservaFicha(i.d);
+        const usadoF = [...usadoM.entries()].filter(([k]) => k.startsWith(i.id + '|')).reduce((s, [, v]) => s + num(v), 0);
+        const dispRest = Math.max(0, infoR.disponible - usadoF);
+        const lt = lotesDe(i.d).filter(b => num(b.quantity) > 0).sort(window.fefoCompare || (() => 0)), uno = lt.length <= 1;
+        const inputs = lt.map(b => {
+          const cl = claveL(b), libLote = Math.max(0, num(b.quantity) - num(usadoM.get(`${i.id}|${cl}`)));
+          const lib = Math.min(libLote, dispRest);
+          return `<div class="tb-lote"><span>${uno ? '' : 'Lote ' + esc(b.batch || 'S/L') + (b.expirationDate ? ' · ' + esc(b.expirationDate) : '') + ' (' + num(lib) + ' disp.)'}</span><input type="number" class="tb-cant form-control" data-id="${esc(i.id)}" data-clave="${esc(cl)}" min="1" max="${num(lib)}" value="${lib > 0 ? num(lib) : 0}"${cu || lib <= 0 ? ' disabled' : ''} aria-label="Cantidad ${esc(i.d.name)}"><button type="button" class="btn btn-outline btn-sm tb-btn-add" data-tb-add-id="${esc(i.id)}" data-tb-add-clave="${esc(cl)}"${cu || lib <= 0 ? ' disabled' : ''}>Agregar</button></div>`;
+        }).join('');
+        const resAviso = infoR.reservado > 0 ? `<div class="tb-it__aviso">${infoR.disponible <= 0 ? `Bloqueado: ${num(infoR.reservado)} u. reservadas (${esc(infoR.folTxt)})` : `${num(infoR.reservado)} u. reservadas (${esc(infoR.folTxt)}) · movible: ${num(dispRest)} u.`}</div>` : '';
+        return `<tr data-id="${esc(i.id)}"><td><b>${esc(i.d.name)}</b>${i.d.codigoSAR && i.d.codigoSAR !== '#N/A' ? ' <small class="act-hint">' + esc(i.d.codigoSAR) + '</small>' : ''}${cu ? ' <i class="mf-chip mf-warn">Cuarentena</i>' : ''}${resAviso /* guardian-ok: resAviso usa esc() y num() */}</td><td>${num(infoR.disponible)}${infoR.reservado > 0 ? `<div class="act-hint">${num(infoR.reservado)} res.</div>` : ''}</td><td class="tb-lotes-in">${inputs || '—' /* guardian-ok: inputs usa esc() y num() */}</td></tr>`;
+      }).join('') : '<tr><td colspan="3">No hay productos con stock en esta bodega.</td></tr>'}</tbody></table></div>`
+      : '<p class="act-hint">Si necesitas mover algo sin etiqueta, elige una bodega arriba para agregarlo de la lista.</p>';
+
+    el.innerHTML = `<div class="tb-fila tb-fila--dest"><label>Bodega de destino<select id="tb-hasta" class="form-control">${op(hasta, 'Seleccione destino…') /* guardian-ok: op() usa esc() */}</select></label><button type="button" class="btn btn-outline btn-sm tb-btn-bultos" id="tb-bultos-btn" title="Abrir Bultos y etiquetas"><i class="ph-bold ph-tag"></i> Bultos y etiquetas</button></div>
       <div id="tb-recep-aviso" hidden></div>
-      <div id="tb-lector"></div>${chipsHtml /* guardian-ok: chipsHtml usa esc() y num() */}${tablaHtml /* guardian-ok: tablaHtml usa esc() y num() */}`;
+      <div id="tb-lector"></div>
+      ${listaHtml /* guardian-ok: listaHtml escapa todos los campos */}
+      <details class="tb-manual"${desdeF ? ' open' : ''}><summary>Elegir de la lista (sin etiqueta)</summary><div class="tb-manual__c"><label>Filtrar bodega<select id="tb-desde" class="form-control">${op(desdeF, 'Todas / elegir bodega…') /* guardian-ok: op() usa esc() */}</select></label>${tablaManualHtml /* guardian-ok: tablaManualHtml escapa todos los campos */}</div></details>`;
     pintarAvisoRecepcionTraspaso();
-    const resumen = () => { const n = el.querySelectorAll('.tb-chk:checked').length; const r = document.getElementById('tb-resumen'); if (r) r.textContent = n ? `${n} producto(s) seleccionado(s)` : 'Ningún producto seleccionado'; };
     if (window.SAR_LectorCodigos) {
       lector = window.SAR_LectorCodigos.montar(document.getElementById('tb-lector'), {
-        placeholder: desde ? 'Pistolea la caja (BUL), unidad (UNI) o código del producto para agregarlo…' : 'Pistolea una etiqueta BUL-... para detectar su bodega actual y cargar el producto…',
-        bodega: () => origenSel,
-        strictBodega: true,
-        productos: () => items.map(i => ({ id: i.id, nombre: i.d.name, codigoSAR: i.d.codigoSAR, codigoMP: i.d.codigoMP, codigo: i.d.code })),
+        placeholder: 'Pistolea la etiqueta (BUL, interior o UNI) o el código del producto…',
+        origenPorEtiqueta: true,
+        bodega: () => filtroOrigen,
+        productos: () => items.map(i => ({ id: i.id, nombre: i.d.name, codigoSAR: i.d.codigoSAR, codigoMP: i.d.codigoMP, codigo: i.d.code, bodega: i.d.location })),
         leidos: leidosMap,
-        alCorregir: async () => { await cargarItems(origenSel).catch(() => {}); },
-        alLeer: async (r) => {
-          const t = window.showToast || (() => {});
-          if (!origenSel) {
-            const val = validarBodegaBultoTraspaso({ folio: r.caja && r.caja.folio, bodegaActual: r.bodegaActual, ubicacionActual: r.ubicacionActual }, '');
-            if (!val.ok) { t('Origen requerido', 'Selecciona la bodega de origen o pistolea una etiqueta BUL-...', 'warning'); return false; }
-            const bodMatch = bodegas.find(b => normBod(b) === normBod(val.bodega)) || val.bodega;
-            if (!bodegas.includes(bodMatch)) bodegas.push(bodMatch);
-            origenSel = bodMatch;
-            await cargarItems(origenSel).catch(() => { items = []; });
-            t('Origen detectado', `Bodega actual: ${origenSel}${val.ubicacion ? ' · Ubicación: ' + val.ubicacion : ''}.`, 'info');
-          } else if (r.bodegaActual) {
-            const val = validarBodegaBultoTraspaso({ folio: r.caja && r.caja.folio, bodegaActual: r.bodegaActual, ubicacionActual: r.ubicacionActual }, origenSel);
-            if (!val.ok) { t('Bulto en otra bodega', val.mensaje, 'warning'); return false; }
+        validarBulto: async (b) => {
+          let fichas;
+          try { fichas = await consultarFichasProducto(b); }
+          catch (err) { return (err && err.message) || MSG_ERROR_RED_STOCK; }
+          const res = resolverOrigenDesdeFichas(b, fichas, { destinoActual: destinoSel, yaUsado: usadoPorFichaClave() });
+          if (res.estado === 'elegir') {
+            const ele = await preguntarBodegaOrigen('Elige de qué bodega sale', `${b.nombre} · Lote ${b.lote || 'S/L'}${res.bodEtiqueta ? ' (la etiqueta decía ' + res.bodEtiqueta + ')' : ''}`, res.opciones);
+            if (!ele) return false;
+            if (destinoSel && normBod(ele.origen) === normBod(destinoSel)) return `Esta caja ya está en ${destinoSel}`;
+            const av = res.bodEtiqueta && normBod(res.bodEtiqueta) !== normBod(ele.origen) ? `La etiqueta decía ${res.bodEtiqueta}; el stock está en ${ele.origen}` : '';
+            return { ok: true, ficha: ele.ficha, origen: ele.origen, libre: ele.libre, aviso: av, avisoReserva: ele.avisoReserva || '' };
           }
-          const ok = agregarLectura(r);
+          return res;
+        },
+        buscarProducto: async (codigo) => {
+          const t = window.showToast || (() => {});
+          let fichas;
+          try { fichas = await consultarFichasPorCodigo(codigo); }
+          catch (err) { t('Error de conexión', (err && err.message) || MSG_ERROR_RED_STOCK, 'warning'); return false; }
+          const res = resolverOrigenProductoCodigo(codigo, fichas, { destinoActual: destinoSel });
+          if (!res.ok) { t('No se puede agregar', res.mensaje, 'warning'); return false; }
+          let elegido = res;
+          if (res.estado === 'elegir') {
+            const nom = (res.opciones[0] && res.opciones[0].ficha && res.opciones[0].ficha.d && res.opciones[0].ficha.d.name) || codigo;
+            const ele = await preguntarBodegaOrigen('¿De qué bodega sale este producto?', `${nom} tiene stock en varias bodegas:`, res.opciones);
+            if (!ele) return false;
+            elegido = ele;
+          }
+          return { id: elegido.ficha.id, nombre: elegido.ficha.d.name, codigoSAR: elegido.ficha.d.codigoSAR, codigoMP: elegido.ficha.d.codigoMP, codigo: elegido.ficha.d.code, bodega: elegido.origen, _resuelto: { ok: true, ficha: elegido.ficha, origen: elegido.origen, libre: elegido.libre, aviso: '', avisoReserva: elegido.avisoReserva || '' } };
+        },
+        alLeer: async (r) => {
+          const ok = await agregarLectura(r);
           focoLector = true; pintar(); return ok;
         }
       });
       if (focoLector && lector) { focoLector = false; lector.foco(); }
     }
-    resumen(); el.addEventListener('change', (e) => { if (e.target.classList && e.target.classList.contains('tb-chk')) resumen(); }, { once: false });
   }
-  /** Suma lo leído a la lista: el lote de la etiqueta (o FEFO si fue el código del producto), sin pasar del stock del lote. */
-  function agregarLectura(r) {
+  /** Suma lo leído (etiqueta o código de producto) a `entradas` con su bodega real de stock, sin exceder disponible. */
+  async function agregarLectura(r) {
     const t = window.showToast || (() => {});
-    const sarR = (r.codigoSAR && r.codigoSAR !== '#N/A') ? String(r.codigoSAR).trim().toUpperCase() : '';
-    const it = items.find(i => i.id === r.insumoId)
-      || (sarR && items.find(i => String(i.d.codigoSAR || '').trim().toUpperCase() === sarR))
-      || items.find(i => norm(i.d.name) === norm(r.nombre));
-    if (!it) { t('Sin stock en el sistema', `${r.nombre} no tiene stock registrado en esta bodega.`, 'warning'); return false; }
+    let res = r._resuelto || null;
+    if (!res || !res.ficha) {
+      let fichas;
+      try { fichas = await consultarFichasProducto(r); }
+      catch (err) { t('Error de conexión', (err && err.message) || MSG_ERROR_RED_STOCK, 'warning'); return false; }
+      const calc = resolverOrigenDesdeFichas(r, fichas, { destinoActual: destinoSel, yaUsado: usadoPorFichaClave() });
+      if (!calc.ok) { t('No se puede agregar', calc.mensaje, 'warning'); return false; }
+      if (calc.estado === 'elegir') {
+        const ele = await preguntarBodegaOrigen('Elige de qué bodega sale', `${r.nombre}${r.lote ? ' · Lote ' + r.lote : ''}`, calc.opciones);
+        if (!ele) return false;
+        if (destinoSel && normBod(ele.origen) === normBod(destinoSel)) { t('Ya está en destino', `Esta caja ya está en ${destinoSel}`, 'warning'); return false; }
+        res = { ok: true, ficha: ele.ficha, origen: ele.origen, libre: ele.libre, aviso: '', avisoReserva: ele.avisoReserva || '' };
+      } else {
+        res = calc;
+      }
+    }
+    const it = res.ficha, desde = res.origen;
+    if (destinoSel && normBod(desde) === normBod(destinoSel)) { t('Ya está en destino', `Esta caja ya está en ${destinoSel}`, 'warning'); return false; }
     if (it.d.status === 'CUARENTENA') { t('En cuarentena', `${it.d.name} está en CUARENTENA: no se puede mover.`, 'warning'); return false; }
-    const ya = porClave(it.id), lt = lotesDe(it.d).filter(b => num(b.quantity) > 0).sort(window.fefoCompare || (() => 0));
-    const libre = (b) => num(b.quantity) - num(ya.get(claveL(b)) || 0);
+    const infoR = infoReservaFicha(it.d);
+    const avisoReserva = res.avisoReserva || (infoR.reservado > 0 ? `${infoR.reservado} u. reservadas (${infoR.folTxt}) · máx. movible: ${infoR.disponible} u.` : '');
+    const usado = usadoPorFichaClave();
+    const lt = lotesDe(it.d).filter(b => num(b.quantity) > 0).sort(window.fefoCompare || (() => 0));
+    const libreL = (b) => Math.max(0, num(b.quantity) - num(usado.get(`${it.id}|${claveL(b)}`)));
+    const dispF = infoR.disponible;
+    const usadoF = [...usado.entries()].filter(([k]) => k.startsWith(it.id + '|')).reduce((s, [, v]) => s + num(v), 0);
+    let topeFicha = Math.max(0, dispF - usadoF);
+    const delLote = r.lote ? lt.filter(b => loteN(b.batch) === loteN(r.lote)) : lt;
+    if (r.lote && !delLote.length) { t('Sin stock de este lote', 'Sin stock de este lote en el sistema', 'warning'); return false; }
     let falta = r.qty; const partes = [];
-    const delLote = r.lote ? lt.filter(b => String(b.batch || 'S/L').toUpperCase() === String(r.lote).toUpperCase()) : lt;
-    if (r.lote && !delLote.length) { t('Lote no registrado aquí', `${it.d.name}: el lote ${r.lote} de la etiqueta no está en el stock de esta bodega. Revisa la etiqueta o el stock.`, 'warning'); return false; }
-    for (const b of delLote) { if (falta <= 0) break; const q = Math.min(falta, libre(b)); if (q > 0) { partes.push({ clave: claveL(b), qty: q }); falta -= q; } }
+    for (const b of delLote) {
+      if (falta <= 0 || topeFicha <= 0) break;
+      const q = Math.min(falta, libreL(b), topeFicha);
+      if (q > 0) { partes.push({ clave: claveL(b), lote: loteN(b.batch), vence: b.expirationDate || '', qty: q, max: num(b.quantity) }); falta -= q; topeFicha -= q; }
+    }
     const puesto = r.qty - falta;
-    if (!puesto) { t('Sin stock suficiente', `${it.d.name}${r.lote ? ' lote ' + r.lote : ''}: ya agregaste todo lo que el sistema tiene en esta bodega.`, 'warning'); return false; }
-    if (falta > 0) t('Stock del sistema menor', `${it.d.name}: se agregaron ${puesto} de ${r.qty} u. (el sistema no tiene más${r.lote ? ' de ese lote' : ''} aquí). Revisa el stock.`, 'warning');
-    const caja = r.caja ? { folio: r.caja.folio, qty: Math.min(r.caja.qty, puesto), ubicacionActual: r.ubicacionActual || null } : null;
+    if (!puesto) { t('Sin stock suficiente', `${it.d.name}${r.lote ? ' lote ' + r.lote : ''}: ya agregaste todo lo disponible en ${desde}.`, 'warning'); return false; }
+    if (falta > 0) t('Stock del sistema menor', `${it.d.name}: se agregaron ${puesto} de ${r.qty} u. en ${desde}${infoR.reservado > 0 ? ` (${infoR.reservado} u. reservadas)` : ''}.`, 'warning');
+    const caja = r.caja ? { folio: r.caja.folio, qty: Math.min(r.caja.qty, puesto), entera: !!r.caja.entera, ubicacionActual: r.ubicacionActual || null } : null;
     partes.forEach((p, k) => {
-      const cj = k === 0 ? caja : null, ult = lecturas[lecturas.length - 1];
-      /* unidades sin etiqueta del mismo lote, una tras otra (p. ej. la misma UNI leída varias veces): una sola ficha que va sumando */
-      if (!cj && ult && !ult.caja && ult.id === it.id && ult.clave === p.clave) ult.qty += p.qty;
-      else lecturas.push({ id: it.id, clave: p.clave, qty: p.qty, nombre: it.d.name, lote: p.clave.split('|')[0], caja: cj });
+      const cj = k === 0 ? caja : null;
+      const ult = entradas[entradas.length - 1];
+      if (!cj && ult && !ult.caja && ult.origenEntrada === 'lector' && ult.id === it.id && ult.clave === p.clave && normBod(ult.desde) === normBod(desde)) {
+        ult.qty += p.qty;
+        ult.intentoPrevio = null;
+      } else {
+        entradas.push({ uid: ++seqEntrada, id: it.id, desde, nombre: it.d.name, codigoSAR: sarDe(it.d), clave: p.clave, lote: p.lote, vence: p.vence, qty: p.qty, max: p.max, caja: cj, origenEntrada: 'lector', avisoOrigen: res.aviso || '', avisoReserva, d: it.d, intentoPrevio: null });
+      }
     });
     return true;
   }
+  function agregarManual(id, clave, qtyPedida) {
+    const t = window.showToast || (() => {});
+    const it = items.find(i => i.id === id);
+    if (!it) return;
+    const desde = limpiaB(it.d.location || filtroOrigen);
+    if (destinoSel && normBod(desde) === normBod(destinoSel)) { t('Ya está en destino', `${it.d.name} ya está en ${destinoSel}.`, 'warning'); return; }
+    if (it.d.status === 'CUARENTENA') { t('En cuarentena', `${it.d.name} está en CUARENTENA.`, 'warning'); return; }
+    const infoR = infoReservaFicha(it.d);
+    const b = lotesDe(it.d).find(x => claveL(x) === clave);
+    const usado = usadoPorFichaClave();
+    const libre = Math.min(b ? Math.max(0, num(b.quantity) - num(usado.get(`${id}|${clave}`))) : 0, Math.max(0, infoR.disponible - [...usado.entries()].filter(([k]) => k.startsWith(id + '|')).reduce((s, [, v]) => s + num(v), 0)));
+    const q = Math.min(Math.max(1, Math.floor(num(qtyPedida))), libre);
+    if (!(q > 0)) { t('Sin stock disponible', infoR.reservado > 0 ? `Bloqueado por reserva (${infoR.reservado} u. reservadas en ${infoR.folTxt}).` : 'No queda saldo disponible de ese lote para agregar.', 'warning'); return; }
+    const avisoReserva = infoR.reservado > 0 ? `${infoR.reservado} u. reservadas (${infoR.folTxt}) · máx. movible: ${infoR.disponible} u.` : '';
+    const prev = entradas.find(x => !x.caja && x.origenEntrada === 'manual' && x.id === id && x.clave === clave && normBod(x.desde) === normBod(desde));
+    if (prev) { prev.qty += q; prev.intentoPrevio = null; prev.avisoReserva = avisoReserva; }
+    else entradas.push({ uid: ++seqEntrada, id, desde, nombre: it.d.name, codigoSAR: sarDe(it.d), clave, lote: loteN(b && b.batch), vence: (b && b.expirationDate) || '', qty: q, max: num(b && b.quantity), caja: null, origenEntrada: 'manual', avisoOrigen: '', avisoReserva, d: it.d, intentoPrevio: null });
+    focoLector = true; pintar();
+  }
   async function ir() {
-    const el = root(), desde = origenSel || (document.getElementById('tb-desde') || {}).value || '', hasta = destinoSel || (document.getElementById('tb-hasta') || {}).value || '', nota = (document.getElementById('tb-nota') ? document.getElementById('tb-nota').value : '').trim();
-    const sel = [...el.querySelectorAll('tr[data-id]')].filter(tr => tr.querySelector('.tb-chk') && tr.querySelector('.tb-chk').checked).map(tr => { const it = items.find(i => i.id === tr.dataset.id); const lotes = [...tr.querySelectorAll('.tb-cant')].map(c => ({ clave: c.dataset.clave, qty: Math.floor(num(c.value)), max: num(c.max) })); return { id: tr.dataset.id, name: it.d.name, lotes, qty: lotes.reduce((s, l) => s + l.qty, 0) }; });
+    const hasta = limpiaB(destinoSel || (document.getElementById('tb-hasta') || {}).value || '');
+    const nota = (document.getElementById('tb-nota') ? document.getElementById('tb-nota').value : '').trim();
     const out = document.getElementById('tb-res'), t = window.showToast || (() => {});
-    if (!desde || !hasta) { t('Transferencia', 'Elige la bodega de origen y la de destino.', 'warning'); return; }
-    if (desde === hasta) { t('Transferencia', 'El destino debe ser distinto del origen.', 'warning'); return; }
-    if (!sel.length) { t('Transferencia', 'Marca al menos un producto.', 'warning'); return; }
-    const mal = sel.find(s => s.qty < 1 || s.lotes.some(l => l.qty < 0 || l.qty > l.max)); if (mal) { t('Cantidad', `«${mal.name}»: indica cuánto mover (en productos con varios lotes, de qué lote).`, 'warning'); return; }
-    const bajo = sel.find(s => cajasDe(s.id).reduce((t2, c) => t2 + c.qty, 0) > s.qty);
-    if (bajo) { t('Cantidad menor a lo pistoleado', `«${bajo.name}»: la cantidad quedó bajo lo que pistoleaste de sus cajas. Quita la lectura que sobra (×) o corrige la cantidad.`, 'warning'); return; }
+    if (!hasta) { t('Transferencia', 'Elige la bodega de destino.', 'warning'); return; }
+    const prep = armarLineasTransferencia(entradas, hasta, nota, '');
+    const sel = prep.lineas;
+    if (!sel.length) { t('Transferencia', prep.omitidas.length ? `Todos los ítems ya están en ${hasta}.` : 'Agrega al menos un producto o etiqueta.', 'warning'); return; }
+    const gruposConf = agruparPorOrigen(entradas.filter(x => normBod(x.desde) !== normBod(hasta)), hasta);
+    const lineasConf = [];
+    gruposConf.forEach(g => {
+      const tag = g.cajas && !g.manuales && !g.sinEtiqueta ? `${g.cajas} caja${g.cajas === 1 ? '' : 's'}` : `${g.items.length} ítem${g.items.length === 1 ? '' : 's'}`;
+      lineasConf.push(`<b>Desde ${esc(g.origen)}</b> · ${tag} · <b>${num(g.totalUnidades)} u.</b>`);
+      g.items.slice(0, 4).forEach(x => lineasConf.push(`· ${esc(x.nombre)} (${esc(x.caja ? x.caja.folio : 'Lote ' + x.lote)}) · ${num(x.qty)} u.`));
+      if (g.items.length > 4) lineasConf.push(`· y ${g.items.length - 4} más…`);
+    });
+    if (prep.omitidas.length) lineasConf.push(`(${prep.omitidas.length} ítem(s) ya estaban en ${esc(hasta)} y no se moverán)`);
     const P = window.SAR_Progreso;
-    const sigue = P && P.confirmar ? await P.confirmar({ titulo: `¿Mover ${sel.length} producto${sel.length === 1 ? '' : 's'}?`, texto: `De <b>${esc(desde)}</b> a <b>${esc(hasta)}</b>.`, lineas: sel.slice(0, 8).map(s => `${esc(s.name)} · <b>${s.qty}</b> u.`).concat(sel.length > 8 ? [`y ${sel.length - 8} más…`] : []), si: 'Mover', no: 'Cancelar' }) : window.confirm(`¿Mover ${sel.length} producto(s) de «${desde}» a «${hasta}»?`);
+    const titConf = `Mover ${sel.length} producto${sel.length === 1 ? '' : 's'} a ${hasta}`;
+    const sigue = P && P.confirmar ? await P.confirmar({ titulo: titConf, texto: `Un solo folio TRA con ${gruposConf.length} bodega${gruposConf.length === 1 ? '' : 's'} de origen.`, lineas: lineasConf, si: 'Mover', no: 'Cancelar' }) : window.confirm(`${titConf}?`);
     if (!sigue) return;
-    if (window.SAR_Cola && !(await window.SAR_Cola.hayConexion())) {   // sin internet: queda en el teléfono y se aplica al volver la conexión
-      sel.forEach(s => window.SAR_Cola.encolar({ tipo: 'traspaso', titulo: `Mover ${s.qty} · ${s.name}: ${desde} → ${hasta}`, datos: { id: s.id, desde, hasta, lotes: s.lotes.map(l => ({ clave: l.clave, qty: l.qty })), nota, ...(cajasDe(s.id).length ? { cajas: cajasDe(s.id) } : {}), en: Date.now() } }));
-      origenSel = ''; destinoSel = ''; busqTexto = ''; items = []; lecturas = []; pintar();
+    if (window.SAR_Cola && !(await window.SAR_Cola.hayConexion())) {   // sin internet: cada línea queda en cola con su propio `desde`
+      sel.forEach(s => window.SAR_Cola.encolar({ tipo: 'traspaso', titulo: `Mover ${s.qty} · ${s.name}: ${s.desde} → ${hasta}`, datos: { id: s.id, desde: s.desde, hasta, lotes: s.lotes.map(l => ({ clave: l.clave, qty: l.qty })), nota, ...(s.cajas.length ? { cajas: s.cajas } : {}), en: Date.now() } }));
+      entradas = entradas.filter(x => normBod(x.desde) === normBod(hasta));
+      destinoSel = ''; busqTexto = ''; cacheBodegas.clear(); cacheProducto.clear(); pintar();
       const o3 = document.getElementById('tb-res'); if (o3) o3.innerHTML = `<div class="tb-res"><p class="tb-ok"><b>Sin conexión: ${sel.length} movimiento(s) guardado(s) en este teléfono.</b> Se aplicarán solos al volver internet (verás el aviso abajo a la derecha).</p></div>`;
       t('Guardado sin conexión', `${sel.length} movimiento(s) quedan por sincronizar.`, 'warning'); return;
     }
-    const btn = document.getElementById('tb-ir'); btn.disabled = true; const ok = [], mal2 = [];
+    const btn = document.getElementById('tb-ir'); if (btn) btn.disabled = true;
+    const ok = [], mal2 = [];
     const prog = P && P.iniciar ? P.iniciar('Moviendo productos…', []) : null;
-    const folioOp = sel.length > 1 && window.SAR_Folio ? await window.SAR_Folio.siguiente('TRA') : '';   /* un solo TRA para toda la operación */
-    /* 4.359: todas las líneas en lote (destinos, cajas y asignaciones resueltos en paralelo; una transacción cada ~20 líneas) */
-    const lineasM = sel.map(s => { const cj = cajasDe(s.id); return { id: s.id, desde, hasta, sel: s.lotes.map(l => ({ clave: l.clave, qty: l.qty })), nota, cj, marca: folioOp || cj.length ? { ...(folioOp ? { folio: folioOp } : {}), ...(cj.length ? { cajas: cj, destinoCaja: hasta, directo: true } : {}) } : undefined }; });
+    const todasReusan = sel.every(s => s.reusado && s.marca && s.marca.folio);
+    const folioOp = todasReusan ? sel[0].marca.folio : (window.SAR_Folio ? await window.SAR_Folio.siguiente('TRA') : '');   /* un solo TRA; si es reintento sin cambios reusa el folio */
+    const { lineas: lineasM } = armarLineasTransferencia(entradas, hasta, nota, folioOp);
     const rs = await moverVarios(lineasM, { alPaso: (k, N) => { if (prog) prog.paso(`Moviendo ${k} de ${N}…`); } });
-    rs.forEach((r, n) => { const s = sel[n]; if (r.ok) { lecturas = lecturas.filter(x => x.id !== s.id); ok.push({ ...s, destinoId: r.destinoId || '', d: (items.find(i => i.id === s.id) || {}).d || {}, cajas: lineasM[n].cj, folio: r.folio || folioOp }); } else mal2.push({ ...s, err: (r.error && r.error.message) || String(r.error) }); });
-    out.innerHTML = `<div class="tb-res">${ok.length ? `<p class="tb-ok"><b>${ok.length} movido(s):</b> ${ok.map(s => `${esc(s.name)} (${s.qty})`).join(', ')}.</p>` : ''}${mal2.length ? `<p class="tb-mal"><b>No se movieron ${mal2.length}:</b> ${mal2.map(s => `${esc(s.name)} — ${esc(s.err)}`).join('; ')}.</p>` : ''}</div>`;
+    rs.forEach((r, n) => {
+      const s = lineasM[n];
+      if (r.ok || (r.error && r.error.ya)) {
+        entradas = entradas.filter(x => !(x.id === s.id && normBod(x.desde) === normBod(s.desde)));
+        ok.push({ ...s, destinoId: r.destinoId || '', cajas: s.cj, folio: r.folio || (s.marca && s.marca.folio) || folioOp });
+      } else {
+        // Punto 3: guarda folio + idMov + huella en las entradas fallidas para reusarlos SOLO si se reintenta sin cambios
+        const folInt = (s.marca && s.marca.folio) || folioOp;
+        const idMovInt = (s.marca && s.marca.idMov) || '';
+        entradas.forEach(x => {
+          if (x.id === s.id && normBod(x.desde) === normBod(s.desde)) {
+            x.intentoPrevio = { folio: folInt, idMov: idMovInt, huella: s.huella };
+          }
+        });
+        mal2.push({ ...s, err: (r.error && r.error.message) || String(r.error) });
+      }
+    });
+    const folsOk = [...new Set(ok.map(s => s.folio).filter(Boolean))].join(', ') || folioOp;
+    const resHtml = `<div class="tb-res">${ok.length ? `<p class="tb-ok"><b>${ok.length} movido(s)${folsOk ? ' · ' + esc(folsOk) : ''}:</b> ${ok.map(s => `${esc(s.name)} (${num(s.qty)} · ${esc(s.desde)} → ${esc(hasta)})`).join(', ')}.</p>` : ''}${mal2.length ? `<p class="tb-mal"><b>No se movieron ${mal2.length}:</b> ${mal2.map(s => `${esc(s.name)} — ${esc(s.err)}`).join('; ')}.</p>` : ''}</div>`;
     if (prog) { if (mal2.length && !ok.length) prog.error('No se pudo mover'); else prog.listo(`${ok.length} producto(s) movido(s) a ${hasta}`, { aviso: false }); }
-    btn.disabled = false;
-    if (!mal2.length) { origenSel = ''; destinoSel = ''; busqTexto = ''; items = []; }   // todo movido: la pantalla queda en blanco, lista para otra transferencia
-    else await cargarItems(desde);
-    pintar(); const o2 = document.getElementById('tb-res'); if (o2) o2.innerHTML = out.innerHTML;
+    if (btn) btn.disabled = false;
+    cacheBodegas.clear(); cacheProducto.clear();
+    if (!mal2.length && !entradas.length) { destinoSel = ''; busqTexto = ''; filtroOrigen = ''; items = []; }
+    else if (filtroOrigen) await cargarItems(filtroOrigen, true).catch(() => { items = []; });
+    focoLector = true; pintar();
+    const o2 = document.getElementById('tb-res'); if (o2) o2.innerHTML = resHtml;
     if (mal2.length) t('Transferencia', `${mal2.length} producto(s) no se pudieron mover; revisa el detalle.`, 'warning');
-    etiquetarTransferencia(ok, desde, hasta);
+    etiquetarTransferencia(ok, ok.length === 1 ? ok[0].desde : [...new Set(ok.map(x => x.desde))].join(' / '), hasta);
   }
-  /** Bloque 4 LPN: unifica el post-traspaso directo con SAR_Bultos (sin modal separado de etiquetas-entrega), solo para líneas sin BUL-... vigente. */
+  /** Bloque 4 LPN + v21.383: pasa el origen real de cada línea a prepararLineasBultosTraspaso y SAR_Bultos. */
   async function etiquetarTransferencia(ok, desde, hasta) {
     const B = window.SAR_Bultos; if (!B || !B.etiquetar || !ok.length) return;
     try {
@@ -734,42 +1170,51 @@
       const lineas = prepararLineasBultosTraspaso(ok, desde, hasta, existentes);
       if (!lineas.length) return;
       const doc = (ok[0] && ok[0].folio) || 'Transferencia';
+      const origs = [...new Set(ok.map(s => String(s.desde || desde || '').trim()).filter(Boolean))];
+      const origTxt = origs.join(', ') || desde || 'Origen';
       const P = window.SAR_Progreso;
       const si = P && P.confirmar
         ? await P.confirmar({
             titulo: 'Etiquetar bultos del traspaso',
-            texto: `${lineas.length} línea${lineas.length === 1 ? '' : 's'} de <b>${esc(desde)} → ${esc(hasta)}</b> se movieron sin etiqueta LPN (BUL).`,
-            lineas: lineas.slice(0, 6).map(l => `${esc(l.nombre)} · lote ${esc(l.lote)} · <b>${num(l.total)} u.</b>${l.proveedor ? ' · ' + esc(l.proveedor) : ''}`).concat(['Se abrirá «Bultos y etiquetas» prellenado (el stock no cambia).']),
+            texto: `${lineas.length} línea${lineas.length === 1 ? '' : 's'} de <b>${esc(origTxt)} → ${esc(hasta)}</b> se movieron sin etiqueta LPN (BUL).`,
+            lineas: lineas.slice(0, 6).map(l => `${esc(l.nombre)} · lote ${esc(l.lote)} · <b>${num(l.total)} u.</b>${l.entrega && l.entrega.origen ? ' · desde ' + esc(l.entrega.origen) : ''}`).concat(['Se abrirá «Bultos y etiquetas» prellenado (el stock no cambia).']),
             si: 'Abrir Bultos y etiquetas',
             no: 'Ahora no'
           })
         : true;
-      if (si) await B.etiquetar({ lineas, encima: true, entrega: { tipo: 'transferencia', doc, origen: desde, destino: hasta } });
+      if (si) await B.etiquetar({ lineas, encima: true, entrega: { tipo: 'transferencia', doc, origen: origTxt, destino: hasta } });
     } catch (e) { console.warn('[Traspaso] etiquetas LPN', e); }
   }
-  function limpiar() { items = []; lecturas = []; origenSel = ''; destinoSel = ''; busqTexto = ''; const el = root(); if (el) el.innerHTML = ''; }
+  function limpiar() { items = []; entradas = []; filtroOrigen = ''; destinoSel = ''; busqTexto = ''; cacheBodegas.clear(); cacheProducto.clear(); const el = root(); if (el) el.innerHTML = ''; }
   async function abrir() {
     const el = root(); if (!el) return; limpiar();
-    try { await cargarBodegas(); pintar(); } catch (e) { el.innerHTML = '<p class="cierre-error">No se pudieron leer las bodegas. Revisa tu conexión.</p>'; }
+    try { await cargarBodegas(); focoLector = true; pintar(); } catch (e) { el.innerHTML = '<p class="cierre-error">No se pudieron leer las bodegas. Revisa tu conexión.</p>'; }
   }
   function iniciar() {
     const el = root(); if (!el || el.dataset.ok) return; el.dataset.ok = '1';
     el.addEventListener('change', async (e) => {
       if (e.target.id === 'tb-desde') {
-        origenSel = e.target.value; lecturas = [];
-        await cargarItems(origenSel).catch((er) => { items = []; if (window.showToast) window.showToast('No pude leer el stock', 'La bodega puede tener productos aunque la lista salga vacía: ' + ((er && er.message) || er) + '. Vuelve a elegirla o recarga.', 'error'); });
+        filtroOrigen = e.target.value;   // cambiar filtro NO borra lo ya leído
+        await cargarItems(filtroOrigen).catch((er) => { items = []; if (window.showToast) window.showToast('No pude leer el stock', 'La bodega puede tener productos aunque la lista salga vacía: ' + ((er && er.message) || er) + '.', 'error'); });
         pintar();
       } else if (e.target.id === 'tb-hasta') {
         destinoSel = e.target.value;
-        pintarAvisoRecepcionTraspaso();
+        focoLector = true;
+        pintar();
       }
     });
     el.addEventListener('input', (e) => { if (e.target.id === 'tb-buscar') { busqTexto = e.target.value; pintar(); const b = document.getElementById('tb-buscar'); if (b) { b.focus(); b.setSelectionRange(busqTexto.length, busqTexto.length); } } });
     el.addEventListener('click', (e) => {
       if (e.target.closest('#tb-bultos-btn')) { if (window.SAR_Bultos && window.SAR_Bultos.etiquetar) window.SAR_Bultos.etiquetar({}); return; }
-      const qx = e.target.closest('[data-tb-quitar]'); if (qx) { lecturas.splice(Number(qx.dataset.tbQuitar), 1); focoLector = true; pintar(); return; }
+      const qx = e.target.closest('[data-tb-quitar]'); if (qx) { entradas.splice(Number(qx.dataset.tbQuitar), 1); focoLector = true; pintar(); return; }
+      const addB = e.target.closest('[data-tb-add-id]');
+      if (addB) {
+        const id = addB.dataset.tbAddId, cl = addB.dataset.tbAddClave;
+        const inp = addB.parentElement && addB.parentElement.querySelector('.tb-cant');
+        agregarManual(id, cl, inp ? inp.value : 1);
+        return;
+      }
       if (e.target.closest('#tb-ir')) ir();
-      if (e.target.closest('#tb-todo')) el.querySelectorAll('.tb-chk:not(:disabled)').forEach(c => { c.checked = true; c.dispatchEvent(new Event('change', { bubbles: true })); });
     });
     /* v21.290: también abre al llegar por la dirección (recargar con #view-transferencias, enlaces, Accesos), no solo con el menú */
     const enVista = () => window.location.hash === '#view-transferencias', vacia = () => { const r0 = root(); return !r0 || !r0.innerHTML.trim(); };
@@ -778,6 +1223,6 @@
     document.querySelectorAll('.menu-item[data-target="view-transferencias"]').forEach(m => m.addEventListener('click', () => setTimeout(abrir, 50)));
   }
   if (document.readyState === 'loading') document.addEventListener('DOMContentLoaded', iniciar); else iniciar();
-  if (typeof module !== 'undefined' && module.exports) module.exports = { moverUno, moverVarios, salidaVarios, sacarFEFO, sacarLotes, juntarLotes, armarMetaDestino, buscarDestino, destinoEnLista, fichasConStock, validarBodegaBultoTraspaso, prepararLineasBultosTraspaso, sugerirRecepcionDestino };
-  window.SAR_Traspaso = { moverUno, moverVarios, salidaVarios, acreditarDestinoYaDescontado, salidaUno, abrir, sacarFEFO, sacarLotes, juntarLotes, armarMetaDestino, buscarDestino, destinoEnLista, fichasConStock, validarBodegaBultoTraspaso, prepararLineasBultosTraspaso, sugerirRecepcionDestino };
+  if (typeof module !== 'undefined' && module.exports) module.exports = { moverUno, moverVarios, salidaVarios, sacarFEFO, sacarLotes, juntarLotes, armarMetaDestino, buscarDestino, destinoEnLista, fichasConStock, validarBodegaBultoTraspaso, prepararLineasBultosTraspaso, sugerirRecepcionDestino, infoReservaFicha, resolverOrigenDesdeFichas, resolverOrigenProductoCodigo, agruparPorOrigen, construirIdMovTraspaso, huellaLineaTransferencia, armarLineasTransferencia, consultarFichasProducto, consultarFichasPorCodigo, limpiarCaches: () => { cacheBodegas.clear(); cacheProducto.clear(); } };
+  window.SAR_Traspaso = { moverUno, moverVarios, salidaVarios, acreditarDestinoYaDescontado, salidaUno, abrir, sacarFEFO, sacarLotes, juntarLotes, armarMetaDestino, buscarDestino, destinoEnLista, fichasConStock, validarBodegaBultoTraspaso, prepararLineasBultosTraspaso, sugerirRecepcionDestino, infoReservaFicha, resolverOrigenDesdeFichas, resolverOrigenProductoCodigo, agruparPorOrigen, construirIdMovTraspaso, huellaLineaTransferencia, armarLineasTransferencia, consultarFichasProducto, consultarFichasPorCodigo, limpiarCaches: () => { cacheBodegas.clear(); cacheProducto.clear(); } };
 })(typeof window !== 'undefined' ? window : {}, typeof document !== 'undefined' ? document : {});

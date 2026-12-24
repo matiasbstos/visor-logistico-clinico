@@ -56,7 +56,15 @@
     }
     if (b.estado === 'ENTREGADA') return `${b.folio} ya salió (entregada).`;
     if (b.estado === 'VACIA' || !(num(b.contenido) > 0)) return `${b.folio} está vacía según el sistema.`;
-    if (b.bodega === 'En tránsito') return `${b.folio} está «En tránsito»: recíbela primero en su bodega.`;
+    const bodB = b.bodegaActual || b.bodega || '';
+    if (bodB === 'En tránsito' || b.bodega === 'En tránsito') {
+      const h = Array.isArray(b.historial) ? b.historial : [];
+      const ult = [...h].reverse().find(x => x && (x.enCamino || x.a === 'En tránsito' || x.accion === 'TRASLADO') && x.ref) || null;
+      const ref = String(b.transitoRef || b.ref || (ult && ult.ref) || '').trim();
+      const dest = String((ult && ult.a && ult.a !== 'En tránsito' ? ult.a : '') || '').trim();
+      const con = ref ? ` (${ref}${dest ? ' hacia ' + dest : ''})` : '';
+      return `${b.folio} está «En tránsito»${con}: recíbela primero en su bodega.`;
+    }
     return '';
   }
   const esUnidad = (b) => !!b && b.nivel === 'unidad';
@@ -298,8 +306,18 @@
       /* v21.291 (pedido del usuario): volver a leer una etiqueta ya leída = hay OTRA unidad física igual. Suma del mismo lote, sin volver a
          ligarla a la etiqueta (la etiqueta sale una vez; las demás unidades salen del stock del lote sin etiqueta propia). */
       const mismoLote = { insumoId: b.insumoId || '', nombre: b.nombre || '', lote: b.lote || 'S/L', vence: b.vence || '', codigo: b.codigoMP || '', codigoSAR: sarB, bodegaActual: bodB, ubicacionActual: ubB };
-      if (esUnidad(b) && leidos.has(b.folio)) { return { ...mismoLote, tipo: 'producto', modo: 'unidad', qty: 1, caja: null }; }
-      if (otraBodega(b, bodega)) {
+      let origenResuelto = null;
+      if (ctx && ctx.origenPorEtiqueta && typeof ctx.validarBulto === 'function') {
+        const val = await ctx.validarBulto(b);
+        if (val === false) return null;
+        if (typeof val === 'string' && val) { sonar('error'); toast('No se puede agregar', val, 'warning'); return null; }
+        if (val && typeof val === 'object') {
+          if (val.ok === false) { if (val.mensaje) { sonar('error'); toast('No se puede agregar', val.mensaje, 'warning'); } return null; }
+          origenResuelto = val;
+        }
+      }
+      if (esUnidad(b) && leidos.has(b.folio)) { return { ...mismoLote, tipo: 'producto', modo: 'unidad', qty: 1, caja: null, ...(origenResuelto ? { _resuelto: origenResuelto } : {}) }; }
+      if (!(ctx && ctx.origenPorEtiqueta) && otraBodega(b, bodega)) {
         if (ctx && ctx.strictBodega) {
           sonar('error');
           toast('Bulto en otra bodega', `${b.folio} se encuentra realmente en ${bodB}${ubTxt ? ' (' + ubTxt + ')' : ''}. No puedes mezclarlo en un traspaso desde ${bodega}.`, 'warning');
@@ -311,26 +329,32 @@
         b = (await B().leerLeido(b.folio)).b; if (!b) return null;
         if (ctx && ctx.alCorregir) await ctx.alCorregir(b);
       }
-      const bodFin = (b && (b.bodegaActual || b.bodega)) || '';
+      const bodFin = (origenResuelto && origenResuelto.origen) || (b && (b.bodegaActual || b.bodega)) || '';
       const ubFin = (b && b.ubicacionActual && b.ubicacionActual.codigo) ? { codigo: String(b.ubicacionActual.codigo).trim(), ruta: String(b.ubicacionActual.ruta || b.ubicacionActual.codigo).trim() } : null;
-      const base = { insumoId: b.insumoId || '', nombre: b.nombre || '', lote: b.lote || 'S/L', vence: b.vence || '', codigo: b.codigoMP || '', codigoSAR: (b.codigoSAR && b.codigoSAR !== '#N/A' ? String(b.codigoSAR).trim() : ''), bodegaActual: bodFin, ubicacionActual: ubFin };
+      const base = { insumoId: (origenResuelto && origenResuelto.ficha && origenResuelto.ficha.id) || b.insumoId || '', nombre: b.nombre || '', lote: b.lote || 'S/L', vence: b.vence || '', codigo: b.codigoMP || '', codigoSAR: (b.codigoSAR && b.codigoSAR !== '#N/A' ? String(b.codigoSAR).trim() : ''), bodegaActual: bodFin, ubicacionActual: ubFin, ...(origenResuelto ? { _resuelto: origenResuelto } : {}) };
       if (esUnidad(b)) { return { ...base, tipo: 'unidad', modo: 'unidad', qty: 1, caja: { folio: b.folio, qty: 1, entera: true, lote: base.lote } }; }
       const ya = num(leidos.get(b.folio));
       if (ya >= num(b.contenido)) {   // la caja ya va completa: lo que se lee de nuevo son unidades sueltas del mismo lote
         const q = await pedirCantidad({ nombre: `${b.nombre} · lote ${b.lote || 'S/L'}`, codigo: `${b.folio} ya va completa (${num(b.contenido)} u.): ¿cuántas unidades más del mismo lote?` }); if (!q) return null;
-        return { ...mismoLote, tipo: 'producto', modo: 'cantidad', qty: q, caja: null };
+        return { ...mismoLote, tipo: 'producto', modo: 'cantidad', qty: q, caja: null, ...(origenResuelto ? { _resuelto: origenResuelto } : {}) };
       }
       const elec = await elegirCantidadCaja({ ...b, contenido: num(b.contenido) - ya }, { yaEnLista: ya }); if (!elec) return null;
       return { ...base, tipo: 'caja', modo: 'cantidad', qty: elec.qty, caja: { folio: b.folio, qty: elec.qty, entera: elec.entera && !ya, lote: base.lote } };
     }
     const prods = ctx && ctx.productos ? ctx.productos() : [];
-    const p = buscarPorCodigo(c.codigo, prods);
+    let p = buscarPorCodigo(c.codigo, prods);
+    if (!p && ctx && ctx.origenPorEtiqueta && typeof ctx.buscarProducto === 'function') {
+      const hallado = await ctx.buscarProducto(c.codigo);
+      if (hallado === false) return null;
+      p = hallado || null;
+    }
     if (!p) { sonar('error'); toast('No reconozco el código', `«${String(c.codigo).slice(0, 40)}» no es una etiqueta de caja ni el código de un producto de ${bodega || 'esta bodega'}.`, 'warning'); return null; }
     const nombre = p.nombre || p.name || '';
+    const extraP = { ...(p.bodega || p.location ? { bodegaActual: p.bodega || p.location } : {}), ...(p.codigoSAR ? { codigoSAR: p.codigoSAR } : {}), ...(p._resuelto ? { _resuelto: p._resuelto } : {}) };
     sonar('leido');
-    if (ctx && ctx.sinCantidad) return { tipo: 'producto', modo: 'cantidad', insumoId: p.id || '', nombre, lote: '', vence: '', qty: 1, caja: null, codigo: c.codigo };   /* 4.344: la pantalla pregunta origen y cantidad */
+    if (ctx && ctx.sinCantidad) return { tipo: 'producto', modo: 'cantidad', insumoId: p.id || '', nombre, lote: '', vence: '', qty: 1, caja: null, codigo: c.codigo, ...extraP };   /* 4.344: la pantalla pregunta origen y cantidad */
     const q = await pedirCantidad({ nombre, codigo: c.codigo }); if (!q) return null;
-    return { tipo: 'producto', modo: 'cantidad', insumoId: p.id || '', nombre, lote: '', vence: '', qty: q, caja: null, codigo: c.codigo };
+    return { tipo: 'producto', modo: 'cantidad', insumoId: p.id || '', nombre, lote: '', vence: '', qty: q, caja: null, codigo: c.codigo, ...extraP };
   }
 
   // ---------------- barra ----------------
@@ -352,7 +376,7 @@
       try {
         /* v21.306: una pantalla puede procesar la lectura a su modo (Ingresos sin OC: GTIN, GS1, folio o código del proveedor) */
         if (o.procesar) { await o.procesar(t, clasificarCodigo(t)); return; }
-        const r = await interpretar(t, { bodega: o.bodega, productos: o.productos, leidos: o.leidos ? o.leidos() : new Map(), alCorregir: o.alCorregir, alUbicacion: o.alUbicacion, sinCantidad: !!o.sinCantidad, strictBodega: !!o.strictBodega });
+        const r = await interpretar(t, { bodega: o.bodega, productos: o.productos, leidos: o.leidos ? o.leidos() : new Map(), alCorregir: o.alCorregir, alUbicacion: o.alUbicacion, sinCantidad: !!o.sinCantidad, strictBodega: !!o.strictBodega, origenPorEtiqueta: !!o.origenPorEtiqueta, validarBulto: o.validarBulto, buscarProducto: o.buscarProducto });
         if (r && o.alLeer) { const ok = await o.alLeer(r); if (ok !== false) agregado({ modo: r.modo, texto: `${r.nombre}${r.lote ? ' · lote ' + r.lote : ''} · +${r.qty} u.` }); }
       }
       catch (e) { sonar('error'); toast('Lector', (e && e.message) || String(e), 'error'); }

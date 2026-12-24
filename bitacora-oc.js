@@ -1313,7 +1313,7 @@ function doPost(e) {
     /** Trae solo las tablas de cuadro de distribución de un correo conocido (acción 'cuadro', script v7+). Con script v6 avisa sin romper lo demás. */
     async function traerCuadro(id) {
         if (!cfg.url || !cfg.token) await cargarCfg();
-        const r = await Promise.race([llamar('cuadro', { id }), new Promise((_, rej) => setTimeout(() => rej(new Error('El correo tardó demasiado en responder.')), 25000))]);
+        const r = await Promise.race([llamar('cuadro', { id }), new Promise((_, rej) => setTimeout(() => rej(new Error('El correo tardó demasiado en responder.')), 45000))]);
         if (!Array.isArray(r.tablas)) { const e = new Error('Falta pegar en Google el código nuevo del script (Bitácora → Configurar).'); e.antiguo = true; throw e; }
         return { tablas: r.tablas, fecha: r.fecha || '', scriptVersion: Number(r.scriptVersion) || SCRIPT_VERSION_ACTUAL };
     }

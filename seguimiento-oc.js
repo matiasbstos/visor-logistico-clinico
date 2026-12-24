@@ -456,7 +456,7 @@
         d.querySelectorAll('.soc-izq [data-oc]').forEach(b => { if (on && ocActual && b.dataset.oc === ocActual.id) b.setAttribute('aria-current', 'true'); else b.removeAttribute('aria-current'); });
         if (!on && antes) sc.scrollTop = scrollLista;
     }
-    function cerrarFicha() { guardarBorrador(); const id = ocActual && ocActual.id; ocActual = null; if (unsubEventos) { try { unsubEventos(); } catch (e) { /* noop */ } unsubEventos = null; } pintarLista(); mostrarFicha(false); const b = id && root().querySelector(`.soc-izq [data-oc="${CSS.escape(id)}"]`); if (b) b.focus({ preventScroll: true }); }
+    function cerrarFicha() { guardarBorrador(); const id = ocActual && ocActual.id; multaAbiertaId = ''; if (root()) root().classList.remove('soc-en-multa'); ocActual = null; if (unsubEventos) { try { unsubEventos(); } catch (e) { /* noop */ } unsubEventos = null; } pintarLista(); mostrarFicha(false); const b = id && root().querySelector(`.soc-izq [data-oc="${CSS.escape(id)}"]`); if (b) b.focus({ preventScroll: true }); }
     const usuario = () => (window.firebaseAuth && window.firebaseAuth.currentUser && window.firebaseAuth.currentUser.email) || 'Usuario';
     const ETIQ = { EN_PLAZO: 'En plazo', ATRASADA: 'Atrasada', COMPLETA: 'Completa', CERRADA: 'Cerrada' };
 
@@ -888,6 +888,13 @@
         if (!w) { const l = document.createElement('a'); l.href = url; l.download = a.nombre; document.body.appendChild(l); l.click(); l.remove(); }
         setTimeout(() => URL.revokeObjectURL(url), 60000);
     }
+    async function obtenerFileArchivo(a) {
+        const f = fs(); const snap = await f.getDocs(f.query(f.collection(db(), 'Seguimiento_OC', ocActual.id, 'Archivos', a.id, 'Partes'), f.orderBy('n')));
+        let b64 = ''; snap.forEach(d => { b64 += d.data().b64; });
+        if (!b64) throw new Error('El archivo no tiene contenido.');
+        const bin = atob(b64), u = new Uint8Array(bin.length); for (let i = 0; i < bin.length; i++) u[i] = bin.charCodeAt(i);
+        return new File([u], a.nombre || 'archivo.pdf', { type: a.mime || 'application/pdf' });
+    }
     /** Agrega a la orden un archivo que se cargó antes (orden de compra, cuadro, guía, factura…). */
     function formAgregarArchivo() {
         const cats = ['Orden de compra', 'Cuadro de distribución', 'Términos de referencia', 'Guía de despacho', 'Factura', 'Recepción conforme', 'Otro'];
@@ -986,7 +993,7 @@
         ];
         let actual = false; return l.map(e => { const estado = e.ok || oc.cerrada ? 'hecho' : actual ? 'falta' : (actual = true, e.mal ? 'alerta' : 'ahora'); return { t: e.t, d: oc.cerrada && !e.ok ? (e.d === 'falta enviar' ? 'sin registro' : e.d) : e.d, estado }; });
     }
-    let verTodos = false, verPedido = false, histVista = { id: '', filtro: 'todo', todos: false };
+    let verTodos = false, verPedido = false, multaAbiertaId = '', histVista = { id: '', filtro: 'todo', todos: false };
     const ETAPAS = ['En proceso', 'Aceptada', 'Despachada', 'En tránsito', 'Recibida parcial', 'Recibida', 'Con inconveniente', 'Reclamo al proveedor'];
     /* Lo escrito y no guardado en la ficha (comentario, etapa, montos de la multa) sobrevive a un cambio en tiempo real y a mirar otra orden. */
     const borradores = new Map();
@@ -1008,6 +1015,47 @@
     }
     function pintarFicha() {
         const oc = ocActual; if (!oc) return;
+        if (root()) root().classList.toggle('soc-en-multa', multaAbiertaId === oc.id);
+        if (multaAbiertaId === oc.id && window.SAR_MultaGuiada && window.SAR_MultaGuiada.montar) {
+            panel('der').innerHTML = '<div id="soc-multa-guiada"></div>';
+            const mcEl = document.querySelector('.main-content');
+            if (mcEl) mcEl.scrollTop = 0;
+            window.SAR_MultaGuiada.montar(panel('der').querySelector('#soc-multa-guiada'), oc, {
+                admin: esAdmin(),
+                usuario: usuario(),
+                toast,
+                archivos,
+                volver: () => { multaAbiertaId = ''; pintarDetalle(); },
+                registrar: async (cambios, texto) => {
+                    await registrarEvento(ocActual || oc, { tipo: 'MULTA', texto, cambiosOC: cambios });
+                    toast('Registrado', texto, 'success');
+                },
+                verGuia: (recId, numGuia) => {
+                    const gNorm = String(numGuia || '').trim().toLowerCase();
+                    const a = archivos.find(x => (gNorm && String(x.nombre || '').toLowerCase().includes(gNorm)) || /gu[ií]a/i.test(String(x.categoria || x.nombre || '')));
+                    if (a) verArchivo(a).catch(e => toast('No se pudo abrir', e.message || String(e), 'error'));
+                    else toast('Sin archivo de guía', 'Esta recepción no tiene el PDF de la guía adjunto en Archivos de la orden.', 'info');
+                },
+                verArchivoPorId: (id) => {
+                    const a = archivos.find(x => x.id === id);
+                    if (a) verArchivo(a).catch(e => toast('No se pudo abrir', e.message || String(e), 'error'));
+                },
+                obtenerFileArchivo,
+                editarRecepcion: (recId) => {
+                    const rec = ((ocActual && ocActual.recepciones) || []).find(r => r.recId === recId);
+                    if (rec && window.SAR_RecepConf && window.SAR_RecepConf.editar) {
+                        window.SAR_RecepConf.editar({ oc: ocActual, rec, toast, usuario: usuario(), guardarArchivo, eliminarCategoria: eliminarArchivosCategoria });
+                    } else {
+                        multaAbiertaId = '';
+                        pintarDetalle();
+                        const rEl = root() && root().querySelector('#soc-recs');
+                        if (rEl) rEl.scrollIntoView({ block: 'start' });
+                    }
+                }
+            });
+            marcarMigas(true);
+            return;
+        }
         const v = conLecturaDeCorreo(oc, leidoCorreo.get(oc.id)), pl = estadoPlazo(v), tot = totalesPorCentro(oc), disc = discrepancias(oc);
         const cols = verTodos ? (oc.columnas || []) : columnasPropias(oc);
         const colsVis = cols.length ? cols : (oc.columnas || []), paso = pasoActual(v);   /* v: la orden contando lo que dicen los correos; solo para mostrar */
@@ -1074,7 +1122,7 @@
         if (window.SAR_NovedadesOC) { if (histVista.id !== oc.id) histVista = { id: oc.id, filtro: 'todo', todos: false }; histVista.alLeer = (evs, conforme) => { const l = leerCorreos(oc, evs, conforme), firma = JSON.stringify(l); if ((leidoCorreo.get(oc.id) || {}).firma === firma) return; const antes = JSON.stringify(conLecturaDeCorreo(oc, leidoCorreo.get(oc.id))); leidoCorreo.set(oc.id, { ...l, firma }); if (JSON.stringify(conLecturaDeCorreo(oc, l)) !== antes) setTimeout(() => { if (ocActual && ocActual.id === oc.id) pintarDetalle(); }, 0); }; window.SAR_NovedadesOC.montar(q('#soc-nov-host'), q('#soc-bitacora'), oc, pl.codigo === 'COMPLETA' || !!oc.cerrada, histVista); }
         if (window.SAR_Proveedores && window.SAR_Proveedores.pintarBloqueOC) window.SAR_Proveedores.pintarBloqueOC(q('#soc-prov-contacto'), oc);
         q('#soc-volver').addEventListener('click', cerrarFicha);
-        if (window.SAR_PlazosOC && window.SAR_PlazosOC.montar && !(v.prorroga && v.prorroga.porConfirmar)) window.SAR_PlazosOC.montar(q('#soc-plazos-host'), oc, { admin: esAdmin(), toast, registrar: async (cambios, texto) => { await registrarEvento(oc, { tipo: 'MULTA', texto, cambiosOC: cambios }); toast('Registrado', texto, 'success'); } });
+        if (window.SAR_PlazosOC && window.SAR_PlazosOC.montar && !(v.prorroga && v.prorroga.porConfirmar)) window.SAR_PlazosOC.montar(q('#soc-plazos-host'), oc, { modoFicha: true, admin: esAdmin(), toast, registrar: async (cambios, texto) => { await registrarEvento(oc, { tipo: 'MULTA', texto, cambiosOC: cambios }); toast('Registrado', texto, 'success'); } });
         marcarMigas(true);
         const ped = q('#soc-ped'); if (ped) ped.addEventListener('toggle', () => { verPedido = ped.open; });
         const tdo = q('#soc-todos'); if (tdo) tdo.addEventListener('change', (e) => { verTodos = e.target.checked; pintarDetalle(); });
@@ -1142,7 +1190,7 @@
         q('#soc-nota-file').addEventListener('change', pintarAdjuntos);
         q('#soc-bitacora').addEventListener('click', (e) => { const b = e.target.closest('[data-barch]'), a = b && archivos.find(x => x.id === b.dataset.barch); if (a) verArchivo(a).catch(er => toast('No se pudo abrir', er.message || String(er), 'error')); });
         const an = q('#soc-conf-anotar'); if (an) an.addEventListener('click', anotarConforme);
-        const vm = q('#soc-ver-multa'); if (vm) vm.addEventListener('click', () => { const d = q('#soc-plazos'); if (d) { d.open = true; d.scrollIntoView({ block: 'start', behavior: 'smooth' }); } });
+        const vm = q('#soc-ver-multa'); if (vm) vm.addEventListener('click', () => { multaAbiertaId = oc.id; pintarDetalle(); });
         const mm = q('#soc-mas'); if (mm) mm.addEventListener('click', (e) => { if (e.target.closest('button')) mm.open = false; });
         const m = q('#soc-multa'); if (m) m.addEventListener('click', formMulta);
         const el = q('#soc-elim'); if (el) el.addEventListener('click', () => eliminarOrden(ocActual));
@@ -1231,8 +1279,11 @@
     /** El resultado de la orden en una frase (plazos-oc.js), con el botón de lo que falta para resolverlo. */
     function veredictoHTML(oc, real) {
         const P = window.SAR_PlazosOC; if (!P || !P.veredicto) return ''; const v = P.veredicto(oc), ico = { bien: 'ph-check-circle', ojo: 'ph-warning', mal: 'ph-warning-octagon', info: 'ph-info' }[v.nivel];
-        const verMulta = ['NOTIFICAR', 'DESCARGOS', 'INFORME', 'RESOLUCION', 'PAGO'].includes(P.estadoMulta(real).paso) && !(oc.prorroga && oc.prorroga.porConfirmar);   /* con fechas sin confirmar no se abre la multa: primero se confirma */
-        return `<div class="soc-ver soc-ver--${esc(v.nivel)}" role="status"><i class="ph-bold ${esc(ico)}" aria-hidden="true"></i><div><b>${esc(v.titulo)}</b><p>${esc(v.texto)}</p></div>${verMulta ? '<button type="button" class="btn btn-outline btn-sm" id="soc-ver-multa">Ver la multa</button>' : !real.aceptada && !real.cerrada ? `<button type="button" class="btn btn-outline btn-sm" id="soc-acepta">${oc.aceptadaCorreo ? 'Confirmar aceptación' : 'Registrar aceptación'}</button>` : ''}</div>`;
+        const em = P.estadoMulta(real), enProceso = !!(real.multaProceso && Object.keys(real.multaProceso).length);
+        const proceder = em.paso === 'NOTIFICAR' && !(oc.prorroga && oc.prorroga.porConfirmar);   /* con fechas sin confirmar no se abre la multa: primero se confirma */
+        const verCurso = (['DESCARGOS', 'INFORME', 'RESOLUCION', 'PAGO'].includes(em.paso) || (em.paso === 'CERRADA' && enProceso)) && !(oc.prorroga && oc.prorroga.porConfirmar);
+        const btnMulta = proceder ? '<button type="button" class="btn btn-primary btn-sm" id="soc-ver-multa">Proceder a la multa</button>' : verCurso ? '<button type="button" class="btn btn-outline btn-sm" id="soc-ver-multa">Ver la multa</button>' : '';
+        return `<div class="soc-ver soc-ver--${esc(v.nivel)}" role="status"><i class="ph-bold ${esc(ico)}" aria-hidden="true"></i><div><b>${esc(v.titulo)}</b><p>${esc(v.texto)}</p></div>${btnMulta ? btnMulta : !real.aceptada && !real.cerrada ? `<button type="button" class="btn btn-outline btn-sm" id="soc-acepta">${oc.aceptadaCorreo ? 'Confirmar aceptación' : 'Registrar aceptación'}</button>` : ''}</div>`;
     }
     /** Archivos elegidos para el comentario, con la opción de quitarlos antes de guardar. */
     function pintarAdjuntos() {

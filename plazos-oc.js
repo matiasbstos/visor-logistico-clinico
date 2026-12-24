@@ -157,60 +157,15 @@
     window.SAR_PlazosOC = api;
     if (!document || !document.createElement) return;
 
-    // ---------------- ficha de la orden ----------------
-    const PASOS = [['NOTIFICAR', 'Notificar al proveedor'], ['DESCARGOS', 'Esperar descargos'], ['INFORME', 'Enviar el informe técnico'], ['RESOLUCION', 'Resolución de Secretaría General'], ['PAGO', 'Pago o descuento']];
-    /** ctx: { admin, registrar(cambios, texto) → Promise, toast } */
+    /** v21.380 (DECISIONES 4.419): reemplaza el bloque plegado «Atraso y multa» por la pantalla guiada de 6 pasos. */
     api.montar = function (host, oc, ctx) {
-        if (!host) return; const hoy = hoyISO(), m = estadoMulta(oc, hoy), hay = !['SIN_ATRASO', 'SIN_PLAZO', 'CERRADA'].includes(m.paso);
-        if (!hay && m.paso !== 'CERRADA') { host.innerHTML = ''; return; }   /* el resultado (sin plazo, sin atraso) ya lo dice la cabecera de la ficha: veredicto() */
-        const mc = oc.multaCalculo || {}, regla = reglaDe(oc) || {}, ent = entregasDe(oc), neto = netoOrden(oc), c = calcular({ entregas: ent, regla, base: mc.base || 'entrega', netoTotal: neto, parcial: mc.parcial }), i = PASOS.findIndex(x => x[0] === m.paso), p = oc.multaProceso || {}, dis = ctx.admin ? '' : ' disabled';
-        const fechas = { NOTIFICAR: p.notificada, DESCARGOS: p.descargos ? (p.descargos === 'con' ? 'con descargos' : 'sin descargos') : '', INFORME: p.informe, RESOLUCION: p.resolucion, PAGO: p.pago };
-        const campo = (id, et, v, paso) => `<label>${esc(et)}<input type="number" id="${esc(id)}" min="0" step="${esc(paso || 'any')}" value="${esc(v == null || v === 0 ? '' : v)}"${esc(dis)}></label>`;
-        host.innerHTML = `<details class="erp-card soc-det plz" id="soc-plazos"${api._abierto === oc.id ? ' open' : ''}><summary><h3>Atraso y multa</h3><span class="plz-est plz-est--${hay ? 'alto' : 'ok'}">${esc(m.texto)}</span></summary>
-            ${m.paso === 'CERRADA' ? '' : `<ol class="plz-pasos">${PASOS.map((x, k) => `<li class="${esc(k < i ? 'hecho' : k === i ? 'ahora' : '')}"${k === i ? ' aria-current="step"' : ''}><b>${esc(x[1])}</b><small>${esc(/^\d{4}-/.test(fechas[x[0]] || '') ? f(fechas[x[0]]) : fechas[x[0]] || '')}</small></li>`).join('')}</ol>
-            <div class="plz-cols"><div>
-                <h4>Entregas</h4>
-                ${ent.length ? `<div class="soc-tabla"><table><thead><tr><th>Guía</th><th>Recibida</th><th>Atraso</th><th>Neto de la entrega</th><th>Multa</th></tr></thead><tbody>${c.filas.map(e => `<tr><td>${esc(e.guia || e.id)}</td><td>${esc(f(e.fecha))}</td><td>${e.dias ? esc(dh(e.dias, regla)) : 'Sin atraso'}</td><td><input type="number" min="0" data-neto="${esc(e.id)}" value="${esc(e.neto == null ? '' : e.neto)}" aria-label="Neto de la entrega ${esc(e.guia || e.id)}"${esc(dis)}></td><td><b>${e.multa == null ? '—' : esc(peso(e.multa))}</b></td></tr>`).join('')}</tbody></table></div>` : '<p class="cierre-hint">Todavía no se recibe nada de esta orden.</p>'}
-                <h4>Regla del TDR</h4>
-                <div class="plz-regla">${/* guardian-ok: campo() escapa con esc() */ campo('plz-pct', '% por día', regla.pct)}${/* guardian-ok: campo() escapa con esc() */ campo('plz-tope', 'Tope en %', regla.topePct)}${/* guardian-ok: campo() escapa con esc() */ campo('plz-topd', 'Tope en días', regla.topeDias, 1)}${/* guardian-ok: campo() escapa con esc() */ campo('plz-par', '% por entregas parciales', regla.parcialPct)}${/* guardian-ok: campo() escapa con esc() */ campo('plz-utm', 'Valor UTM del mes', mc.utm)}
-                    <label>Se calcula sobre<select id="plz-base"${esc(dis)}><option value="entrega">Neto de cada entrega</option><option value="orden"${mc.base === 'orden' ? ' selected' : ''}>Neto de la orden</option></select></label></div>
-                <label class="soc-toggle"><input type="checkbox" id="plz-parcial"${mc.parcial ? ' checked' : ''}${esc(dis)}> Hubo entregas parciales que no se pidieron</label>
-                ${regla.texto ? `<blockquote class="soc-prop__cita">«${esc(regla.texto)}»</blockquote>` : '<p class="cierre-hint">Copia los datos desde el TDR. Si no tiene cláusula de multa, no corresponde cobrarla: consulta a Jurídica.</p>'}
-                ${ctx.admin ? '<button type="button" class="btn btn-outline btn-sm" id="plz-guardar">Guardar cálculo</button>' : ''}
-            </div><div class="plz-acc">
-                <small>Multa estimada</small><strong class="plz-monto">${!num(regla.pct) || c.falta || !ent.length ? '—' : esc(peso(c.total))}</strong>
-                <p class="cierre-hint">${!num(regla.pct) ? 'Falta el porcentaje del TDR.' : !ent.length ? 'Se calcula cuando llegue la mercadería.' : c.falta ? 'Falta el neto de una entrega atrasada (está en la guía).' : c.topada ? `Limitada al tope de ${esc(num(regla.topePct))}%.` : 'Revisa el cálculo antes de usarlo.'}</p>
-                <button type="button" class="btn btn-outline btn-sm" id="plz-cnot"><i class="ph-bold ph-copy" aria-hidden="true"></i> Copiar notificación</button>
-                <button type="button" class="btn btn-outline btn-sm" id="plz-cinf"><i class="ph-bold ph-copy" aria-hidden="true"></i> Copiar informe técnico</button>
-                ${ctx.admin ? `<label>Fecha del paso<input type="date" id="plz-fecha" value="${esc(hoy)}" max="${esc(hoy)}"></label>${({
-                    NOTIFICAR: '<button type="button" class="btn btn-primary btn-sm" data-paso="notificada">Ya notifiqué al proveedor</button>',
-                    DESCARGOS: '<button type="button" class="btn btn-primary btn-sm" data-paso="con">Llegaron descargos</button>',
-                    INFORME: `${p.descargos ? '' : '<button type="button" class="btn btn-outline btn-sm" data-paso="con">Llegaron descargos</button>'}<button type="button" class="btn btn-primary btn-sm" data-paso="informe">Ya envié el informe</button>`,
-                    RESOLUCION: '<button type="button" class="btn btn-primary btn-sm" data-paso="aplica">Resolución: aplica la multa</button><button type="button" class="btn btn-outline btn-sm" data-paso="desestima">Resolución: la desestima</button>',
-                    PAGO: '<button type="button" class="btn btn-primary btn-sm" data-paso="pago">Pagada o descontada</button>' })[m.paso] || ''}` : ''}
-            </div></div>
-            <p class="plz-nota"><i class="ph-bold ph-info" aria-hidden="true"></i> ${esc({ NOTIFICAR: 'Notifica por correo electrónico, con copia a Contabilidad y Tesorería si hay un pago pendiente. Desde ese día corren los descargos.', DESCARGOS: 'La factura con recepción conforme se paga en su plazo: el atraso se cobra con la multa, no reclamando la factura.', INFORME: 'El informe va al Secretario General, a través de la Dirección Jurídica, con guía, aceptación de la orden y correo de notificación.', RESOLUCION: 'Contra la resolución solo procede el recurso de reposición. Mientras esté pendiente, la multa no se cobra.', PAGO: 'Si no paga dentro del plazo, Finanzas la descuenta del próximo pago.' }[m.paso] || '')}</p>`}</details>`;
-        if (m.paso === 'CERRADA') return;
-        const q = (s) => host.querySelector(s), leer = () => {
-            const netos = {}; host.querySelectorAll('[data-neto]').forEach(x => { if (x.value !== '') netos[x.dataset.neto] = num(x.value); });
-            return { netos, base: q('#plz-base').value, parcial: q('#plz-parcial').checked, utm: num(q('#plz-utm').value), regla: { ...regla, pct: num(q('#plz-pct').value), topePct: num(q('#plz-tope').value), topeDias: num(q('#plz-topd').value), parcialPct: num(q('#plz-par').value) } };
-        };
-        const conLoEscrito = () => ({ ...oc, multaCalculo: leer() });
-        const copiar = async (txt, t) => { try { await navigator.clipboard.writeText(txt); ctx.toast(t, /\[completar/.test(txt) ? 'Revisa lo que dice «[completar]» antes de enviarlo.' : 'Pégalo en el correo y revísalo antes de enviarlo.', 'success'); } catch (e) { ctx.toast('No se pudo copiar', 'El navegador no dio permiso para copiar.', 'error'); } };
-        q('#plz-cnot').addEventListener('click', () => { const t = textoNotificacion(conLoEscrito(), hoy); copiar(`Asunto: ${t.asunto}\n\n${t.cuerpo}`, 'Notificación copiada'); });
-        q('#plz-cinf').addEventListener('click', () => copiar(textoInforme(conLoEscrito(), hoy), 'Informe copiado'));
-        const hacer = async (b, cambios, texto) => { b.disabled = true; try { await ctx.registrar(cambios, texto); } catch (e) { b.disabled = false; ctx.toast('No se guardó', (e && e.message) || String(e), 'error'); } };
-        const det = host.querySelector('#soc-plazos'); if (det) det.addEventListener('toggle', () => { api._abierto = det.open ? oc.id : api._abierto === oc.id ? '' : api._abierto; });   /* parte plegado (el resumen ya dice el atraso) y sigue abierto mientras se trabaja en él */
-        const g = q('#plz-guardar'); if (g) g.addEventListener('click', () => { const x = leer(), r = calcular({ entregas: entregasDe({ ...oc, multaCalculo: x }), regla: x.regla, base: x.base, netoTotal: neto, parcial: x.parcial }); hacer(g, { multaCalculo: x }, `Cálculo de multa guardado: ${r.falta ? 'falta el neto de una entrega' : peso(r.total) + ' estimados'}.`); });
-        host.querySelectorAll('[data-paso]').forEach(b => b.addEventListener('click', () => {
-            const d = q('#plz-fecha').value; if (!/^\d{4}-\d{2}-\d{2}$/.test(d) || d > hoy) { ctx.toast('Revisa la fecha', 'Debe ser hoy o un día anterior.', 'warning'); return; }
-            const k = b.dataset.paso, np = { ...p }, x = leer(), r = calcular({ entregas: entregasDe({ ...oc, multaCalculo: x }), regla: x.regla, base: x.base, netoTotal: neto, parcial: x.parcial }), monto = r.falta || !num(x.regla.pct) ? 0 : r.total;
-            const T = { notificada: `Multa notificada al proveedor el ${f(d)}${monto ? `, estimada en ${peso(monto)}` : ''}.`, con: `Descargos del proveedor recibidos el ${f(d)}.`, informe: `Informe técnico de multa enviado el ${f(d)}${p.descargos ? '' : ', sin descargos del proveedor'}.`, aplica: `Resolución del ${f(d)}: se aplica la multa.`, desestima: `Resolución del ${f(d)}: se desestima la multa.`, pago: `Multa pagada o descontada el ${f(d)}.` }[k];
-            if (k === 'con') np.descargos = 'con'; else if (k === 'informe') { np.informe = d; if (!np.descargos) np.descargos = 'sin'; } else if (k === 'aplica' || k === 'desestima') { np.resolucion = d; np.resultado = k; } else np[k] = d;
-            const prev = k === 'aplica' || k === 'desestima' ? p.informe : k === 'pago' ? p.resolucion : k === 'notificada' ? limiteDe(oc) : p.notificada;
-            if (prev && d < prev) { ctx.toast('Revisa la fecha', `No puede ser anterior al ${f(prev)}.`, 'warning'); return; }
-            const cambios = { multaProceso: np, multaCalculo: x }; if (k === 'aplica') cambios.multa = { ...(oc.multa || {}), estado: 'cursada', monto, nota: T }; if (k === 'desestima') cambios.multa = { ...(oc.multa || {}), estado: 'no_se_cursa', nota: T };
-            hacer(b, cambios, T);
-        }));
+        if (!host) return;
+        /* En la ficha de la orden, la entrada ahora está en el resultado superior («Proceder a la multa» / «Ver la multa»). */
+        if (ctx && ctx.modoFicha) { host.innerHTML = ''; return; }
+        if (window.SAR_MultaGuiada && typeof window.SAR_MultaGuiada.montar === 'function') {
+            window.SAR_MultaGuiada.montar(host, oc, ctx || {});
+            return;
+        }
+        host.innerHTML = '';
     };
 })(typeof window !== 'undefined' ? window : globalThis, typeof document !== 'undefined' ? document : null);

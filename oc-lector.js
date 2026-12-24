@@ -494,30 +494,105 @@
             if (h >= 1 && h <= 720) reg('aceptarHoras', h, m);
         }
 
-        /* Primera coincidencia que hable de la entrega de la orden: no de la reposición por rechazo ni de facturas o pagos. */
-        const deEntrega = (fuentes) => {
+        /* Primera coincidencia válida que hable de la entrega de la orden: no de la reposición por rechazo, descargos, multas ni facturas/pagos. */
+        const PALABRAS_NUM = { un: 1, uno: 1, dos: 2, tres: 3, cuatro: 4, cinco: 5, seis: 6, siete: 7, ocho: 8, nueve: 9, diez: 10 };
+        const aNumPlazo = (dig, pal) => dig ? Number(dig) : (pal ? PALABRAS_NUM[String(pal).toLowerCase()] || 0 : 0);
+        const esContextoAjeno = (frase, matchTxt) => /rechaz|reemplaz|reposici|repon|devoluci|canje|descargos|multas?\s+deber|pagadas?/i.test(frase) || /factur|pago|aceptaci[oó]n|para\s+aceptar/i.test(matchTxt);
+        const RE_MAX = /\b(?:m[aá]xim[oa]|no\s+(?:podr[aá]|deber[aá]|puede)\s+(?:ser\s+superior|superar|exceder)|como\s+m[aá]ximo|hasta\s+(?:un\s+)?m[aá]ximo|no\s+superior\s+a|tope\s+de)\b/i;
+        const recolectar = (fuentes) => {
+            const hallados = [], vistosIdx = new Set();
             for (const f of fuentes) {
                 const re = new RegExp(f, 'gi'); let x;
                 while ((x = re.exec(n)) !== null) {
+                    if (re.lastIndex === x.index) { re.lastIndex++; continue; }
+                    if (vistosIdx.has(x.index)) continue;
                     const frase = extractoOrigen(t, x.index, x[0].length);
-                    if (!/rechaz|reemplaz|reposici|repon|devoluci|canje/i.test(frase) && !/factur|pago/i.test(x[0])) return x;
-                    if (re.lastIndex === x.index) re.lastIndex++;
+                    if (esContextoAjeno(frase, x[0])) continue;
+                    vistosIdx.add(x.index);
+                    const previo = n.slice(Math.max(0, x.index - 28), x.index);
+                    const esMax = RE_MAX.test(x[0]) || RE_MAX.test(previo);
+                    hallados.push({ match: x, frase, esMax });
                 }
             }
-            return null;
+            return hallados;
         };
-        const N = '(\\d{1,3})\\s*(?:\\([^)]*\\)\\s*)?d[ií]as?\\s*';
-        m = deEntrega(['(?:d[ií]as\\s+de\\s+entrega)[^:\\n]{0,35}:\\s*' + N + 'h[aá]biles?',
-            'plazo\\s+(?:m[aá]ximo\\s+)?(?:de\\s+)?(?:entrega|despacho)[^.\\n]{0,80}?' + N + 'h[aá]biles?',
-            '(?:entrega|despacho|entregar[aá]?|despachar[aá]?)[^.\\n]{0,60}?' + N + 'h[aá]biles?']);
-        if (m) {
-            const d = Number(m[1]);
-            if (d >= 1 && d <= 180) reg('entregaDias', d, m);
-        } else {
-            const mc = deEntrega(['(?:plazo\\s+(?:m[aá]ximo\\s+)?(?:de\\s+)?(?:entrega|despacho)|entrega|despacho)[^.\\n]{0,70}?' + N + 'corridos?']);
-            if (mc) {
-                const dc = Number(mc[1]);
-                if (dc >= 1 && dc <= 365) reg('entregaDiasCorridos', dc, mc);
+
+        /* 1) Entrega inmediata: nunca se convierte en número, se informa aparte. */
+        const mInm = recolectar(['(?:plazo\\s+(?:ofertado\\s+|ofrecido\\s+)?(?:de\\s+)?(?:entrega|despacho)|entrega|despacho)[^.\\n]{0,30}?\\binmediat[ao]\\b']);
+        const inmOfrecida = mInm.find(h => !h.esMax) || mInm[0] || null;
+        if (inmOfrecida) {
+            out.entregaInmediata = true;
+            origenes.entregaInmediata = inmOfrecida.frase;
+        }
+
+        /* 2) Plazo en días hábiles o días sin calificar (ej. «PLAZO DE ENTREGA: 1 DIA», «1 (un) día»), separando ofrecido vs máximo de bases. */
+        const N_NUM = '(?:(\\d{1,3})|\\b(un|uno|dos|tres|cuatro|cinco|seis|siete|ocho|nueve|diez)\\b)\\s*(?:\\([^)]*\\)\\s*)?d[ií]as?';
+        const candDias = recolectar([
+            '(?:plazo\\s+(?:ofertado\\s+|ofrecido\\s+|comprometido\\s+)?(?:m[aá]ximo\\s+)?(?:de\\s+)?(?:entrega|despacho)|d[ií]as\\s+de\\s+entrega)[^:\\n]{0,45}[:\\-]\\s*' + N_NUM + '(?:\\s*(h[aá]biles?|corridos?))?',
+            'plazo\\s+(?:ofertado\\s+|ofrecido\\s+|comprometido\\s+)?(?:m[aá]ximo\\s+)?(?:de\\s+)?(?:entrega|despacho)[^.\\n]{0,80}?' + N_NUM + '(?:\\s*(h[aá]biles?|corridos?))?',
+            '(?:entrega|despacho)\\s*[:\\-]\\s*' + N_NUM + '(?:\\s*(h[aá]biles?|corridos?))?',
+            '(?:entrega|despacho|entregar[aá]?|despachar[aá]?)[^.\\n]{0,60}?' + N_NUM + '\\s*(h[aá]biles?|corridos?)'
+        ]).map(h => {
+            const val = aNumPlazo(h.match[1], h.match[2]);
+            const tipoDia = String(h.match[3] || '').toLowerCase();
+            return { ...h, val, esCorrido: /^corrid/.test(tipoDia), esHabil: /^h[aá]bil/.test(tipoDia) };
+        }).filter(h => h.val >= 1 && h.val <= (h.esCorrido ? 365 : 180));
+
+        /* 3) Plazo de entrega en horas (ej. «24 horas», «48 hrs»), excluyendo aceptación y horarios HH:MM. */
+        const candHoras = recolectar([
+            '(?:plazo\\s+(?:ofertado\\s+|ofrecido\\s+)?(?:m[aá]ximo\\s+)?(?:de\\s+)?(?:entrega|despacho)|(?:entrega|despacho)\\s*(?:en|:))[^.\\n]{0,45}?(\\d{1,3})\\s*(?:\\([^)]*\\)\\s*)?(?:horas?|hrs?\\.?)(?:\\s*(h[aá]biles?|corridas?))?'
+        ]).map(h => {
+            const horas = Number(h.match[1]);
+            const diasEq = horas >= 1 && horas <= 240 ? Math.max(1, Math.round(horas / 24)) : 0;
+            return { ...h, horas, val: diasEq, esCorrido: /^corrid/i.test(h.match[2] || '') };
+        }).filter(h => h.horas >= 1 && h.horas <= 240 && !/\b(?:acept|horario|\d{1,2}:\d{2})\b/i.test(h.match[0]));
+
+        const habilesOCal = candDias.filter(h => !h.esCorrido);
+        const corridosCand = candDias.filter(h => h.esCorrido);
+        const ofrDia = habilesOCal.find(h => !h.esMax) || null;
+        const maxDia = habilesOCal.find(h => h.esMax) || null;
+        const ofrHoras = candHoras.find(h => !h.esMax) || null;
+        const maxHoras = candHoras.find(h => h.esMax) || null;
+
+        if (maxDia) {
+            out.plazoMaximo = maxDia.val;
+            origenes.plazoMaximo = maxDia.frase;
+        } else if (maxHoras) {
+            out.plazoMaximo = maxHoras.val;
+            out.plazoMaximoHoras = maxHoras.horas;
+            origenes.plazoMaximo = maxHoras.frase;
+        }
+
+        if (ofrDia) {
+            out.plazoOfrecido = ofrDia.val;
+            origenes.plazoOfrecido = ofrDia.frase;
+            out.entregaDias = ofrDia.val;
+            origenes.entregaDias = ofrDia.frase;
+        } else if (ofrHoras) {
+            out.plazoOfrecido = ofrHoras.val;
+            out.plazoOfrecidoHoras = ofrHoras.horas;
+            origenes.plazoOfrecido = ofrHoras.frase;
+            out.entregaDias = ofrHoras.val;
+            origenes.entregaDias = ofrHoras.frase;
+        } else if (!inmOfrecida && maxDia) {
+            out.entregaDias = maxDia.val;
+            origenes.entregaDias = maxDia.frase;
+        } else if (!inmOfrecida && maxHoras) {
+            out.entregaDias = maxHoras.val;
+            origenes.entregaDias = maxHoras.frase;
+        }
+
+        if (corridosCand.length) {
+            const ofrCor = corridosCand.find(h => !h.esMax) || corridosCand[0];
+            const maxCor = corridosCand.find(h => h.esMax) || null;
+            out.entregaDiasCorridos = ofrCor.val;
+            origenes.entregaDiasCorridos = ofrCor.frase;
+            if (maxCor) {
+                out.plazoMaximoCorridos = maxCor.val;
+                if (!origenes.plazoMaximo) origenes.plazoMaximo = maxCor.frase;
+            }
+            if (!ofrCor.esMax && !out.plazoOfrecido) {
+                out.plazoOfrecidoCorridos = ofrCor.val;
             }
         }
 

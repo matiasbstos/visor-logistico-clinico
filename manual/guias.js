@@ -127,18 +127,21 @@
             ]
         },
         {
-            id: 'atraso-multa', titulo: 'Un proveedor se atrasó', categoria: 'Comprar y seguir órdenes', version: '21.366',
-            resumen: 'Los días de atraso, la multa estimada y los textos para notificar.',
-            ofrece: ['Cuenta los días hábiles por ti.', 'Deja listos la notificación y el informe técnico.', 'Avisa cuando vencen los descargos.'],
-            claves: 'multa TDR circular 01/2026 descargos informe técnico plazo fuera de plazo',
+            id: 'atraso-multa', titulo: 'Un proveedor se atrasó', categoria: 'Comprar y seguir órdenes', version: '21.380',
+            resumen: 'Revisa un atraso paso a paso, prepara los correos y sigue la multa hasta el cierre.',
+            ofrece: [
+                'Lo que haces tú: confirmas cuándo llegó la carga y si vino completa, copias los correos y confirmas cada decisión.',
+                'Lo que hace el Visor: busca fechas, plazos y reglas en la orden, los correos y los archivos, calcula el monto y avisa si hay contradicciones.'
+            ],
+            claves: 'multa TDR circular protocolo descargos informe técnico plazo fuera de plazo Mercado Público avisar notificación Jurídica',
             vistas: ['view-seguimiento-oc'],
             pasos: [
-                { t: 'Abre la orden atrasada', x: 'La encuentras en la campana, en el Inicio o en Seguimiento de OC. Despliega «Atraso y multa».' },
-                { t: 'Revisa la fecha de aceptación', x: 'Desde ella se cuenta el plazo. Sin esa fecha no hay cálculo.' },
-                { t: 'Copia la regla del TDR', x: 'Escribe el porcentaje por día, los topes y el neto de cada entrega, que está en la guía. El monto es una estimación. Si el TDR no tiene cláusula de multa, consulta a Jurídica.' },
-                { t: 'Notifica al proveedor', x: '«Copiar notificación» entrega el texto. Completa lo que diga «[completar]», envíalo tú y toca «Ya notifiqué al proveedor».' },
-                { t: 'Espera los descargos', x: 'Tiene 5 días hábiles. El Visor avisa cuando vencen.' },
-                { t: 'Envía el informe', x: '«Copiar informe técnico» trae las 7 secciones que pide la Circular N° 01/2026. Después registra la resolución y el pago.' }
+                { t: 'Abre «Proceder a la multa»', x: 'En la ficha de la orden atrasada toca el botón de arriba. Si ya la habías empezado, se abre directo en el paso que te toca.' },
+                { t: 'Lo que haces tú: confirma la llegada', x: 'Mira cada guía y sus cantidades. Si todo calza toca «Sí, llegó así»; si falta algo toca «Corregir».' },
+                { t: 'Lo que hace el Visor: revisa los papeles', x: 'Busca la fecha en que aceptó, el plazo ofrecido, si pidió más tiempo y la regla de cobro. Si dos documentos se contradicen o no corresponde cobrar, te lo muestra con respaldo.' },
+                { t: 'Acta, firma y visto bueno', x: 'Copia los correos listos para Contabilidad, Mariel y la Dirección. El Visor reconoce las respuestas en tu correo, pero nunca envía ni firma solo.' },
+                { t: 'Avisar y esperar respuesta', x: 'Con el acta, la firma y el visto bueno listos, copia el correo de aviso para el proveedor. El proveedor tiene 5 días hábiles para responder.' },
+                { t: 'Envío a Jurídica y cierre', x: 'Pasado el plazo, copia el informe para Jurídica, anota si aplica o se desestima y cierra cuando se pague o descuente.' }
             ]
         },
         {

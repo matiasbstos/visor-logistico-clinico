@@ -1,0 +1,661 @@
+/* ==========================================================================
+   MULTA GUIADA (v21.380, DECISIONES 4.419)
+   Identidad visual: #1A3668, #8CC63F, #F1F4F9, forma 14px 14px 14px 0,
+   texto mínimo 16px, botones >= 44px, sin bordes de color a un costado,
+   390px sin desplazamiento horizontal, foco visible y prefers-reduced-motion.
+   ========================================================================== */
+
+.mg-vista {
+  background: var(--et-fondo, #F1F4F9);
+  color: var(--et-tinta, #10244A);
+  font-family: 'Barlow', system-ui, sans-serif;
+  font-size: 16px;
+  line-height: 1.45;
+  padding: 16px 20px 36px;
+  min-width: 0;
+  max-width: 100%;
+  box-sizing: border-box;
+  overflow-x: clip;
+}
+
+.mg-vista *,
+.mg-vista *::before,
+.mg-vista *::after {
+  box-sizing: border-box;
+}
+
+.mg-vista button,
+.mg-vista a.mg-btn,
+.mg-vista input,
+.mg-vista select,
+.mg-vista textarea {
+  font-family: inherit;
+  font-size: 16px;
+}
+
+.mg-vista button:focus-visible,
+.mg-vista a:focus-visible,
+.mg-vista input:focus-visible,
+.mg-vista select:focus-visible,
+.mg-vista textarea:focus-visible,
+.mg-vista summary:focus-visible {
+  outline: 3px solid var(--sar-green, #8CC63F);
+  outline-offset: 2px;
+}
+
+/* Cabecera superior con volver, título y estado */
+.mg-top {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px 16px;
+  margin-bottom: 16px;
+}
+
+.mg-top__izq {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 12px;
+  min-width: 0;
+}
+
+.mg-top__tit {
+  min-width: 0;
+}
+
+.mg-top__tit h1 {
+  margin: 0;
+  font-size: 22px;
+  font-weight: 700;
+  color: var(--et-tinta, #10244A);
+  line-height: 1.2;
+}
+
+.mg-top__tit p {
+  margin: 2px 0 0;
+  font-size: 16px;
+  color: var(--et-gris, #45536D);
+  overflow-wrap: anywhere;
+}
+
+/* Insignia de estado superior: Te toca a ti (azul), Esperando (celeste), Cerrada (verde claro) */
+.mg-estado {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  min-height: 44px;
+  padding: 8px 16px;
+  border-radius: 14px 14px 14px 0;
+  font-size: 16px;
+  font-weight: 700;
+  line-height: 1.2;
+  white-space: nowrap;
+}
+
+.mg-estado--tuyo {
+  background: #1A3668;
+  color: #FFFFFF;
+}
+
+.mg-estado--esperando {
+  background: #DCE8FA;
+  color: #10244A;
+}
+
+.mg-estado--cerrada {
+  background: #E7F5D3;
+  color: #2B4B0A;
+}
+
+/* Barra de 6 pasos con responsable debajo */
+.mg-pasos-wrap {
+  background: #FFFFFF;
+  border: 1px solid #D3DCEA;
+  border-radius: 14px 14px 14px 0;
+  padding: 12px;
+  margin-bottom: 16px;
+}
+
+.mg-pasos-movil {
+  display: none;
+  margin: 0;
+  font-size: 16px;
+  font-weight: 700;
+  color: var(--et-tinta, #10244A);
+}
+
+.mg-pasos {
+  display: grid;
+  grid-template-columns: repeat(6, minmax(0, 1fr));
+  gap: 8px;
+  align-items: stretch;
+  list-style: none;
+  margin: 0;
+  padding: 0;
+}
+
+.mg-pasos > li {
+  display: flex;
+}
+
+.mg-paso-btn {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: 3px;
+  width: 100%;
+  height: 100%;
+  min-height: 68px;
+  padding: 10px 12px;
+  border: 1px solid #D3DCEA;
+  border-radius: 14px 14px 14px 0;
+  background: #F8FAFD;
+  color: var(--et-tinta, #10244A);
+  text-align: left;
+  cursor: pointer;
+  transition: background-color 0.15s ease, border-color 0.15s ease;
+}
+
+.mg-paso-btn:hover:not(:disabled) {
+  background: #E8EEF8;
+  border-color: #1A3668;
+}
+
+.mg-paso-btn:disabled {
+  opacity: 0.65;
+  cursor: default;
+}
+
+.mg-paso-btn strong {
+  font-size: 16px;
+  font-weight: 700;
+  line-height: 1.2;
+}
+
+.mg-paso-btn span {
+  font-size: 16px;
+  color: var(--et-gris, #45536D);
+  line-height: 1.25;
+}
+
+.mg-paso-btn.is-actual {
+  background: #1A3668;
+  border-color: #1A3668;
+  color: #FFFFFF;
+}
+
+.mg-paso-btn.is-actual span {
+  color: #DCE6F6;
+}
+
+.mg-paso-btn.is-hecho {
+  background: #EFF7E3;
+  border-color: #B7DC82;
+  color: #10244A;
+}
+
+.mg-paso-btn.is-hecho strong::before {
+  content: '✓ ';
+  color: #3E6B0E;
+}
+
+/* Rejilla principal + lateral */
+.mg-grid {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) 320px;
+  gap: 16px;
+  align-items: start;
+}
+
+.mg-main,
+.mg-aside {
+  min-width: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 16px;
+}
+
+.mg-card {
+  background: #FFFFFF;
+  border: 1px solid #D3DCEA;
+  border-radius: 14px 14px 14px 0;
+  padding: 20px;
+  box-shadow: 0 1px 2px rgba(16, 36, 74, 0.05), 0 8px 22px -12px rgba(16, 36, 74, 0.16);
+  min-width: 0;
+}
+
+.mg-card h2 {
+  margin: 0 0 8px;
+  font-size: 22px;
+  font-weight: 700;
+  color: var(--et-tinta, #10244A);
+  line-height: 1.25;
+}
+
+.mg-card h3 {
+  margin: 0 0 10px;
+  font-size: 18px;
+  font-weight: 700;
+  color: var(--et-tinta, #10244A);
+}
+
+.mg-card p {
+  margin: 0 0 12px;
+  font-size: 16px;
+  color: var(--et-gris, #45536D);
+}
+
+/* Botones >= 44px */
+.mg-btn {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 8px;
+  min-height: 44px;
+  padding: 10px 18px;
+  border-radius: 14px 14px 14px 0;
+  border: 1px solid #B9C6DB;
+  background: #FFFFFF;
+  color: #1A3668;
+  font-weight: 600;
+  text-decoration: none;
+  cursor: pointer;
+  line-height: 1.2;
+  transition: background-color 0.15s ease, border-color 0.15s ease;
+}
+
+.mg-btn:hover:not(:disabled) {
+  background: #E8EEF8;
+  border-color: #1A3668;
+}
+
+.mg-btn:disabled {
+  opacity: 0.55;
+  cursor: not-allowed;
+}
+
+.mg-btn--pri {
+  background: #1A3668;
+  border-color: #1A3668;
+  color: #FFFFFF;
+}
+
+.mg-btn--pri:hover:not(:disabled) {
+  background: #10244A;
+  border-color: #10244A;
+}
+
+.mg-btn--ok {
+  background: #8CC63F;
+  border-color: #7AB32F;
+  color: #10244A;
+  font-weight: 700;
+}
+
+.mg-btn--ok:hover:not(:disabled) {
+  background: #7BB72E;
+}
+
+.mg-btn--discreto {
+  background: transparent;
+  border-color: transparent;
+  color: #1A3668;
+  text-decoration: underline;
+  text-underline-offset: 3px;
+  padding: 10px 12px;
+}
+
+.mg-btn--discreto:hover:not(:disabled) {
+  background: #E8EEF8;
+}
+
+.mg-acc {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 10px;
+  margin-top: 16px;
+}
+
+/* Filas de recepciones, hallazgos y bloques informativos (sin bordes de color a un costado) */
+.mg-lista {
+  list-style: none;
+  margin: 12px 0 0;
+  padding: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+}
+
+.mg-fila {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  padding: 14px 16px;
+  background: #F8FAFD;
+  border: 1px solid #D3DCEA;
+  border-radius: 14px 14px 14px 0;
+  min-width: 0;
+}
+
+.mg-fila__txt {
+  flex: 1 1 240px;
+  min-width: 0;
+}
+
+.mg-fila__txt strong {
+  display: block;
+  font-size: 16px;
+  color: var(--et-tinta, #10244A);
+}
+
+.mg-fila__txt span {
+  display: block;
+  font-size: 16px;
+  color: var(--et-gris, #45536D);
+  overflow-wrap: anywhere;
+}
+
+.mg-fila__acc {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+}
+
+/* Cajas de aviso sin borde lateral */
+.mg-aviso {
+  padding: 16px;
+  border-radius: 14px 14px 14px 0;
+  border: 1px solid #D3DCEA;
+  background: #E8EEF8;
+  color: #10244A;
+  margin: 14px 0;
+}
+
+.mg-aviso--alerta {
+  background: #FFF6DC;
+  border-color: #E8CF84;
+  color: #4D3200;
+}
+
+.mg-aviso--ok {
+  background: #EBF6DC;
+  border-color: #B7DC82;
+  color: #213C06;
+}
+
+.mg-aviso--correo {
+  background: #F3F7FD;
+  border-color: #BDD0EC;
+  color: #10244A;
+}
+
+.mg-aviso p {
+  margin: 6px 0 0;
+  color: inherit;
+}
+
+.mg-cita {
+  margin: 8px 0 0;
+  padding: 10px 14px;
+  background: #FFFFFF;
+  border: 1px solid #D3DCEA;
+  border-radius: 10px 10px 10px 0;
+  font-size: 16px;
+  color: var(--et-tinta, #10244A);
+  overflow-wrap: anywhere;
+}
+
+/* Correo listo para copiar */
+.mg-correo-box {
+  margin: 14px 0;
+  padding: 16px;
+  background: #F8FAFD;
+  border: 1px solid #D3DCEA;
+  border-radius: 14px 14px 14px 0;
+}
+
+.mg-correo-meta {
+  display: grid;
+  grid-template-columns: auto minmax(0, 1fr);
+  gap: 6px 12px;
+  margin: 0 0 12px;
+  font-size: 16px;
+}
+
+.mg-correo-meta dt {
+  font-weight: 700;
+  color: var(--et-tinta, #10244A);
+}
+
+.mg-correo-meta dd {
+  margin: 0;
+  color: var(--et-gris, #45536D);
+  overflow-wrap: anywhere;
+}
+
+.mg-correo-pre {
+  margin: 0;
+  padding: 12px 14px;
+  background: #FFFFFF;
+  border: 1px solid #D3DCEA;
+  border-radius: 10px 10px 10px 0;
+  font-family: 'Barlow', system-ui, sans-serif;
+  font-size: 16px;
+  line-height: 1.45;
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+  color: var(--et-tinta, #10244A);
+}
+
+/* Formulario manual discreto («Ya lo envié») */
+.mg-manual {
+  margin-top: 12px;
+  padding: 14px;
+  background: #FFFFFF;
+  border: 1px solid #D3DCEA;
+  border-radius: 14px 14px 14px 0;
+  display: flex;
+  flex-wrap: wrap;
+  align-items: flex-end;
+  gap: 12px;
+}
+
+.mg-campo {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  min-width: 180px;
+}
+
+.mg-campo label {
+  font-size: 16px;
+  font-weight: 600;
+  color: var(--et-tinta, #10244A);
+}
+
+.mg-campo input,
+.mg-campo select {
+  min-height: 44px;
+  padding: 8px 12px;
+  border: 1px solid #B9C6DB;
+  border-radius: 10px 10px 10px 0;
+  background: #FFFFFF;
+  color: var(--et-tinta, #10244A);
+}
+
+/* Lateral: monto + Lo que llevamos */
+.mg-monto-lbl {
+  font-size: 16px;
+  color: var(--et-gris, #45536D);
+  margin: 0;
+}
+
+.mg-monto-val {
+  font-family: var(--et-cifra, 'Barlow Condensed', sans-serif);
+  font-size: 40px;
+  font-weight: 700;
+  line-height: 1.05;
+  color: var(--et-tinta, #10244A);
+  margin: 4px 0 8px;
+  font-variant-numeric: tabular-nums;
+}
+
+.mg-hitos {
+  list-style: none;
+  margin: 8px 0 0;
+  padding: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+}
+
+.mg-hitos li {
+  padding-top: 10px;
+  border-top: 1px solid #DCE3EF;
+  font-size: 16px;
+}
+
+.mg-hitos li:first-child {
+  padding-top: 0;
+  border-top: 0;
+}
+
+.mg-hitos time {
+  display: block;
+  font-weight: 700;
+  color: #1A3668;
+}
+
+/* Sub-bloques en Paso 3 (Acta e informe) */
+.mg-sub {
+  padding: 16px;
+  border: 1px solid #D3DCEA;
+  border-radius: 14px 14px 14px 0;
+  background: #F8FAFD;
+  margin-top: 14px;
+}
+
+.mg-sub__cab {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+}
+
+.mg-tag {
+  display: inline-flex;
+  align-items: center;
+  min-height: 32px;
+  padding: 4px 12px;
+  border-radius: 10px 10px 10px 0;
+  font-size: 16px;
+  font-weight: 600;
+  background: #E8EEF8;
+  color: #1A3668;
+}
+
+.mg-tag--ok {
+  background: #E7F5D3;
+  color: #2B4B0A;
+}
+
+.mg-tag--alerta {
+  background: #FFF6DC;
+  color: #5C3D00;
+}
+
+/* Detalles desplegables sin recortes */
+.mg-det {
+  margin-top: 12px;
+  border: 1px solid #D3DCEA;
+  border-radius: 14px 14px 14px 0;
+  background: #FFFFFF;
+  padding: 12px 14px;
+  scroll-margin-top: 90px;
+}
+
+.mg-det summary {
+  cursor: pointer;
+  font-size: 16px;
+  font-weight: 700;
+  color: #1A3668;
+  min-height: 44px;
+  display: flex;
+  align-items: center;
+}
+
+/* Multa a pantalla completa dentro de la ficha de Seguimiento de OC */
+.soc-en-multa .soc-izq,
+.soc-en-multa .soc-top,
+.soc-en-multa .soc-kpis {
+  display: none !important;
+}
+
+.soc-en-multa .soc-doble,
+.soc-en-multa .soc-split,
+.soc-en-multa .soc-cuerpo {
+  display: block !important;
+  grid-template-columns: 1fr !important;
+}
+
+.soc-en-multa .soc-der {
+  width: 100% !important;
+  max-width: 100% !important;
+}
+
+@media (max-width: 960px) {
+  .mg-grid {
+    grid-template-columns: 1fr;
+  }
+}
+
+@media (max-width: 768px) {
+  .mg-vista {
+    padding: 12px 12px 28px;
+  }
+
+  .mg-pasos {
+    display: none;
+  }
+
+  .mg-pasos-movil {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 8px;
+    min-height: 44px;
+  }
+
+  .mg-card {
+    padding: 16px;
+  }
+
+  .mg-btn {
+    width: 100%;
+  }
+
+  .mg-fila__acc {
+    width: 100%;
+  }
+
+  .mg-campo {
+    width: 100%;
+    min-width: 0;
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .mg-vista *,
+  .mg-vista *::before,
+  .mg-vista *::after {
+    transition: none !important;
+    animation: none !important;
+    scroll-behavior: auto !important;
+  }
+}

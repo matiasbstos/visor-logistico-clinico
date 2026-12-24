@@ -274,15 +274,16 @@
             ]
         },
         {
-            id: 'etiqueta-lpn-traspasos', titulo: 'Mover cajas a otra bodega', categoria: 'Entregar y prestar', version: '21.336',
-            resumen: 'Lee la caja y el Visor sabe de dónde sale.',
-            ofrece: ['No hay que elegir la bodega de origen.', 'La etiqueta sigue sirviendo después de moverla.'],
-            claves: 'transferencia traspaso BUL LPN parcial completo',
+            id: 'etiqueta-lpn-traspasos', titulo: 'Mover cajas a otra bodega', categoria: 'Entregar y prestar', version: '21.383',
+            resumen: 'Elige a dónde va y pistolea: cada etiqueta trae su origen.',
+            ofrece: ['Solo eliges la bodega de destino.', 'Puedes mezclar cajas de varias bodegas en un solo traspaso.', 'La etiqueta sigue sirviendo después de moverla.'],
+            claves: 'transferencia traspaso BUL UNI LPN origen destino parcial completo mezclar bodegas',
             vistaPrincipal: 'view-transferencias', vistas: ['view-transferencias', 'view-bultos', 'view-ubicar'],
             pasos: [
-                { t: 'Lee la caja', x: 'En Transferencias, pistoléala. Se cargan bodega, producto, lote y vencimiento. No deja mezclar cajas de bodegas distintas.' },
-                { t: 'Di cuánto mueves', x: 'Si va completa, la caja cambia de bodega. Si va una parte, la caja se queda y se le descuenta.' },
-                { t: 'Etiqueta lo que no tenía', x: 'Al cerrar puedes crear la etiqueta de lo que se movió sin ella.' }
+                { t: 'Elige el destino', x: 'En Transferencias, indica la bodega de destino. El lector queda listo de inmediato.' },
+                { t: 'Pistolea las etiquetas', x: 'Lee cajas o unidades de cualquier bodega. Cada una entra con su origen real y la lista las agrupa por bodega.' },
+                { t: 'Si algo no tiene etiqueta', x: 'Abre «Elegir de la lista» para sumar productos a mano sin perder lo ya leído.' },
+                { t: 'Confirma en un paso', x: 'Todo sale con un solo folio y cada producto registra su origen y destino reales. Al cerrar puedes etiquetar lo que iba sin caja.' }
             ]
         },
         {

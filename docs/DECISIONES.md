@@ -3056,6 +3056,21 @@ Pedido del usuario (12-12): descargar el contable y el disponible en Excel, mand
 - **Timeout y script:** `traerCuadro` en `bitacora-oc.js` sube su espera a `45 s` (igual que `traerAdjunto`), manteniendo el Apps Script sin cambios en **versión 7**.
 - **Pruebas:** ampliado `tests/cuadro-en-correo.js` con 22 correos (encuentra el original del `14-12` en 1ª tanda paralela de 4), correo con 7 órdenes simultáneas, límite de 8 consultas sin tabla, fallo parcial (usa el que respondió), fallo total con reintento y verificación de timeout `45 s` / `SCRIPT_VERSION = 7`. Sin cambios en `firestore.rules`, índices ni Apps Script.
 
+## 4.422 Transferencias: origen automático por etiqueta y stock real multi-bodega (v21.383)
+
+- **Problema observado:** al pistolear cajas en Transferencias, `traspaso-bodegas.js` imponía un único `origenSel` y montaba el lector con `strictBodega: true`, rechazando con «Bulto en otra bodega» cualquier caja cuya bodega actual difiriera del filtro, y cambiando el selector de origen borraba todo lo leído.
+- **Lector (`lector-codigos.js`):**
+  - Se agrega la opción nueva `origenPorEtiqueta: true` (junto con ganchos opcionales `validarBulto` y `buscarProducto`), dejando `strictBodega`, `corregirUbicacion` y el comportamiento en Actas, Solicitudes y otras pantallas completamente intactos.
+  - En `rechazo(b)`, cuando un bulto está `En tránsito`, ahora informa con qué transferencia o solicitud va si consta en su historial o referencia.
+- **Transferencias (`traspaso-bodegas.js`, sin cambiar el motor `moverVarios`):**
+  - Lo único obligatorio es la **Bodega de destino** (primero); el lector queda siempre activo y devuelve el foco solo tras cada lectura.
+  - **La verdad es el stock (`resolverOrigenDesdeFichas`):** si el lote tiene stock en la bodega de la etiqueta, usa esa sin preguntar (0 viajes extra si la bodega ya está en memoria; si no, 1 consulta dirigida solo a las fichas de ese producto, sin escanear todo `Insumos`). Si no está ahí pero está en una sola bodega, usa esa y lo indica en la fila («La etiqueta decía X; el stock está en Y»). Si está en varias, pregunta una sola vez mostrando cuánto hay en cada una. Si no está en ninguna, no la agrega («Sin stock de este lote en el sistema»).
+  - **Lista unificada agrupada por origen (`agruparPorOrigen`, `armarLineasTransferencia`):** «Elegir de la lista» pasa a ser filtro opcional que nunca borra lo ya leído, permitiendo mezclar cajas pistoleadas y productos a mano de distintas bodegas en un solo traspaso con un único folio `TRA` y `idMov` determinista por línea (un reintento no mueve dos veces). Si el destino coincide con el origen de una caja al leer, la rechaza («Esta caja ya está en X»); si se cambia el destino después, marca esas filas y las excluye del movimiento.
+  - **Código de producto (no BUL) sin filtro (`resolverOrigenProductoCodigo`):** usa la bodega si el stock está en una sola o pregunta si está en varias.
+  - **Sin conexión y etiquetado:** cada línea encolada en `SAR_Cola` lleva su propio `desde`; `prepararLineasBultosTraspaso` y `etiquetarTransferencia` preservan el origen real de cada línea.
+- **Manual y pruebas:** actualizada la guía `etiqueta-lpn-traspasos` en `manual/guias.js`; nueva suite `tests/transferencia-origen-etiqueta.js` sobre Firestore en memoria (`fsmem.js`) cubriendo 3 cajas de 3 bodegas en 1 `TRA`, caja fuera del filtro, desfase etiqueta vs stock, lote en 2 bodegas, caja ya en destino y destino cambiado después, mezcla pistola+mano, código de producto sin filtro, reintento idempotente, cola sin conexión multi-origen y bulto en tránsito. Sin regresiones en `tests/lector.js`, `tests/confirmar-lote.js`, `tests/cuadre-stock.js` ni `tests/recepcion-e2e.js`. Sin cambios en `firestore.rules`, índices ni diseño de etiquetas.
+
+
 
 
 

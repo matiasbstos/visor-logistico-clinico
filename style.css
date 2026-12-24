@@ -6093,8 +6093,30 @@ body:not([data-user-role="superadmin"]) #menu-memo-flujo { display: none !import
 .tb-nota { margin: 12px 0; } .tb-acc { display: flex; justify-content: space-between; align-items: center; gap: 12px; flex-wrap: wrap; }
 .tb-res { margin-top: 12px; padding: 10px 14px; border-radius: 8px 8px 8px 0; background: var(--sar-blue-light); } .tb-ok { color: #3f7d12; } .tb-mal { color: var(--sar-red-dark); }
 @media (max-width: 640px) { .tb-fila { grid-template-columns: 1fr; } .tb-flecha { display: none; } }
-.tb-lotes-in { display: grid; gap: 6px; } .tb-lote { display: grid; grid-template-columns: 1fr 90px; gap: 8px; align-items: center; font-size: 12px; color: #475569; }
-.tb-lote:has(span:empty) { grid-template-columns: 90px; }
+.tb-lotes-in { display: grid; gap: 6px; } .tb-lote { display: grid; grid-template-columns: 1fr 90px auto; gap: 8px; align-items: center; font-size: 12px; color: #475569; }
+.tb-lote:has(span:empty) { grid-template-columns: 90px auto; }
+.tb-fila--dest { grid-template-columns: 1fr auto; }
+.tb-lista { margin: 12px 0 14px; display: grid; gap: 10px; }
+.tb-grupo { border: 1px solid var(--id-borde, #d3dcea); border-radius: 10px; background: #fff; overflow: hidden; }
+.tb-grupo.is-dest { background: #fafafa; }
+.tb-grupo__cab { display: flex; justify-content: space-between; align-items: center; gap: 8px; flex-wrap: wrap; padding: 10px 12px; background: #f8fafc; border-bottom: 1px solid var(--id-borde, #d3dcea); font-size: 13.5px; color: var(--sar-blue, #1a3668); }
+.tb-grupo__cab span { font-size: 12.5px; color: #475569; font-weight: 600; }
+.tb-grupo__ul { list-style: none; margin: 0; padding: 0; }
+.tb-it { display: flex; justify-content: space-between; align-items: center; gap: 10px; padding: 10px 12px; border-bottom: 1px solid #eef2f7; }
+.tb-it:last-child { border-bottom: 0; }
+.tb-it__info { min-width: 0; flex: 1 1 auto; }
+.tb-it__meta { font-size: 12.5px; color: #475569; margin-top: 2px; }
+.tb-it__aviso { font-size: 12px; color: #92400e; background: #fef3c7; display: inline-block; padding: 2px 8px; border-radius: 6px; margin-top: 4px; }
+.tb-it__aviso--dest { color: #991b1b; background: #fee2e2; }
+.tb-manual { margin-top: 14px; border: 1px solid var(--id-borde, #d3dcea); border-radius: 10px; background: #fff; padding: 10px 12px; }
+.tb-manual > summary { cursor: pointer; font-weight: 600; font-size: 13.5px; color: var(--sar-blue, #1a3668); list-style: none; }
+.tb-manual__c { margin-top: 10px; display: grid; gap: 10px; }
+.tb-manual__c > label { display: grid; gap: 4px; font-weight: 600; font-size: 13px; color: var(--sar-blue, #1a3668); }
+.tb-op-bod { justify-content: space-between !important; gap: 12px; }
+@media (max-width: 640px) {
+  .tb-btn-quitar, .tb-btn-add, .tb-btn-mover, .tb-btn-bultos { min-height: 44px; padding: 8px 14px; }
+  .tb-lote { grid-template-columns: 1fr 84px auto; }
+}
 
 /* Distribución a centros (v21.162) */
 .dis-cab { display: flex; justify-content: space-between; align-items: flex-start; gap: 12px; flex-wrap: wrap; margin-bottom: 14px; } .dis-cab h2 { margin: 0; color: var(--sar-blue); }
